@@ -78,8 +78,18 @@ function put(day: any, { exercises, note }: any) {
   const url = DB_URL.replace('connection_limit=1', 'connection_limit=6');
   const log = [{ emit: 'event' as const, level: 'query' as const }];
   const prisma = new PrismaService({ datasources: { db: { url } }, log });
-  let queries = 0;
-  stub<any>(prisma).$on('query', () => (queries += 1));
+  /** The beginning of each statement but "SELECT 1", Prisma's own look at a connection that stood idle: no call asks it. */
+  let asked: string[] = [];
+  stub<any>(prisma).$on('query', ({ query }: { query: string }) => {
+    if (query !== 'SELECT 1') asked.push(query.slice(0, 60));
+  });
+  /** Waits until nothing was asked of the database for 300 ms: what a call still does after its answer is over. */
+  const quiet = async () => {
+    for (let before = -1; before !== asked.length; ) {
+      before = asked.length;
+      await new Promise((next) => setTimeout(next, 300));
+    }
+  };
   const scope = new SubCoachScopeService(prisma);
   const builder = new WorkoutBuilderService(prisma, undefined, scope);
   const audit = new AuditService(prisma);
@@ -186,7 +196,8 @@ function put(day: any, { exercises, note }: any) {
   /** Everything stored of a client's days, and how many changes the audit log knows. */
   const stored = async (client_id: string) => {
     const all = { where: { client_id }, include: { snapshot: true } };
-    const days = await prisma.clientWorkoutAssignment.findMany(all);
+    const orderBy = { id: 'asc' as const };
+    const days = await prisma.clientWorkoutAssignment.findMany({ ...all, orderBy });
     return JSON.stringify([days, (await audited(client_id)).length]);
   };
   /** Nothing of the client's days changes while `work` runs. */
@@ -873,21 +884,22 @@ function put(day: any, { exercises, note }: any) {
     });
 
     it('24 days cost as many queries as one', async () => {
-      const counts: number[][] = [];
+      const counts: [number, string[]][] = [];
       for (const more of [0, 23]) {
         const A = await person(K);
         const [id, ...rest] = await program(A, 'bulk_assign', 12, [exercise(1, SQUAT)]);
         const { days } = await call('GET', `${A}/plan-days?week=2026-10-20`);
         const exercises = [{ from: 1, sets: 4 }];
         const body = { version: days[0].version, exercises, also: rest.slice(0, more) };
-        queries = 0;
+        await quiet(); // what the call above still does
+        asked = [];
         const { changed } = await save(A, id, body);
-        await new Promise((next) => setTimeout(next, 200));
-        counts.push([changed.length, queries]);
+        await quiet();
+        counts.push([changed.length, asked.sort()]);
       }
-      const [[one, n], many] = counts;
-      expect([one, many]).toEqual([1, [24, n]]);
-      expect(n).toBeGreaterThan(5);
+      const [[one, statements], many] = counts;
+      expect([one, many]).toEqual([1, [24, statements]]);
+      expect(statements.length).toBeGreaterThan(5);
     });
   });
 
@@ -1062,7 +1074,7 @@ function put(day: any, { exercises, note }: any) {
     });
 
     it('24 days cost as many queries as one', async () => {
-      const counts: number[][] = [];
+      const counts: [number, string[]][] = [];
       for (const more of [0, 23]) {
         const A = await person(K);
         const [id, ...rest] = await program(A, 'bulk_assign', 12, [exercise(1, SQUAT)]);
@@ -1072,14 +1084,15 @@ function put(day: any, { exercises, note }: any) {
           ...body,
           exercises: [{ from: 1, sets: 4 }],
         });
-        queries = 0;
+        await quiet(); // what the call above still does
+        asked = [];
         const { back } = await undo(A, change_id, changed);
-        await new Promise((next) => setTimeout(next, 200));
-        counts.push([back.length, queries]);
+        await quiet();
+        counts.push([back.length, asked.sort()]);
       }
-      const [[one, n], many] = counts;
-      expect([one, many]).toEqual([1, [24, n]]);
-      expect(n).toBeGreaterThan(5);
+      const [[one, statements], many] = counts;
+      expect([one, many]).toEqual([1, [24, statements]]);
+      expect(statements.length).toBeGreaterThan(5);
     });
   });
 
