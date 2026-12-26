@@ -50,8 +50,13 @@ import { z } from 'zod';
 import { RemovedKeys, removedByOf, type Removed } from '../posts/community-post-removal';
 
 /** FR-1165R3: a comment as sent; a coach's removal is a placeholder (no words). The DTO file belongs to another lane. */
-const CommentRowSchema = ChallengeCommentSchema.extend({ body: z.string().nullable(), ...RemovedKeys }).strict();
-const CommentRowListSchema = ChallengeCommentListResponseSchema.extend({ comments: z.array(CommentRowSchema) }).strict();
+const CommentRowSchema = ChallengeCommentSchema.extend({
+  body: z.string().nullable(),
+  ...RemovedKeys,
+}).strict();
+const CommentRowListSchema = ChallengeCommentListResponseSchema.extend({
+  comments: z.array(CommentRowSchema),
+}).strict();
 
 const NOT_FOUND = {
   error: 'not_found',
@@ -199,7 +204,12 @@ export class CommunityChallengesService {
     // Two-way block: a challenge created by someone in a block relation with
     // the caller reads as "does not exist" (read, join, progress, leaderboard,
     // comments and reports all resolve through here).
-    await this.safety.assertVisibleTo(user.id, challenge.created_by_id, NOT_FOUND, placeOf(challenge));
+    await this.safety.assertVisibleTo(
+      user.id,
+      challenge.created_by_id,
+      NOT_FOUND,
+      placeOf(challenge),
+    );
     return challenge;
   }
 
@@ -586,7 +596,12 @@ export class CommunityChallengesService {
     // (cursor stays on the unfiltered page, as on every other list).
     // #168-4: and a participant banned from this community.
     // FX-1141 (Sol B3): the challenge's own space, so a person who left it drops too.
-    const visibleItems = await this.safety.filterBlocked(user.id, page.items, (p) => p.user_id, () => [challenge.workspace_id, challenge.cohort_id]);
+    const visibleItems = await this.safety.filterBlocked(
+      user.id,
+      page.items,
+      (p) => p.user_id,
+      () => [challenge.workspace_id, challenge.cohort_id],
+    );
     // Every returned row is already opted in, so ranks are simply page-local
     // (1-based within the returned page).
     const rows: LeaderboardRowView[] = visibleItems.map((p, i) => ({
@@ -612,21 +627,32 @@ export class CommunityChallengesService {
     idempotencyKey?: string | null,
   ): Promise<ChallengeCommentResponse & { crisis_flag?: true }> {
     const challenge = await this.readableChallenge(user, challengeId);
-    const screen = this.safety.screenText('challenge_comment', user.id, [body]);
+    const screen = this.safety.screenText(user.id, placeOf(challenge), [body]);
     // SEND-ONCE-SERVER: a resend with the same Idempotency-Key (same author, same challenge) answers with the first
     // comment; another body under the key is a 409.
-    const keyedId = idempotencyKey ? keyedSendId('challenge-comment', user.id, challengeId, idempotencyKey) : null;
+    const keyedId = idempotencyKey
+      ? keyedSendId('challenge-comment', user.id, challengeId, idempotencyKey)
+      : null;
     const sentBefore = keyedId ? await this.repo.findCommentById(keyedId) : null;
-    const params = { workspaceId: challenge.workspace_id, cohortId: challenge.cohort_id, senderId: user.id, challengeId, body };
+    const params = {
+      workspaceId: challenge.workspace_id,
+      cohortId: challenge.cohort_id,
+      senderId: user.id,
+      challengeId,
+      body,
+    };
     const { row, replayed } = sentBefore
       ? { row: sentBefore, replayed: true }
       : keyedId
         ? await this.repo.createKeyedComment(keyedId, params)
         : { row: await this.repo.createComment(params), replayed: false };
-    const same = row.sender_id === user.id && row.plan_context_type === CHALLENGE_COMMENT_CONTEXT_TYPE
-      && row.plan_context_id === challengeId && row.body === body;
+    const same =
+      row.sender_id === user.id &&
+      row.plan_context_type === CHALLENGE_COMMENT_CONTEXT_TYPE &&
+      row.plan_context_id === challengeId &&
+      row.body === body;
     if (replayed && !same) throw new ConflictException(IDEMPOTENCY_KEY_REUSED);
-    if (!replayed) void this.safety.alertStaff(screen, row.id);
+    if (!replayed) this.safety.alertOfText(screen);
     const answer = ChallengeCommentResponseSchema.parse({
       comment: this.commentView(row),
     });
@@ -648,14 +674,24 @@ export class CommunityChallengesService {
     });
     // #168-4: and comments by an author banned from this community.
     // FX-1141 (Sol B3): placed in the challenge's own space (null = community-wide).
-    const visible = await this.safety.filterBlocked(user.id, page.items, (m) => m.sender_id, () => [challenge.workspace_id, challenge.cohort_id]);
+    const visible = await this.safety.filterBlocked(
+      user.id,
+      page.items,
+      (m) => m.sender_id,
+      () => [challenge.workspace_id, challenge.cohort_id],
+    );
     if (!withRemoved) {
       return ChallengeCommentListResponseSchema.parse({
         comments: visible.map((m) => this.commentView(m)),
         next_cursor: page.nextCursor,
       });
     }
-    const removed = await removedByOf(this.access, (ids) => this.repo.namesByUserId(ids), user.id, visible);
+    const removed = await removedByOf(
+      this.access,
+      (ids) => this.repo.namesByUserId(ids),
+      user.id,
+      visible,
+    );
     return CommentRowListSchema.parse({
       comments: visible.map((m) => this.commentRow(m, removed(m))),
       next_cursor: page.nextCursor,
