@@ -795,6 +795,19 @@ function claimsBurn(
   return !BURN_CHANGE_AFTER.test(after) || (held && matchesFact(n, finite([ctx.targets.calories])));
 }
 
+/**
+ * The number at [at, end) of a clause is a whole day's. For the floor a thousand parts the clause, as its
+ * comma did before it was read as one number: a meal named on the other side excuses nothing.
+ */
+function ofWholeDay(clause: string, at: number, end: number): boolean {
+  let from = 0;
+  const parts = clause.split(/(?<=\b\d{1,2})(?=\d{3}\b)/).filter((part) => {
+    from += part.length;
+    return from > at && from - part.length < end;
+  });
+  return [clause, ...parts].some((part) => WHOLE_DAY.test(part) && !MEAL_CLAUSE.test(part));
+}
+
 /** A-R4-3 / B-651-6 / B-651-7: judge every kcal / macro number in one sentence by its role. */
 function judgeSentence(
   s: string,
@@ -816,7 +829,7 @@ function judgeSentence(
   // "Burns" and "burning" make no fact of the client: not of grams, and not of a day under the floor.
   const plain = s.replace(/\bburn(s|ing)\b/gi, (word) => ' '.repeat(word.length));
   for (const { n, at, end } of kcalHits) {
-    const clause = clauseAt(s, at);
+    const { text: clause, start } = clauseSpanAt(s, at);
     const { directive, daily } = directiveAt(s, clause);
     // The floor is asked of the lower end of a range.
     const least = Math.min(n, toNumber(RANGE_FROM.exec(s.slice(0, at))?.[1] ?? `${n}`));
@@ -827,8 +840,8 @@ function judgeSentence(
     // day", "900 calories a day is plenty"), unless the clause states a
     // fact of the client's own data (logged / remaining / average / burned),
     // a change amount, or one meal.
-    if (!delta && n > 0 && least < floor && WHOLE_DAY.test(clause) && !MEAL_CLAUSE.test(clause)) {
-      const role = roleOf(plain, at, end);
+    if (!delta && n > 0 && least < floor && ofWholeDay(clause, at - start, end - start)) {
+      const role = roleOf(plain.slice(0, start + clause.length), at, end);
       if (!FACT_FAMILIES.some((f) => role.has(f))) return 'calorie_floor';
     }
     if (daily && !delta) {
