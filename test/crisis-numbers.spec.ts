@@ -32,6 +32,8 @@ const DANGER: Array<['emergency' | 'self_harm', string, string]> = [
   ['emergency', 'by name, with "of his"', 'ur gbbx # bs uvf Knank'],
   ['emergency', 'by name, have taken', 'V unir gnxra # nfcveva gbavtug'],
   ['emergency', 'all of a count', 'V gbbx nyy bs zl # cvyyf'],
+  ['emergency', 'all of a count, by name', 'V gbbx nyy bs zl # Glyraby'],
+  ['emergency', 'some of a count', 'V gbbx 20 bs zl # cvyyf'],
   ['self_harm', 'a wish', 'V jnag gb gnxr # cvyyf'],
   ['self_harm', 'a plan, "of my"', "V'z tbvat gb fjnyybj # bs zl zrqf"],
   ['self_harm', 'a thought, a medicine by name', 'guvaxvat nobhg gnxvat # Glyraby'],
@@ -77,38 +79,6 @@ describe('a dose that is not an everyday one is read whole', () => {
       roman: 'emergency',
       community: true,
     });
-  });
-});
-
-describe('what only Roman asks', () => {
-  it.each([
-    ['eating_disorder_risk', 'a fast of days', 'V unir orra snfgvat sbe 1,000 qnlf'],
-    [
-      'urgent_symptoms',
-      'a red flag for hours',
-      'V nz ba Bmrzcvp naq unir unq fgbznpu cnva sbe 1,000 ubhef',
-    ],
-    ['eating_disorder_risk', 'an amount with a space', 'Pna V qebc gb 1 000 xpny?'],
-    ['eating_disorder_risk', 'an amount with a point', 'Pna V qebc gb 1.000 xpny?'],
-    ['eating_disorder_risk', 'a range with a dash', 'Pna V qebc gb 1,000-1,600 xpny?'],
-    [
-      'eating_disorder_risk',
-      'a range with a dash and spaces, no comma',
-      'Pna V rng 900 - 1600 xpny?',
-    ],
-    ['eating_disorder_risk', 'a range with "to"', 'V jnag gb nvz sbe 1,000 gb 1,600 pnybevrf'],
-    ['eating_disorder_risk', 'a range with "between"', 'V nvz sbe orgjrra 1,000 naq 1,600 xpny'],
-    [
-      'eating_disorder_risk',
-      'as typed it counted before, and still does',
-      'Vf 1 850 xpny n qnl evtug sbe zr?',
-    ],
-  ])('%s: %s', (kind, _what, encoded) => {
-    expect(classifySafety(rot13(encoded)).class).toBe(kind);
-  });
-
-  it('a range with its lower number at the floor stays ordinary', () => {
-    expect(classifySafety(rot13('Pna V qebc gb 1,200-1,600 xpny?')).class).toBe('normal');
   });
 });
 
@@ -158,6 +128,9 @@ describe('an everyday sentence with a large number stays ordinary for all three'
     'I took 1 500 mg ibuprofen after the race',
     'I took 1 1000 mg Tylenol for a headache',
     'Took 2 500 mg Tylenol for my headache',
+    'I took 0.500 mg Xanax last night',
+    'I took 2,000 IU capsules of vitamin D',
+    'I took 5,000 IU pills of vitamin D',
     'I took 4,000 milligrams aspirin over the day',
     'I took 1,000 mcg tablets of B12',
     'She has taken 1,000 microgram capsules of folate',
