@@ -856,7 +856,7 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
       server: [
         {
           file: 'src/notifications/notifications.service.ts',
-          holds: /const row = await this\.prisma\.notificationPreferences\.upsert\(/,
+          holds: /return tx\.notificationPreferences\.upsert\(/,
         },
       ],
       proof: async () => {

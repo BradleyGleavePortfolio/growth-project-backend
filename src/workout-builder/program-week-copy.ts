@@ -217,13 +217,16 @@ export async function undoWeekCopy(
       AND "archived_at" IS NULL AND "version" = 1 AND "updated_at" = "created_at"
     FOR UPDATE`;
   if (untouched.length !== copy.made.length) return gone();
-  await tx.workoutPlan.updateMany({
-    where: { id: { in: copy.made } },
+  // WORKOUT-GONE-BE: only days of this program and its coach, whatever the history names.
+  const own = { program_id: program.id, coach_id: program.coach_id };
+  const { count } = await tx.workoutPlan.updateMany({
+    where: { id: { in: copy.made }, ...own },
     data: { archived_at: new Date() },
   });
+  if (count !== copy.made.length) return gone();
   if (copy.replaced.length === 0) return;
   await tx.workoutPlan.updateMany({
-    where: { id: { in: copy.replaced } },
+    where: { id: { in: copy.replaced }, ...own },
     data: { archived_at: null },
   });
 }

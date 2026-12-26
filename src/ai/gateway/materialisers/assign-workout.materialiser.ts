@@ -6,6 +6,7 @@ import { NotificationsService } from '../../../notifications/notifications.servi
 import { NotificationKind } from '../../../notifications/notification-kind';
 import { alternativesOf, unitOf } from '../../../workout-builder/plan-exercise-fields';
 import { planStaysInTenantWhere } from '../../../workout-builder/tenant-clients';
+import { LiveCreateMaterialiseError, PLAN_GONE } from './__shared/live-create.shared';
 import { CapabilityMaterializer, MaterializeResult } from './capability-materialiser.interface';
 
 /**
@@ -210,6 +211,18 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
             ...(plan.day_note ? { client_note: plan.day_note } : {}),
           },
         });
+        // WORKOUT-GONE-BE: a workout that was taken out goes to nobody new. Asked after the insert: that one waits for an
+        // undo which is taking the workout out, and a draft that gave it before ends there, on its own row.
+        const now = await tx.workoutPlan.findUnique({
+          where: { id: plan.id },
+          select: { archived_at: true },
+        });
+        if (now?.archived_at) {
+          throw new LiveCreateMaterialiseError(
+            PLAN_GONE,
+            `assign target plan ${plan.id} not found`,
+          );
+        }
         // Freeze the snapshot in the SAME transaction so the client can never
         // observe an assignment without its frozen exercise list (§3.3).
         const frozen = plan.exercises
