@@ -194,7 +194,11 @@ const shown = (order: number, id: string, over: object = {}) =>
       const A = await person(K);
       const id = await delivered(A, K, source);
       const read = await get(K, A);
-      expect(read).toMatchObject({ week_start: '2026-10-12', today: '2026-10-14', can: ['save'] });
+      expect(read).toMatchObject({
+        week_start: '2026-10-12',
+        today: '2026-10-14',
+        can: ['save', 'later'],
+      });
       const program = { id, name: 'Strength base', week: 2, weeks: 2 };
       const day = { id: expect.any(String), name: 'Full body A', type: 'strength', program };
       const version = expect.stringMatching(/^[0-9a-f]{64}$/);

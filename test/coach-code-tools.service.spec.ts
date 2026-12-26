@@ -165,6 +165,13 @@ function makeDb() {
   const teamSubCoachAssignment = {
     findFirst: jest.fn(async ({ where }: Row) => seats.find((r) => matches(r, where)) ?? null),
   };
+  // A coach's User row, as signups() reads it: with the profile, no zone from the phone.
+  const user = {
+    findUnique: jest.fn(async ({ where }: Row) => ({
+      coach_profile: profiles.find((p) => p.user_id === where.id) ?? null,
+      notification_prefs: null,
+    })),
+  };
   const teamAuditEvent = { create: jest.fn(async ({ data }: Row) => teamAudit.push(data)) };
   const db: Row = {
     inviteCode,
@@ -173,6 +180,7 @@ function makeDb() {
     coachPackage,
     teamSubCoachAssignment,
     teamAuditEvent,
+    user,
   };
   db.$transaction = jest.fn(async (fn: (tx: Row) => Promise<unknown>) => {
     const snapshot = codes.map((c) => ({ ...c }));

@@ -2,7 +2,8 @@
  * PLAN-DAYS-TELL-BE (#DYN-E30): the one place a client is told that a coach changed the workout they do next. Whoever
  * writes a planned day calls tellWorkoutChange after the commit, with each workout it really changed and never waits.
  *  - Which: only a workout on the first day, from the client's today on, that has an open one; of two, the earlier.
- *  - One inbox row and one push, the same two lines, no name, note, exercise or day; the tap opens that workout.
+ *  - One inbox row and one push, the same two lines, no name, note, exercise or day. A tap on either follows the link and
+ *    opens that very workout (the push names no screen of its own: pushTapData).
  *  - At most one in WORKOUT_CHANGE_WINDOW_MS for one workout, and none while a push for it waits: that one says the
  *    same words, and a new one would put its own `was` over the older day it is compared with.
  *  - Asked again when the push goes out (workoutChangeStillDue, by held-push-source.ts).
