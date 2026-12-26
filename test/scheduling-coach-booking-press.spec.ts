@@ -13,6 +13,8 @@ import type { Press } from './utils/coach-booking-world';
 type Row = Record<string, unknown>;
 const ROOM = 'https://meet.example.com/sam';
 const YEAR = 365 * 24 * 60;
+/** The id of another press. */
+const OTHER = '5b0e3c1a-9f41-4b7e-8a2d-6c1f0d9e7a35';
 
 let world: Awaited<ReturnType<typeof samAndClients>>;
 beforeEach(async () => {
@@ -35,6 +37,16 @@ const held = () => world.db.sessions.map((s) => [s.client_id, s.status, iso(s.st
 const told = () => world.inbox.map((n) => [n.user_id, n.payload?.title, n.body]);
 /** What stands, what was told and what was written down. */
 const state = () => JSON.stringify([world.db.sessions, world.inbox, world.pushes, world.audits]);
+
+/** The press waits two minutes for the calendar of Sam. */
+const waits = (more: Row) => {
+  const later = plus(new Date(), 2);
+  return world.db.whileCalendarIsHeld(
+    'sam',
+    () => world.book(more),
+    () => jest.setSystemTime(later),
+  );
+};
 
 /** The next read of what holds the calendar is followed at once by `then`, before anything else. */
 function rightAfterTheRead(then: () => void) {
@@ -95,7 +107,7 @@ describe('acceptance checks', () => {
       [
         'jordan',
         'Sessions booked',
-        'Sam booked 12 sessions with you, every Monday. The first is Mon, Jan 4, 9:00 AM PST.',
+        'Sam booked 12 sessions with you, on Mondays. The first is Mon, Jan 4, 9:00 AM PST.',
       ],
     ]);
     expect(world.pushes.map((p) => [p.userId, p.kind, p.title, p.data.sessionId])).toEqual([
@@ -257,6 +269,37 @@ describe('8. all or nothing', () => {
     expect([world.inbox, world.pushes, world.audits]).toEqual([[], [], []]);
   });
 
+  it('7. a request that lapses while the press waits for the calendar gives its time back', async () => {
+    const request_expires_at = plus(NOW, 1);
+    world.add('asked', nine(7), { status: 'requested', request_expires_at });
+    expect((await waits({ starts: weeks(2) })).status).toBe(201);
+    expect(world.db.sessions.map((s) => s.status)).toEqual(['expired', 'scheduled', 'scheduled']);
+    expect(world.db.sessions[1].approved_at).toEqual(plus(NOW, 2));
+  });
+
+  it('7. after the wait: a welcome call that is over is not ahead, and a start can be too near', async () => {
+    const welcome = { session_type_id: 'welcome' };
+    world.add('over', plus(NOW, -59), { ...welcome, client_id: 'jordan' });
+    expect((await waits(welcome)).status).toBe(201);
+    expect((await waits({ id: OTHER, starts: [iso(plus(NOW, 8))] })).body.code).toBe(
+      'SESSION_IN_PAST',
+    );
+  });
+
+  it('7. a request that lapses after the look at requests still holds its time, and is named', async () => {
+    const request_expires_at = plus(NOW, 1);
+    world.add('asked', nine(7), { status: 'requested', request_expires_at });
+    const kinds = world.db.sessionType;
+    const read = kinds.findUnique;
+    kinds.findUnique = (args) => {
+      jest.setSystemTime(plus(NOW, 2));
+      return read(args);
+    };
+    const taken = await world.book({ starts: weeks(2) });
+    expect(refusal(taken)).toEqual([409, 'SLOT_TAKEN', ONE_TAKEN]);
+    expect(taken.body.starts).toEqual([iso(nine(7))]);
+  });
+
   it('8. a time that ends when the session starts is free', async () => {
     world.add('before', plus(nine(0), -60));
     world.add('after', plus(nine(0), 60));
@@ -296,9 +339,31 @@ describe('9. two presses book once', () => {
     expect(cut.status).toBe(200);
     const before = held();
     expect(before.map((s) => s[1])).toEqual(['scheduled', 'scheduled', 'canceled', 'canceled']);
-    expect((await world.book({ starts: weeks(4) })).body.count).toBe(4);
+    expect((await world.book({ starts: weeks(4) })).body.count).toBe(2);
     expect(held()).toEqual(before);
     expect(world.inbox).toHaveLength(2);
+  });
+
+  it('8. the count of a second answer is what stands or took place', async () => {
+    const again = async () => {
+      const { status, body } = await world.book({ starts: weeks(8) });
+      return [status, body.count, body.last_start_at];
+    };
+    await world.book({ starts: weeks(8) });
+    const rows = world.db.sessions.map(({ id }) => String(id));
+    for (const i of [2, 5, 7]) await world.post(`sessions/${rows[i]}/cancel`, {}, 'sam');
+    expect(await again()).toEqual([201, 5, iso(nine(42))]);
+    const now = (i: number, status: string) => Object.assign(world.db.sessions[i], { status });
+    now(0, 'completed');
+    now(1, 'no_show');
+    now(3, 'requested');
+    now(4, 'pending_provider');
+    expect(await again()).toEqual([201, 5, iso(nine(42))]);
+    now(4, 'declined');
+    now(6, 'expired');
+    expect(await again()).toEqual([201, 3, iso(nine(21))]);
+    rows.forEach((_, i) => now(i, 'canceled'));
+    expect(await again()).toEqual([201, 0, iso(nine(0))]);
   });
 
   it.each<[string, Row]>([
@@ -477,7 +542,16 @@ describe('11. the words', () => {
     // Monday 11:30 PM in Los Angeles.
     const starts = ['2027-01-05T07:30:00.000Z', '2027-01-12T07:30:00.000Z'];
     expect(await body({ starts })).toBe(
-      'Sam booked 2 sessions with you, every Tuesday. The first is Tue, Jan 5, 2:30 AM EST.',
+      'Sam booked 2 sessions with you, on Tuesdays. The first is Tue, Jan 5, 2:30 AM EST.',
+    );
+  });
+
+  it("9. the weekday is the client's own, not the one of UTC, and true for a row with a gap", async () => {
+    world.db.suppliedZones.set('jordan', 'America/Los_Angeles');
+    // Mondays at 6:00 PM in Los Angeles are Tuesdays in UTC. January 18 is left out.
+    const starts = ['2027-01-05', '2027-01-12', '2027-01-26'].map((day) => `${day}T02:00:00.000Z`);
+    expect(await body({ starts })).toBe(
+      'Sam booked 3 sessions with you, on Mondays. The first is Mon, Jan 4, 6:00 PM PST.',
     );
   });
 
@@ -501,7 +575,7 @@ describe('11. the words', () => {
       `${'N'.repeat(32)} booked your ${'k'.repeat(60)} session for Wed, Sep 29, 12:00 PM GMT+5:30.`,
     );
     expect(row).toBe(
-      `${'N'.repeat(32)} booked 2 sessions with you, every Wednesday. The first is Wed, Sep 29, 12:00 PM GMT+5:30.`,
+      `${'N'.repeat(32)} booked 2 sessions with you, on Wednesdays. The first is Wed, Sep 29, 12:00 PM GMT+5:30.`,
     );
     named(`${'k'.repeat(110)} session`);
     const cut = await body({ starts: [starts[0]] });

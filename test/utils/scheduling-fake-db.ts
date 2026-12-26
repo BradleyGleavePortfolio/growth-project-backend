@@ -19,6 +19,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { PrismaService } from '../../src/prisma.service';
+import { ADVISORY_LOCK_NAMESPACE_COACH_CALENDAR } from '../../src/scheduling/scheduling-session-lifecycle.service';
 
 type Row = Record<string, unknown>;
 
@@ -741,6 +742,25 @@ export class SchedulingFakeDb {
       for (const r of held) r();
     }
   };
+
+  /** Somebody else holds the calendar of this coach: `press` waits for it, and `meanwhile` happens. */
+  async whileCalendarIsHeld<T>(
+    coachId: string,
+    press: () => Promise<T>,
+    meanwhile: () => void,
+  ): Promise<T> {
+    const waiting = await this.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADVISORY_LOCK_NAMESPACE_COACH_CALENDAR}::int4, hashtext(${coachId}))`;
+      const before = this.lockKeys.length;
+      const answer = press();
+      for (let i = 0; i < 5000 && this.lockKeys.length === before; i++) await this.tick();
+      if (this.lockKeys.length === before)
+        throw new Error('the press never asked for the calendar');
+      meanwhile();
+      return { answer };
+    });
+    return waiting.answer;
+  }
 }
 
 /** Typed PrismaService view of the fake (repo pattern, no cast tokens). */

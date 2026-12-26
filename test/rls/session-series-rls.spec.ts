@@ -20,6 +20,7 @@ import { SchedulingProviderRegistry } from '../../src/scheduling/providers/sched
 import { StubCalendarAdapter } from '../../src/scheduling/providers/stub-calendar.adapter';
 import { StubVideoAdapter } from '../../src/scheduling/providers/stub-video.adapter';
 import { ZoomVideoAdapter } from '../../src/scheduling/providers/zoom-video.adapter';
+import { ADVISORY_LOCK_NAMESPACE_COACH_CALENDAR } from '../../src/scheduling/scheduling-session-lifecycle.service';
 import { SchedulingService } from '../../src/scheduling/scheduling.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 import { stub } from '../utils/trial-fakes';
@@ -161,8 +162,8 @@ const statements = (file: string) =>
     const coach = { id: sam, role: 'coach', email: null, coach_id: null } as const;
     const HOUR = 3_600_000;
     const inWeeks = (n: number, hours = 0) => new Date(Date.now() + (n * 168 + hours) * HOUR);
-    /** A row of `n` weekly sessions, the first a week from now. */
-    const row = async (n: number) => {
+    /** A row of `n` weekly sessions, the first `from` weeks from now. */
+    const row = async (n: number, from = 1) => {
       const ids = Array.from({ length: n }, () => randomUUID());
       await prisma.coachingSession.createMany({
         data: ids.map((id, i) => ({
@@ -172,8 +173,8 @@ const statements = (file: string) =>
           client_id: jordan,
           status: 'scheduled' as const,
           title: 'Strength',
-          start_at: inWeeks(i + 1),
-          end_at: inWeeks(i + 1, 1),
+          start_at: inWeeks(i + from),
+          end_at: inWeeks(i + from, 1),
         })),
       });
       return ids;
@@ -198,6 +199,36 @@ const statements = (file: string) =>
       expect([await standing(), audits, told]).toEqual([12, [], []]);
       expect(await all()).toMatchObject({ id: ids[1], status: 'canceled', repeats: true });
       expect([await standing(), audits.length, told.length]).toEqual([1, 11, 1]);
+    });
+
+    it('5. the same press twice in the same second, on a session of two weeks ago: one 200, one 409, told once', async () => {
+      // Two weeks ago, a week ago, just begun, and three ahead.
+      const ids = await row(6, -2);
+      [audits.length, told.length] = [0, 0];
+      const press = () =>
+        svc.cancelSession(coach, ids[0], { following: true }).then(
+          () => 200,
+          (err: { getStatus?: () => number }) => err.getStatus?.() ?? String(err),
+        );
+      // Both have read the session as confirmed and wait for the calendar when it is let go.
+      const { both } = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADVISORY_LOCK_NAMESPACE_COACH_CALENDAR}::int4, hashtext(${sam}))`;
+        const both = Promise.all([press(), press()]);
+        const waiting = async () => {
+          const [{ n }] = await tx.$queryRaw<Array<{ n: number }>>`
+            SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+              AND objid::bigint = hashtext(${sam})::bigint & 4294967295`;
+          return n;
+        };
+        for (let i = 0; i < 100 && (await waiting()) < 2; i++)
+          await new Promise((r) => setTimeout(r, 20));
+        expect(await waiting()).toBe(2);
+        return { both };
+      });
+      expect((await both).sort()).toEqual([200, 409]);
+      const gone = [ids[0], ...ids.slice(3)].sort();
+      expect([await standing(), [...audits].sort()]).toEqual([2, gone]);
+      expect(told).toEqual([expect.stringMatching(/^Sam cancelled 4 of your /)]);
     });
   });
 });
