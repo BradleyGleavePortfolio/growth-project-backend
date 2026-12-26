@@ -2,9 +2,10 @@
  * COMMUNITY-ALERT-BE (owner #DYN-E66, #DYN-E69) on real Postgres, points 2, 6, 6b and A of the order: a client's text
  * in the community that Roman's crisis check matches. The real write (CommunityPostsService, CommunityMessagesService),
  * the real alert, inbox and push services over the whole migration chain; only Expo is a double.
- * K writes and is OWN's client; OWNER runs the community; TEAM assists in a space that is not public, OPEN in a public
- * one; TGP is an account of role owner with an assistant's row beside TEAM's. The sample is ROT13, described by kind
- * only ([R22], crisis-text-world.ts).
+ * OWNER runs the community and coaches K, L and M: only the owner's own clients enter the Hall and a space that is not
+ * public (app.community_can_access). N is OWN's client and is in the public space. TEAM assists in the space that is not
+ * public, OPEN in the public one; TGP is an account of role owner with an assistant's row beside TEAM's. The sample is
+ * ROT13, described by kind only ([R22], crisis-text-world.ts).
  */
 import { randomUUID } from 'crypto';
 import { Logger } from '@nestjs/common';
@@ -42,9 +43,9 @@ if (!DB_URL && process.env.CI === 'true') {
   throw new Error('community-text-alert-rls: CI=true but no TEST_DATABASE_URL; refusing to skip.');
 }
 
-type Key = 'OWNER' | 'TEAM' | 'OPEN' | 'TGP' | 'OWN' | 'K' | 'L' | 'M';
-const PEOPLE: Key[] = ['OWNER', 'TEAM', 'OPEN', 'TGP', 'OWN', 'K', 'L', 'M']; // coaches first
-const CLIENTS: Key[] = ['K', 'L', 'M'];
+type Key = 'OWNER' | 'TEAM' | 'OPEN' | 'TGP' | 'OWN' | 'K' | 'L' | 'M' | 'N';
+const PEOPLE: Key[] = ['OWNER', 'TEAM', 'OPEN', 'TGP', 'OWN', 'K', 'L', 'M', 'N']; // coaches first
+const CLIENTS: Key[] = ['K', 'L', 'M', 'N'];
 const TEXT = 'community_text_safety';
 const SPACE_PUSH = 'Urgent safety alert in one of your spaces. Open TGP to see details.';
 const SPACE_INBOX = 'Urgent safety alert in one of your spaces. Tap to see details.';
@@ -109,7 +110,8 @@ const SPACE_INBOX = 'Urgent safety alert in one of your spaces. Tap to see detai
   const admin = Object.create(AdminController.prototype, {
     coachAlerts: { value: alerts },
   }) as AdminController;
-  const client = (k: Key) => stub<User>({ id: id[k], role: 'student', coach_id: id.OWN });
+  const coachOf = (k: Key) => (!CLIENTS.includes(k) ? null : k === 'N' ? id.OWN : id.OWNER);
+  const client = (k: Key) => stub<User>({ id: id[k], role: 'student', coach_id: coachOf(k) });
 
   const rows = (k: Key) =>
     prisma.coachAlert.findMany({ where: { client_id: id[k], alert_type: TEXT } });
@@ -132,7 +134,7 @@ const SPACE_INBOX = 'Urgent safety alert in one of your spaces. Tap to see detai
       const role = CLIENTS.includes(k) ? 'student' : k === 'TGP' ? 'owner' : 'coach';
       await prisma.$executeRaw`INSERT INTO "User" ("id", "supabase_id", "email", "name", "role", "coach_id", "expo_push_token")
         VALUES (${id[k]}, ${randomUUID()}, ${`text-alert-${id[k]}`}, ${`Person ${k}`}, ${role}::"Role",
-                ${CLIENTS.includes(k) ? id.OWN : null}, ${token(k)})`;
+                ${coachOf(k)}, ${token(k)})`;
     }
     await prisma.$executeRaw`INSERT INTO "community_workspaces" ("id", "coach_id", "name", "slug", "updated_at")
       VALUES (${ws}::uuid, ${id.OWNER}, 'Text alert workspace', ${`text-alert-${ws.slice(0, 8)}`}, now())`;
@@ -143,7 +145,10 @@ const SPACE_INBOX = 'Urgent safety alert in one of your spaces. Tap to see detai
       ['TEAM', 'members', 'assistant'],
       ['TGP', 'members', 'assistant'],
       ['OPEN', 'open', 'assistant'],
-      ...CLIENTS.map((k): [Key, 'members', string] => [k, 'members', 'student']),
+      ['K', 'members', 'student'],
+      ['L', 'members', 'student'],
+      ['M', 'members', 'student'],
+      ['N', 'open', 'student'],
     ];
     for (const [k, s, role] of seats) {
       await prisma.$executeRawUnsafe(
@@ -163,11 +168,10 @@ const SPACE_INBOX = 'Urgent safety alert in one of your spaces. Tap to see detai
     await prisma.$disconnect();
   });
 
-  it('2: a Hall post tells the owner, the team of the space that is not public and the own coach', async () => {
+  it('2: a Hall post tells the owner and the team of the space that is not public, and nobody else', async () => {
     const sent = await posts.create(client('K'), ws, { title: ORDINARY, body: SELF_HARM });
     expect(sent.crisis_flag).toBe(true);
-    expect(await told('K', 3)).toEqual([
-      ['OWN', null],
+    expect(await told('K', 2)).toEqual([
       ['OWNER', { community_id: ws }],
       ['TEAM', { community_id: ws }],
     ]);
@@ -194,12 +198,23 @@ const SPACE_INBOX = 'Urgent safety alert in one of your spaces. Tap to see detai
     expect(sent.filter((m) => m.to === token('OPEN') || m.to === token('TGP'))).toEqual([]);
   });
 
+  it('2: a text in a public space tells its owner, its own team and the coach of the writer', async () => {
+    const sent = await chat.send(client('N'), space.open, SELF_HARM);
+    expect(sent.crisis_flag).toBe(true);
+    expect(await told('N', 3)).toEqual([
+      ['OPEN', { space_id: space.open }],
+      ['OWN', null],
+      ['OWNER', { space_id: space.open }],
+    ]);
+    const { items } = await center.getActionQueue(id.OWN, {});
+    expect(items.map((i) => [i.alert_type, 'space_id' in i])).toEqual([[TEXT, false]]);
+  });
+
   it('A: 2: a second match in a space tells nobody again; another writer there tells the team of that space', async () => {
     await chat.send(client('K'), space.members, SELF_HARM);
-    expect(await told('K', 3)).toHaveLength(3);
+    expect(await told('K', 2)).toHaveLength(2);
     await chat.send(client('L'), space.members, SELF_HARM);
-    expect(await told('L', 3)).toEqual([
-      ['OWN', null],
+    expect(await told('L', 2)).toEqual([
       ['OWNER', { space_id: space.members }],
       ['TEAM', { space_id: space.members }],
     ]);
@@ -214,11 +229,11 @@ const SPACE_INBOX = 'Urgent safety alert in one of your spaces. Tap to see detai
       );
     const names = async (n: number) => (await told('M', n)).map(([k]) => k);
     await eight();
-    expect(await names(3)).toEqual(['OWN', 'OWNER', 'TEAM']);
+    expect(await names(2)).toEqual(['OWNER', 'TEAM']);
     await prisma.$executeRaw`UPDATE "CoachAlert" SET "created_at" = "created_at" - interval '25 hours'
       WHERE "client_id" = ${id.M}`;
     await eight();
-    expect(await names(6)).toEqual(['OWN', 'OWN', 'OWNER', 'OWNER', 'TEAM', 'TEAM']);
+    expect(await names(4)).toEqual(['OWNER', 'OWNER', 'TEAM', 'TEAM']);
   });
 
   it('6b: GET /admin/coach-alerts holds none of them; its other kinds stay', async () => {
