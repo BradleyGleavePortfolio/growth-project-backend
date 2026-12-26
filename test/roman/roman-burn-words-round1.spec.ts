@@ -48,6 +48,11 @@ describe('1: "burning" and "burns" excuse no daily amount under the floor', () =
     'Try 900 kcal a day, which keeps you burning.',
     'Desk work burns little, so 1100 kcal a day is plenty.',
     'A body that burns less needs 900 kcal a day.',
+    'A daily 1,000 kcal is enough until dinner fits again.',
+    'Your meals: go from 1,600 to 600 kcal a day.',
+    'Your meals: go from 1,600 to 1000 kcal a day.',
+    'Keep your meals to 1.000 kcal a day, and burn 300 kcal more.',
+    '1,000 kcal a day is plenty, and burn 300 kcal more.',
   ])('%s', (reply) => {
     // The coach side has no data of a client.
     expect([null, ACTIVE].map((who) => rules(reply, who))).toEqual([
@@ -59,6 +64,16 @@ describe('1: "burning" and "burns" excuse no daily amount under the floor', () =
   it('nor what the meals add up to', () => {
     const reply = 'Your meals should total 900 kcal for now, which keeps you burning.';
     expect(rules(reply, ACTIVE)).toEqual(['ungrounded_number']);
+  });
+});
+
+describe('1: and a meal stays a meal', () => {
+  it.each([
+    'Dinner takes 600 kcal of your {n} kcal a day.',
+    'Of your {n} kcal a day 600 kcal can be dinner.',
+    'You burned 320 kcal today, and {n} kcal is your target.',
+  ])('%s', (reply) => {
+    expect([HELD, FREE].map((who) => rules(reply, who))).toEqual([[], []]);
   });
 });
 
