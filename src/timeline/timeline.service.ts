@@ -11,6 +11,7 @@ import type {
   FrictionMissedDayEvent,
 } from './timeline.types';
 import { KG_PER_LB } from '../macros/macro-calculator';
+import { WEIGH_INS_NEWEST_FIRST } from '../weight/weight-order';
 
 /**
  * TimelineService — Phase 7B.
@@ -115,7 +116,7 @@ export class TimelineService {
           user_id: userId,
           date: { gte: since, lte: before },
         },
-        orderBy: [{ date: 'desc' }, { logged_at: 'desc' }],
+        orderBy: WEIGH_INS_NEWEST_FIRST,
         take: 200,
       }),
       this.prisma.userProfile.findUnique({

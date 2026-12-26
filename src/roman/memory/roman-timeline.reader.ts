@@ -100,7 +100,8 @@ interface CursorPos {
   key: string;
 }
 
-const keyOf = (e: RomanTimelineEvent): string => `${e.kind}|${e.source.table}|${e.source.id}`;
+const keyOf = ({ kind, source }: RomanTimelineEvent): string =>
+  `${kind}|${source.table}|${source.logged_at ?? ''}|${source.id}`;
 
 function comparePos(a: CursorPos, b: CursorPos): number {
   if (a.at !== b.at) return a.at < b.at ? -1 : 1;
@@ -507,13 +508,16 @@ export class RomanTimelineReader {
   private async weights(p: ReadPlan): Promise<Batch> {
     const rows = await this.prisma.weightLog.findMany({
       where: { user_id: p.clientId, date: p.dates },
-      orderBy: { date: 'asc' },
+      orderBy: { date: 'asc' }, // read() orders inside a day, by keyOf
       take: CAP + 1,
-      select: { id: true, date: true, weight_lbs: true },
+      select: { id: true, date: true, weight_lbs: true, logged_at: true },
     });
-    const events = rows.map((r) =>
-      this.dayEvent(p, r.date, 'weight', 'WeightLog', r.id, { weight_lbs: round1(r.weight_lbs) }),
-    );
+    const events = rows.map((r) => {
+      const facts = { weight_lbs: round1(r.weight_lbs) };
+      const event = this.dayEvent(p, r.date, 'weight', 'WeightLog', r.id, facts);
+      event.source.logged_at = r.logged_at.toISOString();
+      return event;
+    });
     return { kinds: ['weight'], events, horizon: this.dayHorizon(p, rows) };
   }
 

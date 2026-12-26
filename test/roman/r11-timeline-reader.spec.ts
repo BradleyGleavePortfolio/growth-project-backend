@@ -44,7 +44,7 @@ function ownRows(p: string, user: string, canary = ''): Record<string, Row[]> {
       { id: `${p}-f2`, user_id: user, date: D('2026-10-02'), meal_type: 'lunch', quantity_multiplier: 1, food_item: { calories: 450, protein_g: 30, carbs_g: 40, fat_g: 12 } },
     ],
     workoutSession: [{ id: `${p}-ws1`, user_id: user, date: D('2026-10-05'), workout_name: `Run ${canary}`, workout_type: 'cardio', duration_minutes: 30, intensity: 'moderate', notes: `Easy pace ${canary}`, _count: { exercises: 0 } }],
-    weightLog: [{ id: `${p}-w1`, user_id: user, date: D('2026-10-02'), weight_lbs: 170.04 }],
+    weightLog: [{ id: `${p}-w1`, user_id: user, date: D('2026-10-02'), logged_at: T('2026-10-02T14:00:00Z'), weight_lbs: 170.04 }],
     waterLog: [{ id: `${p}-h2o`, user_id: user, logged_at: T('2026-10-02T20:00:00Z'), amount_ml: 500 }],
     habitLog: [{ id: `${p}-hb1`, habit_id: `${p}-habit`, habit: { user_id: user, name: `Walk ${canary}`, category: 'movement', unit: 'min', target_value: 30 }, date: D('2026-10-03'), value: 35, completed: true }],
     checkIn: [{ id: `${p}-ci1`, user_id: user, date: D('2026-10-02'), type: 'morning', mood: 4, energy: 3, soreness: 2, sleep_hours: 7.5, weight_kg: null, notes: `Felt good ${canary}` }],

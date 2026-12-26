@@ -3,6 +3,7 @@ import { PrismaService } from '../../prisma.service';
 import { FinanceAdminClient } from '../federation/finance-admin.client';
 import { bucketize, type PtmRiskBucket } from '../../ptm/ptm.types';
 import type { ReportEnvelope } from './reports.service';
+import { WEIGH_INS_NEWEST_FIRST, WEIGH_INS_OLDEST_FIRST } from '../../weight/weight-order';
 
 // Phase 5 — Transformation scorecard.
 //
@@ -196,12 +197,12 @@ export class TransformationScorecardService {
       }),
       this.prisma.weightLog.findFirst({
         where: { user_id: userId },
-        orderBy: { date: 'asc' },
+        orderBy: WEIGH_INS_OLDEST_FIRST,
         select: { weight_lbs: true },
       }),
       this.prisma.weightLog.findFirst({
         where: { user_id: userId },
-        orderBy: { date: 'desc' },
+        orderBy: WEIGH_INS_NEWEST_FIRST,
         select: { weight_lbs: true },
       }),
       this.workoutVolumeSince(userId, rollingSince),

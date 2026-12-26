@@ -128,7 +128,7 @@ function makePrisma(
     },
     weightLog: {
       findFirst: jest.fn(async ({ orderBy }: any) => {
-        const dir = orderBy?.date;
+        const [{ date: dir }] = orderBy;
         if (dir === 'asc') return earliestWeight;
         return latestWeight;
       }),
