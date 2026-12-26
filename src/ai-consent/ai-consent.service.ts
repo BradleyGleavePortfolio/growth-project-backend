@@ -42,22 +42,14 @@
  * the coached copy, so the app asks for the coached text; a live coached
  * grant reads its coached copies whatever is asked.
  *
- * Safety-reply exception (owner 57c, 2026-10-12): client-ai-v6 / v7 are the
- * coached v4 / v5 copies with one sentence added (a coach sees the message
- * behind an urgent medical or eating-disorder safety reply). With no live
- * grant, GET ?variant=safety_exception offers them; a plain GET keeps v4 / v5,
- * the text installed builds pin. A live grant reads its own generation, and its
- * memory offer follows the ask: a v4 holder who asks for v6 / v7 turns memory on
- * with client-ai-v7, the text the app shows (CONSENTV7). POST and DELETE read the
- * same ?variant= for their response; without one they read the copies on file.
- *
- * Crisis sentence (CRISIS-APP-COPY, owner op 1, 2026-10-15): client-ai-v8 / v9
- * are v6 / v7 with the approved crisis sentence right after the exception.
- * With no live grant, GET ?variant=crisis_alert offers them while
- * FEATURE_ROMAN_CRISIS_ALERT is on and v6 / v7 while it is off. A live v8 / v9
- * grant reads its own copies while the switch is on and the v6 / v7 copies
- * (same scope; the grant still counts) while it is off, so no response carries
- * the sentence while the switch is off.
+ * Nobody is told of a safety reply (ROMAN-QUIET-BE, owner #DYN-E75, 2026-12-26):
+ * client-ai-v6 to v13 say that a coach is, so no response offers or shows them.
+ * They stay accepted (POST) and stored, and nobody is asked again: a live v6 to
+ * v13 grant reads the same agreement without that promise. GET
+ * ?variant=health_notes gives client-ai-v14 / v15 (v4 / v5 with the Health-notes
+ * sentence, owner #162-6) to everyone without a live grant and to a live v10 to
+ * v15 grant; a live v4 to v9 grant, and every other ask, reads v4 / v5. For a
+ * live grant `version` is the version of the copy served.
  *
  * History is append-only: a decision is a new row with seq = latest.seq + 1.
  * The unique index (user_id, processor, purpose, seq) turns a race between two
@@ -82,7 +74,6 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { isRomanMemoryEnabled } from '../roman/memory/roman-memory.feature';
-import { isRomanCrisisAlertEnabled } from '../roman/roman.feature';
 import {
   AI_CONSENT_ACTION_DECLINE,
   AI_CONSENT_ACTION_GRANT,
@@ -97,6 +88,7 @@ import {
   CLIENT_AI_CONSENT_COACH_FREE_BOX_LABEL,
   CLIENT_AI_CONSENT_COACH_FREE_BOX_LABEL_SHA256,
   CLIENT_AI_CONSENT_COPY_SHA256,
+  CLIENT_AI_CONSENT_HEALTH_NOTES_VERSIONS,
   CLIENT_AI_CONSENT_PARAGRAPH,
   CLIENT_AI_CONSENT_PARAGRAPH_SHA256,
   CLIENT_AI_CONSENT_PROCESSOR,
@@ -113,38 +105,14 @@ import {
   CLIENT_AI_CONSENT_V5_PARAGRAPH,
   CLIENT_AI_CONSENT_V5_PARAGRAPH_SHA256,
   CLIENT_AI_CONSENT_V5_VERSION,
-  CLIENT_AI_CONSENT_V6_COPY_SHA256,
-  CLIENT_AI_CONSENT_V6_PARAGRAPH,
-  CLIENT_AI_CONSENT_V6_PARAGRAPH_SHA256,
-  CLIENT_AI_CONSENT_V6_VERSION,
-  CLIENT_AI_CONSENT_V7_COPY_SHA256,
-  CLIENT_AI_CONSENT_V7_PARAGRAPH,
-  CLIENT_AI_CONSENT_V7_PARAGRAPH_SHA256,
-  CLIENT_AI_CONSENT_V7_VERSION,
-  CLIENT_AI_CONSENT_V8_COPY_SHA256,
-  CLIENT_AI_CONSENT_V8_PARAGRAPH,
-  CLIENT_AI_CONSENT_V8_PARAGRAPH_SHA256,
-  CLIENT_AI_CONSENT_V8_VERSION,
-  CLIENT_AI_CONSENT_V9_COPY_SHA256,
-  CLIENT_AI_CONSENT_V9_PARAGRAPH,
-  CLIENT_AI_CONSENT_V9_PARAGRAPH_SHA256,
-  CLIENT_AI_CONSENT_V9_VERSION,
-  CLIENT_AI_CONSENT_V10_COPY_SHA256,
-  CLIENT_AI_CONSENT_V10_PARAGRAPH,
-  CLIENT_AI_CONSENT_V10_PARAGRAPH_SHA256,
-  CLIENT_AI_CONSENT_V10_VERSION,
-  CLIENT_AI_CONSENT_V11_COPY_SHA256,
-  CLIENT_AI_CONSENT_V11_PARAGRAPH,
-  CLIENT_AI_CONSENT_V11_PARAGRAPH_SHA256,
-  CLIENT_AI_CONSENT_V11_VERSION,
-  CLIENT_AI_CONSENT_V12_COPY_SHA256,
-  CLIENT_AI_CONSENT_V12_PARAGRAPH,
-  CLIENT_AI_CONSENT_V12_PARAGRAPH_SHA256,
-  CLIENT_AI_CONSENT_V12_VERSION,
-  CLIENT_AI_CONSENT_V13_COPY_SHA256,
-  CLIENT_AI_CONSENT_V13_PARAGRAPH,
-  CLIENT_AI_CONSENT_V13_PARAGRAPH_SHA256,
-  CLIENT_AI_CONSENT_V13_VERSION,
+  CLIENT_AI_CONSENT_V14_COPY_SHA256,
+  CLIENT_AI_CONSENT_V14_PARAGRAPH,
+  CLIENT_AI_CONSENT_V14_PARAGRAPH_SHA256,
+  CLIENT_AI_CONSENT_V14_VERSION,
+  CLIENT_AI_CONSENT_V15_COPY_SHA256,
+  CLIENT_AI_CONSENT_V15_PARAGRAPH,
+  CLIENT_AI_CONSENT_V15_PARAGRAPH_SHA256,
+  CLIENT_AI_CONSENT_V15_VERSION,
   CLIENT_AI_CONSENT_VERSION,
   COACH_AI_CONSENT_COPY_SHA256,
   COACH_AI_CONSENT_PARAGRAPH,
@@ -189,7 +157,11 @@ export interface ClientAiConsentStatus {
   /** True only for a live grant of the current copy (version + sha256). */
   granted: boolean;
   state: ClientAiConsentState;
-  /** Copy version of the latest decision (null if the user never decided). */
+  /**
+   * With a live grant the version of `copy`, so an app that finds its copy by this name shows the
+   * text served; the row keeps the version agreed to. Else the version of the latest decision (null
+   * if the user never decided).
+   */
   version: string | null;
   /** Set when the latest decision is a grant. */
   granted_at: string | null;
@@ -206,10 +178,9 @@ export interface ClientAiConsentStatus {
   /** What the live grant covers; null when there is no live grant. */
   scope: ClientAiConsentScope | null;
   /**
-   * For a live base-only holder while FEATURE_ROMAN_MEMORY is on: the memory copy
-   * the app asked for (v7 with ?variant=safety_exception, v9 with ?variant=crisis_alert while
-   * FEATURE_ROMAN_CRISIS_ALERT is on, else that grant's own: v5 for v4, v7 for v6). Otherwise
-   * null (memory off, no live grant, or memory).
+   * For a live base-only holder while FEATURE_ROMAN_MEMORY is on: the memory copy the app asked
+   * for (v15 with ?variant=health_notes, else v5). Otherwise null (memory off, no live grant, or
+   * memory).
    */
   upgrade: ClientAiConsentCopy | null;
   /**
@@ -299,9 +270,7 @@ const nothingToWithdraw = (row: AiConsentLatestRow | null): boolean =>
 export interface ClientAiConsentAsk {
   coachFree?: boolean;
   hasCoach?: boolean;
-  safetyException?: boolean;
-  crisisAlert?: boolean;
-  /** ?variant=health_notes (owner #162-6): crisisAlert, with the Health-notes memory copies. */
+  /** ?variant=health_notes (owner #162-6). */
   healthNotes?: boolean;
 }
 
@@ -342,106 +311,23 @@ export function coversScope(
 }
 
 /**
- * Which copies a status carries: 'pre57c' client-ai-v4 / v5 (what a plain GET
- * offers, so installed builds keep their pinned text), 'coached' client-ai-v6 /
- * v7 (owner 57c, the safety-reply exception; GET ?variant=safety_exception),
- * 'crisis' client-ai-v8 / v9 (v6 / v7 + the crisis sentence; GET
- * ?variant=crisis_alert while FEATURE_ROMAN_CRISIS_ALERT is on), 'coach_free'
- * (owner 62), 'health' / 'health_crisis' (owner #162-6, GET ?variant=health_notes): the
- * Health-notes copies, memory client-ai-v10 / v11 and base (memory off) client-ai-v12 / v13.
+ * Which copies a status carries: 'pre57c' client-ai-v4 / v5 (the text installed builds pin),
+ * 'health' client-ai-v14 / v15 (GET ?variant=health_notes), 'coach_free' (owner 62).
  */
-export type ClientAiCopyFamily =
-  | 'pre57c'
-  | 'coached'
-  | 'crisis'
-  | 'coach_free'
-  | 'health'
-  | 'health_crisis';
-
-const withHealthNotes = (family: ClientAiCopyFamily): ClientAiCopyFamily =>
-  family === 'crisis' ? 'health_crisis' : family === 'coached' ? 'health' : family;
-
-function familyOfVersion(version: unknown): ClientAiCopyFamily {
-  if (isCoachFreeClientAiVersion(version)) return 'coach_free';
-  if (version === CLIENT_AI_CONSENT_V10_VERSION || version === CLIENT_AI_CONSENT_V12_VERSION) {
-    return 'health';
-  }
-  if (version === CLIENT_AI_CONSENT_V11_VERSION || version === CLIENT_AI_CONSENT_V13_VERSION) {
-    return 'health_crisis';
-  }
-  if (version === CLIENT_AI_CONSENT_V8_VERSION || version === CLIENT_AI_CONSENT_V9_VERSION) {
-    return 'crisis';
-  }
-  return version === CLIENT_AI_CONSENT_V6_VERSION || version === CLIENT_AI_CONSENT_V7_VERSION
-    ? 'coached'
-    : 'pre57c';
-}
-
-/** client-ai-v10 / v11 (memory) and v12 / v13 (base): the Health-notes copies (owner #162-6). */
-function healthNotesCopy(crisis: boolean, memory: boolean): ClientAiConsentCopy {
-  const rows = [
-    [
-      CLIENT_AI_CONSENT_V10_VERSION,
-      CLIENT_AI_CONSENT_V10_PARAGRAPH,
-      CLIENT_AI_CONSENT_V10_PARAGRAPH_SHA256,
-      CLIENT_AI_CONSENT_V10_COPY_SHA256,
-    ],
-    [
-      CLIENT_AI_CONSENT_V11_VERSION,
-      CLIENT_AI_CONSENT_V11_PARAGRAPH,
-      CLIENT_AI_CONSENT_V11_PARAGRAPH_SHA256,
-      CLIENT_AI_CONSENT_V11_COPY_SHA256,
-    ],
-    [
-      CLIENT_AI_CONSENT_V12_VERSION,
-      CLIENT_AI_CONSENT_V12_PARAGRAPH,
-      CLIENT_AI_CONSENT_V12_PARAGRAPH_SHA256,
-      CLIENT_AI_CONSENT_V12_COPY_SHA256,
-    ],
-    [
-      CLIENT_AI_CONSENT_V13_VERSION,
-      CLIENT_AI_CONSENT_V13_PARAGRAPH,
-      CLIENT_AI_CONSENT_V13_PARAGRAPH_SHA256,
-      CLIENT_AI_CONSENT_V13_COPY_SHA256,
-    ],
-  ] as const;
-  const [version, text, textSha, sha] = rows[(memory ? 0 : 2) + (crisis ? 1 : 0)];
-  return {
-    version,
-    processor: CLIENT_AI_CONSENT_PROCESSOR,
-    paragraph: { text, sha256: textSha },
-    box_label: { text: CLIENT_AI_CONSENT_BOX_LABEL, sha256: CLIENT_AI_CONSENT_BOX_LABEL_SHA256 },
-    sha256: sha,
-  };
-}
+export type ClientAiCopyFamily = 'pre57c' | 'coach_free' | 'health';
 
 /** The base ('base' scope) copy of `family`. */
 export function clientAiConsentCopy(family: ClientAiCopyFamily = 'pre57c'): ClientAiConsentCopy {
-  if (family === 'health' || family === 'health_crisis') {
-    return healthNotesCopy(family === 'health_crisis', false);
-  }
-  if (family === 'crisis') {
+  if (family === 'health') {
     return {
-      version: CLIENT_AI_CONSENT_V8_VERSION,
+      version: CLIENT_AI_CONSENT_V14_VERSION,
       processor: CLIENT_AI_CONSENT_PROCESSOR,
       paragraph: {
-        text: CLIENT_AI_CONSENT_V8_PARAGRAPH,
-        sha256: CLIENT_AI_CONSENT_V8_PARAGRAPH_SHA256,
+        text: CLIENT_AI_CONSENT_V14_PARAGRAPH,
+        sha256: CLIENT_AI_CONSENT_V14_PARAGRAPH_SHA256,
       },
       box_label: { text: CLIENT_AI_CONSENT_BOX_LABEL, sha256: CLIENT_AI_CONSENT_BOX_LABEL_SHA256 },
-      sha256: CLIENT_AI_CONSENT_V8_COPY_SHA256,
-    };
-  }
-  if (family === 'coached') {
-    return {
-      version: CLIENT_AI_CONSENT_V6_VERSION,
-      processor: CLIENT_AI_CONSENT_PROCESSOR,
-      paragraph: {
-        text: CLIENT_AI_CONSENT_V6_PARAGRAPH,
-        sha256: CLIENT_AI_CONSENT_V6_PARAGRAPH_SHA256,
-      },
-      box_label: { text: CLIENT_AI_CONSENT_BOX_LABEL, sha256: CLIENT_AI_CONSENT_BOX_LABEL_SHA256 },
-      sha256: CLIENT_AI_CONSENT_V6_COPY_SHA256,
+      sha256: CLIENT_AI_CONSENT_V14_COPY_SHA256,
     };
   }
   if (family === 'coach_free') {
@@ -470,31 +356,16 @@ export function clientAiConsentCopy(family: ClientAiCopyFamily = 'pre57c'): Clie
 
 /** The memory-scope copy of `family`. */
 export function clientAiConsentV5Copy(family: ClientAiCopyFamily = 'pre57c'): ClientAiConsentCopy {
-  if (family === 'health' || family === 'health_crisis') {
-    return healthNotesCopy(family === 'health_crisis', true);
-  }
-  if (family === 'crisis') {
+  if (family === 'health') {
     return {
-      version: CLIENT_AI_CONSENT_V9_VERSION,
+      version: CLIENT_AI_CONSENT_V15_VERSION,
       processor: CLIENT_AI_CONSENT_PROCESSOR,
       paragraph: {
-        text: CLIENT_AI_CONSENT_V9_PARAGRAPH,
-        sha256: CLIENT_AI_CONSENT_V9_PARAGRAPH_SHA256,
+        text: CLIENT_AI_CONSENT_V15_PARAGRAPH,
+        sha256: CLIENT_AI_CONSENT_V15_PARAGRAPH_SHA256,
       },
       box_label: { text: CLIENT_AI_CONSENT_BOX_LABEL, sha256: CLIENT_AI_CONSENT_BOX_LABEL_SHA256 },
-      sha256: CLIENT_AI_CONSENT_V9_COPY_SHA256,
-    };
-  }
-  if (family === 'coached') {
-    return {
-      version: CLIENT_AI_CONSENT_V7_VERSION,
-      processor: CLIENT_AI_CONSENT_PROCESSOR,
-      paragraph: {
-        text: CLIENT_AI_CONSENT_V7_PARAGRAPH,
-        sha256: CLIENT_AI_CONSENT_V7_PARAGRAPH_SHA256,
-      },
-      box_label: { text: CLIENT_AI_CONSENT_BOX_LABEL, sha256: CLIENT_AI_CONSENT_BOX_LABEL_SHA256 },
-      sha256: CLIENT_AI_CONSENT_V7_COPY_SHA256,
+      sha256: CLIENT_AI_CONSENT_V15_COPY_SHA256,
     };
   }
   if (family === 'coach_free') {
@@ -598,52 +469,33 @@ export class AiConsentService implements ClientAiConsentReader {
   }
 
   /**
-   * `askCoachFree` (GET, or a POST / DELETE with ?variant=): true for ?variant=coach_free
-   * (the app's ask for a client with no coach), false for a plain GET. `hasCoach` (with it): the
-   * caller has a coach (User.coach_id). For a client with a coach GET always
-   * offers the coached copies, and a live coach-free grant never reads as live:
-   * GET answers needs_reconsent, so the app asks for the coached text (owner 62;
-   * Roman for the client stays covered server-side). Otherwise a live grant
-   * reads the copies of its own family; with no live grant, GET follows the ask
-   * and a POST / DELETE response with no ask follows the latest decision on file.
-   * `askSafety` (GET ?variant=safety_exception, owner 57c): with no live grant
-   * the coached copies are client-ai-v6 / v7, and a live v4 grant's memory offer is
-   * client-ai-v7; a plain GET keeps v4 / v5, the text installed builds pin.
-   * `askCrisis` (?variant=crisis_alert, CRISIS-APP-COPY): as `askSafety`, with
-   * client-ai-v8 / v9 while FEATURE_ROMAN_CRISIS_ALERT is on. While it is off every
-   * 'crisis' read (asked or on file) gives the v6 / v7 copies instead.
-   * `askHealth` (?variant=health_notes, owner #162-6): as `askCrisis`, with the copies that name
-   * the Health-page notes: memory offer client-ai-v10 / v11, base copy (the memory-off agreement)
-   * client-ai-v12 / v13. A live v4 to v9 grant still reads its own copies (no re-ask); a live
-   * v10 to v13 grant reads its own family.
+   * `ask` (GET, or a POST / DELETE with ?variant=): what the app shows; none on a
+   * POST / DELETE of an installed build. For a client with a coach
+   * (User.coach_id) a live coach-free grant never reads as live: GET answers
+   * needs_reconsent, so the app asks for the coached text (owner 62; Roman for
+   * the client stays covered server-side). A live grant reads its own kind, coach
+   * or coach-free; with no live grant that follows the ask, else the latest
+   * decision on file. ?variant=health_notes: see the head of this file.
    */
   private toStatus(
     row: AiConsentLatestRow | null,
-    askCoachFree?: boolean,
-    hasCoach = false,
-    askSafety = false,
-    askCrisis = false,
-    askHealth = false,
+    ask?: ClientAiConsentAsk,
   ): ClientAiConsentStatus {
-    const onFile = familyOfVersion(row?.consent_version);
-    const scope = hasCoach && onFile === 'coach_free' ? null : grantScope(row);
+    const hasCoach = ask?.hasCoach === true;
+    const freeOnFile = isCoachFreeClientAiVersion(row?.consent_version);
+    const scope = hasCoach && freeOnFile ? null : grantScope(row);
     const memoryOn = isRomanMemoryEnabled();
     const granted = scope !== null;
     const coachFree = granted
-      ? onFile === 'coach_free'
-      : !hasCoach && (askCoachFree ?? onFile === 'coach_free');
-    // A live grant, and a POST / DELETE with no ?variant=, read the copies on file; else the ask.
-    const onFileRead = granted || askCoachFree === undefined;
-    const healthOnFile = onFile === 'health' || onFile === 'health_crisis';
-    const crisis = onFileRead ? onFile === 'crisis' || onFile === 'health_crisis' : askCrisis;
-    const coached = onFileRead ? onFile === 'coached' || healthOnFile : askSafety || askCrisis;
-    let family: ClientAiCopyFamily = coachFree ? 'coach_free' : coached ? 'coached' : 'pre57c';
-    if (!coachFree && crisis) family = isRomanCrisisAlertEnabled() ? 'crisis' : 'coached';
-    if (!coachFree && (onFileRead ? healthOnFile : askHealth)) family = withHealthNotes(family);
-    // A new agreement (memory on, Allow) is offered in the copies the app shows (CONSENTV7).
-    const crisisAsked = askCrisis && isRomanCrisisAlertEnabled() ? 'crisis' : 'coached';
-    const asked = askHealth ? withHealthNotes(crisisAsked) : crisisAsked;
-    const offer: ClientAiCopyFamily = !coachFree && (askSafety || askCrisis) ? asked : family;
+      ? freeOnFile
+      : !hasCoach && (ask ? ask.coachFree === true : freeOnFile);
+    const asked: ClientAiCopyFamily = ask?.healthNotes === true ? 'health' : 'pre57c';
+    // What a new agreement (memory on, Allow) is offered in.
+    const offer: ClientAiCopyFamily = coachFree ? 'coach_free' : asked;
+    // A live v4 to v9 grant never named the Health notes, so its copy does not say it did.
+    const unnamed =
+      granted && !CLIENT_AI_CONSENT_HEALTH_NOTES_VERSIONS.has(row?.consent_version ?? '');
+    const family = offer === 'health' && unnamed ? 'pre57c' : offer;
     const copy = scope === 'memory' ? clientAiConsentV5Copy(family) : clientAiConsentCopy(family);
     const isGrant = row?.action === AI_CONSENT_ACTION_GRANT;
     const isWithdraw = row?.action === AI_CONSENT_ACTION_WITHDRAW;
@@ -656,7 +508,7 @@ export class AiConsentService implements ClientAiConsentReader {
       processor: CLIENT_AI_CONSENT_PROCESSOR,
       granted,
       state,
-      version: row?.consent_version ?? null,
+      version: granted ? copy.version : (row?.consent_version ?? null),
       granted_at: isGrant && row ? row.created_at.toISOString() : null,
       withdrawn_at: isWithdraw && row ? row.created_at.toISOString() : null,
       current_version: copy.version,
@@ -669,25 +521,9 @@ export class AiConsentService implements ClientAiConsentReader {
     };
   }
 
-  /** toStatus for the request's ask; with none (POST / DELETE, no ?variant=) the copies on file. */
-  private statusFor(
-    row: AiConsentLatestRow | null,
-    ask?: ClientAiConsentAsk,
-  ): ClientAiConsentStatus {
-    if (!ask) return this.toStatus(row);
-    return this.toStatus(
-      row,
-      ask.coachFree === true,
-      ask.hasCoach === true,
-      ask.safetyException === true,
-      ask.crisisAlert === true,
-      ask.healthNotes === true,
-    );
-  }
-
   async getStatus(userId: string, opts: ClientAiConsentAsk = {}): Promise<ClientAiConsentStatus> {
     this.assertEnabled();
-    return this.statusFor(await this.latestOr503(userId, 'status'), opts);
+    return this.toStatus(await this.latestOr503(userId, 'status'), opts);
   }
 
   /**
@@ -737,7 +573,7 @@ export class AiConsentService implements ClientAiConsentReader {
       { version: dto.version, copy_sha256: accepted.copy_sha256 },
       (latest) => isBaseGrant(latest) && latest?.consent_version === dto.version,
     );
-    return this.statusFor(row, ask);
+    return this.toStatus(row, ask);
   }
 
   /**
@@ -761,7 +597,7 @@ export class AiConsentService implements ClientAiConsentReader {
       undefined,
       nothingToWithdraw,
     );
-    return this.statusFor(row, ask);
+    return this.toStatus(row, ask);
   }
 
   /** GET /me/ai-consent/coach: the signed-in coach's own decision and the coach-ai-v1 copy. */

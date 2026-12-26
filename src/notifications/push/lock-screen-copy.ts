@@ -127,24 +127,16 @@ const TEMPLATES: Record<string, LockScreenCopy> = {
   },
 };
 
-// Owner 22a, 57 and ROMAN-CRISIS-ALERT: the lock-screen line of the Roman
-// safety coach alerts (no name, no message), keyed by alert type. The title
-// stays the coach-alert title. The stored alert text is the same line. The
-// crisis alert reuses the urgent line.
+// FR-1152 (#172-5) and #DYN-E66: the lock-screen line of the community's two
+// safety alerts (no name, no message), keyed by alert type. The title stays the
+// coach-alert title. The stored alert text is the same line.
 export const SAFETY_ALERT_PUSH_BODY: Readonly<Record<string, string>> = {
-  roman_urgent_reply: 'Urgent safety alert for one of your clients. Open TGP to see details.',
-  roman_eating_disorder_reply: 'Safety alert for one of your clients. Open TGP to see details.',
-  roman_crisis_reply: 'Urgent safety alert for one of your clients. Open TGP to see details.',
-  // FR-1152 (#172-5) and #DYN-E66: the community's two safety alerts reuse the approved urgent line.
   community_photo_safety: 'Urgent safety alert for one of your clients. Open TGP to see details.',
   community_text_safety: 'Urgent safety alert for one of your clients. Open TGP to see details.',
 };
 
 // Owner 57d: the coach's inbox row for the same alerts (no name, no message).
 export const SAFETY_ALERT_INBOX_BODY: Readonly<Record<string, string>> = {
-  roman_urgent_reply: 'Urgent safety alert for one of your clients. Tap to see details.',
-  roman_eating_disorder_reply: 'Safety alert for one of your clients. Tap to see details.',
-  roman_crisis_reply: 'Urgent safety alert for one of your clients. Tap to see details.',
   community_photo_safety: 'Urgent safety alert for one of your clients. Tap to see details.',
   community_text_safety: 'Urgent safety alert for one of your clients. Tap to see details.',
 };
@@ -224,7 +216,7 @@ export interface PushContext {
   severalCancelled?: boolean;
   /** SESSIONS-REPEAT-BE: a booking_confirmed push for what the coach booked. */
   coachBooked?: 'one' | 'several';
-  /** A coach_alert push for a Roman safety alert: its alert type. */
+  /** A coach_alert push for a safety alert: its alert type. */
   safetyAlert?: string;
   /** ...and its CoachAlert id, which the tap opens (owner 57d). */
   alertId?: string;

@@ -73,7 +73,7 @@ export class CoachAlertEmitter {
     _verifiedPush?: VerifiedCoachPush,
   ): Promise<CoachAlertDelivery> {
     const { coachId, alertId, alertType, message, severity, clientUserId } = payload;
-    // A Roman safety alert (owner 22a, 57, 57d): the inbox row and the push
+    // A safety alert (owner 57d): the inbox row and the push
     // open that alert; each has its own fixed line. Neither carries a name or
     // the client's message. FR-1152R3 B1: a leader's copy links its place and
     // has the space lines, as its reader may not coach the client.
@@ -84,10 +84,9 @@ export class CoachAlertEmitter {
       : clientUserId
         ? `${COACH_CLIENT_LINK}${clientUserId}`
         : 'tgp://coach/alerts';
-    // Owner 57q: the urgent and crisis alerts' pushes go out at once, even in
-    // quiet hours; the eating-disorder one waits until 08:00. FR-1154: read
-    // from the alert's severity ('critical'; eating-disorder is 'warning'), so
-    // a new safety type cannot lose its sound. Each safety push has its own
+    // Owner 57q: a critical safety alert's push goes out at once, even in quiet
+    // hours. FR-1154: read from the alert's severity, so a new safety type
+    // cannot lose its sound. Each safety push has its own
     // dedupe key: one push per alert, never folded into another push for the
     // same client and never taken over by one while it waits. A safety push
     // passes Mute all by its context (owner #168-18; muteAllStops).

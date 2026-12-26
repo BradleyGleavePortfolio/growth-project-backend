@@ -2550,7 +2550,7 @@ export const ENV_RULES: EnvRule[] = [
     tier: 'optional',
     default: 'unset → off (only explicit true)',
     reason:
-      'ROMAN-CRISIS-ALERT: the coach alert after Roman sends the 911 or 988 reply (src/roman/roman.feature.ts). Off = no crisis alert, as before. On also adds the approved crisis sentence to the public pages, to client-ai-v8 / v9 (GET /me/ai-consent?variant=crisis_alert) and to the roman_crisis_alert feature flag the app reads. Turn on only after the app that opens it (SAFETYWORDS-M) is on phones and CRISISAPP / CRISISAPP-M are live.',
+      'Nothing reads it any more (ROMAN-QUIET-BE, owner #DYN-E75): nobody is told of a safety reply. It stays set until that release is live, as the server before it reads it. After that release this row, the manifest line with its gate, the runbook row and the live name go together.',
   },
   {
     name: 'FEATURE_ROMAN_FIRST_PAYMENT',

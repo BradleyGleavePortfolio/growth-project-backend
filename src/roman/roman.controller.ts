@@ -237,7 +237,7 @@ export class RomanController {
     req.on('close', onClose);
 
     const turn = edFallback
-      ? this.roman.streamEatingDisorderFallback(caller, session, stored?.id, keyed?.reply)
+      ? this.roman.streamEatingDisorderFallback(caller, session, keyed?.reply)
       : this.roman.streamAssistantTurn(caller, session, {
           signal: abort.signal,
           userMessage: dto.content,

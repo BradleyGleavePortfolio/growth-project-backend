@@ -4,7 +4,6 @@ import { resolveCommunityFlag } from '../community/community-feature-flag.guard'
 import { FEATURE_FLAG_KEYS, type FeatureFlagKey } from './feature-flags.dto';
 import { isMessagingCoreV2Enabled } from '../messaging/messaging-core.feature';
 import { isCoachPaymentActionsEnabled } from '../checkout/coach-payment-actions.feature';
-import { isRomanCrisisAlertEnabled } from '../roman/roman.feature';
 
 /**
  * D5 = B+γ — server-side feature-flag evaluation.
@@ -74,9 +73,6 @@ export class FeatureFlagsService {
       messaging_space_rows_off: envOn('FEATURE_MESSAGING_SPACE_ROWS_OFF'),
       // CF-COACH-PAY-BE-128: coach refund/pause/cancel per client; never for clients.
       coach_payment_actions: isCoachOrOwner && isCoachPaymentActionsEnabled(),
-      // CRISIS-APP-COPY: the Roman crisis alert switch, so the app states the
-      // crisis sentence exactly while the server alerts the coach.
-      roman_crisis_alert: isRomanCrisisAlertEnabled(),
     };
   }
 
