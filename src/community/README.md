@@ -24,20 +24,22 @@ where each lives. Code: `src/community/safety/` and
   are stored ROT13-encoded so the source does not carry slurs in plain text.
 - `CommunitySafetyService.screenText(...)` runs BEFORE the write on: post
   create + edit (title and body), post comments, cohort messages (send +
-  edit), DMs, challenge comments, wins. It is the word list and Roman's crisis
+  edit), challenge comments, wins. It is the word list and Roman's crisis
   check together, so no surface can have one without the other (#200-S1 op 1).
+  A direct message has the word list alone: no crisis check, field or alert.
   A text the crisis check marks emergency or self_harm, in any field, gives
-  the poster's own write answer (or its 422) `crisis_flag: true`. For v1 it
-  tells nobody else (owner #203-E34, CRISIS-STAFF-OFF-BE):
-  `COMMUNITY_CRISIS_STAFF_ALERT_ON` (`notifications/push/community-crisis-staff-alert.ts`)
-  is false, so `alertStaff` returns at its first line and the push worker
-  drops a staff push still queued. Turned on, it tells every owner-role
-  account in generic words (`alertStaff`, ids only, no text), right after the
-  write: one inbox row per match, listed by the inbox rule (payload.type), and
-  a normal push (owner #203-E21: Mute all stops it, quiet hours hold it, at
-  most one per staff account per poster per UTC day). A message a coach
-  reports, to the owner's TGP coach account, is a different sender
-  (COACH-REPORT-TO-OWNER, v1.1).
+  the poster's own write answer (or its 422) `crisis_flag: true`, and a
+  client's text sends one critical `community_text_safety` alert to each person
+  who leads that place and to the client's own coach (`alertLeaders`, owner
+  #DYN-E66): once per send or edit, never for a resend or an edit of a text that
+  matched before, at most once in 24 hours for each reader and writer
+  (`CoachAlertsService.oncePerDay`), and not when the photo check told somebody
+  about the same send. Who leads a place: the community's owner, and the active
+  coach or assistant members whose account is a coach's, of that space, or of
+  every space that is not public for the Hall and a win
+  (`space-safety-alerts.ts`, for the photo's alert too). Never the writer,
+  nobody in a block with them but their own coach, and nobody at TGP. The alert
+  names the place only: no word of the text and not which danger.
   The field is never in a row, list, realtime event or push to anyone else.
   COMMUNITY_CRISIS_CHECK_ENABLED: unset = on, only `false` turns it off.
 - Rejection: HTTP **422** `{ error: 'content_rejected', code:
@@ -161,7 +163,6 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
   PDT); change them only with a new owner approval. Served text:
 
   Community guidelines:
-
   1. Be respectful. No harassment, bullying, hate speech or threats.
   2. No sexual or explicit content.
   3. No spam, advertising or scams.
