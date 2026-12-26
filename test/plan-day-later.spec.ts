@@ -303,7 +303,10 @@ describe('a weight never meets work it was not given for', () => {
     expect(lands(['squat 5x5 @200'], reps, ...weeks)).toEqual([
       ...[['squat 3x8 @150'], ['squat 1x8 @45'], ['squat 5x8 @200'], ['squat 5x8']],
     ]);
-    expect(lands(['squat 5x3 @225'], list, ['squat 5x3 @135'])).toEqual([['squat 3x10 @135']]);
+    // Its own weight is held against the new one of this day, not against the old one.
+    expect(lands(['squat 5x3 @225'], list, ['squat 5x3 @135'], ['squat 5x3 @200'])).toEqual([
+      ...[['squat 3x10 @135'], ['squat 3x10 @155']],
+    ]);
     // Taken off and added again it is the same exercise: the same rule.
     const [here, week] = [
       ['squat 5x3 @225', 'press'],
