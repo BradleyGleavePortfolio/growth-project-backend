@@ -23,6 +23,7 @@ import { AppModule } from '../../src/app.module';
 import { JwksVerifierService } from '../../src/auth/jwks.service';
 import { BillingService } from '../../src/billing/billing.service';
 import { DunningV2Service } from '../../src/checkout/dunning-v2/dunning-v2.service';
+import { closedUnpaidPlans } from '../../src/checkout/dunning-v2/unpaid-plan-pieces';
 import { STORAGE_PROVIDER } from '../../src/coach-media/storage-provider';
 import { StripeConnectApiService } from '../../src/connect/stripe-connect-api.service';
 import { ConsentScope, ConsentService } from '../../src/consent/consent.service';
@@ -1178,6 +1179,156 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       plan_closed: true,
       plan_name: PLAN,
       kept_plan_name: 'Running club',
+    });
+  });
+
+  describe("a closed copy is nobody else's reason (UNPAID-CHOICE-BE, points a to f)", () => {
+    /** The program of the paid plan, as Sam has it in the library. */
+    const base = async (w: World) =>
+      (
+        await prisma.scheduledDrop.findFirstOrThrow({
+          where: { client_purchase_id: w.plan, asset_type: 'workout_program' },
+        })
+      ).asset_id;
+    const running = async (w: World) => {
+      const sub = `sub_${randomUUID()}`;
+      const id = await buy(w.sam, w.riley, await pack(w.sam, 'Running club', []), sub);
+      return { id, sub };
+    };
+
+    it('a: the program sent into the free package reaches the client whose own copy is closed', async () => {
+      const w = await world();
+      const { package_id } = await prisma.clientPurchase.findUniqueOrThrow({
+        where: { id: w.free! },
+      });
+      const piece = await app.get(PackageContentsService).attach(w.sam, w.sam, package_id, {
+        ...{ asset_type: 'workout_program', asset_id: await base(w), display_title: 'Base' },
+        ...{ cadence_kind: 'immediate', cadence_payload: {} },
+      });
+      const push = app.get(PackagePushService);
+      const [audience, mode] = ['all', 'push_existing'] as const;
+      const count = () => push.previewPush(w.sam, package_id, piece.id, { audience, mode });
+      await unpaid(w, 9);
+      expect(await count()).toMatchObject({ count: 0, already_on_program: 1 });
+      await until(11);
+      expect(await count()).toMatchObject({ count: 1, already_on_program: 0 });
+      const how = { audience, mode, notify: false, fireAt: new Date() };
+      expect(
+        await push.pushContentToExistingBuyers(w.sam, package_id, piece.id, how),
+      ).toMatchObject({ scheduled: 1, already_on_program: 0 });
+      await app.get(DripDispatcherCron).runOnce(new Date(Date.now() + 1000));
+      const seen = { ...CLOSED.workouts, 'Base one': 1, 'Base day': 8 };
+      expect((await sees(w)).workouts).toEqual(seen);
+      expect(await count()).toMatchObject({ count: 0, already_on_program: 1 });
+    });
+
+    it('b: the whole program given by hand is not "already in progress" for a closed copy', async () => {
+      const w = await world();
+      const program = await base(w);
+      const start = { client_ids: [w.riley], start_date: '2026-10-19' };
+      const give = async () =>
+        (await app.get(ProgramLibraryService).bulkAssign(w.sam, program, start, randomUUID()))
+          .results[0].status;
+      await unpaid(w, 9);
+      expect(await give()).toBe('already_assigned');
+      await until(11);
+      expect(await give()).toBe('assigned');
+      const seen = { ...CLOSED.workouts, 'Base one': 1, 'Base day': 8 };
+      expect((await sees(w)).workouts).toEqual(seen);
+      expect(await give()).toBe('already_assigned');
+    });
+
+    it('c: a closed day is not moved, skipped or finished by its id, and nothing is written on it', async () => {
+      const w = await world();
+      await unpaid(w, 9);
+      const [moved, left] = [w.days('Base day')[5].id, w.days('Base day')[6].id];
+      const day = { scheduled_for: on(12).toISOString() };
+      await send(w.riley, 'PATCH', `/assignments/${moved}`, day);
+      await send(w.riley, 'PATCH', `/assignments/${left}`, { skip: true });
+      await until(11);
+      const before = await rows(w);
+      const to = async (path: string, body: object) =>
+        (await call(w.riley, 'PATCH', `/assignments/${path}`, body)).status;
+      const done = (started_at?: string) => ({ idempotency_key: randomUUID(), started_at });
+      const { base: closed, arm } = w.one;
+      expect({
+        move: await to(closed, day),
+        skip: await to(closed, { skip: true }),
+        'skip what was left on day 9': await to(left, { skip: true }),
+        'finish without a beginning': await to(`${closed}/complete`, done()),
+        'finish what began today': await to(`${arm}/complete`, done(on(11).toISOString())),
+      }).toEqual({
+        ...{ move: 404, skip: 404, 'skip what was left on day 9': 404 },
+        ...{ 'finish without a beginning': 404, 'finish what began today': 404 },
+      });
+      expect(await rows(w)).toBe(before);
+      // The free package's days move, and what began on day 9 is finished; the same finish again is the same answer.
+      expect(await to(w.first, day)).toBe(200);
+      const begun = done(on(9).toISOString());
+      expect(await to(`${closed}/complete`, begun)).toBe(200);
+      expect(await to(`${closed}/complete`, begun)).toBe(200);
+      expect(await to(`${closed}/complete`, done(on(9).toISOString()))).toBe(409);
+    });
+
+    it('d: a decline that arrives while a full refund is on its way closes nothing', async () => {
+      const w = await world();
+      await unpaid(w, 3);
+      await app.get(DunningV2Service).pauseAfterFullRefund(w.plan);
+      await fail(w.sub, 2);
+      expect(await sees(w)).toEqual(OPEN);
+      expect((await home(w)).kind).toBe('refund');
+      await until(14);
+      expect(await sees(w)).toEqual(OPEN);
+      // A row whose mark was lost before: the lock is older than day 10 of the failure, so it closes nothing either.
+      const where = { purchase_id: w.plan };
+      await prisma.dunningState.update({ where, data: { last_failure_reason: 'card_declined' } });
+      expect(await sees(w)).toEqual(OPEN);
+      await ends(w.sub);
+      expect(await sees(w)).toEqual(OPEN);
+    });
+
+    it('pin e: two unpaid plans stand in the order of their first failed payment', async () => {
+      const w = await world();
+      const club = await running(w);
+      // The older cycle is the younger row, and it is written last.
+      await unpaid(w, 1);
+      await settle(w.sub);
+      await fail(club.sub);
+      await until(4);
+      subs.delete(w.sub);
+      await fail(w.sub);
+      await until(15);
+      await fail(club.sub, 2);
+      const plans = await closedUnpaidPlans(prisma, w.riley);
+      expect(plans.map((p) => p.package_name)).toEqual(['Running club', PLAN]);
+    });
+
+    it('pin e: only what was delivered keeps a file open, not a piece of another plan that never came', async () => {
+      const w = await world({ shared: true });
+      await unpaid(w, 10);
+      expect((await sees(w)).files['Meal guide']).toBe(200);
+      await prisma.scheduledDrop.updateMany({
+        where: { client_purchase_id: w.free!, asset_type: 'pdf', asset_id: w.files['Meal guide'] },
+        data: { status: 'failed' },
+      });
+      expect((await sees(w)).files['Meal guide']).toBe(404);
+    });
+
+    it('f: with two closed plans the Home names the one unpaid longest', async () => {
+      const w = await world();
+      const club = await running(w);
+      await unpaid(w, 3);
+      await tell('invoice.payment_failed', club.sub, {
+        ...{ ...invoice(club.sub), attempt_count: 1, status: 'open', amount_due: 1500 },
+      });
+      await until(14);
+      const { purchase_id, plan_name, amount_cents, failed_at, plan_closed } = await home(w);
+      expect({ purchase_id, plan_name, amount_cents, plan_closed }).toEqual({
+        ...{ purchase_id: w.plan, plan_name: PLAN, amount_cents: 4900, plan_closed: true },
+      });
+      expect(failed_at).toBe(on(0).toISOString());
+      const [first] = await closedUnpaidPlans(prisma, w.riley);
+      expect(first.purchase_id).toBe(purchase_id);
     });
   });
 
