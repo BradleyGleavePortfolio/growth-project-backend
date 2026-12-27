@@ -960,7 +960,7 @@ export class CoachService {
         COALESCE(SUM(fi.fat_g     * lfe.quantity_multiplier), 0)::float  AS total_fat_g
       FROM "LoggedFoodEntry" lfe
       JOIN "FoodItem" fi ON fi.id = lfe.food_item_id
-      WHERE lfe.user_id = ANY(${foodIds}::uuid[])
+      WHERE lfe.user_id = ANY(${foodIds}::text[])
         AND lfe.logged_at BETWEEN ${startOfDay} AND ${endOfDay}
       GROUP BY lfe.user_id
     `;

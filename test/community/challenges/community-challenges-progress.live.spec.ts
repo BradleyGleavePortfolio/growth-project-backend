@@ -215,6 +215,26 @@ describeLive('community challenge progress (live DB)', () => {
     expect(await stored(id, kim)).toEqual([12, true]);
   });
 
+  it('a log marks no one else and no other challenge as finished', async () => {
+    const id = await challenge(8);
+    const other = await challenge(8);
+    // Over the goal and not marked yet, as after a coach lowered the goal.
+    await prisma.communityChallengeParticipation.updateMany({
+      where: {
+        OR: [
+          { challenge_id: id, user_id: sam },
+          { challenge_id: other, user_id: kim },
+        ],
+      },
+      data: { progress_value: 9 },
+    });
+
+    expect((await log(id, 5, 8)).completionTransitioned).toBe(false);
+
+    expect(await stored(id, sam)).toEqual([9, false]);
+    expect(await stored(other, kim)).toEqual([9, false]);
+  });
+
   it('an open-ended challenge never finishes by itself', async () => {
     const id = await challenge(null);
 
@@ -246,7 +266,9 @@ describeLive('community challenge progress (live DB)', () => {
     const both = await Promise.all([put(id, kim, 8), put(id, kim, 8)]);
 
     expect(both.map((r) => r.status)).toEqual([200, 200]);
-    expect(both.map((r) => r.body.participation.completed)).toEqual([true, true]);
+    // The log that did not finish it may answer the row as it read it a moment before; the table is the truth.
+    expect(both.map((r) => r.body.participation.completed)).toContain(true);
+    expect(await stored(id, kim)).toEqual([8, true]);
     expect(push.sendCommunityPush).toHaveBeenCalledTimes(1);
     expect(push.sendCommunityPush).toHaveBeenCalledWith(
       expect.objectContaining({
