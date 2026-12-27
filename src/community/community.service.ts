@@ -490,7 +490,8 @@ export class CommunityService {
   ): Promise<CommunityWorkspaceResponse & { crisis_flag?: true }> {
     const workspace = await this.repo.findWorkspaceById(workspaceId);
     if (!workspace) throw new NotFoundException(WORKSPACE_NOT_FOUND);
-    if (workspace.coach_id !== user.id) throw new ForbiddenException(NOT_WORKSPACE_COACH);
+    if (workspace.coach_id !== user.id || !mayCoach(user.role))
+      throw new ForbiddenException(NOT_WORKSPACE_COACH);
     if (workspace.archived_at) throw new ConflictException(WORKSPACE_ARCHIVED);
     const screen = this.safety.screenText(user.id, [workspaceId, null], [name]);
     if (!(await this.repo.renameWorkspace(workspaceId, name)))
