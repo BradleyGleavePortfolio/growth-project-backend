@@ -466,10 +466,9 @@ export class CommunityChallengesRepository {
               AND m."plan_context_type" = ${CHALLENGE_OPTIN_CONTEXT_TYPE}
               AND m."plan_context_id" = p."challenge_id"
               AND m."sender_id" = p."user_id" AND m."deleted_at" IS NULL)
-          AND (p."user_id" = ${viewerId} OR (
-            app.community_author_stays(${challenge.workspace_id}::uuid, ${challenge.cohort_id}::uuid, p."user_id")
-            AND app.community_author_unbanned(${challenge.workspace_id}::uuid, p."user_id")
-            AND NOT app.users_in_block(${viewerId}, p."user_id"))))
+          AND app.community_author_stays(${challenge.workspace_id}::uuid, ${challenge.cohort_id}::uuid, p."user_id")
+          AND app.community_author_unbanned(${challenge.workspace_id}::uuid, p."user_id")
+          AND NOT app.users_in_block(${viewerId}, p."user_id"))
       SELECT count(*)::int AS "count",
         (min("place") FILTER (WHERE "id" = ${rowId}::uuid))::int AS "place" FROM s`;
     return rows[0];

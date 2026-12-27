@@ -58,8 +58,8 @@ describeLive('challenge list, page and board as the new phone reads them (live D
 
   // Sam coaches everyone here but the stranger. Ola is Sam's client but is not in the chosen space.
   const [sam, kim, maya, ana, ben, cy, ola] = Array.from({ length: 7 }, () => randomUUID());
-  const [otherCoach, stranger] = [randomUUID(), randomUUID()];
-  const people = [sam, kim, maya, ana, ben, cy, ola, otherCoach, stranger];
+  const [otherCoach, stranger, boss] = [randomUUID(), randomUUID(), randomUUID()];
+  const people = [sam, kim, maya, ana, ben, cy, ola, otherCoach, stranger, boss];
   let ws: string;
   let chosen: string; // chosen members: first names only
   let open: string; // open to all of Sam's clients: full names
@@ -124,6 +124,7 @@ describeLive('challenge list, page and board as the new phone reads them (live D
       [ola, 'student', 'Ola Brandt', sam],
       [otherCoach, 'coach', 'Other Coach', null],
       [stranger, 'student', 'Stranger Danger', otherCoach],
+      [boss, 'owner', 'Olive Platt', null], // runs the platform, coaches nobody
     ]);
     await prisma.userProfile.create({ data: { user_id: maya, avatar_url: PHOTO } });
     ws = await workspaceOf(sam);
@@ -181,13 +182,18 @@ describeLive('challenge list, page and board as the new phone reads them (live D
 
   const AT = new Date('2026-10-01T08:00:00.000Z');
   let minute = 0;
-  /** A challenge of 12 sessions by Sam in a space, joined as told: person -> sessions so far. */
-  async function challenge(cohort_id: string | null, joined: Record<string, number> = {}) {
+  /** A challenge of 12 sessions in a space, joined as told: person -> sessions so far, logged one after the other
+   *  (0 sessions: joined, nothing logged yet). */
+  async function challenge(
+    cohort_id: string | null,
+    joined: Record<string, number> = {},
+    created_by_id = sam,
+  ) {
     const { id } = await prisma.communityChallenge.create({
       data: {
         workspace_id: ws,
         cohort_id,
-        created_by_id: sam,
+        created_by_id,
         title: '12 sessions in October',
         description: 'Any session counts.',
         status: 'active',
@@ -199,11 +205,11 @@ describeLive('challenge list, page and board as the new phone reads them (live D
         created_at: new Date(AT.getTime() + (minute += 1) * 60_000),
         updated_at: AT,
         participants: {
-          create: Object.entries(joined).map(([user_id, n]) => ({
+          create: Object.entries(joined).map(([user_id, n], i) => ({
             workspace_id: ws,
             user_id,
             progress_value: n,
-            last_logged_at: AT,
+            last_logged_at: n === 0 ? null : new Date(AT.getTime() + i),
           })),
         },
       },
@@ -246,7 +252,7 @@ describeLive('challenge list, page and board as the new phone reads them (live D
   it('the list says my 7 of 12, nothing for one I did not join, and nobody else in it', async () => {
     const joined = await challenge(chosen, { [kim]: 7, [maya]: 11 });
     const notJoined = await challenge(chosen, { [maya]: 3 });
-    const everybody = await challenge(null);
+    const everybody = await challenge(null, {}, boss);
     await share(joined, chosen, kim, maya);
 
     const { status, text, body } = await list(kim);
@@ -269,9 +275,13 @@ describeLive('challenge list, page and board as the new phone reads them (live D
       space: { id: chosen, name: 'Spring group' },
     });
     expect(byId.get(notJoined)).toMatchObject({ my_participation: null });
-    expect(byId.get(everybody)).toMatchObject({ my_participation: null, space: null });
+    expect(byId.get(everybody)).toMatchObject({
+      my_participation: null,
+      created_by: { first_name: 'Olive', is_coach: false },
+      space: null,
+    });
     expect(text).not.toContain(maya);
-    expect(text).not.toContain('Harlow');
+    expect(text).not.toMatch(/Harlow|Platt/);
   });
 
   it('sharing is mine alone: Maya shares, so my own mark stays off', async () => {
@@ -402,13 +412,16 @@ describeLive('challenge list, page and board as the new phone reads them (live D
   });
 
   it('who took their yes back, or never joined, is not in the number', async () => {
-    const id = await challenge(chosen, { [kim]: 7, [maya]: 11, [ana]: 2 });
-    const other = await challenge(chosen, { [maya]: 1 });
-    await share(id, chosen, maya, ana, ben); // ben never joined
-    await share(other, chosen, maya);
+    const id = await challenge(chosen, { [kim]: 7, [maya]: 11, [ana]: 2, [cy]: 4 });
+    const other = await challenge(chosen, { [cy]: 1 });
+    await share(id, chosen, maya, ana, ben); // Ben never joined
+    await share(other, chosen, cy); // Cy shares, but on another challenge
     await app.get(CommunityChallengesRepository).clearOptIn(id, ana);
 
     expect((await board(kim, id)).body.sharing_count).toBe(1);
+    expect((await one(kim, id)).body.challenge.sharing_count).toBe(1);
+    const anas = (await list(ana)).body.challenges.find((c: { id: string }) => c.id === id);
+    expect(anas.my_participation).toMatchObject({ progress_value: 2, leaderboard_opted_in: false });
   });
 
   it('a row names Maya, not a last name, among chosen members; in full where all clients are', async () => {
@@ -437,8 +450,8 @@ describeLive('challenge list, page and board as the new phone reads them (live D
       prisma,
       crowd.map((id, i) => [id, 'student', `Client ${i}`, sam] as const),
     );
-    // 24 are ahead of Kim, 20 behind; ties are told apart by who logged first.
-    const joined = Object.fromEntries(crowd.map((id, i) => [id, i < 24 ? 10 : 1]));
+    // 24 are ahead of Kim, 20 behind; a tie goes by who got there first, and 6 have logged nothing yet.
+    const joined = Object.fromEntries(crowd.map((id, i) => [id, i < 24 ? 10 : i < 38 ? 1 : 0]));
     const id = await challenge(open, { ...joined, [kim]: 7 });
     await share(id, open, ...crowd, kim);
 
@@ -471,10 +484,6 @@ describeLive('challenge list, page and board as the new phone reads them (live D
 
   it('a tie goes by who reached the total first: saving it again, or less, moves nobody', async () => {
     const id = await challenge(open, { [kim]: 0, [maya]: 0, [ana]: 0 });
-    await prisma.communityChallengeParticipation.updateMany({
-      where: { challenge_id: id },
-      data: { last_logged_at: null },
-    });
     await share(id, open, kim, maya, ana);
     const log = async (userId: string, progress_value: number) => {
       const res = await fetch(`${baseUrl}/community/challenges/${id}/progress`, {
