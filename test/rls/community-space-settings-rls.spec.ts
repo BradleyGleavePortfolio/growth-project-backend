@@ -79,6 +79,7 @@ const cohortPatch = (body: object) => plainToInstance(UpdateCohortDto, body);
     const writes = new CommunityCohortWriteService(
       new CommunityAccessService(db),
       new CommunityCohortWriteRepository(db),
+      new CommunitySafetyService(db),
     );
     const chat = new CommunityMessagesService(
       new CommunityAccessService(db),
