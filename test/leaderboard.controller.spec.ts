@@ -7,15 +7,15 @@
 //   4. GET /me/leaderboard returns the service result unchanged.
 
 import { LeaderboardController } from '../src/leaderboard/leaderboard.controller';
-import { LeaderboardService }    from '../src/leaderboard/leaderboard.service';
-import { OptInDto }              from '../src/leaderboard/leaderboard.dto';
+import { LeaderboardService } from '../src/leaderboard/leaderboard.service';
+import { OptInDto } from '../src/leaderboard/leaderboard.dto';
 
 // ─── Mock service ─────────────────────────────────────────────────────────────
 
 function buildMockService() {
   return {
     getLeaderboard: jest.fn(),
-    setOptIn:       jest.fn(),
+    setOptIn: jest.fn(),
   } as unknown as LeaderboardService;
 }
 
@@ -28,21 +28,21 @@ function authedReq(userId: string) {
 describe('LeaderboardController', () => {
   describe('getLeaderboard', () => {
     it('passes req.user.id to LeaderboardService.getLeaderboard', async () => {
-      const svc  = buildMockService();
+      const svc = buildMockService();
       const ctrl = new LeaderboardController(svc);
       const fake = { entries: [], selfRank: null };
       (svc.getLeaderboard as jest.Mock).mockResolvedValue(fake);
 
       const result = await ctrl.getLeaderboard(authedReq('u-123'));
 
-      expect(svc.getLeaderboard).toHaveBeenCalledWith('u-123');
+      expect(svc.getLeaderboard).toHaveBeenCalledWith('u-123', false);
       expect(result).toBe(fake);
     });
   });
 
   describe('optIn', () => {
     it('calls setOptIn with enabled=true and displayName when provided', async () => {
-      const svc  = buildMockService();
+      const svc = buildMockService();
       const ctrl = new LeaderboardController(svc);
       (svc.setOptIn as jest.Mock).mockResolvedValue(undefined);
 
@@ -54,7 +54,7 @@ describe('LeaderboardController', () => {
     });
 
     it('calls setOptIn with enabled=false and no displayName', async () => {
-      const svc  = buildMockService();
+      const svc = buildMockService();
       const ctrl = new LeaderboardController(svc);
       (svc.setOptIn as jest.Mock).mockResolvedValue(undefined);
 
@@ -66,7 +66,7 @@ describe('LeaderboardController', () => {
     });
 
     it('returns enabled: true in the response when opting in', async () => {
-      const svc  = buildMockService();
+      const svc = buildMockService();
       const ctrl = new LeaderboardController(svc);
       (svc.setOptIn as jest.Mock).mockResolvedValue(undefined);
 

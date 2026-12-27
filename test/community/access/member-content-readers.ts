@@ -1410,6 +1410,37 @@ const ROWS: RegisteredReader[] = [
         'test/community/challenges/community-challenges.service.spec.ts; src/community/challenges/__tests__/pagination.repository.spec.ts',
     },
   ),
+  // CHALLENGE-LIST-BE: the board above as a number and one place in it, by the same four rules, in one statement.
+  r(
+    'community/challenges/community-challenges.repository.ts',
+    'CommunityChallengesRepository.sharers',
+    ['CommunityChallengeParticipation', 'CommunityMessage'],
+    'shown',
+    'how many people share their progress on a challenge, and the place of one row; no person and no words',
+    {
+      block: 'SQL: app.users_in_block, either way',
+      ban: 'SQL: app.community_author_unbanned',
+      removed: "SQL: deleted_at IS NULL on each participant's own opt-in sentinel",
+      departed: 'SQL: app.community_author_stays with the challenge\u2019s space',
+    },
+    { covered: 'test/community/challenges/community-challenge-view.live.spec.ts (Postgres)' },
+  ),
+  r(
+    'community/challenges/community-challenges.repository.ts',
+    'CommunityChallengesRepository.participationsOf',
+    ['CommunityChallengeParticipation'],
+    'own',
+    "the caller's own participations in a page of challenges",
+    allNa(NA_OWN),
+  ),
+  r(
+    'community/challenges/community-challenges.repository.ts',
+    'CommunityChallengesRepository.optInsOf',
+    ['CommunityMessage'],
+    'own',
+    "the caller's own opt-in rows in a page of challenges",
+    allNa(NA_OWN),
+  ),
   r(
     'community/challenges/community-challenges.repository.ts',
     'CommunityChallengesRepository.findCommentById',
@@ -1756,7 +1787,13 @@ const CALLERS: Record<string, string[]> = {
   'CommunityChallengesRepository.listParticipationsByProgress': [
     'CommunityChallengesService.getLeaderboard',
   ],
+  'CommunityChallengesRepository.optInsOf': ['CommunityChallengesService.list'],
+  'CommunityChallengesRepository.participationsOf': ['CommunityChallengesService.list'],
   'CommunityChallengesRepository.setOptIn': ['CommunityChallengesService.setLeaderboardOptIn'],
+  'CommunityChallengesRepository.sharers': [
+    'CommunityChallengesService.getLeaderboard',
+    'CommunityChallengesService.getOne',
+  ],
   'CommunityCoachInboxRepository.unansweredMessages': [
     'AiTriageService.fetchCandidates',
     'CommunityCoachInboxService.list',
