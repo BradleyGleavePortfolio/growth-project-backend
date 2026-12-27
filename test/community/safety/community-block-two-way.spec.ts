@@ -918,6 +918,8 @@ const FILTERED: Record<string, { file: string; method: string; entry?: string }>
     method: 'list',
   },
   'CommunityController.getToday': { file: 'community.service.ts', method: 'getToday' },
+  // CHAT-PIN-BE: the space says the message pinned on top of it.
+  'CommunityController.getCohort': { file: 'community.service.ts', method: 'getCohort' },
   'CommunityController.getLeaderboard': { file: 'community.service.ts', method: 'getLeaderboard' },
   'CommunityController.getFeed': { file: 'community.service.ts', method: 'getFeed' },
   // Coach-authored lessons, events and challenges are "posts" too: a block
@@ -987,7 +989,6 @@ const EXEMPT: Record<string, string> = {
   'CommunityController.getMe': "the caller's own membership and flags",
   'CommunityController.getWorkspace': 'workspace metadata (name, coach), no member content',
   'CommunityController.getCohorts': 'cohort metadata, no member content',
-  'CommunityController.getCohort': 'cohort metadata and member count, no member content',
   // COMMUNITY-PACKAGE-REACH-BE: the workspace's own coach only; one number (how many of his clients
   // a package space would open to), never a name, id or post. A block hides content, not access.
   'CommunityPackageReachController.reach':

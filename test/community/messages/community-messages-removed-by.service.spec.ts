@@ -65,6 +65,7 @@ describe('REMOVED-BY-BE: a coach removal of a space message is a placeholder', (
     voiceNotesFor: jest.Mock;
     reactionsFor: jest.Mock;
     repliesTo: jest.Mock;
+    pinOf: jest.Mock;
     attemptImageErasure: jest.Mock;
   };
   let access: { findCohort: jest.Mock; canAccessCohort: jest.Mock; isWorkspaceCoach: jest.Mock };
@@ -116,6 +117,7 @@ describe('REMOVED-BY-BE: a coach removal of a space message is a placeholder', (
       // CHAT-REACTIONS-READ-BE: nobody reacted or replied here.
       reactionsFor: jest.fn(async () => []),
       repliesTo: jest.fn(async () => []),
+      pinOf: jest.fn(async () => null), // CHAT-PIN-BE: nothing is pinned here
       attemptImageErasure: jest.fn(async () => undefined),
     };
     access = {
