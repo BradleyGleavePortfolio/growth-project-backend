@@ -1533,6 +1533,13 @@ export class ClientBillingService {
     }
     const pending = await this.openCancelOperation(purchase.id);
     if (isOver(purchase, whenPaid)) {
+      // Nothing is left to end: the hourly job must not go on with a cancel that got stuck before.
+      if (pending) {
+        await this.prisma.clientBillingOperation.update({
+          where: { id: pending.id },
+          data: { phase: 'ended', completed_at: new Date() },
+        });
+      }
       return {
         outcome: 'already_ended',
         purchase_id: purchase.id,
