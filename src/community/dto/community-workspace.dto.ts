@@ -14,9 +14,10 @@ export const CommunityWorkspaceParamsSchema = z
 export type CommunityWorkspaceParams = z.infer<typeof CommunityWorkspaceParamsSchema>;
 
 // COMMUNITY-NAME-BE: one rule for a community's name, typed by the coach or offered to them. Trimmed, inner spaces
-// made one; then 2 to 60 characters, none of them a line break or another control character.
+// made one; then 2 to 60 characters, at least one of them visible, none a line break, another control character or
+// half a picture character (the database refuses half of one).
 const NAME_SPACES = /[^\S\n\v\f\r\u2028\u2029]+/g;
-const NAME_RULE = /^[^\p{Cc}\u2028\u2029]{2,60}$/u;
+const NAME_RULE = /^(?=.*[\p{L}\p{N}\p{P}\p{S}])[^\p{Cc}\p{Cs}\u2028\u2029]{2,60}$/u;
 const tidyName = (name: string): string => name.trim().replace(NAME_SPACES, ' ');
 
 /** PATCH /community/workspaces/:workspaceId: the name and nothing else (no switch for member DMs, owner 203-D80). */
@@ -45,9 +46,13 @@ export const CommunityWorkspaceResponseSchema = z
     access: z.enum(['owner', 'member', 'forbidden']),
     // COMMUNITY-NAME-BE: false while the name is still the one from set-up.
     named: z.boolean(),
-    // Null for a caller in a block with the coach, either way.
+    // Null for a caller in a block with the coach, either way. first_name is null when no real name is saved.
     coach: z
-      .object({ id: z.string(), first_name: z.string(), photo_url: z.string().nullable() })
+      .object({
+        id: z.string(),
+        first_name: z.string().nullable(),
+        photo_url: z.string().nullable(),
+      })
       .strict()
       .nullable(),
     // The community's own coach alone; for anybody else the key is absent.

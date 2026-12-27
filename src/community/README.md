@@ -15,7 +15,8 @@ names it after that. Nothing is renamed by itself.
   coach only: a client, a team member, another coach and the platform owner get
   `403 community.workspace.not_coach`, an unknown id the 404 of GET, an archived
   community `409 community.workspace.archived`. The name is trimmed, inner
-  spaces are made one, then 2 to 60 characters without a line break
+  spaces are made one, then 2 to 60 characters, at least one of them visible,
+  without a line break or half a picture character
   (`400 "Use 2 to 60 characters."`) and the content filter below (422). Any
   other key is refused: there is no coach switch for member DMs (owner 203-D80).
   The slug stays, so no link breaks. The answer is the coach's own GET, with
@@ -24,8 +25,10 @@ names it after that. Nothing is renamed by itself.
 - `GET /community/workspaces/:workspaceId` — owners and members (anybody else
   403). `named` is false while the name is the one from set-up. `coach`
   `{ id, first_name, photo_url }` is null for a caller in a block with the coach,
-  either way. `suggested_name` is on the coach's own answer alone: the business
-  name (`coach_profile.business_name`) when it would pass as a name, else null.
+  either way; its `first_name` is null when the coach has no real name saved
+  (none, or an email address), and a page then keeps "Community".
+  `suggested_name` is on the coach's own answer alone: the business name
+  (`coach_profile.business_name`) when it would pass as a name, else null.
 
 ## Safety (Apple App Review 1.2, user-generated content)
 

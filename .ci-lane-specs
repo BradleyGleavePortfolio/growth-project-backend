@@ -1,0 +1,5 @@
+test/community/workspace-settings/community-workspace-name.spec.ts
+test/community/space-settings/no-member-dm-switch.spec.ts
+test/community/safety/community-block-two-way.spec.ts
+test/community.service.spec.ts
+test/openapi-spec.spec.ts
