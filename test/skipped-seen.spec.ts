@@ -1,0 +1,380 @@
+import { CoachService } from '../src/coach/coach.service';
+import { stub } from './utils/trial-fakes';
+
+// SKIPPED-SEEN-BE: a coach plans eight exercises, the client does six of them. GET /coach/clients/:id/summary
+// (recent_workouts[]) and GET /coach/clients/:id/timeline (workouts[], and the same row under events[].ref) say
+// under `not_done` what was asked for and not done: [] when all was done, null when it can not be known.
+// Made-up people: coaches Sam (sam) and Alex (alex), clients Jordan (Sam's) and Taylor (Alex's).
+
+type Row = Record<string, unknown>;
+type Args = { where?: Row; select?: Row; orderBy?: Row | Row[]; take?: number };
+type NotDone = {
+  plan_order: number;
+  exercise_external_id: string;
+  asked_sets: number;
+  done_sets: number;
+};
+type Workout = Row & { id: string; not_done: NotDone[] | null };
+type Answer = {
+  error?: string;
+  recent_workouts: Workout[];
+  workouts: Workout[];
+  events: Array<{ type: string; ref: Workout }>;
+};
+
+/** The few Prisma conditions these reads use, also on a relation. */
+const holds = (row: Row, where: Row = {}): boolean =>
+  Object.entries(where).every(([key, want]) => {
+    if (key === 'AND') return stub<Row[]>(want).every((part) => holds(row, part));
+    if (want === null || typeof want !== 'object') return row[key] === want;
+    const { in: list, gte } = stub<{ in?: unknown[]; gte?: Date }>(want);
+    if (list) return list.includes(row[key]);
+    if (gte) return stub<Date>(row[key]) >= gte;
+    return holds(stub<Row>(row[key]), stub<Row>(want));
+  });
+
+/** A row with the fields a read names and no other, so a field the read forgets is missing here too. */
+const pick = (row: Row, select?: Row): Row => {
+  if (!select) return row;
+  const field = ([key, want]: [string, unknown]) => {
+    const value = row[key];
+    if (want === true || value === null || value === undefined) return [key, value];
+    const { where, select: inner } = stub<Args>(want);
+    if (!Array.isArray(value)) return [key, pick(stub<Row>(value), inner)];
+    return [key, stub<Row[]>(value).flatMap((r) => (holds(r, where) ? [pick(r, inner)] : []))];
+  };
+  return Object.fromEntries(Object.entries(select).map(field));
+};
+
+const table = (rows: Row[]) => {
+  const read = async ({ where, select, orderBy = { id: 'asc' }, take }: Args) => {
+    const [[by, way]] = Object.entries([orderBy].flat()[0]);
+    const up = (a: Row, b: Row) => (stub<string>(a[by]) < stub<string>(b[by]) ? -1 : 1);
+    const hits = rows.filter((row) => holds(row, where));
+    hits.sort((a, b) => (way === 'desc' ? up(b, a) : up(a, b)));
+    return hits.slice(0, take).map((row) => pick(row, select));
+  };
+  return {
+    findMany: jest.fn(read),
+    findFirst: jest.fn(async (args: Args) => (await read(args))[0] ?? null),
+  };
+};
+
+const NAMES = ['squat', 'row', 'press', 'curl', 'dip', 'lunge', 'raise', 'plank'];
+/** The day as it was frozen when the coach gave it: eight exercises, three sets each. */
+const frozen = (names = NAMES, first = 1) =>
+  names.map((exercise_external_id, i) => ({
+    ...{ exercise_external_id, order: first + i, sets: 3, reps_or_duration_seconds: 8 },
+    ...{ weight_lbs: 35, rest_seconds: 60, superset_group_id: null, notes: null, unit: 'reps' },
+  }));
+const DAY = 86_400_000;
+/** A planned day; `ago` counts back from today, so it is negative for a day ahead. */
+const planned = (id: string, ago: number, more: Row = {}): Row => ({
+  ...{ id, client_id: 'jordan', scheduled_for: new Date(Date.now() - ago * DAY) },
+  ...{ post_rpe: 7, post_notes: 'Short on time.', completion_payload: null },
+  ...{ snapshot: { exercises_json: frozen() }, adjustment_proposals: [], ...more },
+});
+/** A logged exercise: the planned day and the number there (null for one of the client's own), sets done. */
+type Logged = [day: string | null, order: number | null, sets: number];
+const workout = (id: string, ago: number, exercises: Logged[], user_id = 'jordan'): Row => ({
+  ...{ id, user_id, workout_name: 'Lower A', duration_minutes: 43, comments: [] },
+  ...{ date: new Date(Date.now() - ago * DAY), created_at: new Date(Date.now() - ago * DAY) },
+  exercises: exercises.map(([plan_assignment_id, plan_order, sets_completed], i) => ({
+    ...{ id: `${id}-${i}`, workout_id: id, exercise_name: `n${i}`, exercise_external_id: null },
+    ...{ plan_assignment_id, plan_order, sets_completed, asked_sets: plan_order && 3 },
+  })),
+});
+
+/** An entry of the phone's save at Finish: `done` sets completed, `open` ones left. */
+const entry = (done: number, open: number, keys: Row = {}): Row => ({
+  ...{ exerciseName: 'Any', workoutPlanExerciseId: null },
+  sets: [...Array<string>(done).fill('completed'), ...Array<string>(open).fill('skipped')].map(
+    (status, i) => ({ set_index: i + 1, status, actual_reps: 8, actual_weight_lbs: 35 }),
+  ),
+  ...keys,
+});
+const coachs = (plan_order: number, done: number, open = 3 - done) =>
+  entry(done, open, { plan_order, asked_sets: 3 });
+
+function world(days: Row[], workouts: Row[], shares = true) {
+  const person = (id: string, coach_id: string) => ({ id, coach_id, name: id, profile: null });
+  const sets = workouts.flatMap((w) =>
+    stub<Row[]>(w.exercises ?? []).map((e): Row => ({ ...e, workout: w })),
+  );
+  const prisma = {
+    user: table([person('jordan', 'sam'), person('taylor', 'alex')]),
+    ...{ loggedFoodEntry: table([]), weightLog: table([]), checkIn: table([]) },
+    ...{ workoutSession: table(workouts), exerciseSet: table(sets) },
+    clientWorkoutAssignment: table(days),
+  };
+  const audit = { write: jest.fn(async () => undefined) };
+  const consent = { coachCanAccess: jest.fn(async () => shares) };
+  const scope = { isSubCoach: async () => false, getAuthorizedClientIds: async () => [] };
+  const service = new CoachService(stub(prisma), stub(audit), stub(consent), stub(scope));
+  const summary = async (who = 'sam') =>
+    stub<Answer>(await service.getClientSummary(who, 'jordan', undefined, 'coach'));
+  const timeline = async (who = 'sam') =>
+    stub<Answer>(await service.getClientTimeline(who, 'jordan', 90, 'coach'));
+  /** `not_done` of every workout, the newest first; both routes say the same, and the event as the row. */
+  const seen = async () => {
+    const of = (list: Workout[]) => list.map((w) => [w.id, w.not_done]);
+    const told = of((await summary()).recent_workouts);
+    const { workouts: rows, events } = await timeline();
+    expect(of(rows).slice(0, 10)).toEqual(told);
+    expect(events.map((e) => e.ref)).toEqual(rows);
+    return Object.fromEntries(told) as Record<string, NotDone[] | null>;
+  };
+  /** How many reads one answer took, of all tables. */
+  const reads = async (ask: () => Promise<unknown>) => {
+    const all = Object.values(prisma).flatMap((t) => [t.findMany, t.findFirst]);
+    all.forEach((read) => read.mockClear());
+    await ask();
+    return all.reduce((sum, read) => sum + read.mock.calls.length, 0);
+  };
+  return { prisma, audit, summary, timeline, seen, reads };
+}
+/** `not_done` of one workout `w` on one day `d`. */
+const one = async (exercises: Logged[], day: Row = {}) =>
+  (await world([planned('d', 1, day)], [workout('w', 1, exercises)]).seen()).w;
+
+const left = (plan_order: number, done_sets: number, asked_sets = 3): NotDone => ({
+  ...{ plan_order, exercise_external_id: NAMES[plan_order - 1], asked_sets, done_sets },
+});
+const did = (order: number, sets = 3): Logged => ['d', order, sets];
+/** An exercise that is not on the plan: added, or swapped in. */
+const own = (sets: number): Logged => [null, null, sets];
+const ALL = NAMES.map((_, i) => did(i + 1));
+/** Six of eight, one of them 2 of 3; the client did them in another order than the plan's. */
+const SIX = [did(7), did(1), did(3, 2), did(4), did(5), did(6)];
+const LEFT = [left(2, 0), left(3, 2), left(8, 0)];
+const NEW = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => coachs(n, [0, 3, 0, 2, 3, 3, 3, 3, 0][n]));
+const OLD = [entry(3, 0), entry(0, 3), entry(2, 1), entry(3, 0), entry(3, 0), entry(3, 0)];
+
+describe('SKIPPED-SEEN: the coach reads what was asked for and not done', () => {
+  it('eight exercises, six done, one of them 2 of 3 sets: three entries in the order of the plan', async () => {
+    expect(await one(SIX, { completion_payload: { exercises: NEW } })).toEqual(LEFT);
+  });
+
+  it('all done, or more than asked: an empty list', async () => {
+    expect(await one(ALL)).toEqual([]);
+    expect(await one([...ALL.slice(1), did(1, 5)])).toEqual([]);
+  });
+
+  it.each<[string, unknown]>([
+    ['of the new app', { exercises: NEW }],
+    ['of an older app', { exercises: OLD }],
+    ['of an older app, all taken out', { exercises: [] }],
+    ['without a list', {}],
+    ['that is not there', null],
+  ])('the same day answers alike with a save %s', async (_name, completion_payload) => {
+    expect(await one(SIX, { completion_payload })).toEqual(LEFT);
+    expect(await one(ALL, { completion_payload })).toEqual([]);
+  });
+
+  describe('an exercise swapped in for the second one', () => {
+    const others = ALL.filter(([, order]) => order !== 2);
+    const rest = [1, 3, 4, 5, 6, 7, 8].map((n) => coachs(n, 3));
+    const saved = (...entries: Row[]) => ({
+      completion_payload: { exercises: [...rest, ...entries] },
+    });
+
+    it('before a set: its sets count for the row it stands for', async () => {
+      expect(await one([...others, own(3)], saved(entry(3, 0, { instead_of: 2 })))).toEqual([]);
+      const some = saved(entry(1, 2, { instead_of: 2 }));
+      expect(await one([...others, own(1)], some)).toEqual([left(2, 1)]);
+    });
+
+    it('after one set: both count together, "1 of 3" when the new one was left too', async () => {
+      const after = (done: number) =>
+        saved(coachs(2, 1, 0), entry(done, 2 - done, { instead_of: 2 }));
+      expect(await one([...others, did(2, 1), own(2)], after(2))).toEqual([]);
+      expect(await one([...others, did(2, 1)], after(0))).toEqual([left(2, 1)]);
+    });
+
+    it('swapped twice: every one that stood in counts', async () => {
+      const twice = saved(entry(1, 0, { instead_of: 2 }), entry(2, 0, { instead_of: 2 }));
+      expect(await one([...others, own(1), own(2)], twice)).toEqual([]);
+    });
+  });
+
+  it('an exercise the client added is never an entry; with the save of an older app nobody can say', async () => {
+    const added: Logged[] = [...SIX, own(3)];
+    const save = (...exercises: Row[]) => ({ completion_payload: { exercises } });
+    expect(await one(added, save(...NEW, entry(3, 0)))).toEqual(LEFT);
+    expect(await one(SIX, save(...NEW, entry(0, 3)))).toEqual(LEFT);
+    expect(await one(added, save(...OLD, entry(3, 0)))).toBeNull();
+    // The workout arrived, the finish did not yet.
+    expect(await one(added)).toBeNull();
+  });
+
+  it("a set count changed by the coach's approved proposal is the asked number", async () => {
+    const change = (order: number, sets_after: number) => ({
+      applied_change: { exercises: [{ order, sets_before: 3, sets_after }] },
+      decided_at: new Date(),
+    });
+    const adjustment_proposals = [
+      { status: 'approved', ...change(3, 2) },
+      { status: 'edited', ...change(8, 1) },
+      { status: 'dismissed', ...change(2, 1) },
+    ];
+    expect(await one(SIX, { adjustment_proposals })).toEqual([left(2, 0), left(8, 0, 1)]);
+  });
+
+  it('two workouts of one day are counted together: neither says skipped for what the other holds', async () => {
+    const days = [planned('d', 1)];
+    const both = [workout('early', 2, SIX), workout('late', 1, [did(2), did(3, 1)])];
+    expect(await world(days, both).seen()).toEqual({ early: [left(8, 0)], late: [left(8, 0)] });
+    // An exercise of the client's own in the other one, of which the save says nothing.
+    const again = [workout('early', 2, SIX), workout('late', 1, [did(2), own(3)])];
+    const told = [planned('d', 1, { completion_payload: { exercises: NEW } })];
+    expect(await world(told, again).seen()).toEqual({ early: null, late: null });
+  });
+
+  it('a workout too old for the answer counts as well', async () => {
+    const early = workout('early', 40, [did(2), did(3, 1), did(8)]);
+    const between = Array.from({ length: 10 }, (_, i) => workout(`w${i}`, i + 2, [own(3)]));
+    const { seen } = world([planned('d', 1)], [early, ...between, workout('late', 1, SIX)]);
+    const told = await seen();
+    expect(told).toMatchObject({ late: [], w0: null });
+    expect(told).not.toHaveProperty('early');
+  });
+
+  it.each<[string, Row, Logged[]]>([
+    ['a day without a frozen copy', { snapshot: null }, SIX],
+    ['a day without exercises', { snapshot: { exercises_json: [] } }, SIX],
+    ['a copy that is no list', { snapshot: { exercises_json: 'squat' } }, SIX],
+    [
+      'a row that can not be read',
+      { snapshot: { exercises_json: [...frozen(), { order: 9 }] } },
+      SIX,
+    ],
+    ['two rows with one number', { snapshot: { exercises_json: [...frozen(), ...frozen()] } }, SIX],
+    ['a set of another version of the day', {}, [...SIX, did(9)]],
+    ['every set of another version', { snapshot: { exercises_json: frozen(NAMES, 9) } }, SIX],
+    ['a set of the day without a number', {}, [...SIX, ['d', null, 3]]],
+    [
+      'a save of another version',
+      { completion_payload: { exercises: [...NEW, coachs(9, 0)] } },
+      SIX,
+    ],
+    [
+      'a save that swapped for another version',
+      { completion_payload: { exercises: [...NEW, entry(0, 3, { instead_of: 9 })] } },
+      SIX,
+    ],
+    ["another client's day", { client_id: 'taylor' }, SIX],
+    ['sets of two planned days', {}, [...SIX, ['other', 1, 3]]],
+    ['only exercises of the client', {}, [own(3)]],
+    ['a workout without a set', {}, []],
+  ])('%s: null, never "skipped"', async (_name, day, exercises) => {
+    expect(await one(exercises, day)).toBeNull();
+  });
+
+  it('a day that is gone from the plan: null', async () => {
+    expect(await world([], [workout('w', 1, SIX)]).seen()).toEqual({ w: null });
+  });
+
+  it.each<[string, unknown]>([
+    ['text', 'all done'],
+    ['a list', [1, 'two', null]],
+    ['a list of nothing', { exercises: [null, 3, 'x', []] }],
+    ['text for a number', { exercises: [{ ...coachs(2, 3), plan_order: '2' }] }],
+    ['negative numbers', { exercises: [entry(3, 0, { instead_of: -2 }), coachs(-1, 3)] }],
+    ['half a number', { exercises: [coachs(2.5, 3)] }],
+    [
+      'sets of the wrong shape',
+      { exercises: [{ ...coachs(2, 0), sets: { status: 'completed' } }] },
+    ],
+    ['a word nobody knows', { exercises: [{ ...coachs(2, 0), sets: [{ status: 'half' }] }] }],
+  ])('a broken save (%s) is as none: the page answers', async (_name, completion_payload) => {
+    expect(await one(SIX, { completion_payload })).toEqual(LEFT);
+    expect(await one([...SIX, own(3)], { completion_payload })).toBeNull();
+  });
+
+  it('a save of 5,000 entries: the page answers, and nothing of the save is in the new field', async () => {
+    const many = Array.from({ length: 5000 }, () => entry(3, 0, { exerciseName: 'x'.repeat(50) }));
+    const { seen } = world(
+      [planned('d', 1, { completion_payload: { exercises: [...NEW, ...many], more: 'yes' } })],
+      [workout('w', 1, SIX)],
+    );
+    expect(await seen()).toEqual({ w: LEFT });
+  });
+
+  it('with 25 days planned ahead the finished one still has it', async () => {
+    const ahead = Array.from({ length: 25 }, (_, i) => planned(`next-${i}`, -1 - i));
+    const { seen, summary } = world([planned('d', 1), ...ahead], [workout('w', 1, SIX)]);
+    expect(await seen()).toEqual({ w: LEFT });
+    const { recent_assignments } = stub<{ recent_assignments: Row[] }>(await summary());
+    expect(recent_assignments.map((day) => day.id)).not.toContain('d');
+  });
+
+  it('ten workouts take as many reads as one, a hundred on the Timeline too', async () => {
+    const many = (count: number) => {
+      const ids = Array.from({ length: count }, (_, i) => i);
+      const sets = (i: number): Logged[] => [[`d${i}`, 1, 3]];
+      return world(
+        ids.map((i) => planned(`d${i}`, i % 80)),
+        ids.map((i) => workout(`w${i}`, i % 80, sets(i))),
+      );
+    };
+    const [single, ten, hundred] = [many(1), many(10), many(100)];
+    expect(await ten.reads(ten.summary)).toBe(await single.reads(single.summary));
+    expect(await hundred.reads(hundred.timeline)).toBe(await single.reads(single.timeline));
+    const { workouts } = await hundred.timeline();
+    expect(workouts).toHaveLength(100);
+    expect(workouts.every((w) => w.not_done?.length === 7)).toBe(true);
+  });
+
+  it('a workout that names no day: no read more than today', async () => {
+    const free = world([planned('d', 1)], [workout('w', 1, [own(3)])]);
+    expect(await free.reads(free.summary)).toBe(5);
+    expect(await free.reads(free.timeline)).toBe(5);
+    expect(free.prisma.exerciseSet.findMany).not.toHaveBeenCalled();
+  });
+
+  it('another coach is refused, a client who does not share Workouts has no workout: no day and no set is read', async () => {
+    const theirs = world([planned('d', 1)], [workout('w', 1, SIX)]);
+    const refused = { error: 'Client not found' };
+    expect(await theirs.summary('alex')).toEqual(refused);
+    expect(await theirs.timeline('alex')).toEqual(refused);
+    const closed = world([planned('d', 1)], [workout('w', 1, SIX)], false);
+    expect(await closed.summary()).toMatchObject({ recent_workouts: [], recent_assignments: [] });
+    expect(await closed.timeline()).toMatchObject({ workouts: [], events: [] });
+    for (const { prisma } of [theirs, closed]) {
+      expect(prisma.clientWorkoutAssignment.findMany).not.toHaveBeenCalled();
+      expect(prisma.exerciseSet.findMany).not.toHaveBeenCalled();
+    }
+  });
+
+  it('the days and the sets are read for this client alone', async () => {
+    const { summary, prisma } = world([planned('d', 1)], [workout('w', 1, SIX)]);
+    await summary();
+    const [days] = prisma.clientWorkoutAssignment.findMany.mock.calls.slice(-1);
+    expect(days[0].where).toEqual({ id: { in: ['d'] }, client_id: 'jordan' });
+    const [[sets]] = prisma.exerciseSet.findMany.mock.calls;
+    expect(sets.where).toEqual({
+      plan_assignment_id: { in: ['d'] },
+      workout: { user_id: 'jordan' },
+    });
+  });
+
+  it("without the new key the answer is today's, key for key", async () => {
+    const [day, row] = [planned('d', 1), workout('w', 1, SIX)];
+    const { summary, timeline } = world([day], [row]);
+    const answer = await summary();
+    expect(Object.keys(answer)).toEqual([
+      ...['profile', 'client_name', 'today', 'weight_logs', 'recent_workouts'],
+      ...['recent_assignments', 'consent', 'open_safety_alert'],
+    ]);
+    const words = { post_rpe: 7, post_notes: 'Short on time.' };
+    expect(answer.recent_workouts).toEqual([{ ...row, ...words, not_done: LEFT }]);
+    const all = await timeline();
+    expect(Object.keys(all)).toEqual([
+      ...['client', 'meals', 'workouts', 'weights', 'checkIns', 'events', 'consent'],
+    ]);
+    expect(all.workouts).toEqual([{ ...row, not_done: LEFT }]);
+    expect(all.events).toEqual([
+      { type: 'workout', date: row.date, ref: { ...row, not_done: LEFT } },
+    ]);
+  });
+});
