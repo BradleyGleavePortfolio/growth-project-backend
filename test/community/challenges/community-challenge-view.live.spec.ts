@@ -218,7 +218,7 @@ describeLive('challenge list, page and board as the new phone reads them (live D
   }
 
   /** Puts a person on the board, as the Share button does. */
-  async function share(challengeId: string, cohort_id: string, ...ids: string[]) {
+  async function share(challengeId: string, cohort_id: string | null, ...ids: string[]) {
     for (const id of ids) {
       const repo = app.get(CommunityChallengesRepository);
       await repo.setOptIn({ workspaceId: ws, cohortId: cohort_id, challengeId, userId: id });
@@ -425,10 +425,11 @@ describeLive('challenge list, page and board as the new phone reads them (live D
   });
 
   it('a row names Maya, not a last name, among chosen members; in full where all clients are', async () => {
-    const [few, all] = [chosen, open];
+    const [few, all, everybody] = [chosen, open, null]; // everybody: a challenge of the whole community
     for (const [cohort, name] of [
       [few, 'Maya'],
       [all, 'Maya Lindqvist'],
+      [everybody, 'Maya Lindqvist'], // both are in the open space, the rule of the Hall
     ]) {
       const id = await challenge(cohort, { [kim]: 7, [maya]: 11 });
       await share(id, cohort, kim, maya);
@@ -439,6 +440,7 @@ describeLive('challenge list, page and board as the new phone reads them (live D
         { user_id: maya, rank: 1, is_self: false, name, avatar_url: PHOTO },
         { user_id: kim, rank: 2, is_self: true, avatar_url: null },
       ]);
+      expect(body.sharing_count).toBe(2);
       if (cohort === few) expect(text).not.toContain('Lindqvist');
       expect(text).not.toContain('example.test"');
     }
