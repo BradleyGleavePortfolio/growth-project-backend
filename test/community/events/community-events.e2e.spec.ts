@@ -574,4 +574,28 @@ itLive('community v2-3 events (live DB)', () => {
     expect(res.status).toBe(201);
     expect(res.body.rsvp.status).toBe('going');
   });
+
+  // EVENTS-PAGE-BE: what the phone does. The whole of the paging is in test/rls/community-events-page-rls.spec.ts.
+  it('17. the mark of the first page, sent back as the phone sends it, gives the 31st event', async () => {
+    await prisma.communityEvent.createMany({
+      data: Array.from({ length: 31 }, (_, i) => ({
+        workspace_id: ids.wsB,
+        created_by_id: ids.coachB,
+        title: `Session ${i + 1}`,
+        starts_at: futureIso(i + 1),
+      })),
+    });
+    const list = `/api/community/workspaces/${ids.wsB}/events`;
+    const first = await call('GET', list, asUser(ids.coachB));
+    expect(first.status).toBe(200);
+    expect(first.body.events).toHaveLength(30);
+    const mark = encodeURIComponent(first.body.next_before);
+    const second = await call('GET', `${list}?before=${mark}`, asUser(ids.coachB));
+    expect(second.status).toBe(200);
+    expect(second.body.events.map((e: any) => e.title)).toEqual(['Session 31']);
+    expect(second.body.next_before).toBeNull();
+    const bad = await call('GET', `${list}?before=x`, asUser(ids.coachB));
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe('community.event.invalid_before');
+  });
 });

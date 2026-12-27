@@ -52,8 +52,10 @@ export class CommunityEventsRepository {
   }
 
   /**
-   * List events visible in a workspace (optionally one cohort + one state),
-   * soonest-first, cursor-paginated by starts_at. Excludes canceled rows.
+   * List events visible in a workspace (optionally one cohort + one state).
+   * Excludes canceled rows. EVENTS-PAGE-BE: what comes (from `now` on) first,
+   * the nearest first, then what is past, the newest first; the id decides
+   * between two of one moment. A page begins with the row `from` names.
    *
    * `cohortScope` controls cross-cohort visibility (the IDOR boundary — #5):
    *  - `null`            → no cohort restriction (coach/owner of the workspace,
@@ -69,7 +71,8 @@ export class CommunityEventsRepository {
     workspaceId: string;
     cohortScope: null | { cohortId: string } | { accessibleCohortIds: string[] };
     state: CommunityEventState | null;
-    before: Date | null;
+    now: Date;
+    from: { at: Date; id: string } | null;
     limit: number;
   }): Promise<CommunityEvent[]> {
     const scope = params.cohortScope;
@@ -84,17 +87,44 @@ export class CommunityEventsRepository {
             }
           : { cohort_id: null };
     }
-    return this.prisma.communityEvent.findMany({
-      where: {
-        workspace_id: params.workspaceId,
-        canceled_at: null,
-        ...cohortWhere,
-        ...(params.state ? { state: params.state } : {}),
-        ...(params.before ? { starts_at: { gt: params.before } } : {}),
-      },
-      orderBy: [{ starts_at: 'asc' }, { id: 'asc' }],
-      take: params.limit,
-    });
+    const { now, from, limit } = params;
+    const read = (
+      part: Prisma.CommunityEventWhereInput,
+      after: Prisma.CommunityEventWhereInput[] | null,
+      order: Prisma.SortOrder,
+      take: number,
+    ) =>
+      this.prisma.communityEvent.findMany({
+        where: {
+          workspace_id: params.workspaceId,
+          canceled_at: null,
+          ...cohortWhere, // it may hold an OR of its own
+          ...(params.state ? { state: params.state } : {}),
+          AND: after ? [part, { OR: after }] : [part],
+        },
+        orderBy: [{ starts_at: order }, { id: order }],
+        take,
+      });
+
+    const inPast = from !== null && from.at < now;
+    const coming = inPast
+      ? []
+      : await read(
+          { starts_at: { gte: now } },
+          from && [{ starts_at: { gt: from.at } }, { starts_at: from.at, id: { gte: from.id } }],
+          'asc',
+          limit,
+        );
+    if (coming.length === limit) return coming;
+    const past = await read(
+      { starts_at: { lt: now } },
+      inPast
+        ? [{ starts_at: { lt: from.at } }, { starts_at: from.at, id: { lte: from.id } }]
+        : null,
+      'desc',
+      limit - coming.length,
+    );
+    return [...coming, ...past];
   }
 
   async update(eventId: string, data: Prisma.CommunityEventUpdateInput): Promise<CommunityEvent> {

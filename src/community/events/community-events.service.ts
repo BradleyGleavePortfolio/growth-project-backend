@@ -35,6 +35,11 @@ import {
 const DEFAULT_PAGE = 30;
 const MAX_PAGE = 100;
 
+// The mark of the next page: the start and the id of its first event, and the moment that parted coming from
+// past on the first page. Servers before EVENTS-PAGE-BE gave the start of the last event shown, nothing else.
+const TIME = '\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z';
+const MARK = new RegExp(`^(${TIME})(?:_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})_(${TIME}))?$`);
+
 const EVENT_NOT_FOUND = {
   error: 'not_found',
   code: 'community.event.not_found',
@@ -127,10 +132,22 @@ export class CommunityEventsService {
     return Math.min(n, MAX_PAGE);
   }
 
-  private parseStartsAfter(before: string | undefined): Date | null {
-    if (!before) return null;
-    const d = new Date(before);
-    return Number.isNaN(d.getTime()) ? null : d;
+  private parseMark(before: string | undefined): {
+    now: Date;
+    from: { at: Date; id: string } | null;
+  } {
+    if (!before) return { now: new Date(), from: null };
+    // An old mark goes on as it was given, the oldest first: every event is one to come, after that start.
+    const [, start, id = 'ffffffff-ffff-ffff-ffff-ffffffffffff', parted = '0000-01-01'] =
+      MARK.exec(before) ?? [];
+    const [at, now] = [new Date(start), new Date(parted)];
+    if (Number.isNaN(at.getTime()) || Number.isNaN(now.getTime())) {
+      throw new BadRequestException({
+        error: 'bad_request',
+        code: 'community.event.invalid_before',
+      });
+    }
+    return { now, from: { at, id } };
   }
 
   private parseState(state: string | undefined): CommunityEventState | null {
@@ -246,7 +263,7 @@ export class CommunityEventsService {
   async list(
     user: User,
     workspaceId: string,
-    query: { state?: string; cohort_id?: string; limit?: string },
+    query: { state?: string; cohort_id?: string; limit?: string; before?: string },
   ): Promise<CommunityEventListResponse> {
     const workspace = await this.access.findWorkspace(workspaceId);
     if (!workspace || !(await this.access.canAccessWorkspace(workspaceId, user))) {
@@ -287,13 +304,18 @@ export class CommunityEventsService {
     }
 
     const limit = this.parsePage(query.limit);
-    const rows = await this.events.list({
+    const { now, from } = this.parseMark(query.before);
+    // One more than the page: it is where the next one begins, and without it this page is the last.
+    const read = await this.events.list({
       workspaceId,
       cohortScope,
       state: this.parseState(query.state),
-      before: null,
-      limit,
+      now,
+      from,
+      limit: limit + 1,
     });
+    const rows = read.slice(0, limit);
+    const next: CommunityEvent | undefined = read[limit];
 
     // Two-way block: drop events created by anyone in a block relation with
     // the caller (cursor stays on the unfiltered page, as on every list).
@@ -305,10 +327,9 @@ export class CommunityEventsService {
       placeOf,
     );
     const views = await Promise.all(visibleRows.map((e) => this.buildView(e, user.id)));
-    const next = rows.length === limit ? rows[rows.length - 1].starts_at.toISOString() : null;
     return CommunityEventListResponseSchema.parse({
       events: views,
-      next_before: next,
+      next_before: next ? `${next.starts_at.toISOString()}_${next.id}_${now.toISOString()}` : null,
     });
   }
 
