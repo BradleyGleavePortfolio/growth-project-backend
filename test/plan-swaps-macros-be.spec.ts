@@ -234,8 +234,9 @@ function world() {
       findUnique: async () => ({ timezone: ZONE, timezone_updated_at: CREATED }),
     }),
     userProfile: strict('userProfile', { findUnique: async () => null }),
-    // UNPAID-PLAN-CLOSES-BE: with FEATURE_DUNNING_V2 on, the read asks for unpaid plans; here nobody has one.
+    // UNPAID-PLAN-CLOSES-BE: with FEATURE_DUNNING_V2 on, the read asks for unpaid and for refunded plans; here nobody has one.
     dunningState: strict('dunningState', { findMany: async () => [] }),
+    clientPurchase: strict('clientPurchase', { findMany: async () => [] }),
     recipe: strict('recipe', {
       findMany: async ({ where, select }: Row) =>
         recipes.filter((r) => inMatch(where, r)).map((r) => pick(r, select)),
