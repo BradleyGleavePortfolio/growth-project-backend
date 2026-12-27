@@ -497,7 +497,7 @@ export class CommunityChallengesRepository {
       keyedWrite(
         tx,
         id,
-        () => tx.communityMessage.findFirst({ where: { id } }),
+        () => Promise.resolve(null),
         () => tx.communityMessage.create({ data: { ...challengeCommentData(params), id } }),
       ),
     );
