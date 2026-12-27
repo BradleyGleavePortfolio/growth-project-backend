@@ -18,6 +18,7 @@ import { join, relative } from 'path';
 import type { CanActivate, INestApplication } from '@nestjs/common';
 import { HttpException, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { getMetadataStorage } from 'class-validator';
 import type { CommunityWorkspace, User } from '@prisma/client';
 import * as ts from 'typescript';
 import { JwtAuthGuard } from '../../../src/auth/auth.guard';
@@ -27,6 +28,7 @@ import { CommunityFeatureFlagGuard } from '../../../src/community/community-feat
 import { CommunityController } from '../../../src/community/community.controller';
 import { CommunityRepository } from '../../../src/community/community.repository';
 import { CommunityService } from '../../../src/community/community.service';
+import { RenameWorkspaceDto } from '../../../src/community/dto/community-workspace.dto';
 import { accessWorld } from '../access/member-content-fixture';
 import { safetyWithBlocks } from '../safety/safety-test-helpers';
 import { stub } from '../../utils/trial-fakes';
@@ -315,9 +317,17 @@ describe('FIX-CSSB-1 (owner 203-D80): no coach switch for member DMs', () => {
       );
     });
 
-    it('one write verb on community/workspaces/:p: PATCH, the name (its body takes no other key, above)', () => {
+    it('one write verb on community/workspaces/:p: PATCH, and its body takes the name and no other key', () => {
       const here = all.filter((r) => r.path === 'community/workspaces/:p' && r.verb !== 'GET');
       expect(here.map((r) => r.verb)).toEqual(['PATCH']);
+      // A switch under any other key would be a key of this class: the body check refuses what is not.
+      const rules = getMetadataStorage().getTargetValidationMetadatas(
+        RenameWorkspaceDto,
+        '',
+        false,
+        false,
+      );
+      expect([...new Set(rules.map((rule) => rule.propertyName))]).toEqual(['name']);
     });
 
     it('nothing in src writes dm_enabled_default (no Prisma write, input DTO, assignment or SQL)', () => {

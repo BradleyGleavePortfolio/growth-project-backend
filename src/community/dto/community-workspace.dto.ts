@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { Matches } from 'class-validator';
+import { IsBoolean, IsOptional, Matches } from 'class-validator';
 import { z } from 'zod';
 import { checkCommunityText } from '../safety/community-content-filter';
 
@@ -26,6 +26,10 @@ export class RenameWorkspaceDto {
   )
   @Matches(NAME_RULE, { message: 'Use 2 to 60 characters.' })
   name!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  members_can_message?: boolean;
 }
 
 /** The coach's business name as a name for the community, or null when it is not set or would be refused. */
