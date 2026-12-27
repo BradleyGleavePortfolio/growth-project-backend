@@ -12,7 +12,7 @@ import { join } from 'path';
 import { NotFoundException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type { AdminPtmService } from '../../src/admin/ptm/admin-ptm.service';
-import { AuditService } from '../../src/audit/audit.service';
+import { AuditAction, AuditService } from '../../src/audit/audit.service';
 import { CoachAlertsService } from '../../src/coach/coach-alerts.service';
 import { CommandCenterService } from '../../src/coach/command-center/command-center.service';
 import { InboxBlockRule } from '../../src/notifications/inbox-block-rule';
@@ -219,6 +219,28 @@ const REPLIES: Array<[string, string, string]> = [
     expect(said.filter((line) => line.includes(A) || line.includes(chat))).toEqual([]);
   });
 
+  it("4: an old server's audit row of a safety reply is refused in one short line that names nobody; every other row is written", async () => {
+    const row = { actorId: O, targetType: 'RomanSession', targetId: chat };
+    const refused = await prisma.auditLog
+      .create({ data: AuditService.buildRow({ action: ROUTE, ...row }) })
+      .then(
+        () => 'written',
+        (e: Error) => e.name,
+      );
+    expect(refused).toBe('PrismaClientUnknownRequestError'); // not PrismaClientRustPanicError: no row back is a panic
+    const said: string[] = [];
+    Reflect.set(audit, 'logger', { error: (line: string) => said.push(line) });
+    await audit.write({ action: ROUTE, ...row }); // the old server waits for this before it sends its reply
+    expect(said).toEqual([expect.stringContaining('a safety reply of Roman is not logged')]);
+    expect(said[0].length).toBeLessThan(500);
+    expect([O, chat].filter((id) => said[0].includes(id))).toEqual([]);
+    const others = [...new Set<string>(Object.values(AuditAction)), `${ROUTE}.x`, 'roman.safety'];
+    for (const action of others) await audit.write({ action, ...row });
+    const written = await prisma.auditLog.findMany({ where: { actor_id: O } });
+    expect(written.map((r) => r.action).sort()).toEqual([...others].sort());
+    expect(said).toHaveLength(1);
+  });
+
   it('4: a server still running the old code: an alert it is writing is deleted, one it writes meanwhile is refused', async () => {
     await run('down.sql');
     let finish = (): void => undefined;
@@ -246,7 +268,7 @@ const REPLIES: Array<[string, string, string]> = [
     expect(await prisma.coachAlert.count({ where: { alert_type: { in: GONE } } })).toBe(0);
   });
 
-  it('4: down.sql takes both rules away and says that neither the rows nor the line come back', async () => {
+  it('4: down.sql takes both rules away, and says that nothing comes back and what to run before a later release', async () => {
     const before = await stored('roman');
     await run('down.sql');
     for (const kind of GONE) expect(await code(alert(kind))).toBe('written');
@@ -254,6 +276,9 @@ const REPLIES: Array<[string, string, string]> = [
     expect(await prisma.auditLog.count({ where: { action: ROUTE } })).toBe(1);
     expect(await stored('roman')).toEqual(before);
     expect(readFileSync(join(DIR, 'down.sql'), 'utf8')).toMatch(/cannot (be brought|come) back/);
+    expect(readFileSync(join(DIR, 'down.sql'), 'utf8')).toMatch(
+      /run the SQL of migration\.sql by hand again/,
+    );
     await run('migration.sql'); // and up again over the new rows
     expect(await prisma.coachAlert.count({ where: { alert_type: { in: GONE } } })).toBe(0);
     expect(await prisma.auditLog.count({ where: { action: ROUTE } })).toBe(0);
