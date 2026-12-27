@@ -19,6 +19,12 @@ const filesBelow = (folder: string): string[] =>
     .filter((item) => item.isFile())
     .map((item) => item.name)
     .sort();
+/** What the films below a folder hold, in order. */
+const textsBelow = (folder: string): string[] =>
+  (readdirSync(folder, { recursive: true }) as string[])
+    .filter((path) => path.endsWith('.mp4'))
+    .map((path) => readFileSync(join(folder, path), 'utf8'))
+    .sort();
 const pack = (files: Record<string, string>) =>
   readFileSync(zip(join(newFolder(), 'pack.zip'), files));
 
@@ -73,7 +79,13 @@ describe('the films behind the private links', () => {
     expect(filesBelow(to)).toEqual(['front-plank.mp4', 'push-up.mp4']);
     expect(said).toEqual([
       'Films in the source: 4. Exercises asked for: 3.',
-      'Clips found: 2. Not found: 1.',
+      'With a film: 2.',
+      '  push-003  Push Up  =  push-up',
+      '  core-001  Plank  =  front-plank',
+      'Without a film in the source: 1.',
+      '  pull-001  Pull Up  =  pull-ups',
+      'Close ones that wait for a yes: 0.',
+      'Exercises the list has no film for: 0.',
     ]);
   });
 
@@ -84,24 +96,109 @@ describe('the films behind the private links', () => {
       'for jo@example.test.mp4': 'x',
       'Push Up (front) \u001b[31m.mp4': 'x',
     };
-    links({ [LINKS[1]]: pack({ 'Private Name/push-up.mp4': 'one', ...strange }) });
+    const films = { 'Private Name/push-up.mp4': 'one', 'pull-ups 1080p.mp4': 'two' };
+    links({ [LINKS[1]]: pack({ ...films, ...strange }) });
     const [to, said] = [newFolder(), [] as string[]];
-    const { waiting } = ask('push-003,core-001,push-010');
-    await fetchFilms(to, ask('push-003,core-001,mob-006', true), (line) => said.push(line));
-    expect(waiting.every((row) => row.close)).toBe(true);
+    const which = 'push-003,pull-001,core-001,mob-041,mob-006';
+    await fetchFilms(to, ask(which, true), (line) => said.push(line));
     expect(filesBelow(to)).toEqual([]);
     expect(said).toEqual([
-      'Films in the source: 4. Exercises asked for: 2.',
-      'Clips found: 1. Not found: 1.',
-      '  core-001  Plank  (front-plank)',
-      'Close ones that wait for a yes: 0.',
+      'Films in the source: 5. Exercises asked for: 5.',
+      'With a film: 2.',
+      '  push-003  Push Up  =  push-up',
+      '  pull-001  Pull Up  =  pull-ups  (the file is called pull-ups 1080p)',
+      'Without a film in the source: 1.',
+      '  core-001  Plank  =  front-plank',
+      'Close ones that wait for a yes: 1.',
+      expect.stringMatching(/^ {2}mob-041 {2}.+ {2}= {2}heel-and-toe-walks$/),
       'Exercises the list has no film for: 1.',
       '  mob-006  Wall Slide',
       'Films that fit no name of the list: 3.',
       '   add-mask push-003',
       '  (not shown)',
       '  Push Up front 31m',
+      'The folder exercise-clips is there and private, and the key opens it.',
     ]);
+  });
+
+  it('a look names the clips that were taken out, and a named one no longer', async () => {
+    process.env.CLIPS_SOURCE_LINKS = LINKS[1];
+    links({ [LINKS[1]]: pack({ 'push-up.mp4': 'one', 'front-plank.mp4': 'two' }) });
+    storage.files.set('_out/push-003', Buffer.from('push-003'));
+    const said: string[] = [];
+    await fetchFilms(newFolder(), ask('house', true), (line) => said.push(line));
+    expect(said).toContain('With a film: 1.');
+    const at = said.indexOf('Taken out before, they stay out until ids names them: 1.');
+    expect(said[at + 1]).toBe('  push-003  Push Up  =  push-up');
+    said.length = 0;
+    await fetchFilms(newFolder(), ask('push-003', true), (line) => said.push(line));
+    expect(said).toContain('With a film: 1.');
+    expect(said.join('\n')).not.toContain('Taken out');
+  });
+
+  it('a look tells of the films first and then what the storage lacks', async () => {
+    process.env.CLIPS_SOURCE_LINKS = LINKS[1];
+    const seen = links({ [LINKS[1]]: pack({ 'push-up.mp4': 'one' }) });
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const said: string[] = [];
+    const go = (look: boolean) =>
+      fetchFilms(newFolder(), ask('push-003', look), (line) => said.push(line));
+    await expect(go(true)).rejects.toThrow('the secret SUPABASE_SERVICE_ROLE_KEY is empty');
+    expect(said).toContain('With a film: 1.');
+    await expect(go(false)).rejects.toThrow('the secret SUPABASE_SERVICE_ROLE_KEY is empty');
+    expect(seen).toHaveLength(1);
+  });
+
+  it('an exact name goes before a numbered one, in whichever ZIP it lies', async () => {
+    process.env.CLIPS_SOURCE_LINKS = LINKS.join(' ');
+    const numbered = pack({ 'push-up 2.mp4': 'the second', 'Front Plank on Elbows.mp4': 'titled' });
+    const exact = pack({ 'push-up.mp4': 'the first', 'front-plank.mp4': 'named' });
+    for (const [one, two] of [
+      [numbered, exact],
+      [exact, numbered],
+    ]) {
+      links({ [direct]: one, [LINKS[1]]: two });
+      const to = newFolder();
+      await fetchFilms(to, ask('push-003,core-001'), () => undefined);
+      expect(textsBelow(to)).toEqual(['named', 'the first']);
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('two different films that fit one exercise: neither is taken and both are named', async () => {
+    process.env.CLIPS_SOURCE_LINKS = LINKS[1];
+    links({
+      [LINKS[1]]: pack({
+        'Pack/Bodyweight/push-up.mp4': 'one',
+        'Pack/Kettlebell/push-up.mp4': 'two',
+        'Pack/Wide/front-plank.mp4': 'the same film, wide',
+        'Pack/Square/front-plank.mp4': 'the same film, square',
+        'Pack/Back/pull-ups.mp4': 'the same file',
+        'Pack/Arms/pull-ups.mp4': 'the same file',
+      }),
+    });
+    const [to, said] = [newFolder(), [] as string[]];
+    await fetchFilms(to, ask('push-003,core-001,pull-001'), (line) => said.push(line));
+    expect(said).toContain('With a film that cannot be used: 1.');
+    expect(said).toContain(
+      '  push-003  Push Up  two different films fit it, neither is taken: Bodyweight push-up | Kettlebell push-up',
+    );
+    expect(textsBelow(to)).toEqual([
+      'the same file',
+      'the same film, square',
+      'the same film, wide',
+    ]);
+  });
+
+  it('a close one that waits is named on a load too, and with nothing to load the run stops', async () => {
+    process.env.CLIPS_SOURCE_LINKS = LINKS[1];
+    links({ [LINKS[1]]: pack({ 'heel-and-toe-walks.mp4': 'one' }) });
+    const said: string[] = [];
+    await expect(
+      fetchFilms(newFolder(), ask('mob-041'), (line) => said.push(line)),
+    ).rejects.toThrow('there is no film to load for these exercises');
+    expect(said).toContain('Close ones that wait for a yes: 1.');
+    expect(said.join('\n')).toContain('  mob-041  ');
   });
 
   it.each<[string, string, Buffer | number | 'page', string]>([
@@ -129,24 +226,30 @@ describe('the films behind the private links', () => {
       code: 'ENOTFOUND',
     });
     const failed = Object.assign(new TypeError(`fetch failed ${LINKS[0]}`), { cause });
-    jest.spyOn(global, 'fetch').mockRejectedValue(failed);
+    const real = global.fetch;
+    jest
+      .spyOn(global, 'fetch')
+      .mockImplementation((input, init) =>
+        String(input).includes('dropbox') ? Promise.reject(failed) : real(input, init),
+      );
     const failure = await fetchFilms(newFolder(), ask('push-003'), () => undefined).catch(
       (err: unknown) => err,
     );
-    expect(reason(failure)).toBe('error=TypeError code=ENOTFOUND');
+    expect(reason(failure)).toBe(
+      'something did not answer as it should, start the run again, and tell the operator if it comes back (error=TypeError code=ENOTFOUND)',
+    );
+    expect(reason(new Error(LINKS[0]))).not.toMatch(/error=|code=|dropbox/);
   });
 
-  it('a film that cannot be read is counted and the others go on', async () => {
+  it('a film that cannot be read is named and the others go on', async () => {
     process.env.CLIPS_SOURCE_LINKS = LINKS[1];
     links({ [LINKS[1]]: pack({ 'push-up.mp4': 'x'.repeat(900), 'front-plank.mp4': 'two' }) });
     const [to, said] = [newFolder(), [] as string[]];
     const small = { ...LIMITS, film: 800 };
     await fetchFilms(to, ask('push-003,core-001'), (line) => said.push(line), small);
     expect(filesBelow(to)).toEqual(['front-plank.mp4']);
-    expect(said.slice(1)).toEqual([
-      'Clips found: 1. Not found: 1.',
-      'Films that could not be read, tried twice: 1.',
-    ]);
+    expect(said).toContain('With a film: 1.');
+    expect(said).toContain('  push-003  Push Up  its film could not be read, tried twice');
   });
 
   it('stops when a download or all films together pass the limit', async () => {
@@ -187,16 +290,37 @@ describe('the films in the folder "_in"', () => {
     await expect(go()).rejects.toThrow('there is no link and the folder _in is empty');
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     await expect(go()).rejects.toThrow('the secret SUPABASE_SERVICE_ROLE_KEY is empty');
-    expect(KEY).toBeTruthy();
+  });
+
+  it('says which one is missing: the address, the key or the folder', async () => {
+    const go = () => fetchFilms(newFolder(), ask('push-003', true), () => undefined);
+    const { SUPABASE_URL } = process.env;
+    for (const address of ['', 'the project', 'http://project.example']) {
+      process.env.SUPABASE_URL = address;
+      await expect(go()).rejects.toThrow('SUPABASE_URL is not the https address of the project');
+    }
+    process.env.SUPABASE_URL = 'http://127.0.0.1:1';
+    await expect(go()).rejects.toThrow('the address in SUPABASE_URL is not the one of this');
+    process.env.SUPABASE_URL = SUPABASE_URL;
+    for (const hides of [false, true]) {
+      Object.assign(storage, { hides, isMissing: true });
+      await expect(go()).rejects.toThrow('the folder exercise-clips is not in the storage');
+      process.env.SUPABASE_SERVICE_ROLE_KEY = 'another key';
+      await expect(go()).rejects.toThrow('the storage refused the key');
+      process.env.SUPABASE_SERVICE_ROLE_KEY = KEY;
+    }
+    Object.assign(storage, { hides: false, isMissing: false, isPublic: true });
+    await expect(go()).rejects.toThrow('is public, make it private first');
+    storage.isPublic = false;
   });
 });
 
-it('reads its words: the first list and the house programs unless told otherwise', () => {
-  expect(asked([])).toMatchObject({ seller: first, look: false });
+it('reads its words: the house programs unless told otherwise', () => {
+  expect(asked([])).toMatchObject({ seller: first, look: false, named: false });
   expect(asked([]).rows).toEqual(wanted(first, 'house').rows);
-  expect(asked(['--look', '--seller', 'second', '--only', 'push-003'])).toMatchObject({
+  expect(asked(['--look', '--only', 'push-003'])).toMatchObject({
     look: true,
+    named: true,
     rows: [{ id: 'push-003' }],
   });
-  expect(() => asked(['--seller', 'third'])).toThrow('the seller must be first or second');
 });

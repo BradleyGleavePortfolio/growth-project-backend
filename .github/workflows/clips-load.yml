@@ -1,6 +1,6 @@
 name: Clips Load (operator)
 # What the owner approves, in the run's title. Text only: it reaches no shell.
-run-name: 'Clips: ${{ inputs.do }}, ${{ inputs.which }} ${{ inputs.ids }}, list ${{ inputs.seller }}'
+run-name: "Clips: ${{ inputs.do }} ${{ (inputs.do == 'remove' || inputs.which == 'ids') && inputs.ids || inputs.which }}"
 
 # Operator workflow (CLIP-TOOLS-BE): prepares, names, checks and loads the bought exercise clips into the
 # private bucket exercise-clips (docs/exercise-clips.md). By hand only, from main only, and bound to the
@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       do:
-        description: 'look: which films are found, nothing is loaded. load: put them in. remove: take the clips named in ids out'
+        description: 'look: which films are found, nothing is loaded. load: put them in. remove: take the clips named in ids out, they stay out'
         required: true
         default: look
         type: choice
@@ -41,14 +41,6 @@ on:
         required: false
         default: ''
         type: string
-      seller:
-        description: 'which list names the films'
-        required: true
-        default: first
-        type: choice
-        options:
-          - first
-          - second
 
 permissions:
   contents: read
@@ -83,6 +75,9 @@ jobs:
     if: github.ref == 'refs/heads/main' && needs.secrets-environment-guard.result == 'success'
     environment: production-secrets
     timeout-minutes: 180
+    env:
+      # The project's address, as in docs/SUPABASE_CONFIG.md. It is no secret, the key is.
+      SUPABASE_URL: https://rpyfdsgxxltzutgqeouk.supabase.co
     steps:
       - name: Validate inputs
         id: asked
@@ -90,18 +85,18 @@ jobs:
           DO: ${{ inputs.do }}
           WHICH: ${{ inputs.which }}
           IDS: ${{ inputs.ids }}
-          SELLER: ${{ inputs.seller }}
         run: |
           set -euo pipefail
           stop() { echo "::error::$1, so nothing ran."; exit 1; }
           case "${DO}" in look|load|remove) ;; *) stop "do must be look, load or remove" ;; esac
           case "${WHICH}" in house|same|all|ids) ;; *) stop "which must be house, same, all or ids" ;; esac
-          case "${SELLER}" in first|second) ;; *) stop "seller must be first or second" ;; esac
           only="${WHICH}"
           if [ "${WHICH}" = ids ] || [ "${DO}" = remove ]; then
             ids='^[a-z]+-[0-9]{3}([ ,]+[a-z]+-[0-9]{3})*$'
             [[ "${IDS}" =~ ${ids} ]] || stop "ids must be ids such as push-003, core-001"
             only="${IDS}"
+          elif [ -n "${IDS}" ]; then
+            stop "ids were given, but which is ${WHICH} and not ids"
           fi
           echo "only=${only}" >> "${GITHUB_OUTPUT}"
 
@@ -131,33 +126,29 @@ jobs:
         if: inputs.do != 'remove'
         env:
           DO: ${{ inputs.do }}
-          SELLER: ${{ inputs.seller }}
           ONLY: ${{ steps.asked.outputs.only }}
           CLIPS_SOURCE_LINKS: ${{ secrets.CLIPS_SOURCE_LINKS }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           set -euo pipefail
           look=()
           if [ "${DO}" = look ]; then look=(--look); fi
           echo '```text' >> "${GITHUB_STEP_SUMMARY}"
-          npx --no-install ts-node scripts/clips/fetch.ts "${RUNNER_TEMP}/clips/films" --seller "${SELLER}" --only "${ONLY}" "${look[@]}" | tee -a "${GITHUB_STEP_SUMMARY}"
+          npx --no-install ts-node scripts/clips/fetch.ts "${RUNNER_TEMP}/clips/films" --only "${ONLY}" "${look[@]}" | tee -a "${GITHUB_STEP_SUMMARY}"
 
       - name: Make and check the clips (no secret here)
         if: inputs.do == 'load'
         env:
           TMPDIR: ${{ runner.temp }}/clips
-          SELLER: ${{ inputs.seller }}
           ONLY: ${{ steps.asked.outputs.only }}
         run: |
           set -euo pipefail
-          npx --no-install ts-node scripts/clips/prepare.ts "${RUNNER_TEMP}/clips/films" "${RUNNER_TEMP}/clips/ready" --seller "${SELLER}" --only "${ONLY}"
+          npx --no-install ts-node scripts/clips/prepare.ts "${RUNNER_TEMP}/clips/films" "${RUNNER_TEMP}/clips/ready" --only "${ONLY}"
           npx --no-install ts-node scripts/clips/check.ts "${RUNNER_TEMP}/clips/ready"
 
       - name: Load the clips
         if: inputs.do == 'load'
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           set -euo pipefail
@@ -167,7 +158,6 @@ jobs:
         if: inputs.do == 'remove'
         env:
           ONLY: ${{ steps.asked.outputs.only }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           set -euo pipefail

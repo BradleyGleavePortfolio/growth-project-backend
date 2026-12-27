@@ -1,9 +1,11 @@
 /** The private bucket of the clips, asked with the client and the key of the server (CLIP-TOOLS-BE). */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SupabaseService } from '../../src/supabase/supabase.service';
-import { Stop } from './run';
+import { reason, Stop } from './run';
 
 export const BUCKET = 'exercise-clips';
+/** Holds one small note, named by its id, for every clip that was taken out. */
+export const TAKEN_OUT = '_out';
 const PAGE = 100;
 
 export interface Stored {
@@ -15,7 +17,6 @@ export interface Stored {
 }
 
 export interface Bucket {
-  storage: SupabaseClient['storage'];
   files: ReturnType<SupabaseClient['storage']['from']>;
   /** The files in `folder`, with `deep` also those in the folders inside it. */
   filesIn(folder: string, deep?: boolean): Promise<Stored[]>;
@@ -23,11 +24,38 @@ export interface Bucket {
   sign(path: string): Promise<string>;
 }
 
-export function openBucket(): Bucket {
-  for (const name of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']) {
-    if (!process.env[name]) throw new Stop(`the secret ${name} is empty`);
+/** Why the storage did not give the folder, said so that the owner knows what to change. */
+function whyNot(err: { status?: number; statusCode?: string }): string {
+  const status = Number(err.statusCode) || err.status;
+  if (!status) {
+    return 'the storage did not answer: the address in SUPABASE_URL is not the one of this project, or the project is paused';
+  }
+  if (status === 404) {
+    return `the folder ${BUCKET} is not in the storage: the server release that makes it is not live yet, or the key is not the service_role key of this project`;
+  }
+  if (status === 400 || status === 401 || status === 403) {
+    return 'the storage refused the key: SUPABASE_SERVICE_ROLE_KEY is not the whole service_role key of this project';
+  }
+  return `the storage of the clips: ${reason(err)}`;
+}
+
+/** Opens the folder of the clips, or says what is missing: the address, the key or the folder. */
+export async function openBucket(evenPublic = false): Promise<Bucket> {
+  const { SUPABASE_URL: address = '', SUPABASE_SERVICE_ROLE_KEY: key } = process.env;
+  if (!URL.canParse(address) || !/^https:|^http:\/\/127\.0\.0\.1:/.test(address)) {
+    throw new Stop('SUPABASE_URL is not the https address of the project');
+  }
+  if (!key) {
+    throw new Stop(
+      'the secret SUPABASE_SERVICE_ROLE_KEY is empty, docs/exercise-clips.md says where the key is found',
+    );
   }
   const { storage } = new SupabaseService().getClient();
+  const { data: bucket, error: closed } = await storage.getBucket(BUCKET);
+  if (closed) throw new Stop(whyNot(closed));
+  if (bucket.public !== false && !evenPublic) {
+    throw new Stop(`the folder ${BUCKET} is public, make it private first: nothing was loaded`);
+  }
   const files = storage.from(BUCKET);
 
   async function filesIn(folder: string, deep = false): Promise<Stored[]> {
@@ -53,5 +81,5 @@ export function openBucket(): Bucket {
     return data.signedUrl;
   }
 
-  return { storage, files, filesIn, sign };
+  return { files, filesIn, sign };
 }

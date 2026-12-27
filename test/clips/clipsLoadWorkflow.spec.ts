@@ -19,7 +19,7 @@ type Step = {
   run?: string;
   env?: Record<string, string>;
 };
-type Job = { if?: string; environment?: string; needs?: string; steps: Step[] };
+type Job = Pick<Step, 'if' | 'env'> & { environment?: string; needs?: string; steps: Step[] };
 type Input = { type: string; default?: string; options?: string[] };
 const workflow = parseYaml(raw) as {
   on: { workflow_dispatch: { inputs: Record<string, Input> } };
@@ -72,7 +72,7 @@ describe('clips-load.yml: who starts it and what it holds', () => {
   it('is started by hand only, looks unless told otherwise, and never stops a run on the way', () => {
     expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
     const { inputs } = workflow.on.workflow_dispatch;
-    expect(Object.keys(inputs)).toEqual(['do', 'which', 'ids', 'seller']);
+    expect(Object.keys(inputs)).toEqual(['do', 'which', 'ids']);
     expect(inputs.do).toMatchObject({
       type: 'choice',
       default: 'look',
@@ -82,7 +82,6 @@ describe('clips-load.yml: who starts it and what it holds', () => {
       default: 'house',
       options: ['house', 'same', 'all', 'ids'],
     });
-    expect(inputs.seller).toMatchObject({ default: 'first', options: Object.keys(SELLERS) });
     expect(workflow.concurrency['cancel-in-progress']).toBe(false);
     expect(workflow.permissions).toEqual({ contents: 'read' });
   });
@@ -106,13 +105,19 @@ describe('clips-load.yml: who starts it and what it holds', () => {
     const holds = job.steps
       .map((each) => ({ name: each.name, secrets: secretsOf(each) }))
       .filter(({ secrets }) => secrets.length > 0);
-    const storage = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'];
+    const storage = ['SUPABASE_SERVICE_ROLE_KEY'];
     expect(holds).toEqual([
       { name: 'Look through the bought films', secrets: ['CLIPS_SOURCE_LINKS', ...storage] },
       { name: 'Load the clips', secrets: storage },
       { name: 'Take clips out', secrets: storage },
     ]);
     expect(step('Install the tools').run).toContain('npm ci --ignore-scripts');
+  });
+
+  it('takes the address of the project from this repository, so that the owner sets one secret less', () => {
+    const project = readFileSync(join(ROOT, 'docs/SUPABASE_CONFIG.md'), 'utf8');
+    const [, name] = /\*\*Project:\*\* `([a-z]{20})`/.exec(project) ?? [];
+    expect(job.env).toEqual({ SUPABASE_URL: `https://${name}.supabase.co` });
   });
 
   it('no artifact, no cache, no trace of the shell, and everything is deleted, also after a failure', () => {
@@ -126,10 +131,10 @@ describe('clips-load.yml: who starts it and what it holds', () => {
     expect(step('Make and check').env?.TMPDIR).toBe('${{ runner.temp }}/clips');
   });
 
-  const good = { DO: 'look', WHICH: 'house', IDS: '', SELLER: 'first' };
+  const good = { DO: 'look', WHICH: 'house', IDS: '' };
   it.each<[Partial<typeof good>, string | null]>([
     [{}, 'house'],
-    [{ DO: 'load', WHICH: 'all', SELLER: 'second' }, 'all'],
+    [{ DO: 'load', WHICH: 'all' }, 'all'],
     [{ WHICH: 'ids', IDS: 'push-003, core-001 pull-001' }, 'push-003, core-001 pull-001'],
     [{ DO: 'remove', IDS: 'push-003' }, 'push-003'],
     [{ DO: 'remove' }, null],
@@ -139,7 +144,7 @@ describe('clips-load.yml: who starts it and what it holds', () => {
     [{ WHICH: 'ids', IDS: '--look' }, null],
     [{ DO: 'wipe' }, null],
     [{ WHICH: 'everything' }, null],
-    [{ SELLER: '../x' }, null],
+    [{ DO: 'load', IDS: 'push-003' }, null],
   ])('checks its inputs: %j', async (change, only) => {
     const { status, output } = await runStep('Validate inputs', { ...good, ...change });
     expect(status).toBe(only === null ? 1 : 0);
@@ -152,7 +157,7 @@ withFilms('the steps of the workflow on twenty made films', () => {
   beforeAll(() => storage.start());
   afterAll(() => storage.stop());
 
-  it('looks, loads twenty, loads none the second time, takes one out, and tells nothing else', async () => {
+  it('looks, loads twenty, takes one out, leaves it out the second time, brings it back, and tells nothing else', async () => {
     const LOOP = ['-vf', 'trim=duration=1,split[a][b];[b]reverse[c];[a][c]concat'];
     const twenty = wanted(SELLERS.first, 'house').rows.slice(0, 20);
     const path = join(newFolder(), 'film.mp4');
@@ -164,7 +169,7 @@ withFilms('the steps of the workflow on twenty made films', () => {
     }
     storage.files.set('_in/The Pack/juggling.mp4', Buffer.from('not asked for'));
     const temp = newFolder();
-    const say = { SELLER: 'first', ONLY: 'house', RUNNER_TEMP: temp, GITHUB_RUN_NUMBER: '7' };
+    const say = { ONLY: 'house', RUNNER_TEMP: temp, GITHUB_RUN_NUMBER: '7' };
     const keys = {
       SUPABASE_URL: storage.address,
       SUPABASE_SERVICE_ROLE_KEY: KEY,
@@ -179,20 +184,25 @@ withFilms('the steps of the workflow on twenty made films', () => {
     };
 
     const looked = await go('Look through', { ...keys, DO: 'look' });
-    expect(looked.summary).toContain('Clips found: 20. Not found: 1.');
+    expect(looked.summary).toContain('With a film: 20.');
+    expect(looked.summary).toContain('Without a film in the source: 1.');
     expect(looked.summary).toContain('Films that fit no name of the list: 1.\n  juggling\n');
     expect(storage.sent).toEqual([]);
 
-    for (const loaded of [20, 0]) {
-      await go('Look through', { ...keys, DO: 'load' });
-      await go('Make and check', { TMPDIR: join(temp, 'clips') });
+    const load = async (only: string) => {
+      await go('Look through', { ...keys, DO: 'load', ONLY: only });
+      await go('Make and check', { TMPDIR: join(temp, 'clips'), ONLY: only });
       const { summary } = await go('Load the clips', keys);
-      expect(summary).toContain(
-        `Clips found: 20. Loaded: ${loaded}. Left out: 0. Without a clip: 372.`,
-      );
       await go('Delete every film', {});
       expect(existsSync(join(temp, 'clips'))).toBe(false);
-    }
+      return summary
+        .split('\n')
+        .filter((line) => /Loaded: |left out: /.test(line))
+        .slice(-2);
+    };
+    expect((await load('house')).pop()).toBe(
+      'Clips found: 20. Loaded: 20. Left out: 0. Without a clip: 372.',
+    );
     expect(
       [...storage.files.keys()].filter((name) => /^[a-z]+-\d{3}\.mp4$/.test(name)),
     ).toHaveLength(20);
@@ -200,7 +210,14 @@ withFilms('the steps of the workflow on twenty made films', () => {
 
     await go('Take clips out', { ...keys, ONLY: 'push-003' });
     expect(storage.deleted).toEqual(['push-003.mp4']);
+    expect(await load('house')).toEqual([
+      '  push-003  Push Up  left out: it was taken out before, put its id into ids to bring it back',
+      'Clips found: 20. Loaded: 0. Left out: 1. Without a clip: 373.',
+    ]);
+    expect((await load('push-003')).pop()).toBe(
+      'Clips found: 1. Loaded: 1. Left out: 0. Without a clip: 372.',
+    );
     for (const never of [storage.address, KEY, 'token', 'The Pack', temp])
       expect(log).not.toContain(never);
-  }, 600_000);
+  }, 900_000);
 });
