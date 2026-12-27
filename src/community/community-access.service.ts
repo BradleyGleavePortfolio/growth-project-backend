@@ -8,7 +8,12 @@ import type {
 import { PrismaService } from '../prisma.service';
 import { isBannedFromWorkspace } from './community-ban';
 import { clientsAmong } from './community-public-row';
-import { canEnterSpace, fullNamesFor, rowsWithSpaceAccess } from './community-space-access';
+import {
+  canEnterSpace,
+  COACH_ROLES,
+  fullNamesFor,
+  rowsWithSpaceAccess,
+} from './community-space-access';
 
 /**
  * Shared authorization queries for the v1-3 write surfaces.
@@ -130,10 +135,12 @@ export class CommunityAccessService {
     return isBannedFromWorkspace(this.prisma, workspaceId, userId);
   }
 
-  /** True when the user owns (coaches) the workspace. */
-  async isWorkspaceCoach(workspaceId: string, userId: string): Promise<boolean> {
+  /** True when the user is the workspace's coach now: its coach_id AND a role that may coach (COACH_ROLES). `byId`: the
+   *  id alone, for who wrote a row or is reported, so a thread the coach began keeps taking replies. */
+  async isWorkspaceCoach(workspaceId: string, userId: string, byId = false): Promise<boolean> {
+    const coach = byId ? undefined : { role: { in: COACH_ROLES } };
     const ws = await this.prisma.communityWorkspace.findFirst({
-      where: { id: workspaceId, coach_id: userId },
+      where: { id: workspaceId, coach_id: userId, coach },
       select: { id: true },
     });
     return ws !== null;
@@ -163,7 +170,8 @@ export class CommunityAccessService {
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       SELECT t."k" AS "id"
       FROM unnest(${pairs.map((p) => p[0])}::text[], ${pairs.map((p) => p[1])}::text[]) AS t("c", "k")
-      WHERE app.community_dm_former_client(${workspaceId}::uuid, t."c", t."k")`;
+      WHERE app.community_dm_former_client(${workspaceId}::uuid, t."c", t."k")
+        AND NOT EXISTS (SELECT 1 FROM "User" u WHERE u."id" = t."c" AND u."role" NOT IN ('coach', 'owner'))`;
     return new Set(rows.map((r) => r.id));
   }
 

@@ -1,0 +1,5 @@
+test/rls/community-space-pins-rls.spec.ts
+test/rls/ls-pin-attack-rls.spec.ts
+test/rls/community-coach-role-rls.spec.ts
+test/rls/community-public-preview-rls.spec.ts
+test/rls/community-space-paths-rls.spec.ts
