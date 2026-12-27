@@ -56,7 +56,7 @@ import { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { assertCaptionAllowed, assertPhotoAllowed } from '../images/community-photo-check';
 import { IDEMPOTENCY_KEY_REUSED, keyedMessageId } from './message-idempotency';
 import { type MentionAsk, type MessageMention, mentionsOn } from './community-message-mentions';
-import { type MessageExtras, messageExtras } from './community-message-extras';
+import { messageExtras } from './community-message-extras';
 
 /** SC-BE3: a photo message as the send route takes it. */
 export interface ImageSend {
@@ -171,9 +171,8 @@ export class CommunityMessagesService {
     chat?: ChatOf,
     images?: Map<string, ChatImage>,
     mentions?: Map<string, MessageMention[]>,
-    extras?: (m: CommunityMessage) => MessageExtras,
   ): MessageRow {
-    if (coachRemoved(m) && chat) return { ...this.placeholder(m, chat, true), ...extras?.(m) };
+    if (coachRemoved(m) && chat) return this.placeholder(m, chat, true);
     return {
       id: m.id,
       cohort_id: m.cohort_id,
@@ -197,8 +196,6 @@ export class CommunityMessagesService {
       ...(m.kind === 'image' ? { image: (!m.deleted_at && images?.get(m.id)) || null } : {}),
       // COMMUNITY-MENTIONS-BE (R1): whom it names and where; [] with the switch off (no map) and on a deleted row.
       mentions: (!m.deleted_at && mentions?.get(m.id)) || [],
-      // CHAT-REACTIONS-READ-BE: on the two reads only (list, get one); no key on a write's answer.
-      ...extras?.(m),
     };
   }
 
@@ -798,7 +795,10 @@ export class CommunityMessagesService {
       messageExtras(this.repo, this.safety, user.id, cohort, visible),
     ]);
     return MessageRowListSchema.parse({
-      messages: visible.map((m) => this.view(m, voice, chat, images, mentions, extras)),
+      messages: visible.map((m) => ({
+        ...this.view(m, voice, chat, images, mentions),
+        ...extras(m),
+      })),
       next_before: next,
     });
   }
@@ -835,7 +835,7 @@ export class CommunityMessagesService {
       outside ? undefined : messageExtras(this.repo, this.safety, user.id, cohort, [m]),
     ]);
     return MessageRowResponseSchema.parse({
-      message: this.view(m, voice, chat, images, mentions, extras),
+      message: { ...this.view(m, voice, chat, images, mentions), ...extras?.(m) },
     });
   }
 
