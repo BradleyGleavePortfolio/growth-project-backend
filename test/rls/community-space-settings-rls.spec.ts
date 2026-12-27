@@ -8,6 +8,8 @@
 //  - Replies in threads off: the server refuses a reply (403) and so does the row layer (42501) for a direct insert,
 //    while a top-level message and a reply in a space with replies on still go in;
 //  - PATCH /community/cohorts/:id saves the replies switch;
+//  - a coach's name for the community is stored in its one column and read by his client; the next open of the coach
+//    makes no second community and no space (L-name);
 //  - there is no coach switch for member DMs (owner 203-D80): in a fresh community a member messages another member
 //    and the coach, and the coach a member, by default (L-dm); a member's own dm_enabled false still wins.
 // Each refusal follows a control that succeeds.
@@ -515,6 +517,58 @@ const cohortPatch = (body: object) => plainToInstance(UpdateCohortDto, body);
         data: { dm_enabled: null },
       });
       expect(await status(dms.send(user('M'), wsId, id.N, 'Still there?'))).toBe(200);
+    });
+
+    it('L-name (COMMUNITY-NAME-BE): the coach names his community; his client reads the name, and the next open makes nothing new', async () => {
+      const [coachP, clientOfA] = [user('P'), user('O')];
+      const rowOf = (wsId: string) =>
+        prisma.communityWorkspace.findUniqueOrThrow({ where: { id: wsId } });
+      const spacesOf = (wsId: string) =>
+        prisma.communityCohort.findMany({
+          where: { workspace_id: wsId },
+          select: { id: true, name: true },
+          orderBy: { id: 'asc' },
+        });
+      await prisma.coachProfile.create({
+        data: {
+          user_id: id.A,
+          business_name: ' Strength   House ',
+          invite_code: `GP-${randomUUID()}`,
+        },
+      });
+      await prisma.userProfile.create({
+        data: { user_id: id.A, avatar_url: 'https://example.test/a' },
+      });
+      const coach = { id: id.A, first_name: 'Person', photo_url: 'https://example.test/a' };
+      expect(await community.getWorkspace(user('A'), ws.b1)).toMatchObject({
+        name: 'Community',
+        named: false,
+        coach,
+        suggested_name: 'Strength House',
+      });
+
+      // 60 characters of four bytes each: the longest name the route takes fits its column.
+      const name = '\u{1F4AA}'.repeat(60);
+      const [before, other, spaces] = [
+        await rowOf(ws.b1),
+        await rowOf(ws.renamed),
+        await spacesOf(ws.b1),
+      ];
+      const saved = await community.renameWorkspace(user('A'), ws.b1, name);
+      expect(saved).toMatchObject({ name, named: true, access: 'owner' });
+      const seen = await community.getWorkspace(clientOfA, ws.b1);
+      expect(seen).toMatchObject({ name, named: true, access: 'member', coach });
+      expect(seen).not.toHaveProperty('suggested_name');
+      expect(await status(community.renameWorkspace(clientOfA, ws.b1, 'Mine'))).toBe(403);
+      expect(await status(community.renameWorkspace(coachP, ws.b1, 'Mine'))).toBe(403);
+
+      // One column of one row moved, and the coach's next open finds the same community and the same spaces.
+      const after = await rowOf(ws.b1);
+      expect(after).toEqual({ ...before, name, updated_at: after.updated_at });
+      expect(await rowOf(ws.renamed)).toEqual(other);
+      expect((await community.getMe(user('A'))).workspace_id).toBe(ws.b1);
+      expect(await rowOf(ws.b1)).toEqual(after);
+      expect(await spacesOf(ws.b1)).toEqual(spaces);
     });
   },
 );

@@ -1,0 +1,4 @@
+test/rls/community-space-settings-rls.spec.ts
+test/rls/community-space-access-rls.spec.ts
+test/rls/community-space-kind-rls.spec.ts
+test/rls/community-names-everywhere-rls.spec.ts

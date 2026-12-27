@@ -158,6 +158,24 @@ export class CommunityRepository {
     });
   }
 
+  /** COMMUNITY-NAME-BE: a community's coach, with the business name they may take over as its name. */
+  async findWorkspaceCoach(coachId: string) {
+    return this.prisma.user.findUnique({
+      where: { id: coachId },
+      select: {
+        id: true,
+        name: true,
+        profile: { select: { avatar_url: true } },
+        coach_profile: { select: { business_name: true } },
+      },
+    });
+  }
+
+  /** COMMUNITY-NAME-BE: the name alone; the slug stays, so no link breaks. */
+  async renameWorkspace(workspaceId: string, name: string): Promise<void> {
+    await this.prisma.communityWorkspace.update({ where: { id: workspaceId }, data: { name } });
+  }
+
   /** True when the rule lets the caller into a space of the workspace that is not public. */
   async userHasMembershipInWorkspace(workspaceId: string, userId: string): Promise<boolean> {
     const spaces = await this.prisma.communityCohort.findMany({
