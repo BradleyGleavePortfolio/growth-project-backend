@@ -41,19 +41,11 @@ export interface ClosedPieces {
 }
 export const NOTHING_CLOSED: ClosedPieces = { ids: [], program_keys: [] };
 
-/**
- * A cycle that may have closed its plan; the rest of the rule is asked of the row (closedPlansWhere). A plan refunded in
- * full while it ran is no unpaid one. One that had ended unpaid before stays so for the coach's list, which waits for the
- * coach's choice or the payment; to the client it is a refunded one (NOT_REFUNDED).
- */
+/** A cycle that may have closed its plan; the rest of the rule is asked of the row (closedPlansWhere). */
 const MAY_BE_CLOSED = {
   resolved_at: null,
-  OR: [
-    { status: 'active', locked_out_at: { not: null }, purchase: { status: { not: 'refunded' } } },
-    { status: 'abandoned' },
-  ],
+  OR: [{ status: 'active', locked_out_at: { not: null } }, { status: 'abandoned' }],
 } satisfies Prisma.DunningStateWhereInput;
-const NOT_REFUNDED = { status: { not: 'refunded' } } satisfies Prisma.ClientPurchaseWhereInput;
 
 /**
  * Refunded in full: the status says it. A plan that ended after its refund says "canceled", and keeps the refund's mark
@@ -83,12 +75,17 @@ export async function closedUnpaidPlans(
   clientId: string,
   now: Date = new Date(),
 ): Promise<ClosedUnpaidPlan[]> {
-  const plans = await closedPlansWhere(db, { client_user_id: clientId, ...NOT_REFUNDED }, now);
+  // Refunded in full after it had ended unpaid: to the client it is a refunded plan, not an unpaid one.
+  const purchase = { client_user_id: clientId, status: { not: 'refunded' } };
+  const plans = await closedPlansWhere(db, purchase, now);
   if (plans.length === 0 || (await effectiveLock(db, clientId, now)).locked) return [];
   return plans;
 }
 
-/** The same question for any purchases, of a client who is wholly locked too. */
+/**
+ * The same question for any purchases, of a client who is wholly locked too. The coach's list asks it: a plan that ended
+ * unpaid stays in it when it is refunded later, because only the choice or the payment ends the waiting.
+ */
 export async function closedPlansWhere(
   db: AccessDb,
   purchase: Prisma.ClientPurchaseWhereInput,
@@ -100,8 +97,7 @@ export async function closedPlansWhere(
     orderBy: { entered_at: 'asc' },
     select: {
       ...{ purchase_id: true, entered_at: true, locked_out_at: true, abandoned_at: true },
-      status: true,
-      ...{ last_failure_reason: true, last_failed_amount_cents: true },
+      ...{ status: true, last_failure_reason: true, last_failed_amount_cents: true },
       purchase: {
         select: {
           ...{ client_user_id: true, status: true, amount_cents: true, currency: true },
@@ -136,7 +132,7 @@ async function mayHaveClosed(db: AccessDb, clientIds: readonly string[]): Promis
   const plans = await db.clientPurchase.findMany({
     where: {
       client_user_id: { in: [...clientIds] },
-      OR: [RENEWING_REFUNDED, { ...NOT_REFUNDED, dunning: { is: MAY_BE_CLOSED } }],
+      OR: [RENEWING_REFUNDED, { dunning: { is: MAY_BE_CLOSED } }],
     },
     select: { client_user_id: true },
   });

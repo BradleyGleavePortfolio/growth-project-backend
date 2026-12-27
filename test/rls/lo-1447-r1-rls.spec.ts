@@ -389,6 +389,12 @@ interface Sub {
       expect(kept).toMatchObject({ status: 200, json: { plan_ended: true, left: 0 } });
     });
 
+    it('pin: only a Remove reads the end from the cycle, the own cancel of a client is answered as before', async () => {
+      const { riley } = await story(disputed);
+      const path = `/v1/checkout/subscriptions/${riley.plan}/cancel`;
+      expect((await call(riley.id, 'POST', path, {})).json).toMatchObject({ outcome: 'scheduled' });
+    });
+
     it('ended by the coach on the money page, then refunded in full: Remove leaves "refunded" on the plan', async () => {
       const sam = await coach();
       const riley = await client(sam, 'Riley');
