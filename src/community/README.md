@@ -30,6 +30,41 @@ names it after that. Nothing is renamed by itself.
   `suggested_name` is on the coach's own answer alone: the business name
   (`coach_profile.business_name`) when it would pass as a name, else null.
 
+## Challenges, as the new pages read them (CHALLENGE-LIST-BE)
+
+The phone version in the store reads the challenge answers strictly: one key it
+does not know and the page fails. So the keys below go out only on a request
+with the header `x-client-challenge-view: 2`
+(`challenges/community-challenge-view.ts`); without it the answers are the ones
+before. A later key of a challenge answer goes behind the same header.
+
+- `GET /community/workspaces/:workspaceId/challenges` — each challenge gains
+  `my_participation` (the `participation` of one challenge, or null when the
+  caller has not joined), `created_by { first_name, is_coach }` and
+  `space { id, name }` (null for a challenge of the whole community). The number
+  of reads is the same for any number of challenges.
+- `GET /community/challenges/:challengeId` — `challenge` gains `created_by`,
+  `space` and `sharing_count`.
+- `GET /community/challenges/:challengeId/leaderboard` — the answer gains
+  `sharing_count`, also when `available` is false, and each row `name` and
+  `avatar_url`, by the rule of the space's chat (`fullNamesFor`: a first name,
+  the full name in a space open to all of the coach's clients).
+- `sharing_count` is how many people share their progress, of those the caller
+  may see: nobody in a block with the caller, nobody banned, nobody who left. It
+  is the length of the board. A person who does not share is told this number
+  and never a row or a name.
+- `GET /me/leaderboard` (`src/leaderboard/README.md`) takes the same header.
+
+With and without the header: `rank` is the place on the whole board and runs on
+from page to page. Equal totals stand in the order in which they were reached:
+`last_logged_at` moves when the total goes up, so saving the same or a lower
+number again moves nobody.
+
+`GET /community/cohorts` and `GET /community/cohorts/:cohortId` say, without a
+header, when a space runs (`starts_at`, `ends_at`, null when not set) and how
+loud it is for the caller now: `notify_mode` is `all`, `mute_low` or `mute_all`,
+the `effective_mode` of `GET /community/cohorts/:cohortId/notifications`.
+
 ## Safety (Apple App Review 1.2, user-generated content)
 
 Apple requires, for apps with UGC: a filter for objectionable material before
@@ -270,6 +305,10 @@ module enforces a timer.
   first-name privacy, reactions, Today, and a regression guard that
   enumerates every community GET route from Nest metadata and fails when one
   is neither block-filtered nor exempt with a written reason.
+- `test/community/challenges/community-challenge-view.live.spec.ts` — the
+  challenge answers with and without `x-client-challenge-view: 2`, the places
+  over the pages, `sharing_count`, and the dates and notify mode of the spaces,
+  on a real database (CI job `community-live-tests`).
 - `test/community/safety/community-safety-copy.spec.ts` — pins the
   owner-approved guidelines, the 24-hour commitment, the report reasons and
   the default safety contact byte for byte.
