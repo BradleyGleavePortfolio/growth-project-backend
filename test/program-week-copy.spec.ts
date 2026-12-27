@@ -276,6 +276,18 @@ describe('COPY-WEEK: a whole week is copied in one step, and back', () => {
     expect(exercisesOf(live(4)[2].id)).toEqual([]);
   });
 
+  it('point 2: a name with a place and without the comma gets the new place too; a name the coach gave stays', async () => {
+    day(0, 1, 'Week 1 Day 2');
+    day(0, 2, 'Week 1 Day 3 legs');
+    day(0, 3, 'My Week 1, Day 4');
+    expect((await copy(0, [2])).status).toBe(201);
+    expect(live(2).map((p) => p.name)).toEqual([
+      'Week 3, Day 2',
+      'Week 1 Day 3 legs',
+      'My Week 1, Day 4',
+    ]);
+  });
+
   it('point 3: "replace" puts the copy there, "keep" leaves it, and a day on which the week rests is never touched', async () => {
     day(0, 0, 'Push');
     day(0, 2, 'Pull');
