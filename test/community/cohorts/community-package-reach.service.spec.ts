@@ -17,6 +17,7 @@ import { CommunityCohortWriteService } from '../../../src/community/cohorts/comm
 import { CommunityFeatureFlagGuard } from '../../../src/community/community-feature-flag.guard';
 import type { PrismaService } from '../../../src/prisma.service';
 import type { CommunityAccessService } from '../../../src/community/community-access.service';
+import { safetyWithBlocks } from '../safety/safety-test-helpers';
 import type { CommunityCohortWriteRepository } from '../../../src/community/cohorts/community-cohort-write.repository';
 
 // The route's two files arrive in the build commit after this spec; loading them at run time keeps the
@@ -100,6 +101,7 @@ describe('COMMUNITY-PACKAGE-REACH-BE: how many clients a package space would ope
         nameTakenInWorkspace: jest.fn(async () => false),
         create: jest.fn(),
       } as unknown as CommunityCohortWriteRepository,
+      safetyWithBlocks(),
     );
   });
   afterEach(() => jest.useRealTimers());

@@ -483,7 +483,7 @@ export class CommunityMessagesService {
       : tapped;
     const open =
       cohort.posting_policy !== 'coach' ||
-      (await this.access.isWorkspaceCoach(cohort.workspace_id, root.sender_id));
+      (await this.access.isWorkspaceCoach(cohort.workspace_id, root.sender_id, true));
     if (!open) await this.access.assertCanPost(cohort, user);
     return { id: root.id, at: root.created_at };
   }
