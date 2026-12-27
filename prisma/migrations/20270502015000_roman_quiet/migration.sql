@@ -3,7 +3,8 @@
 --
 --   CoachAlert    the alerts of the three kinds Roman had are deleted; a rule refuses new ones.
 --   Notification  the inbox rows of those alerts are deleted (payload.alertType).
---   PushOutbox    their pushes are deleted, sent or waiting (context.safetyAlert).
+--   PushOutbox    their pushes that still wait, or are on the way out, are deleted (context.safetyAlert). One that was
+--                 sent or dropped is left alone: the server takes it out itself after 30 days.
 --   AuditLog      the rows 'roman.safety_route' are deleted: a one-time exception to the rule that this log is only
 --                 added to. A trigger keeps new ones out without an error, because an error would put the row, and with
 --                 it the client's id, into the log line of a server that still runs the old code.
@@ -35,7 +36,8 @@ DELETE FROM "Notification"
 WHERE "payload"->>'alertType' IN ('roman_crisis_reply', 'roman_urgent_reply', 'roman_eating_disorder_reply');
 
 DELETE FROM "PushOutbox"
-WHERE "context"->>'safetyAlert' IN ('roman_crisis_reply', 'roman_urgent_reply', 'roman_eating_disorder_reply');
+WHERE "status" IN ('pending', 'sending')
+  AND "context"->>'safetyAlert' IN ('roman_crisis_reply', 'roman_urgent_reply', 'roman_eating_disorder_reply');
 
 CREATE FUNCTION "audit_log_skip_roman_safety_route"() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp
