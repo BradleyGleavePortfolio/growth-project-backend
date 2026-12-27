@@ -368,9 +368,6 @@ describe('CHAT-REACTIONS-READ-BE: reactions and replies on a space message read'
     await say(guest, 'I will be there', ofCoach.id);
     const space = w.db.table('communityCohort').find((c) => c.id === w.cohortId);
     Object.assign(space ?? {}, { visibility: 'public' });
-    w.db.table('communityMembership').forEach((s) => {
-      if (s.user_id === guest.id) s.role = 'member'; // a public space's member keeps their own coach
-    });
     Object.assign(guest, { coach_id: coach.id });
     const row = (await w.messages.getOne(coach, m.id)).message;
     expect(row.body).toBe('Hello from the public space');
@@ -407,12 +404,13 @@ describe('CHAT-REACTIONS-READ-BE: reactions and replies on a space message read'
       const res = await chatOn(watch.db).list(w.viewer, w.cohortId, { limit: String(limit) });
       expect(res.messages.map((m) => m.id)).toEqual(newestFirst.slice(0, limit));
       expect(res.next_before).toBe(res.messages[limit - 1].created_at);
-      const [reply, first] = res.messages;
-      expect(extrasIn(first)).toMatchObject({
-        reactions: [{ emoji: LIKE, count: 3, reacted_by_me: false }],
-        reply_count: 1,
-        last_reply_at: reply.created_at,
-      });
+      // Newest first, so each first message stands right after its one reply.
+      for (let i = 1; i < limit; i += 2)
+        expect(extrasIn(res.messages[i])).toEqual({
+          reactions: [{ emoji: LIKE, count: 3, reacted_by_me: false }],
+          reply_count: 1,
+          last_reply_at: res.messages[i - 1].created_at,
+        });
       return watch.reads;
     };
     const [five, fifty] = [await readsOf(5), await readsOf(50)];

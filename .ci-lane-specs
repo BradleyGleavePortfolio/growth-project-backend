@@ -1,0 +1,4 @@
+test/rls/community-message-extras-rls.spec.ts
+test/rls/community-rule-d-readers-rls.spec.ts
+test/rls/community-mentions-rls.spec.ts
+test/rls/community-text-replies-rls.spec.ts
