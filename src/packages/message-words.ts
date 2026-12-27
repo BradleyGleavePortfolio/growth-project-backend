@@ -10,26 +10,40 @@ const KEPT = '{first_name}';
 /** The ways a coach writes it, in any letter case, with a space, a line, a dash or nothing between the words. */
 const FIRST_NAME = new Set(['firstname', 'name', 'clientname', 'clientfirstname']);
 
+/** The word in a pair of brackets, without what stands between its parts. */
+const bareOf = (word = '') => word.replace(/[\s_-]/g, '').toLowerCase();
+
 /** `text` with the first name kept one way. `other` answers for any other word in curly brackets. */
 function keepOneWay(text: string, other: (typed: string, word: string) => string): string {
   return text.replace(BRACKETS, (typed, curly?: string, square?: string) => {
-    const word = (curly ?? square ?? '').replace(/[\s_-]/g, '').toLowerCase();
+    const word = bareOf(curly ?? square);
     if (FIRST_NAME.has(word)) return KEPT;
     return curly === undefined || !word ? typed : other(typed, `{${curly}}`);
+  });
+}
+
+function cannotFill(word: string): never {
+  throw new BadRequestException({
+    error: 'MESSAGE_WORD_UNKNOWN',
+    code: 'MESSAGE_WORD_UNKNOWN',
+    word,
+    message: `${word} cannot be filled in. Write {first name} for the client's name, or take the brackets out.`,
   });
 }
 
 /** What is saved for a text a coach typed. A word nobody can fill in is refused, so nothing is saved. */
 export function wordsToKeep<T extends string | null | undefined>(typed: T): T | string {
   if (!typed) return typed;
-  return keepOneWay(typed, (_typed, word) => {
-    throw new BadRequestException({
-      error: 'MESSAGE_WORD_UNKNOWN',
-      code: 'MESSAGE_WORD_UNKNOWN',
-      word,
-      message: `${word} cannot be filled in. Write {first name} for the client's name, or take the brackets out.`,
-    });
-  });
+  return keepOneWay(typed, (_typed, word) => cannotFill(word));
+}
+
+/** CHECKIN-ASKS-BE: for a text in which nothing is filled in, a question: the first name is refused in it too. */
+export function refuseWords(typed: string): void {
+  for (const [word, curly, square] of typed.matchAll(BRACKETS)) {
+    const bare = bareOf(curly ?? square);
+    if (FIRST_NAME.has(bare) || (curly !== undefined && bare))
+      cannotFill(curly === undefined ? word : `{${curly}}`);
+  }
 }
 
 /**

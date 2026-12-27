@@ -1,9 +1,4 @@
-import {
-  Prisma,
-  WearableMetricBucket,
-  WearableMetricType,
-  WearableProvider,
-} from '@prisma/client';
+import { Prisma, WearableMetricBucket, WearableMetricType, WearableProvider } from '@prisma/client';
 import { PrismaService } from '../../src/prisma.service';
 import { NormalizedSample } from '../../src/wearables/normalization/normalizer.types';
 import { IngestionService } from '../../src/wearables/ingestion/ingestion.service';
@@ -160,13 +155,24 @@ describe('IngestionService — rewritten source records replace (#732)', () => {
     await service.ingest([
       sleep('hc-sleep-1', '4T22:00:00', '5T06:00:00', 480),
       sleep('hc-sleep-2', '3T22:00:00', '4T06:00:00', 470),
-      { ...sleep('hc-sleep-1', '4T22:00:00', '5T06:00:00', 90), metric: WearableMetricType.SLEEP_REM_MIN },
-      { ...sleep('hc-sleep-1', '4T22:00:00', '5T06:00:00', 400), userId: '22222222-2222-2222-2222-222222222222' },
+      {
+        ...sleep('hc-sleep-1', '4T22:00:00', '5T06:00:00', 90),
+        metric: WearableMetricType.SLEEP_REM_MIN,
+      },
+      {
+        ...sleep('hc-sleep-1', '4T22:00:00', '5T06:00:00', 400),
+        userId: '22222222-2222-2222-2222-222222222222',
+      },
     ]);
     await service.ingest([sleep('hc-sleep-1', '4T22:30:00', '5T06:00:00', 450)]);
 
     expect(store.rows()).toHaveLength(4);
-    expect(store.rows().map((r) => r.value).sort((a, b) => a - b)).toEqual([90, 400, 450, 470]);
+    expect(
+      store
+        .rows()
+        .map((r) => r.value)
+        .sort((a, b) => a - b),
+    ).toEqual([90, 400, 450, 470]);
   });
 
   it('samples without a source record id keep interval-hash dedup only', async () => {
@@ -176,6 +182,19 @@ describe('IngestionService — rewritten source records replace (#732)', () => {
 
     expect(store.client.wearableSample.deleteMany).not.toHaveBeenCalled();
     expect(store.rows()).toHaveLength(2);
+  });
+
+  it('a foreign key that is not a coach prompt fails as before: one try, the error goes on', async () => {
+    const gone = new Prisma.PrismaClientKnownRequestError('Foreign key constraint violated', {
+      code: 'P2003',
+      clientVersion: 'test',
+      meta: { constraint: 'WearableSample_connection_id_fkey' },
+    });
+    store.client.wearableSample.createMany.mockRejectedValue(gone);
+    await expect(service.ingest([sleep('hc-a', '4T22:00:00', '5T06:00:00', 480)])).rejects.toBe(
+      gone,
+    );
+    expect(store.client.$transaction).toHaveBeenCalledTimes(1);
   });
 
   it('two different record ids with the same interval stay one row (dedup_key)', async () => {
