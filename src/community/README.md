@@ -6,22 +6,6 @@ reactions, events and search. Every route sits behind `JwtAuthGuard ->
 RolesGuard -> CommunityFeatureFlagGuard` (`FEATURE_COMMUNITY_API`); write
 routes additionally carry the community write kill switches.
 
-## Who the coach of a community is
-
-The person whose id the community carries (`community_workspaces.coach_id`)
-AND whose role may coach today: `COACH_ROLES` (coach, owner), read from the
-database at every request. One answer for every route:
-`CommunityAccessService.isWorkspaceCoach`; the same condition stands in the
-queries that list spaces or people (`community-space-access.ts`, activity,
-mentions, the DM thread kept with a former client) and beside the few places
-that hold both rows already (`mayCoach`). A person without such a role is
-answered as somebody from outside, with the codes that route already has. The
-community, its spaces and all that was written stay, clients go on reading and
-writing there, and when the role is given back everything is as before. Who
-wrote a row, and who is reported, is the id alone (`byId`): a thread the coach
-began keeps taking replies. The platform owner and team members have rules of
-their own (`user.role === 'owner'`, a membership row), which do not change.
-
 ## Safety (Apple App Review 1.2, user-generated content)
 
 Apple requires, for apps with UGC: a filter for objectionable material before
@@ -257,6 +241,22 @@ same-day contact pointing the member to 911 or 988; if the moderator will be
 unreachable for more than 24 hours, new community posts are paused or a backup
 moderator is named first. This is an operator responsibility; nothing in this
 module enforces a timer.
+
+### Who the coach of a community is
+
+The person whose id the community carries (`community_workspaces.coach_id`)
+AND whose role may coach today: `COACH_ROLES` (coach, owner), read from the
+database at every request. One answer for every route:
+`CommunityAccessService.isWorkspaceCoach`; the same condition stands in the
+queries that list spaces or people (`community-space-access.ts`, activity,
+mentions, the DM thread kept with a former client) and beside the few places
+that hold both rows already (`mayCoach`). A person without such a role is
+answered as somebody from outside, with the codes that route already has. The
+community, its spaces and all that was written stay, clients go on reading and
+writing there, and when the role is given back everything is as before. Who
+wrote a row, and who is reported, is the id alone (`byId`): a thread the coach
+began keeps taking replies. The platform owner and team members have rules of
+their own (`user.role === 'owner'`, a membership row), which do not change.
 
 ### Tests
 
