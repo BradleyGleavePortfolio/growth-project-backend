@@ -6,6 +6,30 @@ reactions, events and search. Every route sits behind `JwtAuthGuard ->
 RolesGuard -> CommunityFeatureFlagGuard` (`FEATURE_COMMUNITY_API`); write
 routes additionally carry the community write kill switches.
 
+## The community's name (COMMUNITY-NAME-BE)
+
+Set-up names every community "Community" (`DEFAULT_WORKSPACE_NAME`); its coach
+names it after that. Nothing is renamed by itself.
+
+- `PATCH /community/workspaces/:workspaceId` `{ name }` — the community's own
+  coach only: a client, a team member, another coach and the platform owner get
+  `403 community.workspace.not_coach`, an unknown id the 404 of GET, an archived
+  community `409 community.workspace.archived`. The name is trimmed, inner
+  spaces are made one, then 2 to 60 characters, at least one of them visible,
+  without a line break or half a picture character
+  (`400 "Use 2 to 60 characters."`) and the content filter below (422). Any
+  other key is refused: there is no coach switch for member DMs (owner 203-D80).
+  The slug stays, so no link breaks. The answer is the coach's own GET, with
+  `crisis_flag: true` beside it where the crisis check below marks the name.
+  Limit: `COMMUNITY_POSTS_PER_MIN`.
+- `GET /community/workspaces/:workspaceId` — owners and members (anybody else
+  403). `named` is false while the name is the one from set-up. `coach`
+  `{ id, first_name, photo_url }` is null for a caller in a block with the coach,
+  either way; its `first_name` is null when the coach has no real name saved
+  (none, or an email address), and a page then keeps "Community".
+  `suggested_name` is on the coach's own answer alone: the business name
+  (`coach_profile.business_name`) when it would pass as a name, else null.
+
 ## Safety (Apple App Review 1.2, user-generated content)
 
 Apple requires, for apps with UGC: a filter for objectionable material before
@@ -24,7 +48,7 @@ where each lives. Code: `src/community/safety/` and
   are stored ROT13-encoded so the source does not carry slurs in plain text.
 - `CommunitySafetyService.screenText(...)` runs BEFORE the write on: post
   create + edit (title and body), post comments, cohort messages (send +
-  edit), challenge comments, wins. It is the word list and Roman's crisis
+  edit), challenge comments, wins, the community's name. It is the word list and Roman's crisis
   check together, so no surface can have one without the other (#200-S1 op 1).
   A direct message has the word list alone: no crisis check, field or alert.
   A text the crisis check marks emergency or self_harm, in any field, gives
