@@ -335,14 +335,15 @@ interface Sub {
       ...{ id: c.sub, status: 'canceled', canceled_at },
     });
   };
-  const refunded = async (c: Client) => {
+  const refund = async (c: Client, amount: number) => {
     const [payment_intent, charge] = [await intent(c), `ch_${c.plan}`];
-    const back = { id: `re_${c.plan}`, amount: 4900, status: 'succeeded', charge };
+    const back = { id: `re_${c.plan}`, amount, status: 'succeeded', charge };
     await event('charge.refunded', {
-      ...{ id: charge, amount: 4900, amount_refunded: 4900, refunded: true, currency: 'usd' },
-      ...{ payment_intent, refunds: { has_more: false, data: [back] } },
+      ...{ id: charge, amount: 4900, amount_refunded: amount, refunded: amount === 4900 },
+      ...{ currency: 'usd', payment_intent, refunds: { has_more: false, data: [back] } },
     });
   };
+  const refunded = (c: Client) => refund(c, 4900);
   /** `n` is another payment of the same plan. */
   const dispute = async (c: Client, type: string, status: string, n = '') => {
     const [payment_intent, charge] = [await intent(c), `ch${n}_${c.plan}`];
@@ -352,10 +353,11 @@ interface Sub {
     });
   };
   const disputed = (c: Client) => dispute(c, 'created', 'needs_response');
-  const lost = async (c: Client) => {
+  const closes = (how: string) => async (c: Client) => {
     await disputed(c);
-    await dispute(c, 'closed', 'lost');
+    await dispute(c, 'closed', how);
   };
+  const lost = closes('lost');
   const cases: Array<[string, string, (c: Client) => Promise<void>]> = [
     ['refunded in full', 'refunded', refunded],
     ['disputed', 'disputed', disputed],
@@ -523,6 +525,7 @@ interface Sub {
         status: 'succeeded',
       });
     const older = (c: Client) => dispute(c, 'created', 'needs_response', '2');
+    const partly = (c: Client) => refund(c, 1000);
     const asksForTheEnd = async (c: Client) => {
       const got = await call(c.id, 'POST', `/v1/checkout/subscriptions/${c.plan}/cancel`, {});
       expect(got.json).toMatchObject({ outcome: 'scheduled' });
@@ -544,6 +547,9 @@ interface Sub {
       ['two payments disputed', [disputed, older]],
       ['refunded in full, and an older payment disputed', [refunded, older]],
       ['disputed, and then refunded in full', [disputed, refunded]],
+      ['a part refunded', [partly]],
+      ['a dispute won', [closes('won')]],
+      ['a dispute lost', [lost]],
     ];
     describe.each(ends)('a plan that never failed ended %s', (_how, end) => {
       it.each(news)('%s: Home tells of no lock, and nothing is paused', async (_name, happens) => {
@@ -558,6 +564,17 @@ interface Sub {
         }
         expect(pauses()).toBe(0);
       });
+    });
+
+    it.each([
+      ['a part refunded pauses nothing', partly, ['none', null]],
+      ['a dispute pauses it, also when it is won', closes('won'), ['locked', 'active']],
+      ['a dispute pauses it, also when it is lost', lost, ['locked', 'active']],
+    ])('pin: a running plan, %s', async (_name, happens, then) => {
+      const riley = await client(await coach(), 'Riley', null);
+      jest.setSystemTime(on(1));
+      await happens(riley);
+      expect([await home(riley), (await row(riley)).dunning?.status ?? null]).toEqual(then);
     });
 
     const write = (c: Client, data: object) =>
