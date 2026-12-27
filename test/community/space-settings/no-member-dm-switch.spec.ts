@@ -3,7 +3,8 @@
  * in a space with your coach you can message "DM" anyone from the group in a 1:1 chat like any other platform".
  *
  * There is no coach switch for member DMs: no route writes a community's dm_enabled_default, and nothing in src
- * writes it. In a fresh community (the stored default, no member has set their own dm_enabled) a member opens a 1:1
+ * writes it. COMMUNITY-NAME-BE: the path has one write, PATCH, and it takes the community's name and nothing else, so
+ * a body that names dm_enabled_default is refused whole. In a fresh community (the stored default, no member has set their own dm_enabled) a member opens a 1:1
  * chat with another member and with the coach, and the coach with a member. main's DM rules (resolveDmEnabled, a
  * member's own dm_enabled) are unchanged: a member's own setting still wins. GET /community/workspaces/:id keeps
  * dm_enabled_default as a read-only field. The live half on the replayed chain is L-dm in
@@ -15,8 +16,9 @@ import * as http from 'http';
 import type { AddressInfo } from 'net';
 import { join, relative } from 'path';
 import type { CanActivate, INestApplication } from '@nestjs/common';
-import { HttpException } from '@nestjs/common';
+import { HttpException, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { getMetadataStorage } from 'class-validator';
 import type { CommunityWorkspace, User } from '@prisma/client';
 import * as ts from 'typescript';
 import { JwtAuthGuard } from '../../../src/auth/auth.guard';
@@ -26,6 +28,7 @@ import { CommunityFeatureFlagGuard } from '../../../src/community/community-feat
 import { CommunityController } from '../../../src/community/community.controller';
 import { CommunityRepository } from '../../../src/community/community.repository';
 import { CommunityService } from '../../../src/community/community.service';
+import { RenameWorkspaceDto } from '../../../src/community/dto/community-workspace.dto';
 import { accessWorld } from '../access/member-content-fixture';
 import { safetyWithBlocks } from '../safety/safety-test-helpers';
 import { stub } from '../../utils/trial-fakes';
@@ -197,7 +200,7 @@ async function status(p: Promise<unknown>): Promise<{ status: number; body: unkn
 }
 
 describe('FIX-CSSB-1 (owner 203-D80): no coach switch for member DMs', () => {
-  describe('HTTP: PATCH /api/community/workspaces/:id is not routed', () => {
+  describe('HTTP: PATCH /api/community/workspaces/:id takes no dm_enabled_default', () => {
     let app: INestApplication;
     let base: string;
     const called: string[] = [];
@@ -217,6 +220,7 @@ describe('FIX-CSSB-1 (owner 203-D80): no coach switch for member DMs', () => {
     // The PR's earlier service method is listed so that, were the route there, the call would succeed and show it.
     const service = {
       getWorkspace: record('getWorkspace'),
+      renameWorkspace: record('renameWorkspace'),
       updateWorkspaceSettings: record('updateWorkspaceSettings'),
     };
 
@@ -262,6 +266,10 @@ describe('FIX-CSSB-1 (owner 203-D80): no coach switch for member DMs', () => {
         .compile();
       app = ref.createNestApplication({ logger: false });
       app.setGlobalPrefix('api');
+      // main.ts's body check: a key the route does not take is refused.
+      app.useGlobalPipes(
+        new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+      );
       await app.listen(0, '127.0.0.1');
       base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
     });
@@ -280,13 +288,23 @@ describe('FIX-CSSB-1 (owner 203-D80): no coach switch for member DMs', () => {
       expect(called).toEqual(['getWorkspace']);
     });
 
-    it('PATCH { dm_enabled_default: false } answers 404 and reaches no service method', async () => {
-      const r = await call('PATCH', `/api/community/workspaces/${WS}`, {
-        dm_enabled_default: false,
-      });
-      expect(r.status).toBe(404);
-      expect(called).toEqual([]);
+    it('control: PATCH { name } reaches the rename', async () => {
+      const r = await call('PATCH', `/api/community/workspaces/${WS}`, { name: 'Strength Club' });
+      expect(r.status).toBe(200);
+      expect(called).toEqual(['renameWorkspace']);
     });
+
+    it.each([{ dm_enabled_default: false }, { name: 'Strength Club', dm_enabled_default: false }])(
+      'PATCH %j answers 400 and reaches no service method',
+      async (body) => {
+        const r = await call('PATCH', `/api/community/workspaces/${WS}`, body);
+        expect(r.status).toBe(400);
+        expect(r.body).toMatchObject({
+          message: expect.arrayContaining(['property dm_enabled_default should not exist']),
+        });
+        expect(called).toEqual([]);
+      },
+    );
   });
 
   describe('static: every controller and every write in src', () => {
@@ -299,10 +317,17 @@ describe('FIX-CSSB-1 (owner 203-D80): no coach switch for member DMs', () => {
       );
     });
 
-    it('no controller declares a write verb on community/workspaces/:p', () => {
-      expect(all.filter((r) => r.verb !== 'GET' && r.path === 'community/workspaces/:p')).toEqual(
-        [],
+    it('one write verb on community/workspaces/:p: PATCH, and its body takes the name and no other key', () => {
+      const here = all.filter((r) => r.path === 'community/workspaces/:p' && r.verb !== 'GET');
+      expect(here.map((r) => r.verb)).toEqual(['PATCH']);
+      // A switch under any other key would be a key of this class: the body check refuses what is not.
+      const rules = getMetadataStorage().getTargetValidationMetadatas(
+        RenameWorkspaceDto,
+        '',
+        false,
+        false,
       );
+      expect([...new Set(rules.map((rule) => rule.propertyName))]).toEqual(['name']);
     });
 
     it('nothing in src writes dm_enabled_default (no Prisma write, input DTO, assignment or SQL)', () => {
@@ -329,6 +354,7 @@ describe('FIX-CSSB-1 (owner 203-D80): no coach switch for member DMs', () => {
       const prisma = {
         communityWorkspace: { findUnique: jest.fn(async () => ws) },
         communityCohort: { findMany: jest.fn(async () => []) },
+        user: { findUnique: jest.fn(async () => ({ id: COACH, name: 'Sam Rivera' })) },
       };
       const service = new CommunityService(
         stub(prisma),

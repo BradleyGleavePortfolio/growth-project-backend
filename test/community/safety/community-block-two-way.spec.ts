@@ -222,6 +222,49 @@ describe('two-way block: posts, comments, cohort messages and DMs (in-memory Pri
     await expect(messages.getOne(bob, aM.message.id)).resolves.toBeDefined();
   });
 
+  // CHAT-REACTIONS-READ-BE: `reactions`, `reply_count` and `last_reply_at` of the same two reads.
+  it("cohort messages: the other side's reaction and reply leave reactions, reply_count and last_reply_at both ways, restored on unblock", async () => {
+    const m = await messages.send(coach, cohortId, 'Who is in on Sunday?');
+    const replies = {
+      alice: await messages.send(alice, cohortId, 'Me', undefined, m.message.id),
+      bob: await messages.send(bob, cohortId, 'Me too', undefined, m.message.id),
+    };
+    for (const u of [alice, bob])
+      db.seed('communityResponse', {
+        workspace_id: wsId,
+        target_type: 'message',
+        target_id: m.message.id,
+        user_id: u.id,
+        response_kind: '\u{1F44D}',
+      });
+    const read = async (u: User) => {
+      const listed = (await messages.list(u, cohortId, {})).messages.find(
+        (r) => r.id === m.message.id,
+      );
+      const { reactions, reply_count, last_reply_at } = (await messages.getOne(u, m.message.id))
+        .message;
+      expect(listed).toMatchObject({ reactions, reply_count, last_reply_at });
+      return [reactions, reply_count, last_reply_at];
+    };
+    const likes = (count: number, mine: boolean) => [
+      { emoji: '\u{1F44D}', count, reacted_by_me: mine },
+    ];
+    const both = (mine: boolean) => [likes(2, mine), 2, replies.bob.message.created_at];
+    expect([await read(alice), await read(bob), await read(carol)]).toEqual([
+      both(true),
+      both(true),
+      both(false),
+    ]);
+
+    await safety.block(alice, bob.id);
+    expect(await read(alice)).toEqual([likes(1, true), 1, replies.alice.message.created_at]);
+    expect(await read(bob)).toEqual([likes(1, true), 1, replies.bob.message.created_at]);
+    expect(await read(carol)).toEqual(both(false));
+
+    await safety.unblock(alice, bob.id);
+    expect([await read(alice), await read(bob)]).toEqual([both(true), both(true)]);
+  });
+
   it('DMs (#169-5 CLOSED-LINE): closed both ways, gone from both lists, each person told who closed it; unblock reopens', async () => {
     await dms.send(alice, wsId, bob.id, 'hello');
     await dms.send(carol, wsId, bob.id, 'carol here');
@@ -516,6 +559,40 @@ describe('two-way block: member list, leaderboard, wins, Today, search and voice
         expect((await svc.getToday(viewer(CAROL))).pinned_post?.id).toBe(PINNED);
         blocks.length = 0;
         expect((await svc.getToday(viewer(BOB))).pinned_post?.id).toBe(PINNED);
+      },
+    );
+  });
+
+  describe("the community's home names its coach (COMMUNITY-NAME-BE)", () => {
+    it.each([
+      ['the coach blocked the member', [COACH, BOB]],
+      ['the member blocked the coach', [BOB, COACH]],
+    ] as Array<[string, [string, string]]>)(
+      'when %s, the member reads the community without its coach; unblock restores',
+      async (_l, pair) => {
+        const svc = new CommunityService(
+          stub<PrismaService>({}),
+          stub<CommunityRepository>({
+            findWorkspaceById: async () => ({
+              id: WS,
+              coach_id: COACH,
+              name: 'Strength Club',
+              dm_enabled_default: true,
+              created_at: new Date('2026-09-01T00:00:00.000Z'),
+            }),
+            userHasMembershipInWorkspace: async () => true,
+            findWorkspaceCoach: async () => ({ id: COACH, name: 'Sam Rivera', profile: null }),
+          }),
+          safetyWithBlocks(blocks),
+        );
+        const home = async (id: string) => (await svc.getWorkspace(viewer(id), WS)).coach;
+        const sam = { id: COACH, first_name: 'Sam', photo_url: null };
+        blocks.push(pair);
+        expect(await home(BOB)).toBeNull();
+        expect(await home(CAROL)).toEqual(sam);
+        expect(await home(COACH)).toEqual(sam);
+        blocks.length = 0;
+        expect(await home(BOB)).toEqual(sam);
       },
     );
   });
@@ -875,6 +952,8 @@ const FILTERED: Record<string, { file: string; method: string; entry?: string }>
     method: 'list',
   },
   'CommunityController.getToday': { file: 'community.service.ts', method: 'getToday' },
+  // COMMUNITY-NAME-BE: the community's home names its coach (first name and photo); not to somebody in a block with them.
+  'CommunityController.getWorkspace': { file: 'community.service.ts', method: 'getWorkspace' },
   'CommunityController.getLeaderboard': { file: 'community.service.ts', method: 'getLeaderboard' },
   'CommunityController.getFeed': { file: 'community.service.ts', method: 'getFeed' },
   // Coach-authored lessons, events and challenges are "posts" too: a block
@@ -942,7 +1021,6 @@ const EXEMPT: Record<string, string> = {
   'CommunitySafetyController.notices':
     "the caller's own moderation notices (fixed server copy, no other member's content)",
   'CommunityController.getMe': "the caller's own membership and flags",
-  'CommunityController.getWorkspace': 'workspace metadata (name, coach), no member content',
   'CommunityController.getCohorts': 'cohort metadata, no member content',
   'CommunityController.getCohort': 'cohort metadata and member count, no member content',
   // COMMUNITY-PACKAGE-REACH-BE: the workspace's own coach only; one number (how many of his clients

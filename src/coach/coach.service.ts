@@ -10,8 +10,8 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { MealPhotoService } from '../log/meal-photo.service';
 import { newestOfEachDay, WEIGH_INS_NEWEST_FIRST } from '../weight/weight-order';
 import { plannedDay } from '../workout/planned-day';
+import { COACH_CLIENT_ROW, clientArchivedAudit, setArchived } from './archive-client';
 import { clientWeek } from './client-week';
-import { ROMAN_SAFETY_ALERT_TYPES } from './coach-alerts.service';
 
 // Concrete payload shapes for the timeline/summary slices below. These
 // derive their structure from the Prisma findMany calls so adding columns
@@ -31,14 +31,6 @@ type CheckInRow = Prisma.CheckInGetPayload<Record<string, never>>;
 // UX-COACHLOOKUP-124: user columns the roster never sends to the coach app.
 type RosterHiddenField = 'deletion_token_hash' | 'deletion_token_expires_at' | 'expo_push_token';
 
-// COACH-ROW-SCRUB-130 (AUD-FIN-FOOD-129 B1): the only client columns the
-// timeline, archive and unarchive responses carry. Never the push token, the
-// deletion token or the auth id.
-const COACH_CLIENT_ROW = {
-  id: true,
-  name: true,
-  archived_at: true,
-} as const satisfies Prisma.UserSelect;
 type CoachClientRow = Prisma.UserGetPayload<{ select: typeof COACH_CLIENT_ROW }>;
 
 // Copies only those columns, so a response stays trimmed even if a query
@@ -406,22 +398,10 @@ export class CoachService {
       // avoid polluting the log on a double-tap.
       return coachClientRow(client);
     }
-    const updated = await this.prisma.user.update({
-      where: { id: clientId },
-      data: { archived_at: new Date() },
-      select: COACH_CLIENT_ROW,
-    });
-    await this.audit.write({
-      action: AuditAction.COACH_CLIENT_ARCHIVED,
-      actorId: coachId,
-      actorRole: callerRole ?? null,
-      targetUserId: clientId,
-      targetType: 'user',
-      targetId: clientId,
-      tenantCoachId: client.coach_id ?? coachId,
-      ip: ctx.ip ?? null,
-      userAgent: ctx.userAgent ?? null,
-    });
+    const updated = await setArchived(this.prisma, clientId);
+    await this.audit.write(
+      clientArchivedAudit(coachId, callerRole, clientId, client.coach_id ?? coachId, ctx),
+    );
     return coachClientRow(updated);
   }
 
@@ -806,58 +786,42 @@ export class CoachService {
     // Per-scope consent gating, same shape as getClientTimeline.
     const flags = await this.loadFitnessConsents(coachId, clientId, callerRole);
 
-    const [foodToday, weightLogs, recentWorkouts, recentAssignments, safetyAlert] =
-      await Promise.all([
-        flags.food
-          ? this.prisma.loggedFoodEntry.findMany({
-              // Filter by `date` (eat date) not `logged_at` (server sync time)
-              // so offline-queued entries that flush late still show up on the
-              // correct day in the coach's daily view. See Fix 5.
-              where: { user_id: clientId, date: startOfDay },
-              include: { food_item: true },
-              orderBy: { logged_at: 'asc' },
-            })
-          : Promise.resolve<LoggedFoodEntryWithFood[]>([]),
-        flags.bodyMetrics
-          ? this.prisma.weightLog.findMany({
-              where: { user_id: clientId, date: { gte: thirtyDaysAgo } },
-              orderBy: WEIGH_INS_NEWEST_FIRST,
-            })
-          : Promise.resolve<WeightLogRow[]>([]),
-        flags.workouts
-          ? this.prisma.workoutSession.findMany({
-              where: { user_id: clientId },
-              include: { exercises: true, comments: ownComment(coachId) },
-              orderBy: { created_at: 'desc' },
-              take: 10,
-            })
-          : Promise.resolve<WorkoutSessionWithExercises[]>([]),
-        flags.workouts
-          ? this.prisma.clientWorkoutAssignment.findMany({
-              where: { client_id: clientId },
-              include: {
-                workout_plan: { include: { exercises: true } },
-              },
-              orderBy: { scheduled_for: 'desc' },
-              take: 20,
-            })
-          : Promise.resolve([]),
-        // CRISIS-2B: the newest open Roman safety alert, for the client's coach
-        // now only (the alert card's rule: written to this coach, not dismissed).
-        // An assistant coach, an owner or a former coach reads null.
-        client.coach_id === coachId
-          ? this.prisma.coachAlert.findFirst({
-              where: {
-                client_id: clientId,
-                coach_id: coachId,
-                alert_type: { in: [...ROMAN_SAFETY_ALERT_TYPES] },
-                acknowledged_at: null,
-              },
-              orderBy: { created_at: 'desc' },
-              select: { id: true, alert_type: true, created_at: true },
-            })
-          : Promise.resolve(null),
-      ]);
+    const [foodToday, weightLogs, recentWorkouts, recentAssignments] = await Promise.all([
+      flags.food
+        ? this.prisma.loggedFoodEntry.findMany({
+            // Filter by `date` (eat date) not `logged_at` (server sync time)
+            // so offline-queued entries that flush late still show up on the
+            // correct day in the coach's daily view. See Fix 5.
+            where: { user_id: clientId, date: startOfDay },
+            include: { food_item: true },
+            orderBy: { logged_at: 'asc' },
+          })
+        : Promise.resolve<LoggedFoodEntryWithFood[]>([]),
+      flags.bodyMetrics
+        ? this.prisma.weightLog.findMany({
+            where: { user_id: clientId, date: { gte: thirtyDaysAgo } },
+            orderBy: WEIGH_INS_NEWEST_FIRST,
+          })
+        : Promise.resolve<WeightLogRow[]>([]),
+      flags.workouts
+        ? this.prisma.workoutSession.findMany({
+            where: { user_id: clientId },
+            include: { exercises: true, comments: ownComment(coachId) },
+            orderBy: { created_at: 'desc' },
+            take: 10,
+          })
+        : Promise.resolve<WorkoutSessionWithExercises[]>([]),
+      flags.workouts
+        ? this.prisma.clientWorkoutAssignment.findMany({
+            where: { client_id: clientId },
+            include: {
+              workout_plan: { include: { exercises: true } },
+            },
+            orderBy: { scheduled_for: 'desc' },
+            take: 20,
+          })
+        : Promise.resolve([]),
+    ]);
 
     const todayEntries = this.mealPhotos ? await this.mealPhotos.withPhotos(foodToday) : foodToday;
     let total_calories = 0,
@@ -914,14 +878,8 @@ export class CoachService {
         body_metrics: flags.bodyMetrics,
         habits_progress: flags.habitsProgress,
       },
-      // Ids and a type only, never the client's words.
-      open_safety_alert: safetyAlert
-        ? {
-            alert_id: safetyAlert.id,
-            alert_type: safetyAlert.alert_type,
-            created_at: safetyAlert.created_at,
-          }
-        : null,
+      // ROMAN-QUIET-BE: always null; the key stays for the app versions that read it.
+      open_safety_alert: null,
     };
   }
 
@@ -960,7 +918,7 @@ export class CoachService {
         COALESCE(SUM(fi.fat_g     * lfe.quantity_multiplier), 0)::float  AS total_fat_g
       FROM "LoggedFoodEntry" lfe
       JOIN "FoodItem" fi ON fi.id = lfe.food_item_id
-      WHERE lfe.user_id = ANY(${foodIds}::uuid[])
+      WHERE lfe.user_id = ANY(${foodIds}::text[])
         AND lfe.logged_at BETWEEN ${startOfDay} AND ${endOfDay}
       GROUP BY lfe.user_id
     `;
