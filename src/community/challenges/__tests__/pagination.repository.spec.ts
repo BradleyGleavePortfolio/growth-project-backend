@@ -114,6 +114,7 @@ function commentRow(n: number): CommunityMessage {
     plan_context_payload: null,
     parent_message_id: null,
     parent_message_at: null,
+    in_space: true,
     coach_seen_at: null,
     coach_acked_at: null,
     coach_replied_at: null,

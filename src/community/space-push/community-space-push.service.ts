@@ -167,6 +167,7 @@ export class CommunitySpacePushService implements OnModuleInit {
           sender_id: true,
           parent_message_id: true,
           high_alert: true,
+          in_space: true,
         },
       });
       if (!m?.cohort_id) return;
@@ -191,7 +192,9 @@ export class CommunitySpacePushService implements OnModuleInit {
         m.sender_id,
         m.workspace_id,
         cohortId,
-        true,
+        // THREADS-BE: a reply that stands in its thread only is no news of the space; it rings the person replied to
+        // and the people it names.
+        m.in_space !== false,
         m.parent_message_id,
         m.high_alert,
       );

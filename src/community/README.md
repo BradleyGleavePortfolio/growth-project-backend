@@ -199,6 +199,33 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
   message that is deleted or removed takes its pin with it in the same
   transaction, whoever hides it (`community_pin_follows_message`, migration
   20270502015300). A pin rings nobody.
+- `GET /community/me/threads?workspace_id&before&limit` lists the threads a
+  person is in, the newest reply first: they wrote its first message and it has
+  a reply, or answered in it, or follow it; never one they left. That rule is
+  Activity's (`threads/community-thread-rule.ts`, both start from it). Each row
+  holds the first message (author, kind, title, excerpt), `reply_count`,
+  `last_reply_at`, `last_reply_author`, `new_count` (0 to 99), `first_new_id`
+  and `muted`; `new_threads` says how many threads have something new, without
+  muted ones and those in a space on Mute all. Names, blocks, bans and
+  departures as in Activity and the chat.
+- `GET /community/messages/:id/replies?after&limit` is one thread: `root` and
+  `replies`, oldest first, each the row the chat shows (`chatRows`). A reply's
+  id opens its thread. `root` is null when the first message is deleted, removed
+  or by someone the reader may not see; with no reply left either it is 404.
+- `POST /community/messages/:id/replies/read { message_id }` moves the person's
+  line in the thread (`community_thread_reads`, migration 20270502015400), never
+  back; Activity counts those replies as read too. A reply is new when it is
+  later than that line, and with no line yet when it is later than the person's
+  line in the space. Joining a space again moves the lines of its threads to that
+  moment, as it moves the space's.
+- "Also send to Everyone": a reply (text, photo, voice note) takes
+  `also_to_space`, only with `parent_message_id` (400). False keeps it in its
+  thread (`community_messages.in_space`): the row says `also_to_space: false`,
+  `GET .../messages?view=channel` leaves it out, the space's unread number does
+  not count it, reading the space does not read it, and it rings the person
+  replied to and the people it names, not the space. Left out, a reply is what it
+  was: in the chat, in every number. Without `view` the page holds every reply.
+- The quote on a reply (`parent`) holds the `title` of the message it answers.
 
 ### 4. Published contact
 
