@@ -1,11 +1,4 @@
-import {
-  IsISO8601,
-  IsOptional,
-  IsString,
-  IsUUID,
-  MaxLength,
-  MinLength,
-} from 'class-validator';
+import { IsISO8601, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { z } from 'zod';
 
@@ -14,21 +7,9 @@ const trim = ({ value }: { value: unknown }): unknown =>
 
 // Lifecycle states + RSVP statuses, mirrored from the Prisma enums so the DTO
 // layer has a single literal source the Zod response schemas reuse.
-export const EVENT_STATES = [
-  'scheduled',
-  'tomorrow',
-  'live',
-  'replay',
-  'reflected',
-] as const;
+export const EVENT_STATES = ['scheduled', 'tomorrow', 'live', 'replay', 'reflected'] as const;
 
-export const RSVP_STATUSES = [
-  'going',
-  'maybe',
-  'declined',
-  'attended',
-  'missed',
-] as const;
+export const RSVP_STATUSES = ['going', 'maybe', 'declined', 'attended', 'missed'] as const;
 
 // RSVP statuses a CLIENT may set on themselves. attended/missed are
 // system/coach-derived attendance outcomes, never self-asserted.
@@ -52,17 +33,11 @@ export class CreateEventDto {
   })
   description?: string;
 
-  @IsISO8601(
-    { strict: true },
-    { message: 'starts_at must be an ISO-8601 timestamp' },
-  )
+  @IsISO8601({ strict: true }, { message: 'starts_at must be an ISO-8601 timestamp' })
   starts_at!: string;
 
   @IsOptional()
-  @IsISO8601(
-    { strict: true },
-    { message: 'ends_at must be an ISO-8601 timestamp' },
-  )
+  @IsISO8601({ strict: true }, { message: 'ends_at must be an ISO-8601 timestamp' })
   ends_at?: string;
 
   /** Optional cohort scope; omitted = workspace-wide event. */
@@ -96,17 +71,11 @@ export class UpdateEventDto {
   description?: string;
 
   @IsOptional()
-  @IsISO8601(
-    { strict: true },
-    { message: 'starts_at must be an ISO-8601 timestamp' },
-  )
+  @IsISO8601({ strict: true }, { message: 'starts_at must be an ISO-8601 timestamp' })
   starts_at?: string;
 
   @IsOptional()
-  @IsISO8601(
-    { strict: true },
-    { message: 'ends_at must be an ISO-8601 timestamp' },
-  )
+  @IsISO8601({ strict: true }, { message: 'ends_at must be an ISO-8601 timestamp' })
   ends_at?: string;
 
   @IsOptional()
@@ -198,12 +167,8 @@ export const CommunityEventSchema = z
 
 export type CommunityEventView = z.infer<typeof CommunityEventSchema>;
 
-export const CommunityEventResponseSchema = z
-  .object({ event: CommunityEventSchema })
-  .strict();
-export type CommunityEventResponse = z.infer<
-  typeof CommunityEventResponseSchema
->;
+export const CommunityEventResponseSchema = z.object({ event: CommunityEventSchema }).strict();
+export type CommunityEventResponse = z.infer<typeof CommunityEventResponseSchema>;
 
 export const CommunityEventListResponseSchema = z
   .object({
@@ -211,9 +176,7 @@ export const CommunityEventListResponseSchema = z
     next_before: z.string().nullable(),
   })
   .strict();
-export type CommunityEventListResponse = z.infer<
-  typeof CommunityEventListResponseSchema
->;
+export type CommunityEventListResponse = z.infer<typeof CommunityEventListResponseSchema>;
 
 export const CommunityRsvpView = z
   .object({
@@ -225,7 +188,5 @@ export const CommunityRsvpView = z
   })
   .strict();
 
-export const CommunityRsvpResponseSchema = z
-  .object({ rsvp: CommunityRsvpView })
-  .strict();
+export const CommunityRsvpResponseSchema = z.object({ rsvp: CommunityRsvpView }).strict();
 export type CommunityRsvpResponse = z.infer<typeof CommunityRsvpResponseSchema>;

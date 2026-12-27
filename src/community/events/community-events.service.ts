@@ -173,7 +173,12 @@ export class CommunityEventsService {
     if (!canRead) throw new NotFoundException(EVENT_NOT_FOUND);
     // Two-way block: an event created by someone in a block relation with the
     // caller reads as "does not exist" (read, RSVP and every other action).
-    await this.safety.assertVisibleTo(user.id, event.created_by_id, EVENT_NOT_FOUND, placeOf(event));
+    await this.safety.assertVisibleTo(
+      user.id,
+      event.created_by_id,
+      EVENT_NOT_FOUND,
+      placeOf(event),
+    );
     return event;
   }
 
@@ -293,7 +298,12 @@ export class CommunityEventsService {
     // Two-way block: drop events created by anyone in a block relation with
     // the caller (cursor stays on the unfiltered page, as on every list).
     // ALL-ON-FIX-BE (C6-WINS-MOVE, owner rule 1): an event by a client who left drops out, as on posts.
-    const visibleRows = await this.safety.filterBlocked(user.id, rows, (e) => e.created_by_id, placeOf);
+    const visibleRows = await this.safety.filterBlocked(
+      user.id,
+      rows,
+      (e) => e.created_by_id,
+      placeOf,
+    );
     const views = await Promise.all(visibleRows.map((e) => this.buildView(e, user.id)));
     const next = rows.length === limit ? rows[rows.length - 1].starts_at.toISOString() : null;
     return CommunityEventListResponseSchema.parse({
@@ -554,9 +564,13 @@ export class CommunityEventsService {
     const rowless =
       !!event.cohort_id &&
       membership === null &&
-      (await this.access.canAccessCohort({ id: event.cohort_id, workspace_id: event.workspace_id }, user));
+      (await this.access.canAccessCohort(
+        { id: event.cohort_id, workspace_id: event.workspace_id },
+        user,
+      ));
     const activeStudentMember =
-      rowless || (membership !== null && membership.status === 'active' && membership.role === 'student');
+      rowless ||
+      (membership !== null && membership.status === 'active' && membership.role === 'student');
     if (privilegedRole || owningCoach || !activeStudentMember) {
       throw new ForbiddenException({
         error: 'forbidden',
@@ -728,7 +742,11 @@ export class CommunityEventsService {
     // Two-way block: never page someone about an event created by a person
     // they blocked or who blocked them (they can no longer see the event).
     const hidden = await this.safety.hiddenFromViewer(event.created_by_id);
-    const readers = await this.access.readersOf(event.workspace_id, event.cohort_id, claimed.map((r) => r.user_id));
+    const readers = await this.access.readersOf(
+      event.workspace_id,
+      event.cohort_id,
+      claimed.map((r) => r.user_id),
+    );
     for (const r of claimed) {
       if (hidden.has(r.user_id) || !readers.includes(r.user_id)) continue;
       void this.communityPush.sendCommunityPush({
