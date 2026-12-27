@@ -895,6 +895,7 @@ export class CommunityModerationService {
         select: {
           id: true,
           kind: true,
+          title: true,
           body: true,
           sender_id: true,
           cohort_id: true,
@@ -1028,7 +1029,8 @@ export class CommunityModerationService {
             authorId = m.sender_id;
             cohortId = m.cohort_id;
             if (!m.deleted_at) {
-              content = m.body ?? '';
+              // CHAT-PIN-BE: a titled message is judged with its title, as a post is.
+              content = [m.title, m.body].filter((x): x is string => !!x).join('\n\n');
               removed = false;
             }
             // FX-1139: a reported photo comes with the photo itself (signed for the queue's 15 minutes).
