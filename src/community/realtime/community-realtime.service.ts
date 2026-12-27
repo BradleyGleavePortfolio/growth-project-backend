@@ -99,7 +99,12 @@ export class CommunityRealtimeService {
   ): Promise<void> {
     // SC-PUSH: every stored space message (text, voice, image) passes here; the push has its own switch.
     const storedId = (payload as { id?: unknown }).id;
-    if (event === COMMUNITY_BROADCAST_EVENTS.messageCreated && 'cohortId' in audience && audience.cohortId && typeof storedId === 'string') {
+    if (
+      event === COMMUNITY_BROADCAST_EVENTS.messageCreated &&
+      'cohortId' in audience &&
+      audience.cohortId &&
+      typeof storedId === 'string'
+    ) {
       void this.spaceMessageStored?.(storedId);
     }
     // Kill switch: when the flag is off, the server never touches Supabase
@@ -112,7 +117,9 @@ export class CommunityRealtimeService {
       if (people.length === 0) return;
       const client = this.supabase.getClient();
       const sent = await Promise.allSettled(
-        people.map((id) => this.sendPrivate(client, COMMUNITY_REALTIME_CHANNELS.user(id), event, payload)),
+        people.map((id) =>
+          this.sendPrivate(client, COMMUNITY_REALTIME_CHANNELS.user(id), event, payload),
+        ),
       );
       const failed = sent.find((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (failed) throw failed.reason;
@@ -174,7 +181,9 @@ export class CommunityRealtimeService {
       try {
         await client.removeChannel(ch);
       } catch (removeErr) {
-        this.logger.warn(`broadcastCommunityEvent channel cleanup failed: ${(removeErr as Error).message}`);
+        this.logger.warn(
+          `broadcastCommunityEvent channel cleanup failed: ${(removeErr as Error).message}`,
+        );
       }
     }
   }

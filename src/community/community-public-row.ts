@@ -36,10 +36,18 @@ export async function unbannedSpaces(
 export const clientOf = (viewerId: string) => ({ coach_id: viewerId, role: 'student' as const });
 
 /** True when `authorId`'s row in the space reaches `viewerId` as the poster's own coach. */
-export async function isPublicRowOfMyClient(db: RowDb, cohortId: string, viewerId: string, authorId: string): Promise<boolean> {
+export async function isPublicRowOfMyClient(
+  db: RowDb,
+  cohortId: string,
+  viewerId: string,
+  authorId: string,
+): Promise<boolean> {
   if (authorId === viewerId) return false;
   const [space, client] = await Promise.all([
-    db.communityCohort.findFirst({ where: { id: cohortId, ...PUBLIC_SPACE }, select: { id: true, workspace_id: true } }),
+    db.communityCohort.findFirst({
+      where: { id: cohortId, ...PUBLIC_SPACE },
+      select: { id: true, workspace_id: true },
+    }),
     db.user.count({ where: { id: authorId, ...clientOf(viewerId) } }),
   ]);
   return !!space && client > 0 && (await unbannedSpaces(db, viewerId, [space])).length > 0;
@@ -48,14 +56,26 @@ export async function isPublicRowOfMyClient(db: RowDb, cohortId: string, viewerI
 /** Rule D, the owner's team: an active coach or assistant membership in the space (the inbox's team arm). */
 export async function isSpaceTeam(db: RowDb, cohortId: string, viewerId: string): Promise<boolean> {
   const team = await db.communityMembership.count({
-    where: { cohort_id: cohortId, user_id: viewerId, status: 'active', role: { in: ['coach', 'assistant'] } },
+    where: {
+      cohort_id: cohortId,
+      user_id: viewerId,
+      status: 'active',
+      role: { in: ['coach', 'assistant'] },
+    },
   });
   return team > 0;
 }
 
 /** The people among `ids` who are `viewerId`'s current clients. */
-export async function clientsAmong(db: RowDb, viewerId: string, ids: string[]): Promise<Set<string>> {
+export async function clientsAmong(
+  db: RowDb,
+  viewerId: string,
+  ids: string[],
+): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
-  const rows = await db.user.findMany({ where: { id: { in: ids }, ...clientOf(viewerId) }, select: { id: true } });
+  const rows = await db.user.findMany({
+    where: { id: { in: ids }, ...clientOf(viewerId) },
+    select: { id: true },
+  });
   return new Set(rows.map((r) => r.id));
 }

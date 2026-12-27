@@ -17,11 +17,16 @@ export async function spacesOpenTo(
 }
 
 /** True when the person may read and write in the space. */
-export async function canEnterSpace(prisma: PrismaService, spaceId: string, personId: string): Promise<boolean> {
+export async function canEnterSpace(
+  prisma: PrismaService,
+  spaceId: string,
+  personId: string,
+): Promise<boolean> {
   return (await spacesOpenTo(prisma, [[spaceId, personId]])).size > 0;
 }
 
-export const spaceAccessKey = (spaceId: string, personId: string): string => `${spaceId}:${personId}`;
+export const spaceAccessKey = (spaceId: string, personId: string): string =>
+  `${spaceId}:${personId}`;
 
 /** #C6-NAMES-EVERYWHERE, the roster's rule (#C6-MEMBER-NAMES) on every surface: the viewer sees a person's
  * full name only when both are in one space of the workspace open to all of the coach's clients, the
@@ -34,13 +39,17 @@ export async function fullNamesFor(
   workspaceId: string | null,
   named: ReadonlyArray<readonly [string | null, string]>,
 ): Promise<(space: string | null, person: string) => boolean> {
-  const spaces = workspaceId && named.length > 0
-    ? await prisma.communityCohort.findMany({
-        where: { workspace_id: workspaceId, visibility: FULL_NAME_VISIBILITY },
-        select: { id: true },
-      })
-    : [];
-  const mine = await spacesOpenTo(prisma, spaces.map((c) => [c.id, viewerId] as const));
+  const spaces =
+    workspaceId && named.length > 0
+      ? await prisma.communityCohort.findMany({
+          where: { workspace_id: workspaceId, visibility: FULL_NAME_VISIBILITY },
+          select: { id: true },
+        })
+      : [];
+  const mine = await spacesOpenTo(
+    prisma,
+    spaces.map((c) => [c.id, viewerId] as const),
+  );
   const shared = spaces.map((c) => c.id).filter((c) => mine.has(spaceAccessKey(c, viewerId)));
   const within = (space: string | null) => (space ? shared.filter((c) => c === space) : shared);
   const pairs = named.flatMap(([space, person]) => within(space).map((c) => [c, person] as const));
@@ -104,7 +113,10 @@ export async function membersNow(
  * (null: the Hall, a DM). */
 export type RowPlace = readonly [workspaceId: string, spaceId: string | null];
 /** The place of a post, message or voice note row. */
-export const placeOf = (row: { workspace_id: string; cohort_id: string | null }): RowPlace => [row.workspace_id, row.cohort_id];
+export const placeOf = (row: { workspace_id: string; cohort_id: string | null }): RowPlace => [
+  row.workspace_id,
+  row.cohort_id,
+];
 
 /** C6-WINS-MOVE (owner: history follows the client): a client who moves to another coach, or to none,
  * leaves the former coach's community, so what they wrote in its Hall and in its spaces that are not public
@@ -119,7 +131,9 @@ export async function rowsByAuthorsWhoStay<T>(
   author: (row: T) => string | null | undefined,
   place: (row: T) => RowPlace,
 ): Promise<T[]> {
-  const ask = rows.map((r, i) => [i, place(r), author(r)] as const).filter(([, , a]) => a && a !== viewerId);
+  const ask = rows
+    .map((r, i) => [i, place(r), author(r)] as const)
+    .filter(([, , a]) => a && a !== viewerId);
   if (ask.length === 0) return rows;
   const kept = await prisma.$queryRaw<{ n: number }[]>`
     SELECT (t."n" - 1)::int AS "n"
