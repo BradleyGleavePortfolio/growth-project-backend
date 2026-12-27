@@ -219,6 +219,42 @@ export class CommunityMessagesRepository {
     return mentionsFor(this.prisma, viewerId, workspaceId, messageIds);
   }
 
+  /** CHAT-REACTIONS-READ-BE: the reactions on these messages, oldest first as a tap reads them; messageExtras counts. */
+  async reactionsFor(messageIds: string[]) {
+    if (messageIds.length === 0) return [];
+    return this.prisma.communityResponse.findMany({
+      where: { target_type: 'message', target_id: { in: messageIds } },
+      orderBy: { created_at: 'asc' },
+      select: { target_id: true, user_id: true, response_kind: true },
+    });
+  }
+
+  /**
+   * CHAT-REACTIONS-READ-BE: the live chat replies to these first messages of one space, one row for each thread and
+   * author: how many, and when the newest came; messageExtras counts. A reply is never older than the message it
+   * answers, so the oldest of them bounds the read on the [cohort_id, created_at] index.
+   */
+  async repliesTo(
+    cohortId: string,
+    firsts: ReadonlyArray<Pick<CommunityMessage, 'id' | 'created_at'>>,
+  ) {
+    if (firsts.length === 0) return [];
+    const oldest = Math.min(...firsts.map((m) => m.created_at.getTime()));
+    return this.prisma.communityMessage.groupBy({
+      by: ['parent_message_id', 'sender_id'],
+      where: {
+        cohort_id: cohortId,
+        scope: 'cohort',
+        created_at: { gte: new Date(oldest) },
+        parent_message_id: { in: firsts.map((m) => m.id) },
+        plan_context_type: null,
+        deleted_at: null,
+      },
+      _count: { _all: true },
+      _max: { created_at: true },
+    });
+  }
+
   /**
    * FX-IDEM: the keyed send. One transaction lock per message id (the id an author's Idempotency-Key names in
    * a space, message-idempotency.ts), then the first row with that id is returned as is, or the row is written

@@ -56,6 +56,7 @@ import { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { assertCaptionAllowed, assertPhotoAllowed } from '../images/community-photo-check';
 import { IDEMPOTENCY_KEY_REUSED, keyedMessageId } from './message-idempotency';
 import { type MentionAsk, type MessageMention, mentionsOn } from './community-message-mentions';
+import { type MessageExtras, messageExtras } from './community-message-extras';
 
 /** SC-BE3: a photo message as the send route takes it. */
 export interface ImageSend {
@@ -170,8 +171,9 @@ export class CommunityMessagesService {
     chat?: ChatOf,
     images?: Map<string, ChatImage>,
     mentions?: Map<string, MessageMention[]>,
+    extras?: (m: CommunityMessage) => MessageExtras,
   ): MessageRow {
-    if (coachRemoved(m) && chat) return this.placeholder(m, chat, true);
+    if (coachRemoved(m) && chat) return { ...this.placeholder(m, chat, true), ...extras?.(m) };
     return {
       id: m.id,
       cohort_id: m.cohort_id,
@@ -195,6 +197,8 @@ export class CommunityMessagesService {
       ...(m.kind === 'image' ? { image: (!m.deleted_at && images?.get(m.id)) || null } : {}),
       // COMMUNITY-MENTIONS-BE (R1): whom it names and where; [] with the switch off (no map) and on a deleted row.
       mentions: (!m.deleted_at && mentions?.get(m.id)) || [],
+      // CHAT-REACTIONS-READ-BE: on the two reads only (list, get one); no key on a write's answer.
+      ...extras?.(m),
     };
   }
 
@@ -786,14 +790,15 @@ export class CommunityMessagesService {
     // Block filter AFTER the cursor is computed from the unfiltered page, so
     // pagination stays stable and a hidden row never becomes the cursor.
     const visible = await this.safety.filterBlocked(user.id, rows, (m) => m.sender_id, placeOf);
-    const [voice, chat, images, mentions] = await Promise.all([
+    const [voice, chat, images, mentions, extras] = await Promise.all([
       this.voiceOf(user, visible),
       this.chatOf(user, cohort, visible),
       this.imagesOf(visible),
       this.mentionsOf(user, cohort, visible),
+      messageExtras(this.repo, this.safety, user.id, cohort, visible),
     ]);
     return MessageRowListSchema.parse({
-      messages: visible.map((m) => this.view(m, voice, chat, images, mentions)),
+      messages: visible.map((m) => this.view(m, voice, chat, images, mentions, extras)),
       next_before: next,
     });
   }
@@ -821,14 +826,16 @@ export class CommunityMessagesService {
     if (!member && !outside) throw new NotFoundException(NOT_FOUND);
     // Two-way block: a direct id read cannot go around the list filter.
     await this.safety.assertVisibleTo(user.id, m.sender_id, NOT_FOUND, placeOf(m));
-    const [voice, chat, images, mentions] = await Promise.all([
+    const [voice, chat, images, mentions, extras] = await Promise.all([
       this.voiceOf(user, [m]),
       this.chatOf(user, cohort, [m], outside),
       this.imagesOf([m]),
       this.mentionsOf(user, cohort, [m], outside),
+      // Rule D: from `outside` the space only the row itself is theirs to read, not who reacted or replied.
+      outside ? undefined : messageExtras(this.repo, this.safety, user.id, cohort, [m]),
     ]);
     return MessageRowResponseSchema.parse({
-      message: this.view(m, voice, chat, images, mentions),
+      message: this.view(m, voice, chat, images, mentions, extras),
     });
   }
 
