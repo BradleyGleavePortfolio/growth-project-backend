@@ -1258,7 +1258,7 @@ interface Sub {
   describe('the table', () => {
     const text = (name: string) =>
       readFileSync(
-        join(__dirname, '../../prisma/migrations/20270502014900_unpaid_plan_choice', name),
+        join(__dirname, '../../prisma/migrations/20270502015250_unpaid_plan_choice', name),
         'utf8',
       )
         .replace(/^\s*--.*$/gm, '')

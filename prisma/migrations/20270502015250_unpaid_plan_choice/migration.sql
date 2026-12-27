@@ -1,4 +1,4 @@
--- 20270502014900_unpaid_plan_choice (UNPAID-CHOICE-BE; owner #203-E233): what a coach chose for a client whose plan
+-- 20270502015250_unpaid_plan_choice (UNPAID-CHOICE-BE; owner #203-E233): what a coach chose for a client whose plan
 -- stayed unpaid past day 10: 'remove' (off the active roster) or 'keep' (on the free package). One row per plan and
 -- cycle: cycle_entered_at is DunningState.entered_at, the day of the first failed payment, so a later failure asks
 -- again. Who waits for a choice is worked out at reading and never stored. done_at is null while a Remove is still
