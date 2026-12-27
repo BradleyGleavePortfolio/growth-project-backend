@@ -1,189 +1,271 @@
 /**
- * v3-1 R2 — REAL repository-level completion concurrency spec (Finding 1).
+ * CHALLENGE-LOG-FIX-BE: a logged session is saved, on a real database.
  *
- * The service-level concurrency test in community-challenges.service.spec.ts
- * mocks the repository, so it pins the service contract but cannot prove the
- * raw SQL is race-safe. This spec exercises the ACTUAL
- * CommunityChallengesRepository.applyProgressAtomically SQL against a live
- * Postgres: it seeds one participation row just below target, then fires two
- * target-reaching writes concurrently through Promise.all and asserts that
- * EXACTLY ONE reports completionTransitioned === true. That is the property the
- * milestone push depends on (community-challenges.service.ts) — the completion
- * claim is a single conditional UPDATE whose WHERE clause only the first writer
- * can satisfy, so the loser matches zero rows and reports false.
+ * The two progress statements are raw SQL, so only Postgres can say whether they run. This suite calls the real
+ * repository and the real PUT /community/challenges/:id/progress route on a database built by the whole migration
+ * chain (`prisma migrate deploy`, CI job community-live-tests).
  *
- * GATE INTENT (R66/R69): env-gated on COMMUNITY_TEST_DATABASE_URL, mirroring the
- * other test/community/** live suites. Unset → the whole block is describe.skip
- * with a logged reason (never a silent pass). It applies the existing v1-1
- * community migration via the shared harness and introduces NO schema.
- *
- * To run locally (see test/community/_support/community-db.ts header):
- *   1. docker run -e POSTGRES_PASSWORD=pw -p 55432:5432 postgres:16
- *   2. npm i -D pg
- *   3. COMMUNITY_TEST_DATABASE_URL=postgres://postgres:pw@localhost:55432/postgres \
- *        npx jest test/community/challenges/community-challenges-progress.live.spec.ts --runInBand
+ * GATE: COMMUNITY_TEST_DATABASE_URL, set by that job. Unset: skipped with a logged reason.
  */
 import 'reflect-metadata';
 import { randomUUID } from 'crypto';
-import { Prisma } from '@prisma/client';
-import { PrismaService } from '../../../src/prisma.service';
-import { CommunityChallengesRepository } from '../../../src/community/challenges/community-challenges.repository';
 import {
-  liveDbUrl,
-  connect,
-  applyMigration,
-  migrationDown,
-  type LiveClient,
-} from '../_support/community-db';
+  CanActivate,
+  ExecutionContext,
+  INestApplication,
+  UnauthorizedException,
+  ValidationPipe,
+} from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { Prisma } from '@prisma/client';
+import { RolesGuard } from '../../../src/auth/roles.guard';
+import { JwtAuthGuard } from '../../../src/auth/auth.guard';
+import { PrismaService } from '../../../src/prisma.service';
+import { NotificationKind } from '../../../src/notifications/notification-kind';
+import { CommunityAccessService } from '../../../src/community/community-access.service';
+import { CommunityChallengesController } from '../../../src/community/challenges/community-challenges.controller';
+import { CommunityChallengesRepository } from '../../../src/community/challenges/community-challenges.repository';
+import { CommunityChallengesService } from '../../../src/community/challenges/community-challenges.service';
+import { CommunityModerationService } from '../../../src/community/moderation/community-moderation.service';
+import { CommunityNotificationsService } from '../../../src/community/notifications/community-notifications.service';
+import { CommunityRealtimeService } from '../../../src/community/realtime/community-realtime.service';
+import { CommunitySafetyService } from '../../../src/community/safety/community-safety.service';
+import { liveDbUrl } from '../_support/community-db';
+import { insertLiveUsers } from '../_support/community-live-seed';
 
 const describeLive = liveDbUrl() ? describe : describe.skip;
 
 if (!liveDbUrl()) {
   // eslint-disable-next-line no-console
-  console.warn(
-    '[community-challenges-progress] COMMUNITY_TEST_DATABASE_URL not set — live concurrency spec skipped.',
-  );
+  console.warn('[community-challenges-progress] COMMUNITY_TEST_DATABASE_URL not set — skipped.');
 }
 
-describeLive('community v3-1 challenge progress — completion exactly-once (live DB)', () => {
-  let admin: LiveClient;
+const H_USER = 'x-test-user-id';
+
+describeLive('community challenge progress (live DB)', () => {
+  let app: INestApplication;
   let prisma: PrismaService;
   let repo: CommunityChallengesRepository;
-
-  // Seeded each test so the race always starts from a clean, just-below-target row.
+  let baseUrl: string;
   let workspaceId: string;
-  let challengeId: string;
-  let userId: string;
+  let spaceId: string;
+  const coach = randomUUID();
+  const kim = randomUUID();
+  const sam = randomUUID();
+  const otherCoach = randomUUID();
+  const stranger = randomUUID();
+  const push = { sendCommunityPush: jest.fn(async () => undefined) };
+
+  /** The real guard puts the User row on the request; so does this one, from a header. */
+  class HeaderAuthGuard implements CanActivate {
+    async canActivate(ctx: ExecutionContext): Promise<boolean> {
+      const req = ctx.switchToHttp().getRequest();
+      const user = await prisma.user.findUnique({ where: { id: req.headers[H_USER] ?? '' } });
+      if (!user) throw new UnauthorizedException();
+      req.user = user;
+      return true;
+    }
+  }
 
   beforeAll(async () => {
-    process.env.NODE_ENV = 'test';
-    process.env.DATABASE_URL = liveDbUrl() as string;
-
-    const client = await connect(liveDbUrl() as string);
-    if (!client) {
-      // connect() already logged the missing optional `pg` driver.
-      return;
-    }
-    admin = client;
-    await applyMigration(admin);
+    process.env.DATABASE_URL = liveDbUrl() ?? '';
+    process.env.FEATURE_COMMUNITY_API = 'true';
+    process.env.FEATURE_COMMUNITY_CHALLENGES = 'true';
+    delete process.env.FEATURE_COMMUNITY_API_ALLOWLIST;
 
     prisma = new PrismaService();
     await prisma.$connect();
-    repo = new CommunityChallengesRepository(prisma);
+    const moduleRef = await Test.createTestingModule({
+      controllers: [CommunityChallengesController],
+      providers: [
+        CommunityChallengesService,
+        CommunityChallengesRepository,
+        CommunityAccessService,
+        CommunitySafetyService,
+        RolesGuard,
+        { provide: PrismaService, useValue: prisma },
+        { provide: CommunityModerationService, useValue: {} },
+        { provide: CommunityRealtimeService, useValue: { broadcastCommunityEvent: jest.fn() } },
+        { provide: CommunityNotificationsService, useValue: push },
+      ],
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue(new HeaderAuthGuard())
+      .compile();
+    repo = moduleRef.get(CommunityChallengesRepository);
+    app = moduleRef.createNestApplication();
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+    );
+    await app.listen(0, '127.0.0.1');
+    baseUrl = await app.getUrl();
+
+    await insertLiveUsers(prisma, [
+      [coach, 'coach', 'Coach', null],
+      [kim, 'student', 'Kim', coach],
+      [sam, 'student', 'Sam', coach],
+      [otherCoach, 'coach', 'Other coach', null],
+      [stranger, 'student', 'Stranger', otherCoach],
+    ]);
+    const workspace = await prisma.communityWorkspace.create({
+      data: { coach_id: coach, name: 'WS', slug: `ws-${randomUUID().slice(0, 8)}` },
+    });
+    workspaceId = workspace.id;
+    const space = await prisma.communityCohort.create({
+      data: {
+        workspace_id: workspaceId,
+        name: 'Everyone',
+        status: 'active',
+        visibility: 'clients',
+      },
+    });
+    spaceId = space.id;
   });
 
   afterAll(async () => {
-    if (prisma) await prisma.$disconnect();
-    if (admin) {
-      await migrationDown(admin);
-      await admin.end();
-    }
+    await prisma.communityWorkspace.deleteMany({ where: { coach_id: coach } });
+    await prisma.user.deleteMany({
+      where: { id: { in: [kim, sam, stranger, coach, otherCoach] } },
+    });
+    await app.close();
+    await prisma.$disconnect();
   });
 
-  // Seed a fresh workspace / challenge / participation just below a target of
-  // 100, with completed_at NULL, before each race.
-  async function seed(): Promise<void> {
-    workspaceId = randomUUID();
-    challengeId = randomUUID();
-    userId = randomUUID();
-    const now = new Date().toISOString();
+  beforeEach(() => push.sendCommunityPush.mockClear());
 
-    await admin.query('INSERT INTO "User" ("id") VALUES ($1)', [userId]);
-    await admin.query(
-      `INSERT INTO "community_workspaces" ("id", "coach_id", "name", "slug", "created_at", "updated_at")
-       VALUES ($1, $2, $3, $4, $5, $5)`,
-      [workspaceId, userId, 'WS', `ws-${workspaceId.slice(0, 8)}`, now],
-    );
-    await admin.query(
-      `INSERT INTO "community_challenges"
-         ("id", "workspace_id", "cohort_id", "created_by_id", "title", "status",
-          "target_value", "leaderboard_enabled", "created_at", "updated_at")
-       VALUES ($1, $2, NULL, $3, $4, 'active', 100, false, $5, $5)`,
-      [challengeId, workspaceId, userId, 'Race Challenge', now],
-    );
-    await admin.query(
-      `INSERT INTO "community_challenge_participations"
-         ("id", "workspace_id", "challenge_id", "user_id", "progress_value",
-          "completed_at", "last_logged_at", "created_at", "updated_at")
-       VALUES ($1, $2, $3, $4, 90, NULL, NULL, $5, $5)`,
-      [randomUUID(), workspaceId, challengeId, userId, now],
-    );
+  /** A challenge in the space of all the coach's clients, joined by both, at 0. */
+  async function challenge(target: number | null): Promise<string> {
+    const { id } = await prisma.communityChallenge.create({
+      data: {
+        workspace_id: workspaceId,
+        cohort_id: spaceId,
+        created_by_id: coach,
+        title: '8 sessions',
+        status: 'active',
+        target_value: target,
+        participants: {
+          create: [kim, sam].map((user_id) => ({ workspace_id: workspaceId, user_id })),
+        },
+      },
+    });
+    return id;
   }
 
-  it('two concurrent target-reaching writes transition completion exactly once', async () => {
-    if (!repo) {
-      // pg driver not installed — connect() returned null and logged a reason.
-      return;
-    }
-    await seed();
+  /** What the table holds: the total and whether it is finished. */
+  async function stored(challengeId: string, userId: string): Promise<[number, boolean]> {
+    const row = await prisma.communityChallengeParticipation.findUniqueOrThrow({
+      where: { challenge_id_user_id: { challenge_id: challengeId, user_id: userId } },
+    });
+    return [row.progress_value.toNumber(), row.completed_at !== null];
+  }
 
-    const now = new Date();
-    const target = new Prisma.Decimal(100);
+  const log = (challengeId: string, incoming: number, target: number | null) =>
+    repo.applyProgressAtomically({
+      challengeId,
+      userId: kim,
+      incoming: new Prisma.Decimal(incoming),
+      target: target === null ? null : new Prisma.Decimal(target),
+      now: new Date(),
+    });
 
-    // Both writers push the row over the target at the same time.
-    const [a, b] = await Promise.all([
-      repo.applyProgressAtomically({
-        challengeId,
-        userId,
-        incoming: new Prisma.Decimal(120),
-        target,
-        now,
-      }),
-      repo.applyProgressAtomically({
-        challengeId,
-        userId,
-        incoming: new Prisma.Decimal(110),
-        target,
-        now,
-      }),
-    ]);
+  async function put(challengeId: string, userId: string, progress_value: number) {
+    const res = await fetch(`${baseUrl}/community/challenges/${challengeId}/progress`, {
+      method: 'PUT',
+      headers: { [H_USER]: userId, 'content-type': 'application/json' },
+      body: JSON.stringify({ progress_value }),
+    });
+    return { status: res.status, body: await res.json() };
+  }
 
-    // EXACTLY ONE writer claimed the completion transition.
-    const transitions = [a, b].filter((r) => r.completionTransitioned).length;
-    expect(transitions).toBe(1);
+  it('one log from 0 to 5 answers 5, the row holds 5, and no other row moves', async () => {
+    const id = await challenge(8);
+    const other = await challenge(8);
 
-    // Both reads observe the monotonic value and a single, persisted completion.
-    expect(a.participation.progress_value.toNumber()).toBeGreaterThanOrEqual(120);
-    expect(b.participation.progress_value.toNumber()).toBeGreaterThanOrEqual(120);
+    const result = await log(id, 5, 8);
 
-    const rows = await admin.query(
-      'SELECT progress_value, completed_at FROM "community_challenge_participations" WHERE challenge_id = $1 AND user_id = $2',
-      [challengeId, userId],
-    );
-    expect(rows.rowCount).toBe(1);
-    const stored = rows.rows[0] as {
-      progress_value: string;
-      completed_at: Date | null;
-    };
-    expect(Number(stored.progress_value)).toBe(120);
-    expect(stored.completed_at).not.toBeNull();
+    expect(result.participation.progress_value.toNumber()).toBe(5);
+    expect(result.completionTransitioned).toBe(false);
+    expect(await stored(id, kim)).toEqual([5, false]);
+    expect(await stored(id, sam)).toEqual([0, false]);
+    expect(await stored(other, kim)).toEqual([0, false]);
   });
 
-  it('a later write on an already-completed row does NOT re-transition', async () => {
-    if (!repo) return;
-    await seed();
-    const target = new Prisma.Decimal(100);
+  it('a log of 3 after 5 still answers 5', async () => {
+    const id = await challenge(8);
+    await log(id, 5, 8);
 
-    // First write completes the row.
-    const first = await repo.applyProgressAtomically({
-      challengeId,
-      userId,
-      incoming: new Prisma.Decimal(100),
-      target,
-      now: new Date(),
-    });
-    expect(first.completionTransitioned).toBe(true);
+    const result = await log(id, 3, 8);
 
-    // A subsequent higher log advances progress but must not re-fire completion.
-    const second = await repo.applyProgressAtomically({
-      challengeId,
-      userId,
-      incoming: new Prisma.Decimal(150),
-      target,
-      now: new Date(),
+    expect(result.participation.progress_value.toNumber()).toBe(5);
+    expect(await stored(id, kim)).toEqual([5, false]);
+  });
+
+  it('two logs over the goal at once: exactly one finishes it, and a later log does not again', async () => {
+    const id = await challenge(8);
+
+    const both = await Promise.all([log(id, 9, 8), log(id, 10, 8)]);
+
+    expect(both.filter((r) => r.completionTransitioned)).toHaveLength(1);
+    expect(await stored(id, kim)).toEqual([10, true]);
+    expect(await stored(id, sam)).toEqual([0, false]);
+
+    const later = await log(id, 12, 8);
+    expect(later.completionTransitioned).toBe(false);
+    expect(later.participation.completed_at).not.toBeNull();
+    expect(await stored(id, kim)).toEqual([12, true]);
+  });
+
+  it('an open-ended challenge never finishes by itself', async () => {
+    const id = await challenge(null);
+
+    const result = await log(id, 500, null);
+
+    expect(result.completionTransitioned).toBe(false);
+    expect(await stored(id, kim)).toEqual([500, false]);
+  });
+
+  it('PUT /community/challenges/:id/progress answers 200 with the new total for a person who joined', async () => {
+    const id = await challenge(8);
+
+    const five = await put(id, kim, 5);
+    expect(five).toMatchObject({
+      status: 200,
+      body: { participation: { user_id: kim, progress_value: 5, completed: false } },
     });
-    expect(second.completionTransitioned).toBe(false);
-    expect(second.participation.progress_value.toNumber()).toBe(150);
-    expect(second.participation.completed_at).not.toBeNull();
+    expect(await put(id, kim, 3)).toMatchObject({
+      status: 200,
+      body: { participation: { progress_value: 5 } },
+    });
+    expect(await stored(id, kim)).toEqual([5, false]);
+    expect(push.sendCommunityPush).not.toHaveBeenCalled();
+  });
+
+  it('two logs over the goal at the same moment through the route: both 200, one message', async () => {
+    const id = await challenge(8);
+
+    const both = await Promise.all([put(id, kim, 8), put(id, kim, 8)]);
+
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    expect(both.map((r) => r.body.participation.completed)).toEqual([true, true]);
+    expect(push.sendCommunityPush).toHaveBeenCalledTimes(1);
+    expect(push.sendCommunityPush).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: kim,
+        kind: NotificationKind.COMMUNITY_CHALLENGE_MILESTONE,
+        targetId: id,
+      }),
+    );
+  });
+
+  it('a person who did not join, and a client of another coach, are refused and nothing is written', async () => {
+    const id = await challenge(8);
+
+    expect((await put(id, coach, 5)).status).toBe(403);
+    expect((await put(id, stranger, 5)).status).toBe(404);
+
+    expect(
+      await prisma.communityChallengeParticipation.count({ where: { challenge_id: id } }),
+    ).toBe(2);
+    expect(await stored(id, kim)).toEqual([0, false]);
   });
 });
