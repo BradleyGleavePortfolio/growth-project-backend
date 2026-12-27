@@ -307,3 +307,90 @@ describe('DunningLockoutGuard lock authority (S-DUNNING F6)', () => {
     expect(body.message).not.toMatch(/!/);
   });
 });
+
+describe('REFUND-KEEPS-FILES-BE: a locked client opens a file that a purchase refunded in full delivered', () => {
+  const FILE = '4f2c9a1e-0b7d-4c35-9a53-6d1f0e8b7a21';
+  const LINK = `/api/v1/client/media/${FILE}/signed-url`;
+  beforeEach(() => {
+    jest.replaceProperty(process, 'env', { ...process.env, FEATURE_DUNNING_V2: 'true' });
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+  /** A guard whose database holds this lock, this grant and this drop, and what it was asked. */
+  const world = (lock: object | null, grant: object | null, drop: object | null) => {
+    const prisma = {
+      ...makePrismaStub(lock),
+      clientAssetGrant: { findFirst: jest.fn(async () => grant) },
+      scheduledDrop: { findFirst: jest.fn(async () => drop) },
+    };
+    const guard = new DunningLockoutGuard(prisma);
+    const ask = (method: string | undefined, path: string) => {
+      const request = { method, path, user: { id: 'u1' } };
+      return guard.canActivate({ switchToHttp: () => ({ getRequest: () => request }) } as any);
+    };
+    return { prisma, ask };
+  };
+  const [LOCK, GRANT, DROP] = [{ id: 'd1', purchase_id: 'p1' }, { id: 'g1' }, { id: 's1' }];
+  const refused = { response: expect.objectContaining({ code: LOCKED_DUNNING_CODE }) };
+
+  it('opens the link of that file, asked for this client alone', async () => {
+    const { prisma, ask } = world(LOCK, GRANT, DROP);
+    await expect(ask('GET', LINK)).resolves.toBe(true);
+    expect(prisma.clientAssetGrant.findFirst.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          where: { client_id: 'u1', media_asset_id: FILE, revoked_at: null },
+        }),
+      ],
+    ]);
+    expect(prisma.scheduledDrop.findFirst.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          where: expect.objectContaining({
+            materialised_ref: 'g1',
+            client_purchase: expect.objectContaining({ client_user_id: 'u1' }),
+          }),
+        }),
+      ],
+    ]);
+  });
+
+  it('pin: a file the client does not hold, and one no refund delivered, stay locked', async () => {
+    await expect(world(LOCK, null, DROP).ask('GET', LINK)).rejects.toMatchObject(refused);
+    await expect(world(LOCK, GRANT, null).ask('GET', LINK)).rejects.toMatchObject(refused);
+  });
+
+  it.each([
+    ['HEAD', LINK],
+    ['POST', LINK],
+    ['DELETE', LINK],
+    [undefined, LINK],
+    ['GET', `${LINK}/`],
+    ['GET', `${LINK}/more`],
+    ['GET', `/api/v1/client/media/${FILE}`],
+    ['GET', '/api/v1/client/media'],
+    ['GET', '/api/v1/client/media/me/signed-url'],
+    ['GET', `/api/v1/client/media/${FILE}%2f${FILE}/signed-url`],
+    ['GET', `/api/v1/coach/media/${FILE}/signed-url`],
+    ['GET', `/api/v1/more/client/media/${FILE}/signed-url`],
+  ])('pin: %s %s stays locked and no file is asked for', async (method, path) => {
+    const { prisma, ask } = world(LOCK, GRANT, DROP);
+    await expect(ask(method, path)).rejects.toMatchObject(refused);
+    expect(prisma.clientAssetGrant.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('a question that fails opens nothing: the fault goes on as a fault', async () => {
+    for (const table of ['clientAssetGrant', 'scheduledDrop'] as const) {
+      const { prisma, ask } = world(LOCK, GRANT, DROP);
+      prisma[table].findFirst.mockRejectedValue(new Error('no answer'));
+      await expect(ask('GET', LINK)).rejects.toThrow('no answer');
+    }
+  });
+
+  it('pin: a client who is not locked is not asked about a file', async () => {
+    const { prisma, ask } = world(null, GRANT, DROP);
+    await expect(ask('GET', LINK)).resolves.toBe(true);
+    expect(prisma.clientAssetGrant.findFirst).not.toHaveBeenCalled();
+  });
+});

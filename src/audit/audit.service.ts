@@ -79,6 +79,8 @@ export const AuditAction = {
   // by InviteGrantService (invite-code package bindings, free packages).
   ENTITLEMENT_GRANTED: 'entitlement.granted',
   ENTITLEMENT_GRANT_REVOKED: 'entitlement.grant_revoked',
+  // UNPAID-CHOICE-BE: a coach removed or kept a client whose plan stayed unpaid. Ids and the choice only.
+  UNPAID_PLAN_CHOSEN: 'unpaid_plan.chosen',
   /** C01 — a bound code was redeemed but the grant could not be made (attach still succeeded). */
   ENTITLEMENT_GRANT_SKIPPED: 'entitlement.grant_skipped',
   INVITE_CODE_BINDING_SET: 'invite_code.binding_set',
