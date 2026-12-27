@@ -30,6 +30,17 @@ names it after that. Nothing is renamed by itself.
   `suggested_name` is on the coach's own answer alone: the business name
   (`coach_profile.business_name`) when it would pass as a name, else null.
 
+## The events list (EVENTS-PAGE-BE)
+
+`GET /community/workspaces/:workspaceId/events?limit&before&cohort_id&state`:
+the events still to come, the nearest first, then the past ones, the newest
+first (by `starts_at`: an event that has begun is past). `next_before` is the
+place the next page begins at, null on the last page; send it back unread as
+`before`. It keeps the moment the first page was asked, so an event that begins
+while somebody scrolls comes once. A page can be shorter than `limit`, or empty,
+because of a block or a client who left: only `next_before: null` is the end. A
+`before` this list never gave is `400 community.event.invalid_before`.
+
 ## Safety (Apple App Review 1.2, user-generated content)
 
 Apple requires, for apps with UGC: a filter for objectionable material before
