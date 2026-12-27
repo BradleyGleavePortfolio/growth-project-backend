@@ -204,6 +204,15 @@ describe('COMMUNITY-NAME-BE: a coach names the community', () => {
       ]);
     });
 
+    it('the same name twice answers the same and leaves the same community', async () => {
+      const first = await rename('coach', 'Strength Club');
+      const rows = db.table('communityWorkspace').map(({ updated_at: _at, ...row }) => row);
+      expect(await rename('coach', 'Strength Club')).toEqual(first);
+      expect(db.table('communityWorkspace').map(({ updated_at: _at, ...row }) => row)).toEqual(
+        rows,
+      );
+    });
+
     it.each<[string, Who]>([
       ['a client', 'client'],
       ['a team member', 'team'],
@@ -362,6 +371,13 @@ describe('COMMUNITY-NAME-BE: a coach names the community', () => {
           first_name: 'Sam',
           photo_url: null,
         });
+      }
+    });
+
+    it('a coach without a saved name reads as Member, never as an empty name', async () => {
+      for (const name of [null, '']) {
+        people.coach.name = name;
+        expect((await read('client')).body.coach).toMatchObject({ first_name: 'Member' });
       }
     });
 
