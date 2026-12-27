@@ -1,0 +1,178 @@
+name: Clips Load (operator)
+# What the owner approves, in the run's title. Text only: it reaches no shell.
+run-name: 'Clips: ${{ inputs.do }}, ${{ inputs.which }} ${{ inputs.ids }}, list ${{ inputs.seller }}'
+
+# Operator workflow (CLIP-TOOLS-BE): prepares, names, checks and loads the bought exercise clips into the
+# private bucket exercise-clips (docs/exercise-clips.md). By hand only, from main only, and bound to the
+# `production-secrets` environment, whose required reviewer (the owner) approves each run (ALM-D11 op 1).
+#
+# This repo is public, so this log is public. The films are bought and their licence forbids any open copy:
+# they never go into an artifact, a cache or the log, and every file is deleted at the end. The tools print
+# ids, names, counts and sizes, never a link and never what another server answered. The share links are a
+# secret and not an input, because inputs are public.
+#
+# The programs that open the bought files (ffmpeg, unzip) are given no secret, and the step that converts
+# holds none. Inputs are DATA: each enters a step only through `env:` and is validated before use.
+
+on:
+  workflow_dispatch:
+    inputs:
+      do:
+        description: 'look: which films are found, nothing is loaded. load: put them in. remove: take the clips named in ids out'
+        required: true
+        default: look
+        type: choice
+        options:
+          - look
+          - load
+          - remove
+      which:
+        description: 'house: the exercises of the house programs. same: every film with the same movement. all: also the allowed close ones. ids: those named below'
+        required: true
+        default: house
+        type: choice
+        options:
+          - house
+          - same
+          - all
+          - ids
+      ids:
+        description: 'only for ids and for remove, such as push-003, core-001'
+        required: false
+        default: ''
+        type: string
+      seller:
+        description: 'which list names the films'
+        required: true
+        default: first
+        type: choice
+        options:
+          - first
+          - second
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clips-load-production
+  cancel-in-progress: false
+
+jobs:
+  secrets-environment-guard:
+    name: Production-secrets environment guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Refuse unless production-secrets is protected
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REQUIRED_ENVIRONMENT: production-secrets
+        run: bash scripts/ci/secrets-environment-guard.sh
+
+  clips-load:
+    name: Look at, load or remove clips
+    runs-on: ubuntu-latest
+    needs: secrets-environment-guard
+    if: github.ref == 'refs/heads/main' && needs.secrets-environment-guard.result == 'success'
+    environment: production-secrets
+    timeout-minutes: 180
+    steps:
+      - name: Validate inputs
+        id: asked
+        env:
+          DO: ${{ inputs.do }}
+          WHICH: ${{ inputs.which }}
+          IDS: ${{ inputs.ids }}
+          SELLER: ${{ inputs.seller }}
+        run: |
+          set -euo pipefail
+          stop() { echo "::error::$1, so nothing ran."; exit 1; }
+          case "${DO}" in look|load|remove) ;; *) stop "do must be look, load or remove" ;; esac
+          case "${WHICH}" in house|same|all|ids) ;; *) stop "which must be house, same, all or ids" ;; esac
+          case "${SELLER}" in first|second) ;; *) stop "seller must be first or second" ;; esac
+          only="${WHICH}"
+          if [ "${WHICH}" = ids ] || [ "${DO}" = remove ]; then
+            ids='^[a-z]+-[0-9]{3}([ ,]+[a-z]+-[0-9]{3})*$'
+            [[ "${IDS}" =~ ${ids} ]] || stop "ids must be ids such as push-003, core-001"
+            only="${IDS}"
+          fi
+          echo "only=${only}" >> "${GITHUB_OUTPUT}"
+
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '22.x'
+
+      # Before any step holds a secret, and without the packages' own install scripts.
+      - name: Install the tools
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          for i in 1 2 3; do
+            command -v ffmpeg >/dev/null && break
+            echo "ffmpeg install attempt $i of 3"
+            timeout 120 sudo apt-get update -o Acquire::Retries=3 && timeout 240 sudo apt-get install -y ffmpeg && break
+            sleep 10
+          done
+          command -v ffmpeg ffprobe unzip
+
+      - name: Look through the bought films
+        if: inputs.do != 'remove'
+        env:
+          DO: ${{ inputs.do }}
+          SELLER: ${{ inputs.seller }}
+          ONLY: ${{ steps.asked.outputs.only }}
+          CLIPS_SOURCE_LINKS: ${{ secrets.CLIPS_SOURCE_LINKS }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          look=()
+          if [ "${DO}" = look ]; then look=(--look); fi
+          echo '```text' >> "${GITHUB_STEP_SUMMARY}"
+          npx --no-install ts-node scripts/clips/fetch.ts "${RUNNER_TEMP}/clips/films" --seller "${SELLER}" --only "${ONLY}" "${look[@]}" | tee -a "${GITHUB_STEP_SUMMARY}"
+
+      - name: Make and check the clips (no secret here)
+        if: inputs.do == 'load'
+        env:
+          TMPDIR: ${{ runner.temp }}/clips
+          SELLER: ${{ inputs.seller }}
+          ONLY: ${{ steps.asked.outputs.only }}
+        run: |
+          set -euo pipefail
+          npx --no-install ts-node scripts/clips/prepare.ts "${RUNNER_TEMP}/clips/films" "${RUNNER_TEMP}/clips/ready" --seller "${SELLER}" --only "${ONLY}"
+          npx --no-install ts-node scripts/clips/check.ts "${RUNNER_TEMP}/clips/ready"
+
+      - name: Load the clips
+        if: inputs.do == 'load'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          npx --no-install ts-node scripts/clips/upload.ts "${RUNNER_TEMP}/clips/ready" | tee -a "${GITHUB_STEP_SUMMARY}"
+
+      - name: Take clips out
+        if: inputs.do == 'remove'
+        env:
+          ONLY: ${{ steps.asked.outputs.only }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          npx --no-install ts-node scripts/clips/upload.ts --remove "${ONLY}" | tee -a "${GITHUB_STEP_SUMMARY}"
+
+      - name: Delete every film and clip
+        if: always()
+        run: rm -rf -- "${RUNNER_TEMP}/clips"
