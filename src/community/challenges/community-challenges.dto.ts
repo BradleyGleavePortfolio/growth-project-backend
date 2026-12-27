@@ -339,9 +339,7 @@ export type ChallengeCommentView = z.infer<typeof ChallengeCommentSchema>;
 export const ChallengeCommentResponseSchema = z
   .object({ comment: ChallengeCommentSchema })
   .strict();
-export type ChallengeCommentResponse = z.infer<
-  typeof ChallengeCommentResponseSchema
->;
+export type ChallengeCommentResponse = z.infer<typeof ChallengeCommentResponseSchema>;
 
 export const ChallengeCommentListResponseSchema = z
   .object({
@@ -350,6 +348,4 @@ export const ChallengeCommentListResponseSchema = z
     next_cursor: z.guid().nullable(),
   })
   .strict();
-export type ChallengeCommentListResponse = z.infer<
-  typeof ChallengeCommentListResponseSchema
->;
+export type ChallengeCommentListResponse = z.infer<typeof ChallengeCommentListResponseSchema>;

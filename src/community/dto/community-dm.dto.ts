@@ -39,16 +39,12 @@ export type CommunityDmThreadView = z.infer<typeof CommunityDmThreadSchema>;
 export const CommunityDmThreadResponseSchema = z
   .object({ thread: CommunityDmThreadSchema })
   .strict();
-export type CommunityDmThreadResponse = z.infer<
-  typeof CommunityDmThreadResponseSchema
->;
+export type CommunityDmThreadResponse = z.infer<typeof CommunityDmThreadResponseSchema>;
 
 export const CommunityDmThreadListResponseSchema = z
   .object({ threads: z.array(CommunityDmThreadSchema) })
   .strict();
-export type CommunityDmThreadListResponse = z.infer<
-  typeof CommunityDmThreadListResponseSchema
->;
+export type CommunityDmThreadListResponse = z.infer<typeof CommunityDmThreadListResponseSchema>;
 
 export const CommunityDmMessageSchema = z
   .object({
@@ -67,13 +63,9 @@ export type CommunityDmMessageView = z.infer<typeof CommunityDmMessageSchema>;
 export const CommunityDmMessageResponseSchema = z
   .object({ message: CommunityDmMessageSchema })
   .strict();
-export type CommunityDmMessageResponse = z.infer<
-  typeof CommunityDmMessageResponseSchema
->;
+export type CommunityDmMessageResponse = z.infer<typeof CommunityDmMessageResponseSchema>;
 
 export const CommunityDmMessageListResponseSchema = z
   .object({ messages: z.array(CommunityDmMessageSchema) })
   .strict();
-export type CommunityDmMessageListResponse = z.infer<
-  typeof CommunityDmMessageListResponseSchema
->;
+export type CommunityDmMessageListResponse = z.infer<typeof CommunityDmMessageListResponseSchema>;
