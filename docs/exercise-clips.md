@@ -27,8 +27,9 @@ link never goes into this repository, an issue, a log or a chat.
 5. **Load the first ones.** The same as steps 3 and 4 with `do` = load and `which` = house: the exercises of the house
    programs. The summary says how many were loaded and names each one that was left out, with the reason.
 6. **Look at the sheets.** In Supabase, Storage, `exercise-clips`, folder `_check`, the newest `run-...`: three small stills
-   of each clip, with the name of our exercise and the name of the film under them, 24 clips on a sheet. Then wait ten
-   minutes, open three of these exercises in the app, one of them on an iPhone, and play their clips.
+   of each clip, with the name of our exercise and the name of the film under them, 24 clips on a sheet. A clip plays in the
+   app from the moment it is loaded, so look at them right away. Then wait ten minutes, open three of these exercises in
+   the app, one of them on an iPhone, and play their clips.
 7. **Take the wrong ones out.** `do` = remove, `ids` = their ids, all in one run, such as `push-003, core-001`. Approve it as
    in step 4. They are gone from the app within ten minutes and stay out, whatever is loaded later. To bring one back:
    `do` = load, `which` = ids, and its id in `ids`.
