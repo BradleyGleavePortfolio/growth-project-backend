@@ -9,7 +9,7 @@ import { PrismaService } from '../../prisma.service';
 import { excerptOf } from '../activity/community-activity.dto';
 import { CommunityAccessService } from '../community-access.service';
 import { placeOf } from '../community-space-access';
-import type { SpacePin } from '../dto/community-message.dto';
+import type { SpacePin } from '../dto/community-space-pin.dto';
 import { CommunitySafetyService } from '../safety/community-safety.service';
 
 const NOT_FOUND = { error: 'not_found', code: 'community.message.not_found' } as const;

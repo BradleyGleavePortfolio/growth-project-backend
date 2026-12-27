@@ -49,23 +49,28 @@ const COACH_ONLY = { status: 403, response: { code: 'community.message.coach_onl
   () => {
     const prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
     const db = stub<PrismaService>(prisma);
+    // The suite's address allows one connection for a client, so two things at once need a second client.
+    const second = new PrismaClient({ datasources: { db: { url: DB_URL } } });
+    const db2 = stub<PrismaService>(second);
     const access = new CommunityAccessService(db);
     const safety = new CommunitySafetyService(db);
     const repo = new CommunityMessagesRepository(db);
     const pings = jest.fn(async () => undefined);
-    const chat = new CommunityMessagesService(
-      access,
-      repo,
-      stub<CommunityRealtimeService>({ broadcastCommunityEvent: pings }),
-      stub<PlanContextService>({}),
-      safety,
-      stub<CommunityNotificationsService>({ pushEnabled: () => false }),
-      stub<CommunityImageStore>({
-        check: async () => ({ result: 'ok', size: 2048 }),
-        publish: async () => undefined,
-        createSignedDownload: async () => null,
-      }),
-    );
+    const chatOn = (on: PrismaService) =>
+      new CommunityMessagesService(
+        new CommunityAccessService(on),
+        new CommunityMessagesRepository(on),
+        stub<CommunityRealtimeService>({ broadcastCommunityEvent: pings }),
+        stub<PlanContextService>({}),
+        new CommunitySafetyService(on),
+        stub<CommunityNotificationsService>({ pushEnabled: () => false }),
+        stub<CommunityImageStore>({
+          check: async () => ({ result: 'ok', size: 2048 }),
+          publish: async () => undefined,
+          createSignedDownload: async () => null,
+        }),
+      );
+    const chat = chatOn(db);
     const pins = new CommunitySpacePinService(db, access, safety);
     const spaces = new CommunityService(db, new CommunityRepository(db), safety, access);
     const activity = new CommunityActivityService(db, safety);
@@ -170,7 +175,7 @@ const COACH_ONLY = { status: 403, response: { code: 'community.message.coach_onl
       await prisma.$executeRaw`DELETE FROM "community_space_pins"`;
       pings.mockClear();
     });
-    afterAll(() => prisma.$disconnect());
+    afterAll(() => Promise.all([prisma.$disconnect(), second.$disconnect()]));
 
     // ── the pin ───────────────────────────────────────────────────────────
 
@@ -285,10 +290,27 @@ const COACH_ONLY = { status: 403, response: { code: 'community.message.coach_onl
     it('two first sends of one key at once: one message and one pin', async () => {
       const key = randomUUID();
       const both = await Promise.all(
-        [1, 2].map(() => say('C', 'Once', { key, title: 'Only once', pin: true })),
+        [db, db2].map((on) =>
+          chatOn(on).send(
+            user('C'),
+            space.chat,
+            'Once',
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            key,
+            undefined,
+            {
+              title: 'Only once',
+              pin: true,
+            },
+          ),
+        ),
       );
-      expect(new Set(both.map((m) => m.id)).size).toBe(1);
-      expect(await stored()).toEqual([[both[0].id, id.C]]);
+      expect(new Set(both.map((m) => m.message.id)).size).toBe(1);
+      expect(await prisma.communityMessage.count({ where: { title: 'Only once' } })).toBe(1);
+      expect(await stored()).toEqual([[both[0].message.id, id.C]]);
     });
 
     it('a photo takes a title and the pin in its own transaction', async () => {
@@ -409,13 +431,30 @@ const COACH_ONLY = { status: 403, response: { code: 'community.message.coach_onl
       const m = await say('K', 'Quick');
       const found = await repo.findById(m.id);
       if (!found) throw new Error('no message');
+      const pinsOn2 = new CommunitySpacePinService(
+        db2,
+        new CommunityAccessService(db2),
+        new CommunitySafetyService(db2),
+      );
       let pinning: Promise<unknown> = Promise.resolve();
-      await prisma.$transaction(async (tx) => {
+      const race = async (tx: Prisma.TransactionClient) => {
         await repo.softDelete(found, tx);
-        // The delete is not committed yet: the pin still finds the message, then waits for its row.
-        pinning = pin('C', m.id).catch((e: { status?: number }) => e.status);
-        await new Promise((done) => setTimeout(done, 400));
-      });
+        // The delete is not committed yet: the pin still finds the message, then waits for its row. The delete goes on
+        // only when the database shows that wait (or when the pin is over, which is what must not happen).
+        let over = false;
+        pinning = pinsOn2
+          .pin(user('C'), space.chat, m.id)
+          .catch((e: { status?: number }) => e.status)
+          .finally(() => (over = true));
+        const waits = async () =>
+          (
+            await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM pg_locks
+              WHERE NOT "granted" AND pg_backend_pid() = ANY(pg_blocking_pids("pid"))`
+          )[0].n > 0;
+        while (!over && !(await waits())) await new Promise((next) => setTimeout(next, 20));
+        expect(over).toBe(false);
+      };
+      await prisma.$transaction(race, { timeout: 30_000 });
       expect(await pinning).toBe(404);
       expect(await stored()).toEqual([]);
     });
@@ -523,6 +562,12 @@ const COACH_ONLY = { status: 403, response: { code: 'community.message.coach_onl
       expect(archive.community_space_pins).toEqual([
         { cohort_id: at, message_id: message.id, pinned_at: expect.any(String) },
       ]);
+      // On top when the account goes: a member's message, which stays (their own message would take its pin along).
+      const theirs = await prisma.communityMessage.create({
+        data: { workspace_id: last, cohort_id: at, scope: 'cohort', sender_id: id.K, body: 'Mine' },
+      });
+      await prisma.$executeRaw`UPDATE "community_space_pins" SET "message_id" = ${theirs.id}::uuid,
+        "message_created_at" = ${theirs.created_at} WHERE "cohort_id" = ${at}::uuid`;
       await prisma.$transaction((tx) =>
         executeErasureManifest(tx, {
           userId: gone,

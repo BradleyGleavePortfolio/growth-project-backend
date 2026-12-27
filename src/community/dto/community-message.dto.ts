@@ -20,6 +20,7 @@ import { Transform, Type } from 'class-transformer';
 import { z } from 'zod';
 import { PlanContextTagSchema } from '../plan-context/plan-context.dto';
 import { CommunityReactionSummarySchema } from './community-reaction.dto';
+import { SpacePinSchema } from './community-space-pin.dto';
 
 // Trim incoming body before validation so a whitespace-only payload fails the
 // MinLength(1) check rather than slipping through as a "non-empty" string.
@@ -114,12 +115,6 @@ export class CreateMessageDto {
   @IsOptional()
   @IsBoolean()
   pin?: boolean;
-}
-
-/** PUT /community/cohorts/:cohortId/pin — CHAT-PIN-BE: the message to put on top of the space. */
-export class PinMessageDto {
-  @IsUUID()
-  message_id!: string;
 }
 
 /** POST /community/cohorts/:cohortId/images/upload-url — SC-BE3. */
@@ -289,19 +284,6 @@ export const CommunityMessageResponseSchema = z
   .strict();
 
 export type CommunityMessageResponse = z.infer<typeof CommunityMessageResponseSchema>;
-
-/** CHAT-PIN-BE: the message on top of a space, as this reader may see it (community-space-pin.service.ts). */
-export const SpacePinSchema = z
-  .object({
-    message_id: z.guid(),
-    title: z.string().nullable(),
-    excerpt: z.string().nullable(),
-    kind: z.enum(['text', 'voice', 'system', 'image']),
-    pinned_at: z.string().datetime(),
-  })
-  .strict();
-
-export type SpacePin = z.infer<typeof SpacePinSchema>;
 
 export const CommunityMessageListResponseSchema = z
   .object({

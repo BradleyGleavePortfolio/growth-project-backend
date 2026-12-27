@@ -17,7 +17,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { THROTTLER_ROUTE_LIMITS } from '../../throttler/throttler.config';
 import { CommunityFeatureFlagGuard } from '../community-feature-flag.guard';
 import { CommunityMessagesEnabledGuard } from '../community-write-flag.guard';
-import { PinMessageDto, type SpacePin } from '../dto/community-message.dto';
+import { PinMessageDto, type SpacePin } from '../dto/community-space-pin.dto';
 import { CommunitySpacePinService } from './community-space-pin.service';
 
 /**

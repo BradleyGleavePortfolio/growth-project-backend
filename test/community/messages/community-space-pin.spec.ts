@@ -9,11 +9,8 @@ import type { User } from '@prisma/client';
 import { CommunityAccessService } from '../../../src/community/community-access.service';
 import { CommunityRepository } from '../../../src/community/community.repository';
 import { CommunityService } from '../../../src/community/community.service';
-import {
-  CreateMessageDto,
-  EditMessageDto,
-  PinMessageDto,
-} from '../../../src/community/dto/community-message.dto';
+import { CreateMessageDto, EditMessageDto } from '../../../src/community/dto/community-message.dto';
+import { PinMessageDto } from '../../../src/community/dto/community-space-pin.dto';
 import { CommunityMessagesRepository } from '../../../src/community/messages/community-messages.repository';
 import { CommunitySpacePinService } from '../../../src/community/messages/community-space-pin.service';
 import { CommunityModerationRepository } from '../../../src/community/moderation/community-moderation.repository';

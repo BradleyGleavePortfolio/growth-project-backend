@@ -228,6 +228,7 @@ function world(
       },
     },
     communityWorkspace: { findUnique: async () => ({ coach_id: 'coach-1' }) },
+    communitySpacePin: { findUnique: async () => null },
     user: { findMany: async () => [] },
     communityMembership: { findMany: async () => [] },
     communityCohort: { findMany: async () => [] },

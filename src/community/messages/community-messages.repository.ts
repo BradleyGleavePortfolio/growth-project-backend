@@ -434,20 +434,21 @@ export class CommunityMessagesRepository {
    * An edit's words and, in its transaction, whom it names (COMMUNITY-MENTIONS-BE, R1): with `ask` the rows are the
    * new body's, by the send's checks (an added person is never pushed: only a new message rings); without (an older
    * build, or the switch off) the rows stay and every place is [] (raw SQL: suites that name nobody fake no table).
-   * CHAT-PIN-BE: `words` holds a title only when the edit names one; without it the stored title stays.
+   * CHAT-PIN-BE: `title` only when the edit names one (null takes it off); without it the stored title stays.
    */
   async updateBody(
     message: Pick<CommunityMessage, 'id' | 'created_at' | 'sender_id'>,
-    words: { body: string; title?: string | null },
+    body: string,
     cohortId: string,
     ask: MentionAsk | null,
+    title?: string | null,
   ): Promise<CommunityMessage> {
     return this.prisma.$transaction(async (tx) => {
       const m = await tx.communityMessage.update({
         where: {
           id_created_at: { id: message.id, created_at: message.created_at },
         },
-        data: words,
+        data: title === undefined ? { body } : { body, title },
       });
       if (!ask) {
         await tx.$queryRaw`UPDATE "community_message_mentions" SET "places" = '[]'::jsonb

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CommunityMemberRoleSchema, CommunityNotifyLevelSchema } from './community-me.dto';
-import { SpacePinSchema } from './community-message.dto';
+import { SpacePinSchema } from './community-space-pin.dto';
 import { POSTING_POLICIES, SPACE_KINDS, SPACE_VISIBILITIES } from '../cohorts/community-cohort.dto';
 
 export const CommunityCohortParamsSchema = z

@@ -910,20 +910,6 @@ const ROWS: RegisteredReader[] = [
     },
   ),
   r(
-    'community/messages/community-messages.repository.ts',
-    'CommunityMessagesRepository.pinOf',
-    ['CommunityMessage'],
-    'shown',
-    'pinOf for the first page of a space',
-    {
-      block: `CommunityMessagesService.list: ${PLACE}`,
-      ban: PLACE_BAN,
-      removed: 'deleted_at null',
-      departed: PLACE_GONE,
-    },
-    { covered: 'as pinOf' },
-  ),
-  r(
     'community/messages/community-space-pin.service.ts',
     'writePin',
     ['CommunityMessage'],
@@ -1805,7 +1791,6 @@ const CALLERS: Record<string, string[]> = {
   ],
   'CommunityMessagesRepository.listCohortMessages': ['CommunityMessagesService.list'],
   'CommunityMessagesRepository.listComments': ['CommunityPostsService.listComments'],
-  'CommunityMessagesRepository.pinOf': ['CommunityMessagesService.list'],
   'CommunityMessagesRepository.reactionsFor': ['messageExtras'],
   'CommunityMessagesRepository.removeByCoach': [
     'CommunityMessagesService.remove',

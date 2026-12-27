@@ -932,12 +932,7 @@ export class CommunityMessagesService {
     }
     // COMMUNITY-MENTIONS-BE (R1): the new body's places; no field (an older build) or the switch off: places [].
     const ask = mentionsOn() && mentioned ? await this.mentionAsk(user, cohort, mentioned) : null;
-    const updated = await this.repo.updateBody(
-      m,
-      askedTitle === undefined ? { body } : { body, title: askedTitle },
-      cohort.id,
-      ask,
-    );
+    const updated = await this.repo.updateBody(m, body, cohort.id, ask, askedTitle);
     // #200-S1 / FIX-1232R1 C1: the alert goes right after the write, before any later step that can throw.
     this.safety.alertOfText(screen);
     void this.realtime.broadcastCommunityEvent(
