@@ -139,8 +139,8 @@ describe('class: who can reach production credentials without the owner (every w
     );
     // 49 since STRIPE-CONNECT-SECRET-PATH-BE: Fly Env Sync reads STRIPE_CONNECT_WEBHOOK_SECRET.
     // 50 since STRIPE-PUBLISHABLE-PATH-BE: Fly Secrets Set reads STRIPE_PUBLISHABLE_KEY.
-    // 52 since CLIP-TOOLS-BE: Clips Load reads CLIPS_SOURCE_LINKS and SUPABASE_URL.
-    expect(names.size).toBe(52);
+    // 51 since CLIP-TOOLS-BE: Clips Load reads CLIPS_SOURCE_LINKS.
+    expect(names.size).toBe(51);
     const readers = jobs.filter((x) =>
       [...JSON.stringify(x.job).matchAll(/secrets\.([A-Z0-9_]+)/g)].some(
         (m) => names.has(m[1]) || RETURN_URL_NAMES.includes(m[1]),

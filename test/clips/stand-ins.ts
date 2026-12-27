@@ -73,6 +73,8 @@ export class Storage {
   files = new Map<string, Buffer>();
   isPublic = false;
   isMissing = false;
+  /** Like the real storage: the answer is a 400, and only its text says what was wrong. */
+  hides = false;
   /** Does a stranger get a file by its public address? */
   isOpen = false;
   /** Names it does not take. */
@@ -120,7 +122,7 @@ export class Storage {
   ): [number, unknown] {
     const path = decodeURIComponent(url.split('?')[0]).replace('/storage/v1/', '');
     const no = (status: number): [number, unknown] => [
-      status,
+      this.hides ? 400 : status,
       { statusCode: `${status}`, error: SAID, message: SAID },
     ];
     const file = path.replace(/^object\/(sign\/|public\/)?exercise-clips\//, '');
@@ -139,6 +141,7 @@ export class Storage {
     }
     if (method === 'DELETE') {
       const names = (JSON.parse(body.toString()) as { prefixes: string[] }).prefixes;
+      if (names.some((name) => this.refuses.has(name))) return no(500);
       const gone = names.filter((name) => this.files.delete(name));
       this.deleted.push(...gone);
       return [200, gone.map((name) => ({ name }))];

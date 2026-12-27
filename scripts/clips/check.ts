@@ -5,7 +5,7 @@
  *
  * It looks into each <id>.mp4: does it play on an iPhone, its shape, length and size, and no sound. A bad
  * one is named and left out, the others go on. For a person it makes picture sheets in <folder>/.check:
- * three stills of each clip with our name under them. No clip is changed.
+ * three stills of each clip with our name and the film's under them. No clip is changed.
  */
 import { createHash } from 'node:crypto';
 import { closeSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
@@ -13,15 +13,15 @@ import { rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { clipNames } from '../exercise-clip-names';
-import { OUR_NAMES } from './clip-map';
-import { FROM_DISK, main, report, run, say, Stop } from './run';
+import { OUR_NAMES, ours } from './clip-map';
+import { FROM_DISK, main, type Report, report, run, say, Stop } from './run';
 
-type Track = Partial<Record<'codec_type' | 'codec_name' | 'pix_fmt', string>> &
+type Track = Partial<Record<'codec_type' | 'codec_name' | 'pix_fmt' | 'duration', string>> &
   Partial<Record<'width' | 'height', number>>;
 
 /** What ffprobe says of a film. */
 export async function videoOf(file: string) {
-  const entries = 'format=duration:stream=codec_type,codec_name,pix_fmt,width,height';
+  const entries = 'format=duration:stream=codec_type,codec_name,pix_fmt,width,height,duration';
   const args = [...FROM_DISK, '-show_entries', entries, '-of', 'json', resolve(file)];
   const { streams = [], format = {} } = JSON.parse(
     (await run('ffprobe', args)).toString('utf8'),
@@ -33,7 +33,8 @@ export async function videoOf(file: string) {
   if (!video) throw new Stop('there is no picture in it');
   const { codec_name: codec, pix_fmt: colors, width = 0, height = 0 } = video;
   const sound = streams.some((track) => track.codec_type === 'audio');
-  return { codec, colors, width, height, sound, seconds: Number(format.duration ?? 0) };
+  const seconds = Number(video.duration ?? format.duration ?? 0);
+  return { codec, colors, width, height, sound, seconds };
 }
 
 /** True when the index of the film stands before its pictures, so that it plays while it loads. */
@@ -91,11 +92,17 @@ export async function look(file: string): Promise<{ faults: string[]; jumps: boo
   }
 }
 
+/** What stands under a clip on its sheet: our name, and the film's, so that both can be compared. */
+export function caption(id: string, { films, close }: Pick<Report, 'films' | 'close'>): string {
+  const mark = close.includes(id) ? 'CLOSE, not the same: ' : 'film: ';
+  return films[id] ? `${ours(id)}\n${mark}${films[id]}` : ours(id);
+}
+
 const SHEET = 24;
 const two = (n: number) => String(n).padStart(2, '0');
 
-/** One JPG for every 24 clips: start, middle and three quarters of each, with our id and name under them. */
-async function sheets(folder: string, ids: string[], close: Record<string, string>): Promise<void> {
+/** One JPG for every 24 clips: start, middle and three quarters of each, with our name and the film's under them. */
+async function sheets(folder: string, ids: string[], about: Report): Promise<void> {
   const work = mkdtempSync(join(tmpdir(), 'sheets-'));
   const still =
     'scale=240:136:force_original_aspect_ratio=decrease,pad=240:136:-1:-1:white,setsar=1';
@@ -107,8 +114,7 @@ async function sheets(folder: string, ids: string[], close: Record<string, strin
     for (const [i, id] of ids.entries()) {
       const file = resolve(folder, `${id}.mp4`);
       const { seconds } = await videoOf(file);
-      const mark = close[id] ? `\nCLOSE, not the same: ${close[id]}` : '';
-      writeFileSync(join(work, 'name.txt'), `${id}  ${OUR_NAMES.get(id)}${mark}`);
+      writeFileSync(join(work, 'name.txt'), caption(id, about));
       const stills = [0, 1 / 2, 3 / 4].flatMap((part) => [
         ...[...FROM_DISK, '-ss', (seconds * part).toFixed(2), '-i', file],
       ]);
@@ -130,7 +136,8 @@ export const sumOf = (file: string) => createHash('md5').update(readFileSync(fil
 
 export async function check(folder: string, print = say): Promise<void> {
   clipNames(folder, print);
-  const { found, leftOut, close } = report(folder);
+  const { found, leftOut } = report(folder);
+  const jumping: string[] = [];
   const good: Record<string, string> = {};
   for (const id of [...OUR_NAMES.keys()].filter((each) =>
     readdirSync(folder).includes(`${each}.mp4`),
@@ -139,12 +146,12 @@ export async function check(folder: string, print = say): Promise<void> {
     const { faults, jumps } = await look(file);
     if (faults.length > 0) leftOut[id] = faults.join(', ');
     else good[id] = sumOf(file);
-    if (faults.length > 0) print(`  ${id}  left out: ${leftOut[id]}`);
-    if (jumps) print(`  ${id}  look at it: its end does not meet its start`);
+    if (faults.length > 0) print(`  ${ours(id)}  left out: ${leftOut[id]}`);
+    if (jumps) jumping.push(id);
   }
   const [passed, failed] = [Object.keys(good), Object.keys(leftOut).length];
-  report(folder, { found: found || passed.length + failed, leftOut, good });
-  await sheets(folder, passed, close);
+  const change = { found: found || passed.length + failed, leftOut, good, jumps: jumping };
+  await sheets(folder, passed, report(folder, change));
   print(`Clips that passed: ${passed.length}. Left out: ${failed}.`);
 }
 

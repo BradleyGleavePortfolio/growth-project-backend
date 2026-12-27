@@ -29,7 +29,7 @@ export const isZip = (label: string) => /\.zip$/i.test(label);
 const isHidden = (label: string) =>
   label.split('/').some((part) => part.startsWith('.') || part === '__MACOSX');
 
-/** Where film number `n` goes. The names of its folders are kept: one may say "logo" or "female". */
+/** Where film number `n` goes. The names of its folders are kept: one may say "logo" or "square". */
 export function placeFor(folder: string, n: number, label: string, name: string): string {
   const clean = (part: string) =>
     part

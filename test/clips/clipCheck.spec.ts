@@ -8,8 +8,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { check, look, videoOf } from '../../scripts/clips/check';
-import { SELLERS } from '../../scripts/clips/clip-map';
+import { caption, check, look, videoOf } from '../../scripts/clips/check';
+import { OUR_NAMES, SELLERS } from '../../scripts/clips/clip-map';
 import { report } from '../../scripts/clips/run';
 import { film, newFolder, SOUND, withFilms } from './stand-ins';
 
@@ -81,6 +81,14 @@ withFilms('each clip is looked into', () => {
   });
 });
 
+it('the film has its name under every clip, and a close one says that it is not the same', () => {
+  const films = { 'push-003': 'push-up', 'bw-072': 'another-lunge' };
+  const under = (id: string) => caption(id, { films, close: ['bw-072'] });
+  expect(under('push-003')).toBe('push-003  Push Up\nfilm: push-up');
+  expect(under('bw-072')).toMatch(/^bw-072 {2}.+\nCLOSE, not the same: another-lunge$/);
+  expect(under('core-001')).toBe('core-001  Plank');
+});
+
 withFilms('a folder of clips', () => {
   it('names the bad one, lets the others go on, and makes a sheet for every 24', async () => {
     const [folder, said] = [newFolder(), [] as string[]];
@@ -90,16 +98,19 @@ withFilms('a folder of clips', () => {
     const good = film(join(newFolder(), 'good.mp4'), LOOP);
     for (const id of [...ids, away]) copyFileSync(good, join(folder, `${id}.mp4`));
     film(join(folder, `${ids[3]}.mp4`), [], '640x360');
+    film(join(folder, `${ids[4]}.mp4`), ['-vf', "negate=enable='gt(t,2)'"]);
     writeFileSync(join(folder, 'Push Up.mp4'), 'x');
     report(folder, {
       found: 30,
       leftOut: { 'pull-999': 'before' },
-      close: { [away]: close[away] },
+      films: { ...same, ...close },
+      close: [away],
     });
 
     await check(folder, (line) => said.push(line));
     expect(said).toContain('Files that fit no exercise: 1');
-    expect(said).toContain(`  ${ids[3]}  left out: 640 wide, not 720 to 1280`);
+    const name = OUR_NAMES.get(ids[3]);
+    expect(said).toContain(`  ${ids[3]}  ${name}  left out: 640 wide, not 720 to 1280`);
     expect(said[said.length - 1]).toBe('Clips that passed: 25. Left out: 2.');
     const after = report(folder);
     expect(after).toMatchObject({
@@ -107,6 +118,7 @@ withFilms('a folder of clips', () => {
       leftOut: { 'pull-999': 'before', [ids[3]]: expect.any(String) },
     });
     expect(Object.keys(after.good)).toHaveLength(25);
+    expect(after.jumps).toEqual([ids[4]]);
     expect(after.good[ids[3]]).toBeUndefined();
 
     const sheet = (n: number) => join(folder, '.check', `sheet-0${n}.jpg`);

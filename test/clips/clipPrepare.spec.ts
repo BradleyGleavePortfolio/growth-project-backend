@@ -16,9 +16,9 @@ import { report } from '../../scripts/clips/run';
 import { film, newFolder, SOUND, withFilms, zip } from './stand-ins';
 
 jest.setTimeout(300_000);
-const { first, second } = SELLERS;
+const { first } = SELLERS;
 const quiet = () => undefined;
-const only = (which: string, seller = 'first') => ['--seller', seller, '--only', which];
+const only = (which: string) => ['--only', which];
 const saved = async (from: string, limits = LIMITS) => {
   const [work, to] = [newFolder(), newFolder()];
   const films = await filmsIn(from, work, limits);
@@ -121,7 +121,8 @@ withFilms('making the clips', () => {
     await prepare(from, to, only('push-003, legs-001, core-001'), (line) => said.push(line));
     expect(readdirSync(to).sort()).toEqual(['.check', 'legs-001.mp4', 'push-003.mp4']);
     expect(said).toEqual(['Clips found: 2. Made: 2.']);
-    expect(report(to)).toMatchObject({ found: 2, leftOut: {}, close: {} });
+    expect(report(to)).toMatchObject({ found: 2, named: true, leftOut: {}, close: [] });
+    expect(report(to).films).toEqual({ 'push-003': 'push-up', 'legs-001': 'barbell-squat' });
     for (const [id, seconds] of [
       ['push-003', 4],
       ['legs-001', 2],
@@ -153,22 +154,14 @@ withFilms('making the clips', () => {
 
   it('one film may serve several exercises, a broken one is named and the others go on', async () => {
     const [from, to, said] = [newFolder(), join(newFolder(), 'ready'), [] as string[]];
-    const both = Object.keys(first.same).filter((id) => first.same[id] === 'pull-ups');
-    const twice = Object.entries(second.same).filter(
-      ([, name], _, all) => all.filter(([, n]) => n === name).length > 1,
+    const [one, other] = Object.keys(first.same).filter(
+      (id) => first.same[id] === 'seated-leg-curl',
     );
-    expect(both).toHaveLength(1);
-    const [[one, name], [other]] = [
-      twice[0],
-      twice.filter(([id, n]) => n === twice[0][1] && id !== twice[0][0])[0],
-    ];
     zip(join(from, 'pack.zip'), {
-      [`${name}.mp4`]: readFileSync(film(join(newFolder(), 'x.mp4'), [], '1920x1080', 2)),
+      'Seated Leg Curl.mp4': readFileSync(film(join(newFolder(), 'x.mp4'), [], '1920x1080', 2)),
       'Bodyweight squat.mp4': 'no film at all',
     });
-    await prepare(from, to, only([one, other, 'bw-065'].join(','), 'second'), (line) =>
-      said.push(line),
-    );
+    await prepare(from, to, only([one, other, 'bw-065'].join(',')), (line) => said.push(line));
     expect(
       readdirSync(to)
         .filter((file) => file.endsWith('.mp4'))
@@ -176,9 +169,49 @@ withFilms('making the clips', () => {
     ).toEqual([`${one}.mp4`, `${other}.mp4`].sort());
     expect(said).toEqual([
       'Clips found: 3. Made: 2.',
-      '  bw-065  left out: ffprobe cannot read it',
+      '  bw-065  Bodyweight Squat  left out: ffprobe cannot read it',
     ]);
     expect(report(to).leftOut).toEqual({ 'bw-065': 'ffprobe cannot read it' });
+  });
+
+  it('a film that is cut off is refused by name, wherever it was cut', async () => {
+    const [from, to, said] = [newFolder(), join(newFolder(), 'ready'), [] as string[]];
+    const whole = readFileSync(film(join(newFolder(), 'x.mp4'), ['-g', '10']));
+    const cuts = { 'push-up': 0.95, 'barbell-squat': 0.6, 'pull-ups': 0.2, 'front-plank': 1 };
+    for (const [name, part] of Object.entries(cuts))
+      writeFileSync(join(from, `${name}.mp4`), whole.subarray(0, Math.floor(whole.length * part)));
+    const which = only('push-003,legs-001,pull-001,core-001');
+    await prepare(from, to, which, (line) => said.push(line));
+    expect(readdirSync(to)).toEqual(['.check', 'core-001.mp4']);
+    expect(said[0]).toBe('Clips found: 4. Made: 1.');
+    for (const name of ['push-003  Push Up', 'legs-001  Back Squat', 'pull-001  Pull Up'])
+      expect(said).toContain(
+        `  ${name}  left out: its film is broken or cut off, load it down from the seller once more`,
+      );
+  });
+
+  it('two different films that fit one exercise: neither is made, both are named', async () => {
+    const [from, to, said] = [newFolder(), join(newFolder(), 'ready'), [] as string[]];
+    film(join(from, 'Bodyweight', 'push-up.mp4'));
+    film(join(from, 'Kettlebell', 'push-up.mp4'));
+    film(join(from, 'front-plank.mp4'));
+    await prepare(from, to, only('push-003,core-001'), (line) => said.push(line));
+    expect(readdirSync(to)).toEqual(['.check', 'core-001.mp4']);
+    expect(said[1]).toBe(
+      '  push-003  Push Up  left out: two different films fit it, neither is taken: Bodyweight push-up | Kettlebell push-up',
+    );
+  });
+
+  it('keeps the shape as it is seen, also with stretched points and odd sides', async () => {
+    const [from, to] = [newFolder(), join(newFolder(), 'ready')];
+    film(join(from, 'push-up.mp4'), ['-vf', 'setsar=4/3'], '1440x1080');
+    film(join(from, 'front-plank.mp4'), ['-pix_fmt', 'yuv444p'], '1001x563');
+    await prepare(from, to, only('push-003,core-001'), quiet);
+    expect(await videoOf(join(to, 'push-003.mp4'))).toMatchObject({ width: 1280, height: 720 });
+    const odd = await videoOf(join(to, 'core-001.mp4'));
+    expect((odd.width % 2) + (odd.height % 2)).toBe(0);
+    expect(odd.width / odd.height).toBeCloseTo(1001 / 563, 1);
+    expect(await look(join(to, 'core-001.mp4'))).toMatchObject({ faults: [] });
   });
 
   it('a long busy film is kept whole and still under 4 MB', async () => {

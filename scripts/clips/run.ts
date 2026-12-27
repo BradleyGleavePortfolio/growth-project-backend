@@ -12,7 +12,13 @@ import { describeFailure } from '../../src/observability/log-pii';
 export class Stop extends Error {}
 
 export const say = (line: string): void => void process.stdout.write(`${line}\n`);
-export const reason = (err: unknown) => (err instanceof Stop ? err.message : describeFailure(err));
+/** Why it stopped, in words the owner can act on. */
+export function reason(err: unknown): string {
+  if (err instanceof Stop) return err.message;
+  const kind = describeFailure(err);
+  const told = /^error=Error( code=other)?$/.test(kind) ? '' : ` (${kind})`;
+  return `something did not answer as it should, start the run again, and tell the operator if it comes back${told}`;
+}
 
 export async function main(work: (args: string[]) => Promise<void>): Promise<void> {
   try {
@@ -49,10 +55,15 @@ export const FROM_DISK = ['-v', 'error', '-protocol_whitelist', 'file', '-f', 'm
 export interface Report {
   /** How many exercises a film was found for. */
   found: number;
-  /** By id: why a clip is left out, which film shows only a close movement, the check sum of a good clip. */
+  /** Were the ids written out? Then an older clip may be replaced and a taken out one comes back. */
+  named: boolean;
+  /** By id: the name of its film, why a clip is left out, the check sum of a good clip. */
+  films: Record<string, string>;
   leftOut: Record<string, string>;
-  close: Record<string, string>;
   good: Record<string, string>;
+  /** The ids whose film shows only a close movement, and those whose end does not meet their start. */
+  close: string[];
+  jumps: string[];
 }
 
 export function report(folder: string, change?: Partial<Report>): Report {
@@ -63,7 +74,8 @@ export function report(folder: string, change?: Partial<Report>): Report {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }
-  const now = { found: 0, leftOut: {}, close: {}, good: {}, ...old, ...change };
+  const none = { found: 0, named: false, films: {}, leftOut: {}, good: {}, close: [], jumps: [] };
+  const now = { ...none, ...old, ...change };
   mkdirSync(dirname(file), { recursive: true });
   if (change) writeFileSync(file, JSON.stringify(now));
   return now;
