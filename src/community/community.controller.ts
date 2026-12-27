@@ -2,6 +2,7 @@ import {
   Controller,
   Delete,
   Get,
+  Patch,
   Post,
   Body,
   Param,
@@ -13,6 +14,7 @@ import {
   ParseUUIDPipe,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { AuthedRequest } from '../auth/auth-request';
 import { CommunityService } from './community.service';
 import { JwtAuthGuard } from '../auth/auth.guard';
@@ -24,7 +26,8 @@ import {
   CommunityFeatureFlagGuard,
   CommunityAlwaysReachable,
 } from './community-feature-flag.guard';
-import { CommunityWorkspaceParamsSchema } from './dto/community-workspace.dto';
+import { THROTTLER_ROUTE_LIMITS } from '../throttler/throttler.config';
+import { CommunityWorkspaceParamsSchema, RenameWorkspaceDto } from './dto/community-workspace.dto';
 import { CommunityCohortParamsSchema } from './dto/community-cohort.dto';
 
 @ApiTags('community')
@@ -65,6 +68,22 @@ export class CommunityController {
       workspaceId,
     });
     return this.communityService.getWorkspace(req.user, id);
+  }
+
+  /**
+   * PATCH /community/workspaces/:workspaceId { name }: gated. The community's own coach names it (COMMUNITY-NAME-BE).
+   * Every role reaches the service, so whoever else asks is told why (403 community.workspace.not_coach).
+   */
+  @Patch('workspaces/:workspaceId')
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard)
+  @Roles('student', 'coach', 'owner')
+  @Throttle({ default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_POSTS_PER_MIN } })
+  async renameWorkspace(
+    @Request() req: AuthedRequest,
+    @Param('workspaceId', new ParseUUIDPipe()) workspaceId: string,
+    @Body() body: RenameWorkspaceDto,
+  ) {
+    return this.communityService.renameWorkspace(req.user, workspaceId, body.name);
   }
 
   /** GET /community/cohorts — gated. Scope is server-derived (gap G14). */

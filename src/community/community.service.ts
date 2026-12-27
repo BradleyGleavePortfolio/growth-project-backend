@@ -1,7 +1,14 @@
-import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import type { CommunityMembership, CommunityWorkspace, User } from '@prisma/client';
+import { realNameOrEmpty } from '../common/person-name';
 import { PrismaService } from '../prisma.service';
-import { CommunityRepository } from './community.repository';
+import { CommunityRepository, DEFAULT_WORKSPACE_NAME } from './community.repository';
 import { CommunitySafetyService, crisisField } from './safety/community-safety.service';
 import { CommunityAccessService } from './community-access.service';
 import { formerClientArm } from './dms/community-dms.service';
@@ -34,6 +41,7 @@ import { CommunityTodayResponse, CommunityTodayResponseSchema } from './dto/comm
 import {
   CommunityWorkspaceResponse,
   CommunityWorkspaceResponseSchema,
+  suggestedWorkspaceName,
 } from './dto/community-workspace.dto';
 import {
   CommunityCohortResponse,
@@ -45,6 +53,9 @@ const FORBIDDEN_WORKSPACE = {
   error: 'forbidden',
   code: 'community.workspace.no_access',
 } as const;
+const WORKSPACE_NOT_FOUND = { error: 'not_found', code: 'community.workspace.not_found' } as const;
+const NOT_WORKSPACE_COACH = { error: 'forbidden', code: 'community.workspace.not_coach' } as const;
+const WORKSPACE_ARCHIVED = { error: 'conflict', code: 'community.workspace.archived' } as const;
 // SPACE-404-CLASS (#168-16): a space the caller cannot read answers exactly
 // like a space that does not exist, so the API never confirms it exists.
 const COHORT_NOT_FOUND = {
@@ -432,10 +443,7 @@ export class CommunityService {
     const role = this.effectiveRole(user);
     const workspace = await this.repo.findWorkspaceById(workspaceId);
     if (!workspace) {
-      throw new NotFoundException({
-        error: 'not_found',
-        code: 'community.workspace.not_found',
-      });
+      throw new NotFoundException(WORKSPACE_NOT_FOUND);
     }
 
     const isOwner = workspace.coach_id === user.id;
@@ -446,6 +454,10 @@ export class CommunityService {
       throw new ForbiddenException(FORBIDDEN_WORKSPACE);
     }
 
+    // COMMUNITY-NAME-BE: whose community it is, but not to somebody in a block with the coach.
+    const coach = await this.repo.findWorkspaceCoach(workspace.coach_id);
+    const [shown] = await this.safety.filterBlocked(user.id, [coach], (c) => c?.id);
+
     return CommunityWorkspaceResponseSchema.parse({
       feature_flag_state: 'enabled',
       id: workspace.id,
@@ -454,7 +466,37 @@ export class CommunityService {
       dm_enabled_default: workspace.dm_enabled_default,
       created_at: workspace.created_at.toISOString(),
       access: isOwner ? 'owner' : 'member',
+      named: workspace.name !== DEFAULT_WORKSPACE_NAME,
+      coach: shown
+        ? {
+            id: shown.id,
+            first_name: realNameOrEmpty(shown.name, null) ? memberName(shown.name, false) : null,
+            photo_url: shown.profile?.avatar_url ?? null,
+          }
+        : null,
+      ...(isOwner
+        ? { suggested_name: suggestedWorkspaceName(coach?.coach_profile?.business_name) }
+        : {}),
     });
+  }
+
+  // ── PATCH /community/workspaces/:id ───────────────────────────────────────
+
+  /** COMMUNITY-NAME-BE: the community's own coach names it. Not a team member and not the platform owner. */
+  async renameWorkspace(
+    user: User,
+    workspaceId: string,
+    name: string,
+  ): Promise<CommunityWorkspaceResponse & { crisis_flag?: true }> {
+    const workspace = await this.repo.findWorkspaceById(workspaceId);
+    if (!workspace) throw new NotFoundException(WORKSPACE_NOT_FOUND);
+    if (workspace.coach_id !== user.id) throw new ForbiddenException(NOT_WORKSPACE_COACH);
+    if (workspace.archived_at) throw new ConflictException(WORKSPACE_ARCHIVED);
+    const screen = this.safety.screenText(user.id, [workspaceId, null], [name]);
+    if (!(await this.repo.renameWorkspace(workspaceId, name)))
+      throw new ConflictException(WORKSPACE_ARCHIVED);
+    this.safety.alertOfText(screen);
+    return { ...(await this.getWorkspace(user, workspaceId)), ...crisisField(screen) };
   }
 
   // ── GET /community/cohorts ────────────────────────────────────────────────
