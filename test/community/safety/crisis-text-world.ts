@@ -262,6 +262,9 @@ export function world(opts: WorldOptions = {}) {
       fullName: () => false,
     }),
     voiceNotesFor: async () => new Map(),
+    // CHAT-REACTIONS-READ-BE: nobody reacted or replied here.
+    reactionsFor: async () => [],
+    repliesTo: async () => [],
     isPublicRowOfMyClient: async () => false,
   };
   const egress = {};
