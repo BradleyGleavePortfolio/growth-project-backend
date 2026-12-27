@@ -1,0 +1,75 @@
+// FOOD-SEARCH-FIX-BE: a store's own brand. A typed store name also searches as its brand ("costco protein bar" also
+// asks USDA's Branded foods for "kirkland signature protein bar"), and a row of that brand, or of the store, ranks as
+// the typed brand. Each row is a fact read from the store's own page (the PR body names the page and the date).
+
+export interface StoreBrand {
+  /** The store, as a client types it (lower case; every spelling a client may type). */
+  names: string[];
+  /** The store's own brand, as its packages print it. */
+  brand: string;
+}
+
+export const STORE_BRANDS: readonly StoreBrand[] = [
+  // https://www.costco.com/kirkland-signature.html (read 2026-12-10): Costco's own brand.
+  { names: ['costco'], brand: 'Kirkland Signature' },
+  // https://www.samsclub.com/browse/members-mark/1593 (read 2026-12-10): Sam's Club's own brand.
+  { names: ["sam's club", 'sams club'], brand: "Member's Mark" },
+];
+
+/** Lower-case letters and digits only, as the search reads typed words (foodSearchWords). */
+export const storeWords = (text: string): string[] =>
+  text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+const runAt = (list: string[], run: string[]) =>
+  list.findIndex((_, i) => run.length > 0 && run.every((w, k) => list[i + k] === w));
+
+/** A store a typed search names: the name typed, and where it sits in the typed words. */
+export interface TypedStore {
+  store: StoreBrand;
+  name: string;
+  at: number;
+  length: number;
+}
+
+/** The stores a typed search names. */
+export function typedStores(query: string): TypedStore[] {
+  const typed = storeWords(query);
+  const found: TypedStore[] = [];
+  for (const store of STORE_BRANDS) {
+    for (const name of store.names) {
+      const run = storeWords(name);
+      const at = runAt(typed, run);
+      if (at >= 0) {
+        found.push({ store, name, at, length: run.length });
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+/** The typed search with each store name read as its brand ("costco protein bar" -> "kirkland signature protein bar"). */
+export function storeBrandQuery(query: string): string | null {
+  const stores = typedStores(query);
+  if (!stores.length) return null;
+  const typed = storeWords(query);
+  const out: string[] = [];
+  for (let i = 0; i < typed.length; i++) {
+    const hit = stores.find((s) => s.at === i);
+    if (!hit) out.push(typed[i]);
+    else {
+      out.push(hit.store.brand.toLowerCase());
+      i += hit.length - 1;
+    }
+  }
+  return out.join(' ');
+}
+
+/** A brand that is a typed store's, or names the store itself ("Costco Companies Inc.", "Kirkland Signature"). */
+export function brandOfTypedStore(brand: string | null, stores: readonly StoreBrand[]): boolean {
+  if (!brand || !stores.length) return false;
+  const words = storeWords(brand);
+  return stores.some((s) =>
+    [...s.names, s.brand].some((name) => runAt(words, storeWords(name)) >= 0),
+  );
+}
