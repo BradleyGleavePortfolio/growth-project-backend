@@ -38,6 +38,8 @@ const statements = (file: string): string[] =>
 
 const GONE = ['roman_crisis_reply', 'roman_urgent_reply', 'roman_eating_disorder_reply'];
 const KEPT = ['community_photo_safety', 'community_text_safety', 'risk_red_transition'];
+/** Every state of a push. The first two are still in the queue. */
+const PUSHES = ['pending', 'sending', 'sent', 'dropped'];
 const ROUTE = 'roman.safety_route';
 const LINE = "We've let your coach know so they can check in with you.";
 const AFTER = 'A physician, or a qualified professional who works with eating concerns,';
@@ -64,6 +66,8 @@ const REPLIES: Array<[string, string, string]> = [
 (DB_URL ? describe : describe.skip)('ROMAN-QUIET-BE on Postgres', () => {
   jest.setTimeout(60_000);
   const prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
+  // The runner gives each client one connection, so what waits for a lock needs a client of its own.
+  const [old, later] = [1, 2].map(() => new PrismaClient({ datasources: { db: { url: DB_URL } } }));
   const db = stub<PrismaService>(prisma);
   const [K, A, O] = [randomUUID(), randomUUID(), randomUUID()];
   const chat = randomUUID();
@@ -104,9 +108,11 @@ const REPLIES: Array<[string, string, string]> = [
       data: { ...kept, payload, deep_link: `${COACH_CLIENT_LINK}${A}` },
     });
     const context = { alertId: alertId[kind], ...(kind === KEPT[2] ? {} : { safetyAlert: kind }) };
-    await prisma.pushOutbox.create({
-      data: { ...kept, title: 'TGP', collapse_key: alertId[kind], data: {}, context },
-    });
+    for (const status of PUSHES) {
+      await prisma.pushOutbox.create({
+        data: { ...kept, status, title: 'TGP', collapse_key: alertId[kind], data: {}, context },
+      });
+    }
   };
   const note = (action: string) =>
     audit.write({ action, actorId: A, targetType: 'RomanSession', targetId: chat });
@@ -147,18 +153,20 @@ const REPLIES: Array<[string, string, string]> = [
     expect(await audit.list({ action: ROUTE })).toHaveLength(2);
     await run('migration.sql');
   });
-  afterAll(() => prisma.$disconnect());
+  afterAll(() => Promise.all([prisma, old, later].map((client) => client.$disconnect())));
 
-  it.each(GONE)('3: no row of %s is left: alert, inbox, push', async (kind) => {
+  it.each(GONE)('3: no alert, inbox row or queued push of %s is left', async (kind) => {
     expect([
       await prisma.coachAlert.count({ where: { alert_type: kind } }),
       await prisma.notification.count({
         where: { payload: { path: ['alertType'], equals: kind } },
       }),
-      await prisma.pushOutbox.count({
-        where: { context: { path: ['safetyAlert'], equals: kind } },
-      }),
-    ]).toEqual([0, 0, 0]);
+    ]).toEqual([0, 0]);
+    const pushes = await prisma.pushOutbox.findMany({
+      where: { user_id: K, context: { path: ['safetyAlert'], equals: kind } },
+    });
+    // Only queued pushes are named for deletion: one that is over is left to the server's own 30 days.
+    expect(pushes.map((p) => p.status).sort()).toEqual(['dropped', 'sent']);
   });
 
   it("3: the coach's lists, counts, cards and inbox hold the other alerts and no more", async () => {
@@ -177,7 +185,8 @@ const REPLIES: Array<[string, string, string]> = [
     for (const kind of GONE) {
       await expect(center.getSafetyAlert(alertId[kind], K)).rejects.toThrow(NotFoundException);
     }
-    expect(await prisma.pushOutbox.count({ where: { user_id: K } })).toBe(3);
+    const queued = { user_id: K, status: { in: PUSHES.slice(0, 2) } };
+    expect(await prisma.pushOutbox.count({ where: queued })).toBe(2 * KEPT.length);
   });
 
   it("3: the owner's lists hold none of them, and every other audit row stays", async () => {
@@ -216,7 +225,7 @@ const REPLIES: Array<[string, string, string]> = [
     const held = new Promise<void>((r) => (finish = r));
     let begun = (): void => undefined;
     const started = new Promise<void>((r) => (begun = r));
-    const writing = prisma.$transaction(
+    const writing = old.$transaction(
       async (tx: Prisma.TransactionClient) => {
         await alert(GONE[0], tx);
         begun();
@@ -225,10 +234,12 @@ const REPLIES: Array<[string, string, string]> = [
       { timeout: 20_000 },
     );
     await started;
-    const migrating = run('migration.sql'); // waits for the open write
+    const ended: string[] = [];
+    const migrating = run('migration.sql').then(() => ended.push('migration'));
     await new Promise((r) => setTimeout(r, 500));
-    const late = code(alert(GONE[1])); // waits behind the migration
-    await new Promise((r) => setTimeout(r, 500));
+    const late = code(alert(GONE[1], later)).finally(() => ended.push('late'));
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(ended).toEqual([]); // the migration waits for the open write, the late one behind the migration
     finish();
     await Promise.all([writing, migrating]);
     expect(await late).toBe('23514');

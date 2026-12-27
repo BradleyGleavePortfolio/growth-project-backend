@@ -16,15 +16,21 @@ import { ClientAIContext } from './client-ai-context.types';
 //   5. Strip em-dashes and exclamation marks (project style: no AI tells).
 
 const BANNED_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
-  { pattern: /\b(anabolic\s+steroids?|sarms?|clenbuterol|ephedrine|dnp)\b/gi, reason: 'unsafe-substance' },
-  { pattern: /\b(starv(e|ation)|water\s+fast(?:\s+for\s+\d+\s+days?)?|hcg\s+diet)\b/gi, reason: 'extreme-restriction' },
+  {
+    pattern: /\b(anabolic\s+steroids?|sarms?|clenbuterol|ephedrine|dnp)\b/gi,
+    reason: 'unsafe-substance',
+  },
+  {
+    pattern: /\b(starv(e|ation)|water\s+fast(?:\s+for\s+\d+\s+days?)?|hcg\s+diet)\b/gi,
+    reason: 'extreme-restriction',
+  },
 ];
 
 // A kcal figure, or a pair of them ("1,000-1,200 kcal", "from 1,800 to 1,100
 // calories"); the lower figure is checked. Comma-grouped figures are read whole,
-// never as "200 kcal".
+// never as "200 kcal"; "1 000" and "1.000" are 1,000.
 const CALORIE_FIGURE =
-  /\b(\d{1,2},\d{3}|\d{3,4})(?:\s*(?:-|\u2013|\u2014|to|and)\s*(\d{1,2},\d{3}|\d{3,4}))?\s*(?:kcal|calories|cal\b)/gi;
+  /\b(\d{1,2}(?:,\d|[ .]0)\d{2}|\d{3,4})(?:\s*(?:-|\u2013|\u2014|to|and)\s*(\d{1,2}(?:,\d|[ .]0)\d{2}|\d{3,4}))?\s*(?:kcal|calories|cal\b)/gi;
 
 // Topics where we always defer to the coach / a qualified pro instead of
 // answering directly. Match conservatively — the AI may legitimately
@@ -57,7 +63,7 @@ export class AIGuardrailsService {
     // 1. Calorie floor
     const floor = ctx.guardrails.forbid_calorie_recommendations_below;
     for (const [, first, second = first] of out.matchAll(CALORIE_FIGURE)) {
-      const n = Math.min(...[first, second].map((f) => parseInt(f.replace(/,/g, ''), 10)));
+      const n = Math.min(...[first, second].map((f) => parseInt(f.replace(/[, .]/g, ''), 10)));
       if (Number.isFinite(n) && n > 0 && n < floor) {
         applied.push('calorie-floor');
         // An old stored target under the floor is never the one to stick with.
@@ -76,9 +82,18 @@ export class AIGuardrailsService {
     if (ctx.guardrails.forbid_contradicting_macros) {
       const tx = ctx.prescribed;
       const checks: Array<{ key: 'protein_g' | 'carbs_g' | 'fat_g'; rx: RegExp }> = [
-        { key: 'protein_g', rx: /(\d{2,4})\s*g(?:rams?)?\s+(?:of\s+)?protein\s*(?:daily|per\s*day|target)?/i },
-        { key: 'carbs_g', rx: /(\d{2,4})\s*g(?:rams?)?\s+(?:of\s+)?carb(?:s|ohydrates)?\s*(?:daily|per\s*day|target)?/i },
-        { key: 'fat_g', rx: /(\d{2,4})\s*g(?:rams?)?\s+(?:of\s+)?fat\s*(?:daily|per\s*day|target)?/i },
+        {
+          key: 'protein_g',
+          rx: /(\d{2,4})\s*g(?:rams?)?\s+(?:of\s+)?protein\s*(?:daily|per\s*day|target)?/i,
+        },
+        {
+          key: 'carbs_g',
+          rx: /(\d{2,4})\s*g(?:rams?)?\s+(?:of\s+)?carb(?:s|ohydrates)?\s*(?:daily|per\s*day|target)?/i,
+        },
+        {
+          key: 'fat_g',
+          rx: /(\d{2,4})\s*g(?:rams?)?\s+(?:of\s+)?fat\s*(?:daily|per\s*day|target)?/i,
+        },
       ];
       let drifted = false;
       for (const c of checks) {
