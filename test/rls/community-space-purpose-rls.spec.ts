@@ -11,7 +11,7 @@ import { CommunityCohortWriteService } from '../../src/community/cohorts/communi
 import { CommunityAccessService } from '../../src/community/community-access.service';
 import { CommunityRepository } from '../../src/community/community.repository';
 import { CommunityService } from '../../src/community/community.service';
-import type { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
+import { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
 import type { PrismaService } from '../../src/prisma.service';
 import { stub } from '../utils/trial-fakes';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -69,6 +69,7 @@ const NOT_FOUND = { status: 404, body: { error: 'not_found', code: 'community.co
     const cohorts = new CommunityCohortWriteService(
       new CommunityAccessService(db),
       new CommunityCohortWriteRepository(db),
+      new CommunitySafetyService(db),
     );
     const uuids = <K extends string>(keys: readonly K[]) =>
       Object.fromEntries(keys.map((k) => [k, randomUUID()])) as Record<K, string>;

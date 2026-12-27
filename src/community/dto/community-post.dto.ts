@@ -1,13 +1,14 @@
 import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { z } from 'zod';
+import { withoutHiddenInWords } from '../safety/community-content-filter';
 import { CommunityReactionSummarySchema } from './community-reaction.dto';
 
 const trim = ({ value }: { value: unknown }): unknown =>
-  typeof value === 'string' ? value.trim() : value;
+  typeof value === 'string' ? withoutHiddenInWords(value.trim()) : value;
 
 const trimOptional = ({ value }: { value: unknown }): unknown =>
-  typeof value === 'string' ? value.trim() : value;
+  typeof value === 'string' ? withoutHiddenInWords(value.trim()) : value;
 
 /** POST /community/workspaces/:workspaceId/posts — create a Lab post. */
 export class CreatePostDto {

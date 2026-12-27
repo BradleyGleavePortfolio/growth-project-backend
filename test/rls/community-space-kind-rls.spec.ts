@@ -16,7 +16,7 @@ import { CommunityMessagesService } from '../../src/community/messages/community
 import type { CommunityNotificationsService } from '../../src/community/notifications/community-notifications.service';
 import type { PlanContextService } from '../../src/community/plan-context/plan-context.service';
 import type { CommunityRealtimeService } from '../../src/community/realtime/community-realtime.service';
-import type { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
+import { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
 import type { CommunityVoiceRepository } from '../../src/community/voice/community-voice.repository';
 import { CommunityVoiceService } from '../../src/community/voice/community-voice.service';
 import type { VoiceUploadProvider } from '../../src/community/voice/voice-upload.provider';
@@ -67,7 +67,11 @@ const REPLY = 'community_challenge_comment';
     const access = new CommunityAccessService(db);
     const foundation = new CommunityRepository(db);
     const community = new CommunityService(db, foundation, stub<CommunitySafetyService>({}));
-    const cohorts = new CommunityCohortWriteService(access, new CommunityCohortWriteRepository(db));
+    const cohorts = new CommunityCohortWriteService(
+      access,
+      new CommunityCohortWriteRepository(db),
+      new CommunitySafetyService(db),
+    );
     const chat = new CommunityMessagesService(
       access,
       new CommunityMessagesRepository(db),

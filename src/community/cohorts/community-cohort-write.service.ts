@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { User } from '@prisma/client';
 import { CommunityAccessService } from '../community-access.service';
+import { CommunitySafetyService } from '../safety/community-safety.service';
 import {
   CohortWithPackages,
   CommunityCohortWriteRepository,
@@ -78,6 +79,7 @@ export class CommunityCohortWriteService {
   constructor(
     private readonly access: CommunityAccessService,
     private readonly repo: CommunityCohortWriteRepository,
+    private readonly safety: CommunitySafetyService,
   ) {}
 
   private view(c: CohortWithPackages): CommunityCohortAdminView {
@@ -184,6 +186,8 @@ export class CommunityCohortWriteService {
     const startsAt = this.parseDate(body.starts_at) ?? null;
     const endsAt = this.parseDate(body.ends_at) ?? null;
     this.assertDateOrder(startsAt, endsAt);
+    // COMMUNITY-GUARDS-BE: the word check every member text passes (422). A coach's own text alerts nobody.
+    this.safety.screenText(user.id, [workspaceId, null], [body.name, body.description]);
 
     if (await this.repo.nameTakenInWorkspace(workspaceId, body.name, null)) {
       throw new ConflictException(NAME_CONFLICT);
@@ -259,6 +263,7 @@ export class CommunityCohortWriteService {
     const effectiveStart = startsAt !== undefined ? startsAt : cohort.starts_at;
     const effectiveEnd = endsAt !== undefined ? endsAt : cohort.ends_at;
     this.assertDateOrder(effectiveStart, effectiveEnd);
+    this.safety.screenText(user.id, [cohort.workspace_id, cohortId], [body.name, body.description]);
 
     if (
       body.name !== undefined &&

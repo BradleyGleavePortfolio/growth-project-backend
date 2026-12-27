@@ -13,9 +13,10 @@ import {
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { z } from 'zod';
+import { withoutHiddenInWords } from '../safety/community-content-filter';
 
 const trim = ({ value }: { value: unknown }): unknown =>
-  typeof value === 'string' ? value.trim() : value;
+  typeof value === 'string' ? withoutHiddenInWords(value.trim()) : value;
 
 /**
  * Defensive page size for every paginated challenge read (D-040). The mobile

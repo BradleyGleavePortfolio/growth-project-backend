@@ -28,7 +28,7 @@ import { COMMUNITY_REACTION_EMOJI } from '../../src/community/reactions/communit
 import { CommunityReactionsRepository } from '../../src/community/reactions/community-reactions.repository';
 import { CommunityReactionsService } from '../../src/community/reactions/community-reactions.service';
 import type { CommunityRealtimeService } from '../../src/community/realtime/community-realtime.service';
-import type { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
+import { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
 import type { VoiceUploadProvider } from '../../src/community/voice/voice-upload.provider';
 import type { PrismaService } from '../../src/prisma.service';
 import { stub } from '../utils/trial-fakes';
@@ -418,6 +418,7 @@ const sorted = (xs: string[]) => [...xs].sort();
       const spaces = new CommunityCohortWriteService(
         access,
         new CommunityCohortWriteRepository(db),
+        new CommunitySafetyService(db),
       );
       const pkg = {
         live: `pkg-${run}`,

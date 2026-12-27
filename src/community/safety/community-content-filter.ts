@@ -13,7 +13,8 @@
  * folded (0->o, 1->i, 3->e, 4->a, 5->s, 7->t, @->a, $->s), repeated letters
  * collapsed, separators between single letters removed ("f.u.c.k"), and every
  * term matched on word boundaries so ordinary words that merely contain a
- * term are not blocked.
+ * term are not blocked. COMMUNITY-GUARDS-BE: a text is matched as a person
+ * sees it (readings), and stored withoutHiddenInWords.
  *
  * The term list is stored ROT13-encoded so this source file does not carry
  * slurs in plain text; decodeTerm() reverses it at module load.
@@ -105,6 +106,34 @@ export function normaliseForFilter(input: string): string {
   return s;
 }
 
+/**
+ * COMMUNITY-GUARDS-BE: one character without a width: Unicode's default-ignorable ones, controls and annotation
+ * marks. Tabs and line breaks are not among them, nor are the four fillers a phone draws as a blank.
+ */
+const HIDDEN = String.raw`(?![\t-\r\x85\u115f\u1160\u3164\uffa0])[\p{DI}\p{Cc}\ufff9-\ufffb]`;
+const HIDDEN_RUN = new RegExp(`(?:${HIDDEN})+`, 'gu');
+const HIDDEN_OR_MARK = new RegExp(`${HIDDEN}|\\p{M}`, 'gu');
+const BLANK = /[\u115f\u1160\u2800\u3164\uffa0]/g;
+
+/** A text as a person reads it: look-alike forms as one (NFKC), nothing without a width, no marks on letters. A
+ * hidden run may also stand where a reader sees two words, so it is read as a space too, and the text as typed. */
+function readings(text: string): string[] {
+  const seen = text.normalize('NFKC').replace(BLANK, ' ');
+  const forms = [text, seen.replace(HIDDEN_OR_MARK, ''), seen.replace(HIDDEN_RUN, ' ')];
+  return [...new Set(forms.map(normaliseForFilter))];
+}
+
+// The scripts whose words need no hidden character. Arabic, Persian, the Indian scripts and others join or part their
+// letters with one, and an emoji is held together by one, so beside any other character a hidden one stays.
+const PLAIN = String.raw`[\u0300-\u034e\u0350-\u036f\p{sc=Latin}\p{sc=Greek}\p{sc=Cyrillic}0-9]`;
+const HIDDEN_IN_WORD = new RegExp(`(?<=${PLAIN})(?:${HIDDEN})+(?=${PLAIN})`, 'gu');
+
+/** The text a person wrote without the hidden characters inside its words; everything else stays as typed. Every
+ * community text field's DTO asks this before its length is checked. */
+export function withoutHiddenInWords(text: string): string {
+  return text.replace(HIDDEN_IN_WORD, '');
+}
+
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -127,10 +156,9 @@ export function checkCommunityText(
   let matches = 0;
   for (const field of fields) {
     if (!field) continue;
-    const norm = normaliseForFilter(field);
-    if (!norm) continue;
+    const forms = readings(field);
     for (const re of TERM_RES) {
-      if (re.test(norm)) matches += 1;
+      if (forms.some((form) => re.test(form))) matches += 1;
     }
   }
   return { allowed: matches === 0, matches };

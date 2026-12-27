@@ -10,6 +10,7 @@ import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../prisma.service';
 import { fullNamesFor } from '../community-space-access';
 import { memberName } from '../member-display-name';
+import { withoutHiddenInWords } from '../safety/community-content-filter';
 
 export const mentionsOn = (): boolean => process.env.FEATURE_COMMUNITY_MENTIONS === 'true';
 
@@ -111,8 +112,9 @@ export async function mentionRows(
     senderId,
     ask.places.map((p) => p.user_id),
   );
-  const names = new Map(people.map((p) => [p.id, memberName(p.name, ask.full(cohortId, p.id))]));
-  return keptPlaces(body, ask.places, names);
+  const shown = (p: { id: string; name: string | null }) =>
+    withoutHiddenInWords(memberName(p.name, ask.full(cohortId, p.id)));
+  return keptPlaces(body, ask.places, new Map(people.map((p) => [p.id, shown(p)])));
 }
 
 /**
