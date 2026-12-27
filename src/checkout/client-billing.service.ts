@@ -1525,7 +1525,10 @@ export class ClientBillingService {
       });
     }
     const pending = await this.openCancelOperation(purchase.id);
-    if (purchase.status === 'canceled') {
+    if (
+      purchase.status === 'canceled' ||
+      (whenPaid === 'leave' && purchase.dunning?.status === 'abandoned')
+    ) {
       return {
         outcome: 'already_ended',
         purchase_id: purchase.id,

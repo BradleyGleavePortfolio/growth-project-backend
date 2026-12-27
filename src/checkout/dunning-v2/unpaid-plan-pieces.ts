@@ -93,6 +93,7 @@ export async function closedPlansWhere(
     orderBy: { entered_at: 'asc' },
     select: {
       ...{ purchase_id: true, entered_at: true, locked_out_at: true, abandoned_at: true },
+      status: true,
       ...{ last_failure_reason: true, last_failed_amount_cents: true },
       purchase: {
         select: {
@@ -113,7 +114,11 @@ export async function closedPlansWhere(
     return [
       {
         ...{ purchase_id, package_name: p.package.name, entered_at, closed_since },
-        ...{ client_id: p.client_user_id, currency: p.currency, ended: p.status === 'canceled' },
+        ...{
+          client_id: p.client_user_id,
+          currency: p.currency,
+          ended: p.status === 'canceled' || c.status === 'abandoned',
+        },
         amount_cents: c.last_failed_amount_cents ?? p.amount_cents,
       },
     ];
