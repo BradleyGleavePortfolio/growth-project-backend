@@ -137,7 +137,8 @@ Coach guidelines screen reads.
 
 `getAlerts` runs two rules per client:
 
-- `weight_increasing` — last 3+ weight logs are strictly increasing.
+- `weight_increasing` — the client's last 3 or 4 days with a weigh-in (of the
+  last 30 days) go strictly up. A day counts once, by its newest weigh-in.
 - `missed_workouts` — no `WorkoutSession` in the last 5 days.
 
 Both queries are batched (`groupBy`, `findMany` with `_count`) so the

@@ -126,7 +126,8 @@ function buildPrisma(
     findMany: jest.fn(async ({ where, orderBy = [], take, select }: any) => {
       const order = [orderBy].flat().map((o: object) => Object.entries(o)[0]);
       const rows = weighIns
-        .filter((w) => w.user_id === where.user_id)
+        // Without an owner in the question Postgres answers with everybody's rows.
+        .filter((w) => where.user_id === undefined || w.user_id === where.user_id)
         .filter((w) => !where.date?.gte || dayOf(w.date) >= dayOf(where.date.gte))
         .filter((w) => !where.date?.lte || dayOf(w.date) <= dayOf(where.date.lte))
         .sort((x: any, y: any) => {
