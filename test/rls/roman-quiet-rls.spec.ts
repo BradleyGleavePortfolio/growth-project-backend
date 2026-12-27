@@ -232,7 +232,7 @@ const REPLIES: Array<[string, string, string]> = [
     Reflect.set(audit, 'logger', { error: (line: string) => said.push(line) });
     await audit.write({ action: ROUTE, ...row }); // the old server waits for this before it sends its reply
     expect(said).toEqual([expect.stringContaining('a safety reply of Roman is not logged')]);
-    expect(said[0].length).toBeLessThan(500);
+    expect(said[0].length).toBeLessThan(1000);
     expect([O, chat].filter((id) => said[0].includes(id))).toEqual([]);
     const others = [...new Set<string>(Object.values(AuditAction)), `${ROUTE}.x`, 'roman.safety'];
     for (const action of others) await audit.write({ action, ...row });

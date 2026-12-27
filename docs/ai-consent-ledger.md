@@ -312,6 +312,10 @@ Rollback: switch OFF (all reads become "not granted"; no data change).
 decision; it does not restore them. Run it only before real decisions exist or
 after exporting the rows.
 
+After the release that brings `client-ai-v14` and `client-ai-v15` (ROMAN-QUIET-BE), go forward, not back: an older server
+does not know these two versions, so it answers 409 to an agreement that names one, reads one on file as not granted, and
+asks that person again.
+
 ## Billing lockout
 
 Exactly three operations are on the `DunningLockoutGuard` allow-list, matched
