@@ -1,8 +1,15 @@
+import type { Role } from '@prisma/client';
 import type { PrismaService } from '../prisma.service';
 import { FULL_NAME_VISIBILITY } from './member-display-name';
 
+/** COMMUNITY-GUARDS-BE: a community's coach is the person whose id it carries (coach_id) AND whose role may coach
+ * today, CoachGuard's two. Asked of whoever acts or reads now; who wrote a row, or is reported, is the id alone. */
+export const COACH_ROLES: Role[] = ['coach', 'owner'];
+export const mayCoach = (role: Role): boolean => COACH_ROLES.includes(role);
+
 /** C6-BVIS: keys (spaceAccessKey) of the [space, person] pairs app.community_can_access passes, one
- * round trip. `listed` also counts a row that is not removed (rosters: a pending invitation). */
+ * round trip. `listed` also counts a row that is not removed (rosters: a pending invitation). COMMUNITY-GUARDS-BE:
+ * that function takes a community's coach by the id alone, so the second condition asks for the role (mayCoach). */
 export async function spacesOpenTo(
   prisma: PrismaService,
   pairs: ReadonlyArray<readonly [string, string]>,
@@ -12,7 +19,10 @@ export async function spacesOpenTo(
   const rows = await prisma.$queryRaw<{ k: string }[]>`
     SELECT t."c"::text || ':' || t."u" AS "k"
     FROM unnest(${pairs.map((p) => p[0])}::uuid[], ${pairs.map((p) => p[1])}::text[]) AS t("c", "u")
-    WHERE app.community_can_access(t."c", t."u", ${listed}::boolean)`;
+    WHERE app.community_can_access(t."c", t."u", ${listed}::boolean)
+      AND NOT EXISTS (SELECT 1 FROM "community_cohorts" c JOIN "community_workspaces" w ON w."id" = c."workspace_id"
+                      JOIN "User" u ON u."id" = w."coach_id"
+                      WHERE c."id" = t."c" AND u."id" = t."u" AND u."role" NOT IN ('coach', 'owner'))`;
   return new Set(rows.map((r) => r.k));
 }
 
@@ -86,7 +96,9 @@ export async function readersNow(
           UNION SELECT m."user_id" FROM "community_memberships" m JOIN w ON m."workspace_id" = w."id")
     SELECT p."id" FROM p, w
     WHERE CASE WHEN ${spaceId}::uuid IS NULL THEN p."id" = w."coach_id" OR app.community_workspace_open(w."id", p."id")
-               ELSE app.community_can_access(${spaceId}::uuid, p."id", ${listed}::boolean) END`;
+               ELSE app.community_can_access(${spaceId}::uuid, p."id", ${listed}::boolean) END
+      AND NOT EXISTS (SELECT 1 FROM "User" u WHERE u."id" = p."id" AND u."id" = w."coach_id"
+                      AND u."role" NOT IN ('coach', 'owner'))`;
   return rows.map((r) => r.id);
 }
 
