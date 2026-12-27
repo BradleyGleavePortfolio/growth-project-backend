@@ -16,7 +16,7 @@ import { CommunityDmsRepository } from './dms/community-dms.repository';
 import { memberName } from './member-display-name';
 import { fullNamesFor, membersNow, placeOf } from './community-space-access';
 import { isBannedFromWorkspace } from './community-ban';
-import { communityTabUnread, spaceUnreadCounts } from './space-reads/community-space-reads.service';
+import { communityTabUnread, spaceBadges } from './space-reads/community-space-reads.service';
 // FR-1168 (LO-1168 B1, owner R7): member_count leaves out the people who left the space (membersNow).
 import { leftSpaces } from './leave-mute/community-leave-mute.service';
 import { pinAuthor, pinOf, pinPlace, pinView } from './messages/community-space-pin.service';
@@ -516,12 +516,10 @@ export class CommunityService {
       readable.map((c) => c.id),
     );
     const cohorts = includeLeft ? readable : readable.filter((c) => !left.has(c.id));
-    // SC-BE2: each space's unread badge (one round trip for the list).
-    const unread = await spaceUnreadCounts(
-      this.prisma,
-      user.id,
-      cohorts.map((c) => c.id),
-    );
+    // SC-BE2: each space's unread badge, and CHALLENGE-LIST-BE how loud it is for the caller (one round trip for the
+    // list); then which one is the community's default and how many people each has (two reads for the list).
+    const badge = await spaceBadges(this.prisma, user.id, cohorts);
+    const facts = await this.repo.spaceFacts(cohorts);
     // COMMUNITY-LAYERS-BE: a row's section only when that section is in this same answer (else the top level).
     const listed = new Set(cohorts.map((c) => c.id));
     // COACH-LIST-PACKAGE-IDS-BE (#203-D73): getCohort's coachView on every row. The owner role lists every space;
@@ -529,27 +527,26 @@ export class CommunityService {
     // row's package ids ([] when none). Everyone else reads null.
     const coachView = role === 'owner' || role === 'coach';
 
-    const summaries = await Promise.all(
-      cohorts.map(async (c) => ({
-        id: c.id,
-        workspace_id: c.workspace_id,
-        name: c.name,
-        is_default: await this.repo.isDefaultCohort(c),
-        is_default_space: c.is_default_space, // COACH-SPACE-SETTINGS-BE: made at setup
-        replies_enabled: c.replies_enabled, // COACH-SPACE-SETTINGS-BE: Replies in threads
-        kind: c.kind,
-        posting_policy: c.posting_policy,
-        visibility: c.visibility,
-        description: spacePurpose(c.description),
-        member_count: (await membersNow(this.prisma, c)).length,
-        my_role: role,
-        unread_count: unread.get(c.id) ?? 0,
-        parent_id: listedParent(listed, c.parent_id),
-        sort_order: c.sort_order,
-        package_ids: coachView ? (c.packages ?? []).map((l) => l.package_id) : null, // C6-ACCESS: coach only
-        ...(includeLeft ? { left_at: left.get(c.id)?.toISOString() ?? null } : {}),
-      })),
-    );
+    const summaries = cohorts.map((c) => ({
+      id: c.id,
+      workspace_id: c.workspace_id,
+      name: c.name,
+      ...facts(c.id), // is_default, member_count
+      is_default_space: c.is_default_space, // COACH-SPACE-SETTINGS-BE: made at setup
+      replies_enabled: c.replies_enabled, // COACH-SPACE-SETTINGS-BE: Replies in threads
+      kind: c.kind,
+      posting_policy: c.posting_policy,
+      visibility: c.visibility,
+      description: spacePurpose(c.description),
+      my_role: role,
+      ...badge(c), // unread_count, notify_mode
+      parent_id: listedParent(listed, c.parent_id),
+      sort_order: c.sort_order,
+      package_ids: coachView ? (c.packages ?? []).map((l) => l.package_id) : null, // C6-ACCESS: coach only
+      starts_at: c.starts_at?.toISOString() ?? null,
+      ends_at: c.ends_at?.toISOString() ?? null,
+      ...(includeLeft ? { left_at: left.get(c.id)?.toISOString() ?? null } : {}),
+    }));
     // LOCKED-SECTIONS-BE (Style 3, PICK #ALM-P4): a client's answer also names, in `locked`, the live spaces of her
     // coach's community she cannot open (CONTRACT 7422710243); `cohorts` above is unchanged. The coach's and the
     // platform owner's answers carry no `locked` key.
@@ -605,6 +602,9 @@ export class CommunityService {
       member_count: (await membersNow(this.prisma, cohort)).length,
       pinned: pinView(pinned),
       created_at: cohort.created_at.toISOString(),
+      starts_at: cohort.starts_at?.toISOString() ?? null,
+      ends_at: cohort.ends_at?.toISOString() ?? null,
+      notify_mode: (await spaceBadges(this.prisma, user.id, [cohort]))(cohort).notify_mode,
       my_membership:
         membership && membership.status === 'active'
           ? {

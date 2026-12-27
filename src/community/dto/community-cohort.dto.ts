@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { CommunityMemberRoleSchema, CommunityNotifyLevelSchema } from './community-me.dto';
 import { SpacePinSchema } from './community-space-pin.dto';
 import { POSTING_POLICIES, SPACE_KINDS, SPACE_VISIBILITIES } from '../cohorts/community-cohort.dto';
+import type { NotifyMode } from '../space-reads/community-space-reads.service';
 
 export const CommunityCohortParamsSchema = z
   .object({
@@ -20,6 +21,14 @@ export function spacePurpose(stored: string | null | undefined): string | null {
 // SC-PURPOSE-BE: string or null, always present on both space reads (getCohorts and
 // getCohort fill it with spacePurpose).
 const SpacePurposeSchema = z.string().nullable();
+
+/** CHALLENGE-LIST-BE, on both space reads: when a program runs ("Week 2 of 8"; null when not set), and how loud the
+ *  space is for the caller now (notifySettingOf's effective_mode: their choice, or mute_all while a silence runs). */
+const SpaceStandingSchema = z.object({
+  starts_at: z.string().datetime().nullable(),
+  ends_at: z.string().datetime().nullable(),
+  notify_mode: z.enum(['all', 'mute_low', 'mute_all'] as const satisfies readonly NotifyMode[]),
+});
 
 const CommunityCohortSummarySchema = z
   .object({
@@ -43,6 +52,7 @@ const CommunityCohortSummarySchema = z
     // COACH-LIST-PACKAGE-IDS-BE (#203-D73): the space's package ids, the rule of GET /community/cohorts/:cohortId
     // (C6-ACCESS): the coach of its community and the owner role only; null to everyone else.
     package_ids: z.array(z.string()).nullable(),
+    ...SpaceStandingSchema.shape,
   })
   .strict();
 
@@ -94,6 +104,7 @@ export const CommunityCohortResponseSchema = z
     member_count: z.number().int().nonnegative(),
     pinned: SpacePinSchema.nullable(), // CHAT-PIN-BE: as on the first page of the space's messages
     created_at: z.string().datetime(),
+    ...SpaceStandingSchema.shape,
     my_membership: z
       .object({
         id: z.guid(),

@@ -46,6 +46,7 @@ type RepoMock = {
   updateParticipation: jest.Mock;
   applyProgressAtomically: jest.Mock;
   listParticipationsByProgress: jest.Mock;
+  sharers: jest.Mock;
   findOptIn: jest.Mock;
   setOptIn: jest.Mock;
   clearOptIn: jest.Mock;
@@ -147,6 +148,7 @@ describe('CommunityChallengesService', () => {
       updateParticipation: jest.fn(),
       applyProgressAtomically: jest.fn(),
       listParticipationsByProgress: jest.fn(),
+      sharers: jest.fn().mockResolvedValue({ count: 2, place: 1 }),
       findOptIn: jest.fn(),
       setOptIn: jest.fn(),
       clearOptIn: jest.fn(),
@@ -442,6 +444,26 @@ describe('CommunityChallengesService', () => {
       const call = repo.listParticipationsByProgress.mock.calls[0][0];
       expect(call.challengeId).toBe(CH_A);
       expect(call.consent).toEqual({ workspaceId: WS_A });
+    });
+
+    it('a later page goes on from the place of its first row, as this caller sees the board', async () => {
+      const FIRST = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+      repo.findChallengeById.mockResolvedValue(challenge({ leaderboard_enabled: true }));
+      access.canAccessWorkspace.mockResolvedValue(true);
+      repo.findOptIn.mockResolvedValue(optInRow());
+      repo.listParticipationsByProgress.mockResolvedValue({
+        items: [participation({ id: FIRST, user_id: PEER_ID }), participation()],
+        nextCursor: null,
+      });
+      repo.sharers.mockResolvedValue({ count: 45, place: 21 });
+
+      const res = await service.getLeaderboard(member, CH_A, { cursor: PART_ID });
+
+      expect(res.rows.map((r) => [r.rank, r.is_self])).toEqual([
+        [21, false],
+        [22, true],
+      ]);
+      expect(repo.sharers).toHaveBeenCalledWith(MEMBER_ID, expect.anything(), FIRST);
     });
   });
 
