@@ -7660,6 +7660,7 @@ model CommunityCohort {
   reads       CommunitySpaceRead[]
   thread_prefs CommunityThreadPref[]
   departures   CommunitySpaceDeparture[]
+  pin          CommunitySpacePin?
 
   @@unique([workspace_id, name])
   // Cohort list ordered for a workspace (coach + client surfaces).
@@ -7749,6 +7750,7 @@ model CommunityMessage {
   recipient_user_id    String?
   sender_id            String
   kind                 CommunityMessageKind  @default(text)
+  title                String?               @db.VarChar(160) // CHAT-PIN-BE: a coach's message in a space may have one
   body                 String?               @db.VarChar(4000)
   voice_url            String?               @db.Text
   voice_duration_ms    Int?                  @db.Integer
@@ -9562,6 +9564,20 @@ model CommunityMessageMention {
   @@index([user_id])
   @@index([author_id])
   @@map("community_message_mentions")
+}
+
+/// CHAT-PIN-BE (20270502015300): the message a coach pinned on top of a space, at most one (the space is the key).
+/// message_id and message_created_at are the message's key; no relation to it, as CommunityMessageMention. Written only
+/// by the server; the row goes with its message (trigger community_pin_follows_message).
+model CommunitySpacePin {
+  cohort_id          String          @id @db.Uuid
+  cohort             CommunityCohort @relation(fields: [cohort_id], references: [id], onDelete: Cascade)
+  message_id         String          @db.Uuid
+  message_created_at DateTime        @db.Timestamptz(6)
+  pinned_by_id       String
+  pinned_at          DateTime        @default(now()) @db.Timestamptz(6)
+
+  @@map("community_space_pins")
 }
 
 /// MEAL-PHOTO-BE (20270502011300): the photo a client keeps with one food entry. The object is the `.sent.jpg`
