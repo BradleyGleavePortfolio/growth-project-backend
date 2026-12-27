@@ -70,6 +70,17 @@ where each lives. Code: `src/community/safety/` and
 'community.content.rejected', message }`. Nothing is written. The app shows
   the message and keeps the draft.
 - Also on member wins (`POST /community/wins`, title and description).
+- Also on the names a coach gives (COMMUNITY-GUARDS-BE): a space's name and
+  description, a challenge's title, description, unit and metric key, on
+  create and on edit. A coach's own text alerts nobody.
+- The text is matched as a person sees it: look-alike forms of a letter count
+  as that letter (Unicode NFKC) and characters without a width count as
+  nothing. Every community text field is stored without the characters without
+  a width inside its words (`withoutHiddenInWords`, in the DTO, before the
+  length is checked); all else stays as typed. They stay where they mean
+  something: in an emoji made of several, and beside the letters of any script
+  but Latin, Greek and Cyrillic (Arabic, Persian and the Indian scripts need
+  them). The places of a message's mentions move with the text.
 - Limits: a word list is not a classifier. Misses are handled by Report ->
   queue -> hide/warn/ban below. **Voice notes cannot be content-filtered**:
   they are audio and TGP does not transcribe them, so no automated check runs
