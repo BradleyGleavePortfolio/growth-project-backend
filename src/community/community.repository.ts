@@ -171,9 +171,13 @@ export class CommunityRepository {
     });
   }
 
-  /** COMMUNITY-NAME-BE: the name alone; the slug stays, so no link breaks. */
-  async renameWorkspace(workspaceId: string, name: string): Promise<void> {
-    await this.prisma.communityWorkspace.update({ where: { id: workspaceId }, data: { name } });
+  /** COMMUNITY-NAME-BE: the name alone; the slug stays, so no link breaks. False: archived, nothing written. */
+  async renameWorkspace(workspaceId: string, name: string): Promise<boolean> {
+    const { count } = await this.prisma.communityWorkspace.updateMany({
+      where: { id: workspaceId, archived_at: null },
+      data: { name },
+    });
+    return count > 0;
   }
 
   /** True when the rule lets the caller into a space of the workspace that is not public. */

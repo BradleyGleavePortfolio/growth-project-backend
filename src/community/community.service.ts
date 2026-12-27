@@ -6,6 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import type { CommunityMembership, CommunityWorkspace, User } from '@prisma/client';
+import { realNameOrEmpty } from '../common/person-name';
 import { PrismaService } from '../prisma.service';
 import { CommunityRepository, DEFAULT_WORKSPACE_NAME } from './community.repository';
 import { CommunitySafetyService, crisisField } from './safety/community-safety.service';
@@ -469,7 +470,7 @@ export class CommunityService {
       coach: shown
         ? {
             id: shown.id,
-            first_name: memberName(shown.name, false),
+            first_name: realNameOrEmpty(shown.name, null) ? memberName(shown.name, false) : null,
             photo_url: shown.profile?.avatar_url ?? null,
           }
         : null,
@@ -492,7 +493,8 @@ export class CommunityService {
     if (workspace.coach_id !== user.id) throw new ForbiddenException(NOT_WORKSPACE_COACH);
     if (workspace.archived_at) throw new ConflictException(WORKSPACE_ARCHIVED);
     const screen = this.safety.screenText(user.id, [workspaceId, null], [name]);
-    await this.repo.renameWorkspace(workspaceId, name);
+    if (!(await this.repo.renameWorkspace(workspaceId, name)))
+      throw new ConflictException(WORKSPACE_ARCHIVED);
     this.safety.alertOfText(screen);
     return { ...(await this.getWorkspace(user, workspaceId)), ...crisisField(screen) };
   }

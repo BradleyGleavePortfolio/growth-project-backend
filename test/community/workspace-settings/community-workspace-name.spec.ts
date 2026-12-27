@@ -245,6 +245,21 @@ describe('COMMUNITY-NAME-BE: a coach names the community', () => {
       expect(refused.body.code).toBe('community.workspace.archived');
     });
 
+    it('a community archived between the check and the write keeps its name, and the coach hears 409', async () => {
+      const write = CommunityRepository.prototype.renameWorkspace;
+      const between = jest
+        .spyOn(CommunityRepository.prototype, 'renameWorkspace')
+        .mockImplementationOnce(function (this: CommunityRepository, id: string, name: string) {
+          Object.assign(ws, { archived_at: new Date(), name: 'Archived community' });
+          return write.call(this, id, name);
+        });
+      const refused = await rename('coach', 'Strength Club');
+      between.mockRestore();
+      expect(ws.name).toBe('Archived community');
+      expect(refused.status).toBe(409);
+      expect(refused.body.code).toBe('community.workspace.archived');
+    });
+
     it.each<[string, unknown]>([
       ['1 character', 'A'],
       ['1 character between spaces', '  A   '],
@@ -255,6 +270,10 @@ describe('COMMUNITY-NAME-BE: a coach names the community', () => {
       ['a Windows line break', 'Strength\r\nClub'],
       ['a Unicode line break', 'Strength\u2028Club'],
       ['a null character', 'Strength\u0000Club'],
+      ['half a picture character at the end', 'Strength Club \ud83d'],
+      ['half a picture character inside', 'Strength \udcaa Club'],
+      ['characters nobody can see', '\u200b\u200b'],
+      ['characters nobody can see and a space', '\u00ad \u2060\u200d'],
       ['no text', null],
       ['a number', 12],
       ['a list', ['Strength Club']],
@@ -271,6 +290,9 @@ describe('COMMUNITY-NAME-BE: a coach names the community', () => {
       ['60 characters and spaces around them', `  ${'x'.repeat(60)} `, 'x'.repeat(60)],
       ['60 pictures, one character each', '\u{1F4AA}'.repeat(60), '\u{1F4AA}'.repeat(60)],
       ['wide spaces', " Sam's \t  Strength\u00a0 Club ", "Sam's Strength Club"],
+      ['a flag alone', '\u{1F1FA}\u{1F1F8}', '\u{1F1FA}\u{1F1F8}'],
+      ['a family in one picture', 'Fit \u{1F468}\u200d\u{1F467}', 'Fit \u{1F468}\u200d\u{1F467}'],
+      ['Hindi, with marks', '\u0936\u0915\u094d\u0924\u093f', '\u0936\u0915\u094d\u0924\u093f'],
     ])('%s is taken: trimmed, inner spaces made one', async (_what, sent, stored) => {
       expect(await rename('coach', sent)).toMatchObject({ status: 200, body: { name: stored } });
       expect(ws.name).toBe(stored);
@@ -374,12 +396,25 @@ describe('COMMUNITY-NAME-BE: a coach names the community', () => {
       }
     });
 
-    it('a coach without a saved name reads as Member, never as an empty name', async () => {
-      for (const name of [null, '']) {
+    it.each<[string, string | null]>([
+      ['no saved name', null],
+      ['an empty name', ''],
+      ['a blank name', '   '],
+      ['an address as the name', 'sam@example.test'],
+      ['an address inside the name', 'Sam sam@example.test'],
+    ])(
+      'a coach with %s has first_name null, never an address and never Member',
+      async (_w, name) => {
         people.coach.name = name;
-        expect((await read('client')).body.coach).toMatchObject({ first_name: 'Member' });
-      }
-    });
+        for (const who of ['client', 'coach'] as const) {
+          expect((await read(who)).body.coach).toEqual({
+            id: people.coach.id,
+            first_name: null,
+            photo_url: PHOTO,
+          });
+        }
+      },
+    );
 
     it.each<[string, unknown, string | null]>([
       [
@@ -393,6 +428,7 @@ describe('COMMUNITY-NAME-BE: a coach names the community', () => {
       ['1 character', { business_name: 'S' }, null],
       ['61 characters', { business_name: 'x'.repeat(61) }, null],
       ['a line break', { business_name: 'Strength\nClub' }, null],
+      ['characters nobody can see', { business_name: '\u200b\u200b' }, null],
       ['a word on the list', { business_name: `The ${REFUSED_TERM} club` }, null],
     ])('suggested_name, business name with %s', async (_what, profile, offered) => {
       people.coach.coach_profile = profile;
