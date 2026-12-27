@@ -162,7 +162,7 @@ The 48 secret names the eight read (names only, never a value):
 | `STRIPE_SECRET_KEY`                | fly-secrets-set                                                                                                                             | none                         |
 | `STRIPE_WEBHOOK_SECRET`            | fly-secrets-set                                                                                                                             | none                         |
 | `SUPABASE_ANON_KEY`                | fly-env-sync                                                                                                                                | none                         |
-| `SUPABASE_SERVICE_ROLE_KEY`        | fly-env-sync                                                                                                                                | none                         |
+| `SUPABASE_SERVICE_ROLE_KEY`        | fly-env-sync                                                                                                                                | clips-load                   |
 | `VOICE_KEY_SIGNING_SECRET`         | fly-env-sync                                                                                                                                | none                         |
 | `WAHOO_CLIENT_ID`                  | fly-env-sync                                                                                                                                | none                         |
 | `WAHOO_CLIENT_SECRET`              | fly-env-sync                                                                                                                                | none                         |
