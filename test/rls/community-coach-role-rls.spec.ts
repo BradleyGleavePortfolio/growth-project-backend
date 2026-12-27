@@ -74,6 +74,7 @@ const QUESTIONS = [
   'reads the activity',
   'reads the reports',
   'changes a space',
+  'names the community',
   'makes a challenge',
   'asks who a High alert rings',
 ] as const;
@@ -201,6 +202,7 @@ type Row = Array<number | string>;
         'reads the activity': () => activity.list(u, { workspace_id: WS }),
         'reads the reports': () => moderation.listQueue(u, WS, stub({})),
         'changes a space': () => spaces.update(u, space.inner, { capacity: 20 }),
+        'names the community': () => community.renameWorkspace(u, WS, 'Community'),
         'makes a challenge': () => challenges.create(u, WS, { title: 'Steps' }),
         'asks who a High alert rings': () =>
           push.highAlertPreview(u.id, { id: space.every, workspace_id: WS }, null),
@@ -219,15 +221,15 @@ type Row = Array<number | string>;
     // One line for each kind of person, in the order of QUESTIONS: the answers of before this rule.
     // prettier-ignore
     const TODAY: Record<Key, Row> = {
-    coach: ['yes', 200, ALL, 200, 200, 200, 200, 200, 200, 200, 200, 200, 'client leftClient movedClient', 200, 200, 200, 200, 200, 200, 200],
-    anotherCoach: ['no', 403, 'none', 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 403, 404, 404, 403],
-    platformOwner: ['no', 200, ALL, 200, 200, 200, 200, 200, 200, 200, 200, 200, 404, 404, 404, 404, 200, 200, 200, 403],
-    teamMember: ['no', 200, 'none', 200, 200, 200, 404, 404, 404, 404, 200, 200, 'none', 404, 404, 200, 403, 403, 403, 403],
-    client: ['yes', 200, 'Everyone News Open', 200, 200, 200, 403, 200, 200, 200, 200, 200, 'coach', 200, 200, 200, 403, 404, 403, 403],
-    movedClient: ['no', 403, 'none', 404, 404, 404, 404, 404, 404, 404, 404, 404, 'coach', 200, 200, 404, 403, 404, 404, 403],
-    bannedClient: ['no', 403, 'none', 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 403, 404, 404, 403],
-    linkPerson: ['no', 403, 'Open', 404, 404, 404, 404, 200, 200, 200, 404, 404, 404, 404, 404, 200, 403, 404, 404, 403],
-    leftClient: ['yes', 200, 'none', 200, 200, 200, 403, 404, 404, 404, 200, 200, 'coach', 200, 200, 200, 403, 404, 403, 403],
+    coach: ['yes', 200, ALL, 200, 200, 200, 200, 200, 200, 200, 200, 200, 'client leftClient movedClient', 200, 200, 200, 200, 200, 200, 200, 200],
+    anotherCoach: ['no', 403, 'none', 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 403, 404, 403, 404, 403],
+    platformOwner: ['no', 200, ALL, 200, 200, 200, 200, 200, 200, 200, 200, 200, 404, 404, 404, 404, 200, 200, 403, 200, 403],
+    teamMember: ['no', 200, 'none', 200, 200, 200, 404, 404, 404, 404, 200, 200, 'none', 404, 404, 200, 403, 403, 403, 403, 403],
+    client: ['yes', 200, 'Everyone News Open', 200, 200, 200, 403, 200, 200, 200, 200, 200, 'coach', 200, 200, 200, 403, 404, 403, 403, 403],
+    movedClient: ['no', 403, 'none', 404, 404, 404, 404, 404, 404, 404, 404, 404, 'coach', 200, 200, 404, 403, 404, 403, 404, 403],
+    bannedClient: ['no', 403, 'none', 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 403, 404, 403, 404, 403],
+    linkPerson: ['no', 403, 'Open', 404, 404, 404, 404, 200, 200, 200, 404, 404, 404, 404, 404, 200, 403, 404, 403, 404, 403],
+    leftClient: ['yes', 200, 'none', 200, 200, 200, 403, 404, 404, 404, 200, 200, 'coach', 200, 200, 200, 403, 404, 403, 403, 403],
   };
     const direct = [
       'reads the direct chats',

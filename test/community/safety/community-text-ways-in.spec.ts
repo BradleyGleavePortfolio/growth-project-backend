@@ -13,6 +13,7 @@ import {
   CreatePostDto,
   EditPostDto,
 } from '../../../src/community/dto/community-post.dto';
+import { RenameWorkspaceDto } from '../../../src/community/dto/community-workspace.dto';
 import { SendDmDto } from '../../../src/community/dto/community-dm.dto';
 import { PostWinDto } from '../../../src/community/community.dto';
 import {
@@ -46,6 +47,7 @@ const FIELDS: Array<[string, Dto, string, object]> = [
   ['a post edit', EditPostDto, 'body', {}],
   ['a comment', CreateCommentDto, 'body', {}],
   ['a direct message', SendDmDto, 'body', {}],
+  ['a community name', RenameWorkspaceDto, 'name', {}],
   ['a win title', PostWinDto, 'title', { description: 'ok' }],
   ['a win', PostWinDto, 'description', { title: 'ok' }],
   ['a space name', CreateCohortDto, 'name', {}],
