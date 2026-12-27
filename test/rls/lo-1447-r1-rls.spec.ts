@@ -370,9 +370,8 @@ interface Sub {
     it.each(cases)('%s: whoever is on the list can be removed', async (_name, status, happens) => {
       const { sam, riley } = await story(happens);
       expect((await row(riley)).status).toBe(status);
-      const entry = await waits(sam, riley);
-      // A rule that takes such a plan off the list is right as well (growth-project-backend#1449, refunded in full).
-      if (!entry) return;
+      // Only the choice or the payment ends the waiting (DECISION after round 1); a refund is neither.
+      expect(await waits(sam, riley)).toMatchObject({ state: 'waiting' });
       expect(await choose(sam.id, riley.plan, 'remove')).toMatchObject({ status: 200 });
       expect(await waits(sam, riley)).toBeNull();
       const user = await prisma.user.findUniqueOrThrow({ where: { id: riley.id } });
@@ -385,9 +384,7 @@ interface Sub {
 
     it.each(cases)('%s: the coach reads that the plan is over', async (_name, _status, happens) => {
       const { sam, riley } = await story(happens);
-      const entry = await waits(sam, riley);
-      if (!entry) return;
-      expect(entry.plan_ended).toBe(true);
+      expect(await waits(sam, riley)).toMatchObject({ plan_ended: true });
       const kept = await choose(sam.id, riley.plan, 'keep');
       expect(kept).toMatchObject({ status: 200, json: { plan_ended: true, left: 0 } });
     });
@@ -402,9 +399,31 @@ interface Sub {
       expect(await call(sam.id, 'POST', path, key)).toMatchObject({ status: 200 });
       jest.setSystemTime(on(15));
       await refunded(riley);
-      if (!(await waits(sam, riley))) return;
+      expect(await waits(sam, riley)).toMatchObject({ plan_ended: true, state: 'waiting' });
       expect(await choose(sam.id, riley.plan, 'remove')).toMatchObject({ status: 200 });
       expect((await row(riley)).status).toBe('refunded');
+    });
+
+    it('refunded in full, and the payment service tells it twice: still asked about, once per choice', async () => {
+      const { sam, riley } = await story(refunded);
+      const before = await row(riley);
+      await refunded(riley);
+      expect((await row(riley)).dunning).toEqual(before.dunning);
+      expect(await waits(sam, riley)).toMatchObject({ plan_ended: true, state: 'waiting' });
+      expect(await choose(sam.id, riley.plan, 'keep')).toMatchObject({ status: 200 });
+      await refunded(riley);
+      expect(await waits(sam, riley)).toBeNull();
+    });
+
+    it('refunded in full while it was unpaid and not ended yet: a refund, nobody is asked', async () => {
+      const sam = await coach();
+      const riley = await client(sam, 'Riley');
+      await unpaid(riley);
+      expect(await waits(sam, riley)).not.toBeNull();
+      await refunded(riley);
+      expect(await waits(sam, riley)).toBeNull();
+      await ended(riley);
+      expect(await waits(sam, riley)).toBeNull();
     });
   });
 

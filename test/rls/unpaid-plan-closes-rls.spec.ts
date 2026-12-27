@@ -954,6 +954,26 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       expect(await sees(w)).toEqual(REFUNDED);
     });
 
+    it.each(['keep', 'remove'])(
+      'UNPAID-CHOICE-BE: ended unpaid, then refunded in full: Sam is asked, chooses "%s", and the files stay open',
+      async (choice) => {
+        const w = await world();
+        await unpaid(w, 12);
+        await ends(w.sub);
+        await refund(w.plan);
+        const { json } = await call(w.sam, 'GET', '/v1/coach/unpaid-choices');
+        expect(json.items).toMatchObject([{ id: w.plan, plan_ended: true, state: 'waiting' }]);
+        expect(await sees(w)).toEqual(REFUNDED);
+        const at = `/v1/coach/unpaid-choices/${w.plan}`;
+        expect((await call(w.sam, 'POST', at, { choice })).status).toBe(200);
+        expect(await statusOf(w.plan)).toBe('refunded');
+        expect((await call(w.sam, 'GET', '/v1/coach/unpaid-choices')).json.total).toBe(0);
+        const files = [w.files['Meal guide'], w.files['Squat video']];
+        expect([await opens(w, files[0]), await opens(w, files[1])]).toEqual([200, 200]);
+        if (choice === 'keep') expect(await sees(w)).toEqual(REFUNDED);
+      },
+    );
+
     it('pin: 6: a part of the money back changes nothing, now and when the plan is unpaid', async () => {
       const w = await world({ free: false });
       const guide = w.files['Meal guide'];
@@ -1285,15 +1305,15 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       expect(await to(`${closed}/complete`, done(on(9).toISOString()))).toBe(409);
     });
 
-    it('d: a decline that arrives while a full refund is on its way closes nothing', async () => {
+    it('d: a decline that arrives while a full refund is on its way makes it no missing payment: its files stay', async () => {
       const w = await world();
       await unpaid(w, 3);
       await app.get(DunningV2Service).pauseAfterFullRefund(w.plan);
       await fail(w.sub, 2);
-      expect(await sees(w)).toEqual(OPEN);
+      expect(await sees(w)).toEqual(REFUNDED);
       expect((await home(w)).kind).toBe('refund');
       await until(14);
-      expect(await sees(w)).toEqual(OPEN);
+      expect(await sees(w)).toEqual(REFUNDED);
       // A row whose mark was lost before: the lock is older than day 10 of the failure, so it closes nothing either.
       const where = { purchase_id: w.plan };
       await prisma.dunningState.update({ where, data: { last_failure_reason: 'card_declined' } });
