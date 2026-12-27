@@ -79,6 +79,8 @@ describe('v3-1 cross-surface containment (Finding 1)', () => {
       updateBody: jest.Mock;
       softDelete: jest.Mock;
       chatExtras: jest.Mock;
+      reactionsFor: jest.Mock;
+      repliesTo: jest.Mock;
     };
     let realtime: {
       channels: { cohort: jest.Mock };
@@ -104,6 +106,9 @@ describe('v3-1 cross-surface containment (Finding 1)', () => {
           people: new Map(),
           fullName: () => false,
         })),
+        // CHAT-REACTIONS-READ-BE: nobody reacted or replied here.
+        reactionsFor: jest.fn(async () => []),
+        repliesTo: jest.fn(async () => []),
       };
       realtime = {
         channels: { cohort: jest.fn(() => 'cohort-channel') },

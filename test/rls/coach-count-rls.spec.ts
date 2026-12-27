@@ -255,7 +255,7 @@ const coachDay = () =>
     ])(
       'an open safety alert still reaches the coach, and the coach alone, when %s',
       async (_n, gone) => {
-        const row = await alert(ABE, 'roman_crisis_reply');
+        const row = await alert(ABE, 'community_photo_safety');
         const queue = async (who: string) =>
           (await center.getActionQueue(who, {})).items.map((i) => i.alert_id);
         const open = (who: string) => over(who).then((o) => o.open_alerts);
@@ -282,7 +282,7 @@ const coachDay = () =>
     );
 
     it('pin: another coach counts their own client only, a former coach nobody', async () => {
-      await alert(ABE, 'roman_crisis_reply', F);
+      await alert(ABE, 'community_photo_safety', F);
       expect(await over(L)).toMatchObject({
         roster_size: 1,
         open_alerts: 0,

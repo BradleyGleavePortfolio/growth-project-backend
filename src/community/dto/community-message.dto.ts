@@ -18,6 +18,7 @@ import {
 import { Transform, Type } from 'class-transformer';
 import { z } from 'zod';
 import { PlanContextTagSchema } from '../plan-context/plan-context.dto';
+import { CommunityReactionSummarySchema } from './community-reaction.dto';
 
 // Trim incoming body before validation so a whitespace-only payload fails the
 // MinLength(1) check rather than slipping through as a "non-empty" string.
@@ -238,6 +239,13 @@ export const CommunityMessageSchema = z
     // COMMUNITY-MENTIONS-BE (R1): whom the message names and where, as this reader may see them now; [] when it
     // names nobody, on a deleted or removed row, and while FEATURE_COMMUNITY_MENTIONS is off.
     mentions: z.array(MentionSchema).optional(),
+    // CHAT-REACTIONS-READ-BE: on the reads (list, get one) only, absent elsewhere and on a row read from outside the
+    // space. The reactions in the shape a tap answers, how many live replies a thread's first message has and when
+    // the newest came, as this reader may count them (community-message-extras.ts); [], 0 and null on a deleted or
+    // removed row, 0 and null on a reply.
+    reactions: z.array(CommunityReactionSummarySchema).optional(),
+    reply_count: z.number().int().nonnegative().optional(),
+    last_reply_at: z.string().datetime().nullable().optional(),
   })
   .strict();
 

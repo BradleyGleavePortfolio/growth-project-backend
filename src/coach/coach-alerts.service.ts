@@ -50,14 +50,6 @@ export type CoachAlertType =
   | 'streak_dropped'
   | 'finance_eod_gap'
   | 'bloodwork_review'
-  // The Roman safety alerts (owner 22a, 57, ROMAN-CRISIS-ALERT): Roman's
-  // urgent medical safety reply, its eating-disorder safety reply, and its
-  // emergency or self-harm (crisis) reply. The row holds no name and no
-  // message text; payload.roman_message_id points at the client's message,
-  // except on the crisis alert, which points at nothing they wrote.
-  | 'roman_urgent_reply'
-  | 'roman_eating_disorder_reply'
-  | 'roman_crisis_reply'
   // FR-1152 (#172-5 op 2) and #DYN-E66: a space chat photo or caption the
   // photo check refused for self-harm intent or instructions, and a client's
   // community text that matched the crisis check. The row holds no photo, no
@@ -65,18 +57,8 @@ export type CoachAlertType =
   // (space-safety-alerts.ts).
   | CommunitySafetyType;
 
-/** Roman's safety alerts: the open one stands in the client's file. */
-export const ROMAN_SAFETY_ALERT_TYPES: readonly string[] = [
-  'roman_urgent_reply',
-  'roman_eating_disorder_reply',
-  'roman_crisis_reply',
-];
-
-/** Every safety alert type: Roman's and the community's. */
-export const SAFETY_ALERT_TYPES: readonly string[] = [
-  ...ROMAN_SAFETY_ALERT_TYPES,
-  ...COMMUNITY_SAFETY_TYPES,
-];
+/** Every safety alert type: the community's two. The table refuses the three Roman had (20270502015000). */
+export const SAFETY_ALERT_TYPES: readonly string[] = COMMUNITY_SAFETY_TYPES;
 
 /**
  * Owner 4 (137-8): a client's alerts are for their current coach only. Once
@@ -92,10 +74,10 @@ export function currentCoachAlerts(coachId: string): Prisma.CoachAlertWhereInput
 }
 
 /**
- * A fixed alert id for an alert that may exist at most once per `key` (the
- * eating-disorder alert: once per Roman conversation). A second create with
- * the same id fails on the primary key, so a race cannot make two. UUID-shaped
- * (version 5 layout) because the dismiss route parses a UUID.
+ * A fixed alert id for an alert that may exist at most once per `key`
+ * (oncePerDay). A second create with the same id fails on the primary key, so
+ * a race cannot make two. UUID-shaped (version 5 layout) because the dismiss
+ * route parses a UUID.
  */
 export function onceAlertId(alertType: CoachAlertType, key: string): string {
   const h = createHash('sha256').update(`${alertType}:${key}`).digest('hex');
@@ -145,10 +127,9 @@ export class CoachAlertsService {
    * creation must never bubble into a user-facing 5xx.
    *
    * Dedup pattern: identical to the risk_red_transition path. The 24h window
-   * applies to every alert type except the safety alerts: each urgent or
-   * crisis reply and each refused photo is its own event, so an earlier
-   * unacknowledged one never hides it, and the eating-disorder alert is once
-   * per conversation (`id`). A community text has a rule of its own (oncePerDay).
+   * applies to every alert type except the safety alerts: each refused photo
+   * is its own event, so an earlier unacknowledged one never hides it. A
+   * community text has a rule of its own (oncePerDay).
    */
   async createAlert(input: CreateAlertInput): Promise<CoachAlert> {
     if (input.alertType === 'community_text_safety') return this.oncePerDay(input);
@@ -269,7 +250,7 @@ export class CoachAlertsService {
     // AQSUB: a team sub-coach passes `{ in: [head, sub-coach] }`.
     ownerCoachId: string | { in: string[] },
     allowedClientIds: string[],
-    // B-R1F: a further caller rule (Roman safety alerts: current coach only).
+    // B-R1F: a further caller rule (safety alerts: current coach only).
     extra: Prisma.CoachAlertWhereInput = {},
     // FR-1152R3 B1: the caller's copies as a leader (spaceAlertCopies), also allowed.
     spaceCopies: Prisma.CoachAlertWhereInput[] = [],
@@ -312,8 +293,8 @@ export class CoachAlertsService {
 
   /**
    * OWNER-only aggregator. Optional coach filter and `since` lower bound. Never
-   * a safety alert, Roman's or the community's: those go to a client's own
-   * coach and a community's leaders, and to nobody at TGP (#DYN-E66).
+   * a safety alert: those go to a client's own coach and a community's leaders,
+   * and to nobody at TGP (#DYN-E66).
    */
   async listAllForOwner(
     opts: {
