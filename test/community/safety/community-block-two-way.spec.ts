@@ -520,6 +520,40 @@ describe('two-way block: member list, leaderboard, wins, Today, search and voice
     );
   });
 
+  describe("the community's home names its coach (COMMUNITY-NAME-BE)", () => {
+    it.each([
+      ['the coach blocked the member', [COACH, BOB]],
+      ['the member blocked the coach', [BOB, COACH]],
+    ] as Array<[string, [string, string]]>)(
+      'when %s, the member reads the community without its coach; unblock restores',
+      async (_l, pair) => {
+        const svc = new CommunityService(
+          stub<PrismaService>({}),
+          stub<CommunityRepository>({
+            findWorkspaceById: async () => ({
+              id: WS,
+              coach_id: COACH,
+              name: 'Strength Club',
+              dm_enabled_default: true,
+              created_at: new Date('2026-09-01T00:00:00.000Z'),
+            }),
+            userHasMembershipInWorkspace: async () => true,
+            findWorkspaceCoach: async () => ({ id: COACH, name: 'Sam Rivera', profile: null }),
+          }),
+          safetyWithBlocks(blocks),
+        );
+        const home = async (id: string) => (await svc.getWorkspace(viewer(id), WS)).coach;
+        const sam = { id: COACH, first_name: 'Sam', photo_url: null };
+        blocks.push(pair);
+        expect(await home(BOB)).toBeNull();
+        expect(await home(CAROL)).toEqual(sam);
+        expect(await home(COACH)).toEqual(sam);
+        blocks.length = 0;
+        expect(await home(BOB)).toEqual(sam);
+      },
+    );
+  });
+
   describe('Today event and challenge (coach-created)', () => {
     const EVT_TODAY = 'e0e0e0e0-e0e0-4e0e-8e0e-e0e0e0e0e0e0';
     const CH_TODAY = 'c0c0c0c0-c0c0-4c0c-8c0c-c0c0c0c0c0c0';
@@ -875,6 +909,8 @@ const FILTERED: Record<string, { file: string; method: string; entry?: string }>
     method: 'list',
   },
   'CommunityController.getToday': { file: 'community.service.ts', method: 'getToday' },
+  // COMMUNITY-NAME-BE: the community's home names its coach (first name and photo); not to somebody in a block with them.
+  'CommunityController.getWorkspace': { file: 'community.service.ts', method: 'getWorkspace' },
   'CommunityController.getLeaderboard': { file: 'community.service.ts', method: 'getLeaderboard' },
   'CommunityController.getFeed': { file: 'community.service.ts', method: 'getFeed' },
   // Coach-authored lessons, events and challenges are "posts" too: a block
@@ -942,7 +978,6 @@ const EXEMPT: Record<string, string> = {
   'CommunitySafetyController.notices':
     "the caller's own moderation notices (fixed server copy, no other member's content)",
   'CommunityController.getMe': "the caller's own membership and flags",
-  'CommunityController.getWorkspace': 'workspace metadata (name, coach), no member content',
   'CommunityController.getCohorts': 'cohort metadata, no member content',
   'CommunityController.getCohort': 'cohort metadata and member count, no member content',
   // COMMUNITY-PACKAGE-REACH-BE: the workspace's own coach only; one number (how many of his clients
