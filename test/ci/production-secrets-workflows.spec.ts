@@ -40,11 +40,13 @@ const MOVED: Record<string, string> = {
   'fly-env-truth.yml': 'fly-env-truth',
   'house-seed.yml': 'house-seed',
   'name-cleanup.yml': 'name-cleanup',
+  'clips-load.yml': 'clips-load',
 };
-// The bound job's exact if. house-seed.yml and name-cleanup.yml keep a main-only condition in front of the guard's.
+// The bound job's exact if. The last three keep a main-only condition in front of the guard's.
 const BOUND_IF: Record<string, string> = {
   'house-seed.yml': `github.ref == 'refs/heads/main' && ${SUCCESS}`,
   'name-cleanup.yml': `github.ref == 'refs/heads/main' && ${SUCCESS}`,
+  'clips-load.yml': `github.ref == 'refs/heads/main' && ${SUCCESS}`,
 };
 
 const GUARD_JOB = {
@@ -128,7 +130,7 @@ describe('class: who can reach production credentials without the owner (every w
   it('every job that reads a secret the eight read is Fly Deploy, Fly Secrets List or behind the guard', () => {
     // The names the eight workflows read, from their own text.
     const eight = Object.keys(MOVED);
-    expect(eight).toHaveLength(9); // the eight, and name-cleanup.yml since 2026-12-22
+    expect(eight).toHaveLength(10); // the eight, name-cleanup.yml since 2026-12-22 and clips-load.yml since 2026-12-27
     const names = new Set(
       // The two Stripe Connect address names (CONNECT-RETURN-URLS-BE) are checked with these, not counted.
       eight
@@ -137,7 +139,8 @@ describe('class: who can reach production credentials without the owner (every w
     );
     // 49 since STRIPE-CONNECT-SECRET-PATH-BE: Fly Env Sync reads STRIPE_CONNECT_WEBHOOK_SECRET.
     // 50 since STRIPE-PUBLISHABLE-PATH-BE: Fly Secrets Set reads STRIPE_PUBLISHABLE_KEY.
-    expect(names.size).toBe(50);
+    // 52 since CLIP-TOOLS-BE: Clips Load reads CLIPS_SOURCE_LINKS and SUPABASE_URL.
+    expect(names.size).toBe(52);
     const readers = jobs.filter((x) =>
       [...JSON.stringify(x.job).matchAll(/secrets\.([A-Z0-9_]+)/g)].some(
         (m) => names.has(m[1]) || RETURN_URL_NAMES.includes(m[1]),

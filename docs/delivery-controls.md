@@ -113,6 +113,12 @@ empties the members' ones; a coach's or an owner's is only counted. It runs from
 holds for it too. It is a one-off: remove it with its script once the owner
 calls the cleanup done.
 
+Since 2026-12-27 there is a tenth, Clips Load (`clips-load.yml`): it loads the
+bought exercise clips into the private bucket `exercise-clips`, or takes named
+ones out (`docs/exercise-clips.md`). It opens no shell on a machine and changes
+no setting. It runs from `main` only and reads `CLIPS_SOURCE_LINKS`,
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+
 The 48 secret names the eight read (names only, never a value):
 
 | name                               | workflows that read it                                                                                                                      | also read outside the eight  |
