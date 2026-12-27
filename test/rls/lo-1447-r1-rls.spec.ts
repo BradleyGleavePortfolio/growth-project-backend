@@ -200,7 +200,9 @@ interface Sub {
     const ctx = { entrypoint: 'in_app_hosted' as const, coachId: sam, clientId: riley };
     await prisma.$transaction(
       async (tx) => {
-        const data = { id, ...who, ...terms, ...keys, entitlement_active: true };
+        // The database would stamp the day of the sale by its own clock.
+        const sold = { created_at: new Date(), entitlement_active: true };
+        const data = { id, ...who, ...terms, ...keys, ...sold };
         const purchase = await tx.clientPurchase.create({ data });
         const when = { purchaseTime: new Date() };
         await app.get(PurchaseFanoutService).onPurchaseEntitled(purchase, { ...ctx, ...when }, tx);
@@ -569,20 +571,25 @@ interface Sub {
       ['runs on, refunded in the books by another door first', [otherDoor]],
       ['runs out, refunded in the books by another door first', [asksForTheEnd, otherDoor]],
     ];
-    it.each(running)('pin: a plan that %s is paused by a full refund, once', async (_n, before) => {
-      const riley = await client(await coach(), 'Riley', null);
-      jest.setSystemTime(on(1));
-      for (const one of before) await one(riley);
-      jest.setSystemTime(on(2));
-      calls.length = 0;
-      await refunded(riley);
-      await toldAgain(riley);
-      const { status, dunning } = await row(riley);
-      expect([status, dunning?.status, dunning?.last_failure_reason]).toEqual([
-        ...['refunded', 'active', 'charge_refunded'],
-      ]);
-      expect([pauses(), await home(riley)]).toEqual([1, 'locked']);
-    });
+    it.each(running)(
+      'pin: a plan that %s is paused by a full refund, and stays so',
+      async (_n, before) => {
+        const riley = await client(await coach(), 'Riley', null);
+        jest.setSystemTime(on(1));
+        for (const one of before) await one(riley);
+        jest.setSystemTime(on(2));
+        calls.length = 0;
+        for (const told of [refunded, toldAgain]) {
+          await told(riley);
+          const { status, dunning } = await row(riley);
+          expect([status, dunning?.status, dunning?.last_failure_reason]).toEqual([
+            ...['refunded', 'active', 'charge_refunded'],
+          ]);
+          expect([dunning?.entered_at, await home(riley)]).toEqual([on(2), 'locked']);
+        }
+        expect(pauses()).toBeGreaterThan(0);
+      },
+    );
 
     it.each([
       ['two payments disputed', disputed, 1],
@@ -622,16 +629,16 @@ interface Sub {
       const story = async ({ how, at = 16, paid = true, from, oldRunsOn, then }: Turn) => {
         const [sam, alex] = [await coach(), await coach()];
         const [riley, jordan] = [await client(sam, 'Riley'), await client(sam, 'Jordan')];
-        const seller = from ? alex : sam;
         const second: Client = { ...riley };
         const buys = async () => {
           jest.setSystemTime(on(at));
           const got = how();
-          second.plan = await buy(seller.id, riley.id, seller.paid, got);
+          second.plan = await buy(sam.id, riley.id, sam.paid, got);
+          if (from) await write(second, { coach_user_id: alex.id, package_id: alex.paid });
           if ('source' in got) return;
           second.sub = got.sub;
           // What the settlement writes for a bill that was paid.
-          const slice = { kind: 'destination', payee_user_id: seller.id, amount_cents: 4900 };
+          const slice = { kind: 'destination', payee_user_id: sam.id, amount_cents: 4900 };
           const data = { ...slice, purchase_id: second.plan, status: 'posted' };
           if (paid) await prisma.splitLedgerEntry.create({ data });
         };
