@@ -122,8 +122,8 @@ export interface EditedProgram {
   weeks: number;
   version: number;
 }
-/** The name a day gets from its place; a copy of it is called after its own. */
-const NAMED_BY_PLACE = /^Week \d+, Day \d+$/;
+/** The name a day gets from its place, also typed without the comma; a copy of it is called after its own. */
+const NAMED_BY_PLACE = /^Week \d+,? Day \d+$/;
 
 /** Copies the week `from` into each week of `into`; days on which it rests are not touched. */
 export async function writeWeekCopy(
