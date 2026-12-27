@@ -95,6 +95,13 @@ async function hit(w: AccessWorld, a: User, messageId: string, k: RawSqlAsk): Pr
     case 'unbanned':
     case 'access':
       return w.apply('banned from the community', a);
+    case 'coachRole': {
+      // The author is the community's coach, and the role was taken away.
+      const [ws] = w.db.table('communityWorkspace').filter((r) => r.id === w.wsId);
+      ws.coach_id = a.id;
+      a.role = 'student';
+      return;
+    }
     case 'block':
       return w.apply('blocked by the viewer', a);
     case 'live':
@@ -215,7 +222,8 @@ const SHAPES: Record<string, Shape> = {
           `::uuid[], `,
           `::text[]) AS t("c", "u")
        WHERE ${n.includes('access') ? 'app.community_can_access(t."c", t."u", ' : '(TRUE OR '}`,
-          `::boolean)`,
+          `::boolean)
+         ${on(n, 'coachRole', `AND NOT EXISTS (SELECT 1 FROM "User" u WHERE u."role" NOT IN ('coach', 'owner'))`)}`,
         ],
         [w.cohortId],
         [a.id],
@@ -489,6 +497,13 @@ const SWEEP: SweepRow[] = [
     reader: 'spacesOpenTo',
     file: 'src/community/community-space-access.ts',
     predicate: 'access',
+    check: async (w, a) =>
+      !(await spacesOpenTo(db(w), [[w.cohortId, a.id]])).has(`${w.cohortId}:${a.id}`),
+  },
+  {
+    reader: 'spacesOpenTo',
+    file: 'src/community/community-space-access.ts',
+    predicate: 'coachRole',
     check: async (w, a) =>
       !(await spacesOpenTo(db(w), [[w.cohortId, a.id]])).has(`${w.cohortId}:${a.id}`),
   },
