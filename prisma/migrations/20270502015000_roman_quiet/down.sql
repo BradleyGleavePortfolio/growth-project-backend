@@ -1,5 +1,8 @@
 -- Reverse of 20270502015000_roman_quiet: takes the rule on "CoachAlert" and the trigger on "AuditLog" away.
 -- The deleted alerts, inbox rows, pushes and audit rows, and the line cut out of Roman's replies, cannot be brought back.
+-- After this file, run the SQL of migration.sql by hand again before a later release that holds this change: the migration
+-- stays on record as applied, so no release runs it a second time, and without it both rules are missing and the rows
+-- written meanwhile stay.
 
 BEGIN;
 

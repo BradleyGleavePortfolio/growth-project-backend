@@ -6,8 +6,10 @@
 --   PushOutbox    their pushes that still wait, or are on the way out, are deleted (context.safetyAlert). One that was
 --                 sent or dropped is left alone: the server takes it out itself after 30 days.
 --   AuditLog      the rows 'roman.safety_route' are deleted: a one-time exception to the rule that this log is only
---                 added to. A trigger keeps new ones out without an error, because an error would put the row, and with
---                 it the client's id, into the log line of a server that still runs the old code.
+--                 added to. A trigger refuses new ones with a message that names nobody. A check would put the row, and
+--                 with it the client's id, into the error; and an insert that is swallowed without an error makes the
+--                 database engine of a server that still runs the old code panic, a long error line for each reply. That
+--                 server catches the refusal, and its reply goes out.
 --   RomanMessage  the line that the coach was told is cut out of Roman's stored replies in the three places it was ever
 --                 put. Nothing else in a reply changes, and no message of a client is touched.
 --
@@ -41,7 +43,7 @@ WHERE "status" IN ('pending', 'sending')
 
 CREATE FUNCTION "audit_log_skip_roman_safety_route"() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp
-  AS $$ BEGIN RETURN NULL; END $$;
+  AS $$ BEGIN RAISE EXCEPTION 'a safety reply of Roman is not logged'; END $$;
 
 REVOKE ALL ON FUNCTION "audit_log_skip_roman_safety_route"() FROM PUBLIC, anon, authenticated;
 
