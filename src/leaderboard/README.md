@@ -8,10 +8,10 @@ finance numbers are never surfaced.
 
 ## Endpoints
 
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| `GET` | `/me/leaderboard` | JWT | Returns the ranked leaderboard for the requesting user's coach roster. |
-| `POST` | `/me/leaderboard/opt-in` | JWT | Opts the requesting user in or out. |
+| Method | Path                     | Auth | Description                                                            |
+| ------ | ------------------------ | ---- | ---------------------------------------------------------------------- |
+| `GET`  | `/me/leaderboard`        | JWT  | Returns the ranked leaderboard for the requesting user's coach roster. |
+| `POST` | `/me/leaderboard/opt-in` | JWT  | Opts the requesting user in or out.                                    |
 
 ### `GET /me/leaderboard`
 
@@ -36,9 +36,14 @@ Returns the leaderboard scoped to the requesting user's coach roster.
 ```
 
 - `combinedScore` — integer in `[0, 100]`. Never raw weight, body fat, or finance data.
-- `weekDelta` — change since the previous nightly computation. `null` on first computation.
-- `selfRank` — the requesting user's current rank, even if they are not opted in.
-- Only opted-in users appear in `entries`. The requester's row is always present.
+- `weekDelta` — change since the last nightly computation. `null` when the server holds none (after a restart, or for
+  a person who shares since today).
+- `selfRank` — the requesting user's current rank; `null` when they are not opted in.
+- Only opted-in users appear in `entries`. People in a block with the requester, either way, and people banned from the
+  coach's community are left out before the ranks are given, so the ranks have no hole.
+- With the header `x-client-challenge-view: 2` (CHALLENGE-LIST-BE) the answer also carries `sharing_count`: how many
+  people of this board share, the requester included. The board opens when a client shares: a requester who does not
+  share gets `entries: []` and the number. Without the header the keys are as above.
 
 ### `POST /me/leaderboard/opt-in`
 
@@ -64,13 +69,13 @@ Returns the leaderboard scoped to the requesting user's coach roster.
 
 A weighted sum of recent (last 30 days) habit completion rates:
 
-| Component | Weight | Calculation |
-|-----------|--------|-------------|
-| Check-in completion | 30% | `actual_checkins / 30` |
-| Workout logged | 25% | `workouts_in_30d / 12`, capped at 1.0 |
-| Meal logged | 20% | `meals_in_30d / 90`, capped at 1.0 |
-| Coach engagement | 15% | `messages_to_coach_in_30d / 10`, capped at 1.0 |
-| Streak bonus | 10% | `current_checkin_streak / 30`, capped at 1.0 |
+| Component           | Weight | Calculation                                    |
+| ------------------- | ------ | ---------------------------------------------- |
+| Check-in completion | 30%    | `actual_checkins / 30`                         |
+| Workout logged      | 25%    | `workouts_in_30d / 12`, capped at 1.0          |
+| Meal logged         | 20%    | `meals_in_30d / 90`, capped at 1.0             |
+| Coach engagement    | 15%    | `messages_to_coach_in_30d / 10`, capped at 1.0 |
+| Streak bonus        | 10%    | `current_checkin_streak / 30`, capped at 1.0   |
 
 `finalScore = round(sum * 100)` — range `[0, 100]`.
 
@@ -100,10 +105,10 @@ area cannot compensate for total absence in another.
 
 ## Environment Variables
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `LEADERBOARD_RECOMPUTE_CRON` | `0 6 * * *` | Cron expression (UTC) for the nightly recompute. |
-| `LEADERBOARD_ENABLED` | `on` | Kill switch. Set to `off` to disable all leaderboard reads and writes. |
+| Variable                     | Default     | Description                                                            |
+| ---------------------------- | ----------- | ---------------------------------------------------------------------- |
+| `LEADERBOARD_RECOMPUTE_CRON` | `0 6 * * *` | Cron expression (UTC) for the nightly recompute.                       |
+| `LEADERBOARD_ENABLED`        | `on`        | Kill switch. Set to `off` to disable all leaderboard reads and writes. |
 
 ---
 
@@ -127,7 +132,7 @@ export class AppModule {}
 
 ## Tests
 
-| File | What it pins |
-|------|-------------|
-| `test/leaderboard.service.spec.ts` | Formula correctness, opt-out exclusion, coach-roster scoping, display name derivation, score clamping, kill switch. |
-| `test/leaderboard.controller.spec.ts` | Auth identity forwarding, opt-in flow, response shapes. |
+| File                                  | What it pins                                                                                                                                                                                                       |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test/leaderboard.service.spec.ts`    | Formula correctness, opt-out exclusion, coach-roster scoping, blocked and banned people, the change since the nightly count, the number of people who share, display name derivation, score clamping, kill switch. |
+| `test/leaderboard.controller.spec.ts` | Auth identity forwarding, opt-in flow, response shapes.                                                                                                                                                            |

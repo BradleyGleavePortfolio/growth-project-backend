@@ -105,6 +105,7 @@ function world(left: Array<{ user_id: string; cohort_id: string }> = []) {
       findFirst: jest.fn(async () => null), // isDefaultCohort: no default space here
     },
     communityWorkspace: {
+      findMany: jest.fn(async () => []), // spaceFacts: the same for the list
       findUnique: jest.fn(async (args: { where: { id: string } }) => ({
         id: args.where.id,
         coach_id: COACH_OF[args.where.id],
@@ -128,7 +129,7 @@ function world(left: Array<{ user_id: string; cohort_id: string }> = []) {
       })),
     },
     // spacesOpenTo: every [space, person] asked passes (the rule itself runs on Postgres in the live suite);
-    // readersNow and the unread counts find nobody and nothing.
+    // readersNow, the list's member counts and the unread counts find nobody and nothing.
     $queryRaw: jest.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
       if (!sql.join('').includes('unnest(')) return [];
       const [cohorts, people] = values as [string[], string[]];
@@ -238,6 +239,9 @@ describe('COACH-LIST-PACKAGE-IDS-BE: the list row schema stays strict', () => {
     unread_count: 0,
     parent_id: null,
     sort_order: 0,
+    starts_at: null,
+    ends_at: null,
+    notify_mode: 'mute_low',
     ...extra,
   });
   const ok = (extra: object) =>

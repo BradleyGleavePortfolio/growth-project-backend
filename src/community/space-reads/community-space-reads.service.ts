@@ -50,9 +50,16 @@ export function notifySettingOf(
   now = new Date(),
 ): SpaceNotifySetting {
   const default_mode = defaultNotifyMode(cohort);
-  const mode = (NOTIFY_MODES as readonly string[]).includes(row?.notify_mode ?? '') ? (row?.notify_mode as NotifyMode) : default_mode;
+  const mode = (NOTIFY_MODES as readonly string[]).includes(row?.notify_mode ?? '')
+    ? (row?.notify_mode as NotifyMode)
+    : default_mode;
   const silenced = row?.silenced_until && row.silenced_until > now ? row.silenced_until : null;
-  return { mode, default_mode, effective_mode: silenced ? 'mute_all' : mode, silenced_until: silenced?.toISOString() ?? null };
+  return {
+    mode,
+    default_mode,
+    effective_mode: silenced ? 'mute_all' : mode,
+    silenced_until: silenced?.toISOString() ?? null,
+  };
 }
 
 interface SpaceRow {
@@ -78,7 +85,11 @@ interface SpaceRow {
  *   that moment, so the replies that came while it was muted or left stay read.
  * - their notification row.
  */
-async function spaceRows(prisma: PrismaService, userId: string, cohortIds: string[]): Promise<SpaceRow[]> {
+async function spaceRows(
+  prisma: PrismaService,
+  userId: string,
+  cohortIds: string[],
+): Promise<SpaceRow[]> {
   if (cohortIds.length === 0) return [];
   return prisma.$queryRaw<SpaceRow[]>`
     SELECT c."id"::text AS "c", j."since", r."last_read_message_id"::text AS "last_read_message_id",
@@ -110,6 +121,33 @@ async function spaceRows(prisma: PrismaService, userId: string, cohortIds: strin
     WHERE c."id" = ANY(${cohortIds}::uuid[])`;
 }
 
+/** CHALLENGE-LIST-BE: per space for one person, the unread badge and how loud the space is for them now (their
+ *  effective_mode), from the one read of spaceRows. A space without a row of theirs stands at its default. */
+export async function spaceBadges(
+  prisma: PrismaService,
+  userId: string,
+  cohorts: Pick<CommunityCohort, 'id' | 'kind'>[],
+): Promise<
+  (cohort: Pick<CommunityCohort, 'id' | 'kind'>) => {
+    unread_count: number;
+    notify_mode: NotifyMode;
+  }
+> {
+  const rows = new Map(
+    (
+      await spaceRows(
+        prisma,
+        userId,
+        cohorts.map((c) => c.id),
+      )
+    ).map((r) => [r.c, r]),
+  );
+  return (c) => {
+    const row = rows.get(c.id) ?? null;
+    return { unread_count: row?.n ?? 0, notify_mode: notifySettingOf(c, row).effective_mode };
+  };
+}
+
 /** Unread messages per space for one person (see spaceRows). */
 export async function spaceUnreadCounts(
   prisma: PrismaService,
@@ -127,7 +165,15 @@ export async function communityTabUnread(
   userId: string,
   cohorts: Pick<CommunityCohort, 'id' | 'kind'>[],
 ): Promise<number> {
-  const rows = new Map((await spaceRows(prisma, userId, cohorts.map((c) => c.id))).map((r) => [r.c, r]));
+  const rows = new Map(
+    (
+      await spaceRows(
+        prisma,
+        userId,
+        cohorts.map((c) => c.id),
+      )
+    ).map((r) => [r.c, r]),
+  );
   return cohorts.reduce((sum, c) => {
     const row = rows.get(c.id);
     return !row || notifySettingOf(c, row).effective_mode === 'mute_all' ? sum : sum + row.n;
@@ -147,7 +193,8 @@ export class CommunitySpaceReadsService {
    *  confirm that a space exists (operator ruling with OWNER DECISION 6353734516). */
   async readable(user: User, cohortId: string): Promise<CommunityCohort> {
     const cohort = await this.access.findCohort(cohortId);
-    if (!cohort || !(await this.access.canAccessCohort(cohort, user))) throw new NotFoundException(COHORT_NOT_FOUND);
+    if (!cohort || !(await this.access.canAccessCohort(cohort, user)))
+      throw new NotFoundException(COHORT_NOT_FOUND);
     return cohort;
   }
 
@@ -163,7 +210,13 @@ export class CommunitySpaceReadsService {
   async markRead(user: User, cohortId: string, messageId: string): Promise<SpaceRead> {
     await this.readable(user, cohortId);
     const m = await this.prisma.communityMessage.findFirst({
-      where: { id: messageId, cohort_id: cohortId, scope: 'cohort', plan_context_type: null, deleted_at: null },
+      where: {
+        id: messageId,
+        cohort_id: cohortId,
+        scope: 'cohort',
+        plan_context_type: null,
+        deleted_at: null,
+      },
       select: { id: true, workspace_id: true, cohort_id: true, sender_id: true },
     });
     if (!m) throw new NotFoundException(MESSAGE_NOT_FOUND);
@@ -214,6 +267,9 @@ export class CommunitySpaceReadsService {
   /** The read line as it stands; before the first read, their join time (#168-15) and no message. */
   private async readOf(userId: string, cohortId: string): Promise<SpaceRead> {
     const [row] = await spaceRows(this.prisma, userId, [cohortId]);
-    return { last_read_at: row?.since.toISOString() ?? null, last_read_message_id: row?.last_read_message_id ?? null };
+    return {
+      last_read_at: row?.since.toISOString() ?? null,
+      last_read_message_id: row?.last_read_message_id ?? null,
+    };
   }
 }

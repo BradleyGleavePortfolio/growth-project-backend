@@ -212,6 +212,17 @@ export class CommunityChallengesRepository {
     });
   }
 
+  /** CHALLENGE-LIST-BE: one person's own participations in a page of challenges, by challenge. One read. */
+  async participationsOf(
+    userId: string,
+    challengeIds: string[],
+  ): Promise<Map<string, CommunityChallengeParticipation>> {
+    const rows = await this.prisma.communityChallengeParticipation.findMany({
+      where: { user_id: userId, challenge_id: { in: challengeIds } },
+    });
+    return new Map(rows.map((p) => [p.challenge_id, p]));
+  }
+
   async createParticipation(params: {
     workspaceId: string;
     challengeId: string;
@@ -244,8 +255,10 @@ export class CommunityChallengesRepository {
    * Done in two writes against the same row:
    *   1. Progress write — progress_value = GREATEST(progress_value, :incoming),
    *      monotonic; a lower log never regresses the bar (design §3.4, no shame
-   *      state). last_logged_at / updated_at advance too. This write is always
-   *      idempotent-safe and carries no completion side effect.
+   *      state). last_logged_at moves only when the total does (or on the first
+   *      log), so it says when the total was reached: a tie on the board goes by
+   *      it, and saving the same or a lower number again moves nobody. This write
+   *      is always idempotent-safe and carries no completion side effect.
    *   2. Completion claim — a SEPARATE conditional statement
    *      `UPDATE ... SET completed_at = :now WHERE id = :id AND completed_at IS
    *      NULL AND progress_value >= target RETURNING id`. Exactly one statement
@@ -293,7 +306,9 @@ export class CommunityChallengesRepository {
       UPDATE community_challenge_participations AS p
       SET
         progress_value = GREATEST(p.progress_value, ${params.incoming}),
-        last_logged_at = ${params.now},
+        last_logged_at = CASE
+          WHEN p.last_logged_at IS NULL OR p.progress_value < ${params.incoming} THEN ${params.now}
+          ELSE p.last_logged_at END,
         updated_at = ${params.now}
       WHERE p.challenge_id = ${params.challengeId}::uuid
         AND p.user_id = ${params.userId}
@@ -348,8 +363,8 @@ export class CommunityChallengesRepository {
   }
 
   /**
-   * Leaderboard ordering: highest progress first, earliest completion as
-   * tiebreak. Cursor-paginated (D-040): fetches `limit + 1` rows ordered by
+   * Leaderboard ordering: highest progress first, then who reached that total
+   * first. Cursor-paginated (D-040): fetches `limit + 1` rows ordered by
    * (progress_value desc, last_logged_at asc) with a stable `id` tiebreak so
    * the cursor is deterministic across equal-progress rows. `cursor` is the id
    * of the previous page's last participation; `skip: 1` drops that anchor.
@@ -428,7 +443,58 @@ export class CommunityChallengesRepository {
     return this.paginate(rows, limit);
   }
 
+  /**
+   * CHALLENGE-LIST-BE: how many people share their progress on a challenge, of those `viewerId` may see, and the
+   * place of one row among them (`rowId`, a participation; null when it is not one of them). The same people as the
+   * board (listParticipationsByProgress with the consent, then filterBlocked with the challenge's place) and the same
+   * order, so the number is the board's length and a page can go on where the last one ended. One read; no words and
+   * no person come back.
+   */
+  async sharers(
+    viewerId: string,
+    challenge: Pick<CommunityChallenge, 'id' | 'workspace_id' | 'cohort_id'>,
+    rowId: string | null = null,
+  ): Promise<{ count: number; place: number | null }> {
+    const rows = await this.prisma.$queryRaw<{ count: number; place: number | null }[]>`
+      WITH s AS (
+        SELECT p."id", row_number() OVER (
+          ORDER BY p."progress_value" DESC, p."last_logged_at" ASC, p."id" ASC) AS "place"
+        FROM "community_challenge_participations" p
+        WHERE p."challenge_id" = ${challenge.id}::uuid
+          AND EXISTS (SELECT 1 FROM "community_messages" m
+            WHERE m."workspace_id" = ${challenge.workspace_id}::uuid
+              AND m."plan_context_type" = ${CHALLENGE_OPTIN_CONTEXT_TYPE}
+              AND m."plan_context_id" = p."challenge_id"
+              AND m."sender_id" = p."user_id" AND m."deleted_at" IS NULL)
+          AND (p."user_id" = ${viewerId} OR (
+            app.community_author_stays(${challenge.workspace_id}::uuid, ${challenge.cohort_id}::uuid, p."user_id")
+            AND app.community_author_unbanned(${challenge.workspace_id}::uuid, p."user_id")
+            AND NOT app.users_in_block(${viewerId}, p."user_id"))))
+      SELECT count(*)::int AS "count",
+        (min("place") FILTER (WHERE "id" = ${rowId}::uuid))::int AS "place" FROM s`;
+    return rows[0];
+  }
+
   // ── Leaderboard opt-in (CommunityMessage sentinel) ──────────────────────────
+
+  /** CHALLENGE-LIST-BE: of these challenges, the ones the person shares their own progress on. One read. */
+  async optInsOf(
+    workspaceId: string,
+    userId: string,
+    challengeIds: string[],
+  ): Promise<Set<string | null>> {
+    const rows = await this.prisma.communityMessage.findMany({
+      where: {
+        workspace_id: workspaceId,
+        plan_context_type: CHALLENGE_OPTIN_CONTEXT_TYPE,
+        plan_context_id: { in: challengeIds },
+        sender_id: userId,
+        deleted_at: null,
+      },
+      select: { plan_context_id: true },
+    });
+    return new Set(rows.map((r) => r.plan_context_id));
+  }
 
   async findOptIn(challengeId: string, userId: string): Promise<CommunityMessage | null> {
     return this.prisma.communityMessage.findFirst({
@@ -575,6 +641,24 @@ export class CommunityChallengesRepository {
     return this.prisma.communityMessage.findFirst({
       where: { id: commentId },
     });
+  }
+
+  /** CHALLENGE-LIST-BE: the names of these spaces, by id. One read. */
+  async spaceNames(ids: string[]): Promise<Map<string, string>> {
+    const rows = await this.prisma.communityCohort.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    });
+    return new Map(rows.map((c) => [c.id, c.name]));
+  }
+
+  /** CHALLENGE-LIST-BE: stored name and photo, by id, for the rows of a board. One read. */
+  async peopleById(ids: string[]) {
+    const rows = await this.prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true, profile: { select: { avatar_url: true } } },
+    });
+    return new Map(rows.map((u) => [u.id, u]));
   }
 
   /** FR-1165R3: stored names, keyed by id, for "Removed by Coach {name}". */

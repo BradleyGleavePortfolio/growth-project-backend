@@ -1,0 +1,52 @@
+import { z } from 'zod';
+import {
+  ChallengeListResponseSchema,
+  ChallengeResponseSchema,
+  ChallengeSchema,
+  LeaderboardResponseSchema,
+  LeaderboardRowSchema,
+  ParticipationSchema,
+} from './community-challenges.dto';
+
+/**
+ * CHALLENGE-LIST-BE: what the new challenge pages show without opening anything: my own progress, who set the
+ * challenge, its space, and how many people share.
+ *
+ * The phone version in the store reads the challenge answers strictly (`.strict()` in its
+ * src/api/communityChallengesApi.ts): one key it does not know and the page fails. So every key here goes out only to
+ * a phone that sends this header with "2". Without it the answers are today's.
+ */
+export const CHALLENGE_VIEW_HEADER = 'x-client-challenge-view';
+export const showsChallengeView = (header: string | undefined): boolean => header === '2';
+
+/** A challenge as its card and its page show it. `space` is null for one of the whole community. */
+const ChallengeCardSchema = ChallengeSchema.extend({
+  created_by: z.object({ first_name: z.string(), is_coach: z.boolean() }).strict(),
+  space: z.object({ id: z.guid(), name: z.string() }).strict().nullable(),
+});
+
+/** How many share their progress, of the people the caller may see. A number only: never who. */
+const SharingCountSchema = z.number().int().nonnegative();
+
+export const ChallengeListViewSchema = ChallengeListResponseSchema.extend({
+  challenges: z.array(
+    // The caller's own participation, null when not joined.
+    ChallengeCardSchema.extend({ my_participation: ParticipationSchema.nullable() }),
+  ),
+});
+export type ChallengeListView = z.infer<typeof ChallengeListViewSchema>;
+
+export const ChallengeViewSchema = ChallengeResponseSchema.extend({
+  challenge: ChallengeCardSchema.extend({ sharing_count: SharingCountSchema }),
+});
+export type ChallengePageView = z.infer<typeof ChallengeViewSchema>;
+
+export const LeaderboardViewSchema = LeaderboardResponseSchema.extend({
+  // Also when `available` is false: the number is all that a person who does not share is told.
+  sharing_count: SharingCountSchema,
+  // The name and photo by the space chat's rule: a first name, in full where every client of the coach is.
+  rows: z.array(
+    LeaderboardRowSchema.extend({ name: z.string(), avatar_url: z.string().nullable() }),
+  ),
+});
+export type LeaderboardView = z.infer<typeof LeaderboardViewSchema>;
