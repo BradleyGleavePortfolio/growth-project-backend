@@ -351,9 +351,14 @@ export class UnpaidChoiceService {
     const name = { select: { name: true } };
     const row = await this.prisma.unpaidPlanChoice.findUniqueOrThrow({
       where: { purchase_id_cycle_entered_at: { purchase_id, cycle_entered_at } },
-      include: { client: name, purchase: { select: { status: true, package: name } } },
+      include: {
+        client: name,
+        purchase: {
+          select: { status: true, package: name, dunning: { select: { status: true } } },
+        },
+      },
     });
-    const { client_id, coach_id } = row;
+    const { client_id, coach_id, purchase } = row;
     const removed = row.choice === 'remove';
     const free = await this.prisma.clientPurchase.findMany({
       where: {
@@ -366,9 +371,10 @@ export class UnpaidChoiceService {
     const entries = await this.entries(this.prisma, coach_id);
     return {
       ...{ id: purchase_id, choice: removed ? 'remove' : 'keep' },
-      ...{ client_id, client_name: row.client.name, plan_name: row.purchase.package.name },
+      ...{ client_id, client_name: row.client.name, plan_name: purchase.package.name },
       free_plan_names: free.map((p) => p.package.name),
-      plan_ended: removed || row.purchase.status === 'canceled',
+      plan_ended:
+        removed || purchase.status === 'canceled' || purchase.dunning?.status === 'abandoned',
       chosen_at: row.chosen_at.toISOString(),
       left: entries.filter((e) => e.state === 'waiting').length,
     };

@@ -1205,7 +1205,8 @@ export class DunningV2Service {
       if (!purchase || !DunningV2Service.isEligiblePurchase(purchase)) return;
       if (PLAN_ENDED_STATUSES.has(purchase.status)) return;
       const state = await tx.dunningState.findUnique({ where: { purchase_id: purchaseId } });
-      if (state && isDisputePausedRow(state)) return;
+      // A plan that ended unpaid has nothing left to pause, also when the refund is told a second time.
+      if (state && (state.status === 'abandoned' || isDisputePausedRow(state))) return;
       const data = {
         status: 'active',
         step_index: DUNNING_V2_PAUSE_STEP,
