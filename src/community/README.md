@@ -72,7 +72,8 @@ where each lives. Code: `src/community/safety/` and
 - Also on member wins (`POST /community/wins`, title and description).
 - Also on the names a coach gives (COMMUNITY-GUARDS-BE): a space's name and
   description, a challenge's title, description, unit and metric key, on
-  create and on edit. A coach's own text alerts nobody.
+  create and on edit (the community's name: above). A coach's own text alerts
+  nobody.
 - The text is matched as a person sees it: look-alike forms of a letter count
   as that letter (Unicode NFKC) and characters without a width count as
   nothing. Every community text field is stored without the characters without
