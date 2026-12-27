@@ -72,6 +72,7 @@ describe('what a run may use', () => {
     expect(houseIds()).toHaveLength(22);
     expect(houseIds()).toEqual(expect.arrayContaining(['push-003', 'core-001', 'mob-006']));
     expect(wanted(first, 'house').rows).toHaveLength(21);
+    expect(wanted(first, 'house').none).toEqual(['mob-006']);
     expect(wanted(second, 'house').rows).toHaveLength(20);
   });
 

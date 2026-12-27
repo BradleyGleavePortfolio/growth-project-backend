@@ -47,14 +47,22 @@ const rowsOf = (seller: SellerList): Row[] => [
   ...Object.entries(seller.close).map(([id, film]) => ({ id, film, close: true })),
 ];
 
-/** What "house", "same", "all" or some ids ask for, and the close ones among it that wait for a yes. */
-export function wanted(seller: SellerList, which: string): { rows: Row[]; waiting: Row[] } {
+/** What "house", "same", "all" or some ids ask for. */
+export interface Wanted {
+  rows: Row[];
+  /** The close ones among it that wait for a yes. */
+  waiting: Row[];
+  /** The ids the seller has no film for. */
+  none: string[];
+}
+export function wanted(seller: SellerList, which: string): Wanted {
   const every = which === 'same' || which === 'all';
   const ids = new Set(every ? OUR_NAMES.keys() : which === 'house' ? houseIds() : idsFrom(which));
   const asked = rowsOf(seller).filter((row) => ids.has(row.id));
   const may = ({ id, close }: Row) =>
     !close || (which !== 'same' && seller.closeAllowed.includes(id));
-  return { rows: asked.filter(may), waiting: asked.filter((row) => !may(row)) };
+  const none = [...ids].filter((id) => !asked.some((row) => row.id === id));
+  return { rows: asked.filter(may), waiting: asked.filter((row) => !may(row)), none };
 }
 
 /** What a file may carry behind the name of its film: a number, a size or a version. */

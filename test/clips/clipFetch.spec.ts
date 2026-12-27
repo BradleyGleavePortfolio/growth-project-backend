@@ -87,7 +87,7 @@ describe('the films behind the private links', () => {
     links({ [LINKS[1]]: pack({ 'Private Name/push-up.mp4': 'one', ...strange }) });
     const [to, said] = [newFolder(), [] as string[]];
     const { waiting } = ask('push-003,core-001,push-010');
-    await fetchFilms(to, ask('push-003,core-001', true), (line) => said.push(line));
+    await fetchFilms(to, ask('push-003,core-001,mob-006', true), (line) => said.push(line));
     expect(waiting.every((row) => row.close)).toBe(true);
     expect(filesBelow(to)).toEqual([]);
     expect(said).toEqual([
@@ -95,6 +95,8 @@ describe('the films behind the private links', () => {
       'Clips found: 1. Not found: 1.',
       '  core-001  Plank  (front-plank)',
       'Close ones that wait for a yes: 0.',
+      'Exercises the list has no film for: 1.',
+      '  mob-006  Wall Slide',
       'Films that fit no name of the list: 3.',
       '   add-mask push-003',
       '  (not shown)',

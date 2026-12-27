@@ -11,7 +11,15 @@
 import { rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
-import { match, OUR_NAMES, type Row, SELLERS, type SellerList, wanted } from './clip-map';
+import {
+  match,
+  OUR_NAMES,
+  type Row,
+  SELLERS,
+  type SellerList,
+  type Wanted,
+  wanted,
+} from './clip-map';
 import { type Film, filmsIn, isFilm, isZip, LIMITS, placeFor, write } from './films';
 import { main, say, Stop } from './run';
 import { openBucket } from './storage';
@@ -24,7 +32,7 @@ export function asked(args: readonly string[]) {
   if (!seller) throw new Stop('the seller must be first or second');
   return { seller, look: args.includes('--look'), ...wanted(seller, option('--only', 'house')) };
 }
-type Ask = { seller: SellerList; look: boolean; rows: Row[]; waiting: Row[] };
+type Ask = { seller: SellerList; look: boolean } & Wanted;
 
 /** The address that answers with the file itself: a Dropbox share link shows a page unless it has dl=1. */
 export function directLink(line: string): string {
@@ -119,6 +127,8 @@ export async function fetchFilms(
   missing.forEach(line);
   print(`Close ones that wait for a yes: ${ask.waiting.length}.`);
   ask.waiting.forEach(line);
+  print(`Exercises the list has no film for: ${ask.none.length}.`);
+  ask.none.forEach((id) => print(`  ${id}  ${OUR_NAMES.get(id)}`));
   print(`Films that fit no name of the list: ${strange.length}.`);
   strange
     .sort()
