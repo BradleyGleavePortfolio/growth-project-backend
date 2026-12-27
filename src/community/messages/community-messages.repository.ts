@@ -24,6 +24,7 @@ import {
   mentionRows,
   mentionsFor,
 } from './community-message-mentions';
+import { pinOf, type PinnedMessage, writePin } from './community-space-pin.service';
 
 /** A new text message in a space. */
 export interface NewCohortMessage {
@@ -39,6 +40,9 @@ export interface NewCohortMessage {
   parent?: { id: string; at: Date } | null;
   // COMMUNITY-MENTIONS-BE (R1): the places it asks for; checked and written in the message's transaction.
   mentions?: MentionAsk;
+  // CHAT-PIN-BE: the coach's title, and whether the message goes on top of its space in the same transaction.
+  title?: string | null;
+  pin?: boolean;
 }
 
 /** SC-BE3: a new photo message (caption in `body`) and its photo. */
@@ -57,6 +61,7 @@ const cohortMessageData = (
   kind: 'text',
   sender_id: params.senderId,
   body: params.body,
+  ...(params.title ? { title: params.title } : {}),
   visibility: 'active',
   parent_message_id: params.parent?.id ?? null,
   parent_message_at: params.parent?.at ?? null,
@@ -169,10 +174,10 @@ export class CommunityMessagesRepository {
   }
 
   async createCohortMessage(params: NewCohortMessage): Promise<CommunityMessage> {
-    if (!params.mentions)
+    if (!params.mentions && !params.pin)
       return this.prisma.communityMessage.create({ data: cohortMessageData(params) });
     return this.prisma.$transaction(async (tx) =>
-      this.withMentions(
+      this.withExtras(
         tx,
         params,
         await tx.communityMessage.create({ data: cohortMessageData(params) }),
@@ -180,13 +185,15 @@ export class CommunityMessagesRepository {
     );
   }
 
-  /** COMMUNITY-MENTIONS-BE: the mention rows of a new message, in its transaction. */
-  private async withMentions(
+  /** What a new message takes with it in its transaction: its mention rows, and the space's pin (CHAT-PIN-BE). */
+  private async withExtras(
     tx: Prisma.TransactionClient,
     params: NewCohortMessage,
     m: CommunityMessage,
   ): Promise<CommunityMessage> {
     if (params.mentions) await this.writeMentions(tx, m, params.cohortId, params.mentions);
+    if (params.pin && !(await writePin(tx, params.cohortId, m.id, params.senderId)))
+      throw new Error('community message could not be pinned in its own transaction');
     return m;
   }
 
@@ -217,6 +224,11 @@ export class CommunityMessagesRepository {
     messageIds: readonly string[],
   ): Promise<Map<string, MessageMention[]>> {
     return mentionsFor(this.prisma, viewerId, workspaceId, messageIds);
+  }
+
+  /** CHAT-PIN-BE: the space's pin with its live message, or null; the caller filters it for its reader. */
+  pinOf(cohortId: string): Promise<PinnedMessage | null> {
+    return pinOf(this.prisma, cohortId);
   }
 
   /** CHAT-REACTIONS-READ-BE: the reactions on these messages, oldest first as a tap reads them; messageExtras counts. */
@@ -266,7 +278,7 @@ export class CommunityMessagesRepository {
   ): Promise<{ row: CommunityMessage; replayed: boolean }> {
     return this.prisma.$transaction((tx) =>
       this.keyed(tx, id, async () =>
-        this.withMentions(
+        this.withExtras(
           tx,
           params,
           await tx.communityMessage.create({ data: { ...cohortMessageData(params), id } }),
@@ -422,10 +434,11 @@ export class CommunityMessagesRepository {
    * An edit's words and, in its transaction, whom it names (COMMUNITY-MENTIONS-BE, R1): with `ask` the rows are the
    * new body's, by the send's checks (an added person is never pushed: only a new message rings); without (an older
    * build, or the switch off) the rows stay and every place is [] (raw SQL: suites that name nobody fake no table).
+   * CHAT-PIN-BE: `words` holds a title only when the edit names one; without it the stored title stays.
    */
   async updateBody(
     message: Pick<CommunityMessage, 'id' | 'created_at' | 'sender_id'>,
-    body: string,
+    words: { body: string; title?: string | null },
     cohortId: string,
     ask: MentionAsk | null,
   ): Promise<CommunityMessage> {
@@ -434,7 +447,7 @@ export class CommunityMessagesRepository {
         where: {
           id_created_at: { id: message.id, created_at: message.created_at },
         },
-        data: { body },
+        data: words,
       });
       if (!ask) {
         await tx.$queryRaw`UPDATE "community_message_mentions" SET "places" = '[]'::jsonb
@@ -455,7 +468,7 @@ export class CommunityMessagesRepository {
       where: {
         id_created_at: { id: message.id, created_at: message.created_at },
       },
-      data: { deleted_at: new Date(), visibility: 'hidden' },
+      data: { deleted_at: new Date(), visibility: 'hidden', title: null },
     });
   }
 
@@ -481,6 +494,7 @@ export class CommunityMessagesRepository {
           deleted_at: new Date(),
           visibility: 'hidden',
           removed_by_user_id: removerId,
+          title: null,
           body: null,
         },
       });
@@ -556,7 +570,7 @@ export class CommunityMessagesRepository {
     const m = await tx.communityMessage.create({
       data: { ...cohortMessageData(params), kind: 'image', ...(id ? { id } : {}) },
     });
-    await this.withMentions(tx, params, m);
+    await this.withExtras(tx, params, m);
     await tx.communityMessageImage.create({
       data: {
         message_id: m.id,

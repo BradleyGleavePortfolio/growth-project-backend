@@ -102,6 +102,7 @@ function commentRow(n: number): CommunityMessage {
     recipient_user_id: null,
     sender_id: WS,
     kind: 'text',
+    title: null,
     body: `m${n}`,
     voice_url: null,
     voice_duration_ms: null,

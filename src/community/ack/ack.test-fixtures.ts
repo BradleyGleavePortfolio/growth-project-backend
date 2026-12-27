@@ -60,6 +60,7 @@ export function buildMessage(
     recipient_user_id: null,
     sender_id: FIXTURE_IDS.clientSender,
     kind: 'text',
+    title: null,
     body: 'hello coach',
     voice_url: null,
     voice_duration_ms: null,
