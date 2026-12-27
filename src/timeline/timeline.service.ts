@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import type {
   TimelineEvent,
@@ -12,6 +11,7 @@ import type {
   FrictionMissedDayEvent,
 } from './timeline.types';
 import { KG_PER_LB } from '../macros/macro-calculator';
+import { WEIGH_INS_NEWEST_FIRST } from '../weight/weight-order';
 
 /** The kinds in the order they stand in at one moment. */
 const KINDS: ReadonlyArray<TimelineEvent['eventType']> = [
@@ -146,11 +146,6 @@ export class TimelineService {
     loggedAt: Map<string, Date>,
   ): Promise<TimelineEvent[]> {
     const inDay = mark?.loggedAt ? mark : null;
-    const newestFirst: Prisma.WeightLogOrderByWithRelationInput[] = [
-      { date: 'desc' },
-      { logged_at: 'desc' },
-      { id: 'desc' },
-    ];
     const [weights, profile, newestOfDay] = await Promise.all([
       this.prisma.weightLog.findMany({
         where: {
@@ -166,7 +161,7 @@ export class TimelineService {
               }
             : {}),
         },
-        orderBy: newestFirst,
+        orderBy: WEIGH_INS_NEWEST_FIRST,
         take: 200,
       }),
       this.prisma.userProfile.findUnique({
@@ -177,7 +172,7 @@ export class TimelineService {
       inDay
         ? this.prisma.weightLog.findFirst({
             where: { user_id: userId, date: inDay.at },
-            orderBy: newestFirst,
+            orderBy: WEIGH_INS_NEWEST_FIRST,
             select: { date: true, weight_lbs: true },
           })
         : null,
