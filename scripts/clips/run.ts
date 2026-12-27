@@ -4,7 +4,7 @@
  * inside a bought file: of those only the kind and the number are said.
  */
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describeFailure } from '../../src/observability/log-pii';
 
@@ -57,7 +57,12 @@ export interface Report {
 
 export function report(folder: string, change?: Partial<Report>): Report {
   const file = join(folder, '.check', 'report.json');
-  const old = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Report) : {};
+  let old: Partial<Report> = {};
+  try {
+    old = JSON.parse(readFileSync(file, 'utf8')) as Report;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
   const now = { found: 0, leftOut: {}, close: {}, good: {}, ...old, ...change };
   mkdirSync(dirname(file), { recursive: true });
   if (change) writeFileSync(file, JSON.stringify(now));

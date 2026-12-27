@@ -37,7 +37,7 @@ function runStep(name: string, env: Record<string, string>) {
   const folder = env.RUNNER_TEMP ?? newFolder();
   mkdirSync(folder, { recursive: true });
   const [output, summary] = [join(folder, 'output'), join(folder, 'summary')];
-  for (const file of [output, summary]) if (!existsSync(file)) writeFileSync(file, '');
+  for (const file of [output, summary]) writeFileSync(file, '', { flag: 'a' });
   const { PATH = '', HOME = '' } = process.env;
   const all = {
     PATH,
