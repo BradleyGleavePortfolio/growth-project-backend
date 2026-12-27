@@ -609,8 +609,8 @@ interface Sub {
       const { dunning } = await row(riley);
       expect([await home(riley), await closed(riley)]).toEqual(['none', pieces]);
       await older(riley);
-      expect((await row(riley)).dunning).toEqual(dunning);
       expect([await home(riley), await closed(riley)]).toEqual(['none', pieces]);
+      expect((await row(riley)).dunning).toEqual(dunning);
       expect(await waits(sam, riley)).toMatchObject({ plan_ended: true, state: 'waiting' });
       expect(await choose(sam.id, riley.plan, 'remove')).toMatchObject({ status: 200 });
       expect(await waits(sam, riley)).toBeNull();
