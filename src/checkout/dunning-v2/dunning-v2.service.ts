@@ -1331,7 +1331,7 @@ export class DunningV2Service {
         reason = 'dispute_already_applied';
         return;
       }
-      if (purchase.status === 'canceled') {
+      if (purchase.status === 'canceled' || state?.status === 'abandoned') {
         reason = 'plan_ended';
         return;
       }

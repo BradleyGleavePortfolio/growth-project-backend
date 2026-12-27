@@ -1533,6 +1533,13 @@ export class ClientBillingService {
     }
     const pending = await this.openCancelOperation(purchase.id);
     if (isOver(purchase, whenPaid)) {
+      // The hourly job must not take this cancel for the client's own once the Remove is done.
+      if (pending && whenPaid === 'leave') {
+        await this.prisma.clientBillingOperation.update({
+          where: { id: pending.id },
+          data: { phase: 'ended', completed_at: new Date() },
+        });
+      }
       return {
         outcome: 'already_ended',
         purchase_id: purchase.id,
