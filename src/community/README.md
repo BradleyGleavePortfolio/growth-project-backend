@@ -209,6 +209,17 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
   Emails, membership status and join dates stay on coach/owner surfaces.
 - List pagination cursors are computed from the unfiltered page, so a page may
   hold fewer rows than `limit` when blocked authors are dropped.
+- `GET /community/cohorts/:cohortId/messages` and `GET /community/messages/:id`
+  answer, on each message, `reactions` (`[{ emoji, count, reacted_by_me }]`,
+  the shape a reaction tap answers), `reply_count` and `last_reply_at` (null
+  without replies). Both numbers follow the count rule
+  (`src/common/count-rule.ts`, `messages/community-message-extras.ts`): nothing
+  by a person in a block with the reader either way, banned from the community
+  or gone from it adds to a number or a time, so the page and the tap agree. A
+  deleted or removed message reads `[]`, `0` and `null`, a deleted or removed
+  reply is not counted, and a reply has no replies of its own. The answers of a
+  send, an edit and a delete do not carry the three keys, nor does a public
+  space's row read by the poster's own coach from outside that space.
 
 ### 4. Published contact
 

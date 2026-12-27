@@ -222,6 +222,49 @@ describe('two-way block: posts, comments, cohort messages and DMs (in-memory Pri
     await expect(messages.getOne(bob, aM.message.id)).resolves.toBeDefined();
   });
 
+  // CHAT-REACTIONS-READ-BE: `reactions`, `reply_count` and `last_reply_at` of the same two reads.
+  it("cohort messages: the other side's reaction and reply leave reactions, reply_count and last_reply_at both ways, restored on unblock", async () => {
+    const m = await messages.send(coach, cohortId, 'Who is in on Sunday?');
+    const replies = {
+      alice: await messages.send(alice, cohortId, 'Me', undefined, m.message.id),
+      bob: await messages.send(bob, cohortId, 'Me too', undefined, m.message.id),
+    };
+    for (const u of [alice, bob])
+      db.seed('communityResponse', {
+        workspace_id: wsId,
+        target_type: 'message',
+        target_id: m.message.id,
+        user_id: u.id,
+        response_kind: '\u{1F44D}',
+      });
+    const read = async (u: User) => {
+      const listed = (await messages.list(u, cohortId, {})).messages.find(
+        (r) => r.id === m.message.id,
+      );
+      const { reactions, reply_count, last_reply_at } = (await messages.getOne(u, m.message.id))
+        .message;
+      expect(listed).toMatchObject({ reactions, reply_count, last_reply_at });
+      return [reactions, reply_count, last_reply_at];
+    };
+    const likes = (count: number, mine: boolean) => [
+      { emoji: '\u{1F44D}', count, reacted_by_me: mine },
+    ];
+    const both = (mine: boolean) => [likes(2, mine), 2, replies.bob.message.created_at];
+    expect([await read(alice), await read(bob), await read(carol)]).toEqual([
+      both(true),
+      both(true),
+      both(false),
+    ]);
+
+    await safety.block(alice, bob.id);
+    expect(await read(alice)).toEqual([likes(1, true), 1, replies.alice.message.created_at]);
+    expect(await read(bob)).toEqual([likes(1, true), 1, replies.bob.message.created_at]);
+    expect(await read(carol)).toEqual(both(false));
+
+    await safety.unblock(alice, bob.id);
+    expect([await read(alice), await read(bob)]).toEqual([both(true), both(true)]);
+  });
+
   it('DMs (#169-5 CLOSED-LINE): closed both ways, gone from both lists, each person told who closed it; unblock reopens', async () => {
     await dms.send(alice, wsId, bob.id, 'hello');
     await dms.send(carol, wsId, bob.id, 'carol here');
