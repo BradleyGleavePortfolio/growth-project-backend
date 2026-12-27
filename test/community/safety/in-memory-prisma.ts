@@ -5,7 +5,7 @@ import { randomUUID } from 'crypto';
  * and repositories touch. Enough of the query language for the safety flow
  * spec: equality, null, in / notIn / lt / lte / gt / gte / not, OR / AND,
  * composite unique keys, to-one relation filters, `some` on to-many
- * relations, nested select, orderBy, take, distinct, groupBy with _count. It is deliberately strict: an
+ * relations, nested select, orderBy, take, distinct, groupBy with _count and _max. It is deliberately strict: an
  * unknown delegate method throws so the spec cannot pass by accident.
  *
  * Transactions (B-610-13) behave like Postgres for what the specs assert:
@@ -27,9 +27,10 @@ interface Args {
   orderBy?: unknown;
   take?: number;
   distinct?: string[];
-  /** groupBy: the fields to group on and the `_count: { _all: true }` it returns per group. */
+  /** groupBy: the fields to group on, and the `_count: { _all: true }` and `_max: { field: true }` it returns per group. */
   by?: string[];
   _count?: Record<string, boolean>;
+  _max?: Record<string, boolean>;
   data?: Row;
   create?: Row;
   update?: Row;
@@ -506,6 +507,13 @@ export class InMemoryPrisma {
         return [...groups.values()].map((rs) => ({
           ...Object.fromEntries((a.by ?? []).map((f) => [f, rs[0][f] ?? null])),
           ...(a._count ? { _count: { _all: rs.length } } : {}),
+          ...(a._max
+            ? {
+                _max: Object.fromEntries(
+                  Object.keys(a._max).map((f) => [f, this.sort(rs, { [f]: 'desc' })[0][f] ?? null]),
+                ),
+              }
+            : {}),
         }));
       },
       create: async (a = {}) => {
