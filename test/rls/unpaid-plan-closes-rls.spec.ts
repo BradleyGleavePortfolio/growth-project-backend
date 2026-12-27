@@ -1006,7 +1006,7 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       const got = await call(w.riley, 'GET', link(w.files['Meal guide'])).finally(() =>
         silent.mockRestore(),
       );
-      expect([got.status, got.text.includes('example.org')]).toEqual([500, false]);
+      expect([got.status, got.json.url]).toEqual([500, undefined]);
       expect(await opens(w, w.files['Meal guide'])).toBe(403);
     });
   });
