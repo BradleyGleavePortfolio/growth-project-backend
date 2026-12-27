@@ -369,10 +369,12 @@ export class TimelineService {
       if (!at || typeof parsed.id !== 'string') return null;
       const kind = KINDS.find((k) => k === parsed.kind);
       // The id of the row stands behind the moment (makeId).
-      const row = /_([ -~]+)$/.exec(Buffer.from(parsed.id, 'base64url').toString('utf8'))?.[1];
+      const source = Buffer.from(parsed.id, 'base64url').toString('utf8');
+      const row = source.slice(source.indexOf('_') + 1);
       const loggedAt = kind === 'weight_logged' ? this.toDate(parsed.logged_at) : undefined;
       const mark = { at, id: parsed.id };
-      return kind && row && loggedAt !== null ? { ...mark, kind, row, loggedAt } : mark;
+      const placed = kind && loggedAt !== null && /^[ -~]+$/.test(row);
+      return placed ? { ...mark, kind, row, loggedAt } : mark;
     } catch {
       this.logger.warn(`Invalid timeline cursor: ${cursor}`);
       return null;

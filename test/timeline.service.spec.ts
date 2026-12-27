@@ -153,10 +153,7 @@ describe('TimelineService', () => {
     prismaMock = makePrismaMock();
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        TimelineService,
-        { provide: PrismaService, useValue: prismaMock },
-      ],
+      providers: [TimelineService, { provide: PrismaService, useValue: prismaMock }],
     }).compile();
 
     service = module.get<TimelineService>(TimelineService);
@@ -237,9 +234,7 @@ describe('TimelineService', () => {
       limit: 50,
     });
 
-    const bwEvent = result.events.find(
-      (e) => (e as any).eventType === 'build_week_complete',
-    );
+    const bwEvent = result.events.find((e) => (e as any).eventType === 'build_week_complete');
     expect(bwEvent).toBeDefined();
     expect((bwEvent as any).metadata.dayCompleted).toBe(7);
   });
@@ -301,6 +296,15 @@ describe('TimelineService', () => {
     expect(result.nextCursor).toBeNull();
   });
 
+  it('reads a very long made-up row id in a cursor at once', async () => {
+    const id = Buffer.from(`${'_ '.repeat(100_000)}\n`).toString('base64url');
+    const mark = { at: '2025-11-01T09:00:00.000Z', id, kind: 'missed_checkin' };
+    const cursor = Buffer.from(JSON.stringify(mark)).toString('base64url');
+    const start = performance.now();
+    await service.getTimeline(UID, { lanes: ['body', 'win', 'friction'], cursor });
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   // ── User isolation ─────────────────────────────────────────────────────────
 
   it('queries only the provided userId — never all users', async () => {
@@ -326,9 +330,21 @@ describe('TimelineService', () => {
 
   it('shows each weigh-in with the C8 trend from the second day, notes kept', async () => {
     expect(await bodyRows()).toEqual([
-      { title: 'Weighed in at 184.0 lb', body: 'Trend 184.9 lb', metadata: { weightLbs: 184.0, trendLbs: expect.closeTo(184.855, 6) } },
-      { title: 'Weighed in at 184.5 lb', body: 'Trend 185.0 lb', metadata: { weightLbs: 184.5, trendLbs: expect.closeTo(184.95, 6) } },
-      { title: 'Weighed in at 185.0 lb', body: 'Morning weigh-in', metadata: { weightLbs: 185.0, trendLbs: null } },
+      {
+        title: 'Weighed in at 184.0 lb',
+        body: 'Trend 184.9 lb',
+        metadata: { weightLbs: 184.0, trendLbs: expect.closeTo(184.855, 6) },
+      },
+      {
+        title: 'Weighed in at 184.5 lb',
+        body: 'Trend 185.0 lb',
+        metadata: { weightLbs: 184.5, trendLbs: expect.closeTo(184.95, 6) },
+      },
+      {
+        title: 'Weighed in at 185.0 lb',
+        body: 'Morning weigh-in',
+        metadata: { weightLbs: 185.0, trendLbs: null },
+      },
     ]);
   });
 
@@ -336,13 +352,20 @@ describe('TimelineService', () => {
     prismaMock.userProfile.findUnique.mockResolvedValue({ weight_unit: 'kg' });
     const [newest] = await bodyRows();
     expect([newest.title, newest.body]).toEqual(['Weighed in at 83.5 kg', 'Trend 83.8 kg']);
-    expect(prismaMock.userProfile.findUnique).toHaveBeenCalledWith({ where: { user_id: UID }, select: { weight_unit: true } });
+    expect(prismaMock.userProfile.findUnique).toHaveBeenCalledWith({
+      where: { user_id: UID },
+      select: { weight_unit: true },
+    });
   });
 
   // ── Wording ────────────────────────────────────────────────────────────────
 
   it('words streaks, Build Week and missed check-ins plainly, with no count on a miss', async () => {
-    const result = await service.getTimeline(UID, { sinceDays: 180, lanes: ['win', 'friction'], limit: 50 });
+    const result = await service.getTimeline(UID, {
+      sinceDays: 180,
+      lanes: ['win', 'friction'],
+      limit: 50,
+    });
     const words = result.events
       .filter((e) => e.eventType !== 'finance_milestone')
       .map(({ title, body }) => [title, body]);
