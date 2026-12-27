@@ -130,6 +130,12 @@ export class ListEventsQueryDto {
   @IsString()
   @MaxLength(8)
   limit?: string;
+
+  /** `next_before` of the page before, as it came. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  before?: string;
 }
 
 // ── Response schemas (Zod, strict) ──────────────────────────────────────────
