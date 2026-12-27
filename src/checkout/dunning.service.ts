@@ -243,13 +243,14 @@ export class DunningService {
             last_failure_at: now,
             // B-628-13: a decline never replaces the dispute marker of an
             // active dispute cycle (the dispute is still outstanding), nor
-            // that of a full refund: its plan stays paused by the refund.
+            // that of a full refund: its plan stays paused by the refund. A new
+            // cycle never takes over the reason of the one before.
             last_failure_reason:
               !reopened &&
               existing.status === 'active' &&
               isBillingPauseReason(existing.last_failure_reason)
                 ? existing.last_failure_reason
-                : (input.reason ?? existing.last_failure_reason),
+                : (input.reason ?? (reopened ? null : existing.last_failure_reason)),
             grace_period_ends_at:
               existing.grace_period_ends_at && existing.grace_period_ends_at > now && !reopened
                 ? existing.grace_period_ends_at

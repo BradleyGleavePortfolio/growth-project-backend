@@ -41,12 +41,19 @@ export interface ClosedPieces {
 }
 export const NOTHING_CLOSED: ClosedPieces = { ids: [], program_keys: [] };
 
-/** A cycle that may have closed its plan; the rest of the rule is asked of the row (closedUnpaidPlans). */
+/**
+ * A cycle that may have closed its plan; the rest of the rule is asked of the row (closedPlansWhere). A plan refunded in
+ * full while it ran is no unpaid one. One that had ended unpaid before stays so for the coach's list, which waits for the
+ * coach's choice or the payment; to the client it is a refunded one (NOT_REFUNDED).
+ */
 const MAY_BE_CLOSED = {
   resolved_at: null,
-  OR: [{ status: 'active', locked_out_at: { not: null } }, { status: 'abandoned' }],
-  NOT: { purchase: { status: 'refunded' } },
+  OR: [
+    { status: 'active', locked_out_at: { not: null }, purchase: { status: { not: 'refunded' } } },
+    { status: 'abandoned' },
+  ],
 } satisfies Prisma.DunningStateWhereInput;
+const NOT_REFUNDED = { status: { not: 'refunded' } } satisfies Prisma.ClientPurchaseWhereInput;
 
 /**
  * Refunded in full: the status says it. A plan that ended after its refund says "canceled", and keeps the refund's mark
@@ -76,7 +83,7 @@ export async function closedUnpaidPlans(
   clientId: string,
   now: Date = new Date(),
 ): Promise<ClosedUnpaidPlan[]> {
-  const plans = await closedPlansWhere(db, { client_user_id: clientId }, now);
+  const plans = await closedPlansWhere(db, { client_user_id: clientId, ...NOT_REFUNDED }, now);
   if (plans.length === 0 || (await effectiveLock(db, clientId, now)).locked) return [];
   return plans;
 }
@@ -93,6 +100,7 @@ export async function closedPlansWhere(
     orderBy: { entered_at: 'asc' },
     select: {
       ...{ purchase_id: true, entered_at: true, locked_out_at: true, abandoned_at: true },
+      status: true,
       ...{ last_failure_reason: true, last_failed_amount_cents: true },
       purchase: {
         select: {
@@ -113,7 +121,9 @@ export async function closedPlansWhere(
     return [
       {
         ...{ purchase_id, package_name: p.package.name, entered_at, closed_since },
-        ...{ client_id: p.client_user_id, currency: p.currency, ended: p.status === 'canceled' },
+        ...{ client_id: p.client_user_id, currency: p.currency },
+        // The status of the purchase tells of a refund or a dispute that came after the end; the cycle keeps the end.
+        ended: p.status === 'canceled' || c.status === 'abandoned',
         amount_cents: c.last_failed_amount_cents ?? p.amount_cents,
       },
     ];
@@ -126,7 +136,7 @@ async function mayHaveClosed(db: AccessDb, clientIds: readonly string[]): Promis
   const plans = await db.clientPurchase.findMany({
     where: {
       client_user_id: { in: [...clientIds] },
-      OR: [RENEWING_REFUNDED, { dunning: { is: MAY_BE_CLOSED } }],
+      OR: [RENEWING_REFUNDED, { ...NOT_REFUNDED, dunning: { is: MAY_BE_CLOSED } }],
     },
     select: { client_user_id: true },
   });
