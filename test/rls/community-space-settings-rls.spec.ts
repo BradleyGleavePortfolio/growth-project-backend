@@ -8,7 +8,7 @@
 //  - Replies in threads off: the server refuses a reply (403) and so does the row layer (42501) for a direct insert,
 //    while a top-level message and a reply in a space with replies on still go in;
 //  - PATCH /community/cohorts/:id saves the replies switch;
-//  - a coach's name for the community is stored in its one column and read by his client; the next open of the coach
+//  - a coach's name for the community is stored in its one column and read by a client; the next open of the coach
 //    makes no second community and no space (L-name);
 //  - there is no coach switch for member DMs (owner 203-D80): in a fresh community a member messages another member
 //    and the coach, and the coach a member, by default (L-dm); a member's own dm_enabled false still wins.
@@ -519,7 +519,7 @@ const cohortPatch = (body: object) => plainToInstance(UpdateCohortDto, body);
       expect(await status(dms.send(user('M'), wsId, id.N, 'Still there?'))).toBe(200);
     });
 
-    it('L-name (COMMUNITY-NAME-BE): the coach names his community; his client reads the name, and the next open makes nothing new', async () => {
+    it('L-name (COMMUNITY-NAME-BE): the coach names the community, a client reads the name, and the next open makes nothing new', async () => {
       const [coachP, clientOfA] = [user('P'), user('O')];
       const rowOf = (wsId: string) =>
         prisma.communityWorkspace.findUniqueOrThrow({ where: { id: wsId } });
