@@ -1,0 +1,9 @@
+test/clips/clipMap.spec.ts
+test/clips/clipPrepare.spec.ts
+test/clips/clipCheck.spec.ts
+test/clips/clipFetch.spec.ts
+test/clips/clipUpload.spec.ts
+test/clips/clipsLoadWorkflow.spec.ts
+test/ci/production-secrets-workflows.spec.ts
+test/ci/gate-docs.spec.ts
+test/ci/delivery-artifact.spec.ts
