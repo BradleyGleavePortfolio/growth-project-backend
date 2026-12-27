@@ -1,4 +1,5 @@
 import type { PrismaService } from '../prisma.service';
+import { COACH_ROLES } from './community-space-access';
 
 /**
  * Rule D (owner, 10-26; decision #178-2 op 1; SoT A6.0-178), the poster's own coach: a public space's row by a
@@ -35,7 +36,7 @@ export async function unbannedSpaces(
 /** The author side: the reading coach's current client. */
 export const clientOf = (viewerId: string) => ({ coach_id: viewerId, role: 'student' as const });
 
-/** True when `authorId`'s row in the space reaches `viewerId` as the poster's own coach. */
+/** True when `authorId`'s row in the space reaches `viewerId` as the poster's own coach, whose role may coach now. */
 export async function isPublicRowOfMyClient(
   db: RowDb,
   cohortId: string,
@@ -48,7 +49,9 @@ export async function isPublicRowOfMyClient(
       where: { id: cohortId, ...PUBLIC_SPACE },
       select: { id: true, workspace_id: true },
     }),
-    db.user.count({ where: { id: authorId, ...clientOf(viewerId) } }),
+    db.user.count({
+      where: { id: authorId, ...clientOf(viewerId), coach: { role: { in: COACH_ROLES } } },
+    }),
   ]);
   return !!space && client > 0 && (await unbannedSpaces(db, viewerId, [space])).length > 0;
 }

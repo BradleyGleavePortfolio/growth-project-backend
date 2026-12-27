@@ -32,7 +32,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { SupabaseService } from '../../supabase/supabase.service';
 import { AnalyticsService } from '../../analytics/analytics.service';
 import { PrismaService } from '../../prisma.service';
-import { readersNow } from '../community-space-access';
+import { COACH_ROLES, readersNow } from '../community-space-access';
 import {
   COMMUNITY_BROADCAST_EVENTS,
   COMMUNITY_REALTIME_CHANNELS,
@@ -155,7 +155,7 @@ export class CommunityRealtimeService {
     if ('people' in audience) return [...new Set(audience.people)];
     if ('coachOf' in audience) {
       const ws = await this.prisma.communityWorkspace.findUnique({
-        where: { id: audience.coachOf },
+        where: { id: audience.coachOf, coach: { role: { in: COACH_ROLES } } },
         select: { coach_id: true },
       });
       return ws ? [ws.coach_id] : [];

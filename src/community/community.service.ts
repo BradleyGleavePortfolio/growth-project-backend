@@ -7,7 +7,7 @@ import { CommunityAccessService } from './community-access.service';
 import { formerClientArm } from './dms/community-dms.service';
 import { CommunityDmsRepository } from './dms/community-dms.repository';
 import { memberName } from './member-display-name';
-import { fullNamesFor, membersNow, placeOf } from './community-space-access';
+import { fullNamesFor, mayCoach, membersNow, placeOf } from './community-space-access';
 import { isBannedFromWorkspace } from './community-ban';
 import { communityTabUnread, spaceUnreadCounts } from './space-reads/community-space-reads.service';
 // FR-1168 (LO-1168 B1, owner R7): member_count leaves out the people who left the space (membersNow).
@@ -438,7 +438,7 @@ export class CommunityService {
       });
     }
 
-    const isOwner = workspace.coach_id === user.id;
+    const isOwner = workspace.coach_id === user.id && mayCoach(user.role);
     const isMember =
       role === 'owner' || (await this.repo.userHasMembershipInWorkspace(workspaceId, user.id));
 
@@ -532,7 +532,7 @@ export class CommunityService {
     }
 
     const workspace = await this.repo.findWorkspaceById(cohort.workspace_id);
-    const coachView = role === 'owner' || workspace?.coach_id === user.id;
+    const coachView = role === 'owner' || (workspace?.coach_id === user.id && mayCoach(user.role));
     const membership = await this.repo.findMembershipInCohort(cohortId, user.id);
     const canRead = coachView || (await this.repo.canEnterCohort(cohortId, user.id));
 
