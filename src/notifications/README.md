@@ -29,6 +29,7 @@ only `muted`. `NotificationsService.pushToCoach` has no caller outside its spec.
 | `build_week_day_unlocked` | on | on | on | `build_week_*` | row kept, push muted | No sender on main (`build-week-day-unlocked.emitter.ts` has no caller; it would tell the client) |
 | `coach_alert` | on | on | off | `coach_alert_*` | row kept, push muted except safety and money alerts (note 1) | Coach; the owner for the daily money check |
 | `coach_client_moved` | on | n/a | n/a | none | row kept | Coach (the coach a client left for TGP's house coach; SWITCH-TELL-BE; one in-app row written with Prisma, no push) |
+| `coach_request_waiting` | n/a | on | n/a | none | push muted | Coach (COACH-REQUEST-PUSH-BE: a client tapped Send on a suggestion of Roman's, `CopilotService.send` in `copilot/copilot.service.ts`; one kind and the same words for every kind of request. No row in Notifications: the list of drafts is the list, and its count stands in the inbox and on Home. Silent while another request the same client sent in the last 10 minutes still waits; a push held for quiet hours is dropped when no request of a client the coach has now waits any more) |
 | `client_digest` | off | off | on | `digest_*` | email muted | Client |
 | `coach_digest` | off | off | on | `digest_*` | email muted | Coach (after the email goes out, one inbox row on the `email` channel says the summary was sent) |
 | `workout_reminder` | on | on | n/a | `workout_reminder_*` | row kept, push muted (note 2) | Client (C05 item 7; the family has `workout_reminder_inapp` and `workout_reminder_push` only) |
