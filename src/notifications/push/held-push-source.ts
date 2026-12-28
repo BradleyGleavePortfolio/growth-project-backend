@@ -118,7 +118,7 @@ async function clientRequestWaits(prisma: OwedDb, coachId: string, now: Date): P
       status: 'pending',
       tenant_coach_id: coachId,
       expires_at: { gt: now },
-      requester: { ...ELIGIBLE_CLIENT, coach_id: coachId },
+      requester: { ...ELIGIBLE_CLIENT, archived_at: null, coach_id: coachId },
     },
     select: { id: true },
   });
