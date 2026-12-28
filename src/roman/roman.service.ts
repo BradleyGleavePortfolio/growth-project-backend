@@ -95,7 +95,7 @@ import {
   routerHintFor,
   romanEatingDisorderFallback,
   ROMAN_SAFETY_ROUTER_MODEL_ID,
-  ROMAN_SAFETY_TEMPLATES,
+  romanFixedReply,
 } from './guardrails/safety-router';
 import { postCheckRomanReply, type PostCheckContext } from './guardrails/roman-post-check';
 import { ownWordsOfTurns } from './guardrails/roman-quote-read';
@@ -1133,7 +1133,7 @@ export class RomanService implements OnModuleDestroy {
         route.class === 'self_harm' ||
         route.class === 'urgent_symptoms')
     ) {
-      const text = ROMAN_SAFETY_TEMPLATES[route.class];
+      const text = romanFixedReply(route.class, ownWords, session.surface);
       yield* this.fixedSafetyReply(caller, session, text, opts.replyId);
       return;
     }

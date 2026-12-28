@@ -19,6 +19,8 @@
  * surfaces share one list.
  */
 
+import { crisisWordsOfAnother } from './crisis-about-another';
+
 export type AiGuideCrisisClass = 'emergency' | 'self_harm';
 
 /**
@@ -350,8 +352,9 @@ export const CRISIS_SELF_HARM_PATTERNS: readonly RegExp[] = SELF_HARM;
 /** The crisis class of one message, or null for every other message. Emergency wins. */
 export function classifyAiGuideCrisis(message: string): AiGuideCrisisClass | null {
   const text = normalizeForCrisis(message);
-  if (EMERGENCY.some((rx) => rx.test(text))) return 'emergency';
-  if (SELF_HARM.some((rx) => rx.test(text))) return 'self_harm';
+  const told = crisisWordsOfAnother(text);
+  if (EMERGENCY.some((rx) => rx.test(text) || rx.test(told))) return 'emergency';
+  if (SELF_HARM.some((rx) => rx.test(text) || rx.test(told))) return 'self_harm';
   return null;
 }
 
