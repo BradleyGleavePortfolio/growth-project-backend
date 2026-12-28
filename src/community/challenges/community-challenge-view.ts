@@ -35,6 +35,7 @@ const CrowdKeys = {
   joined_count: z.number().int().nonnegative().optional(),
   finished_count: z.number().int().nonnegative().optional(),
   can_join_count: z.number().int().nonnegative().optional(),
+  taken_out_count: z.number().int().nonnegative().optional(), // CHALLENGE-STAY-BE: in none of the three
 };
 
 export const ChallengeListViewSchema = ChallengeListResponseSchema.extend({
@@ -53,7 +54,21 @@ export const ChallengeViewSchema = ChallengeResponseSchema.extend({
 });
 export type ChallengePageView = z.infer<typeof ChallengeViewSchema>;
 
+/** CHALLENGE-STAY-BE: somebody the coach has taken out of a challenge, and since when. */
+const TakenOutSchema = z
+  .object({ user_id: z.string(), removed_at: z.string().nullable() })
+  .strict();
+
+export const TakenOutResponseSchema = z.object({ participant: TakenOutSchema }).strict();
+export type TakenOutResponse = z.infer<typeof TakenOutResponseSchema>;
+
 export const LeaderboardViewSchema = LeaderboardResponseSchema.extend({
+  // Only for the community's own coach: who is out, so that they can be let back in.
+  taken_out: z
+    .array(
+      TakenOutSchema.extend({ name: z.string().nullable(), avatar_url: z.string().nullable() }),
+    )
+    .optional(),
   // Also when `available` is false: the number is all that a person who does not share is told.
   sharing_count: SharingCountSchema,
   // The name and photo by the space chat's rule: a first name, in full where every client of the coach is; null when

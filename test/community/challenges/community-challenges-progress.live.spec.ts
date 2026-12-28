@@ -159,14 +159,17 @@ describeLive('community challenge progress (live DB)', () => {
     return [row.progress_value.toNumber(), row.completed_at !== null];
   }
 
-  const log = (challengeId: string, incoming: number, target: number | null) =>
-    repo.applyProgressAtomically({
+  const log = async (challengeId: string, incoming: number, target: number | null) => {
+    const logged = await repo.applyProgressAtomically({
       challengeId,
       userId: kim,
       incoming: new Prisma.Decimal(incoming),
       target: target === null ? null : new Prisma.Decimal(target),
       now: new Date(),
     });
+    if (logged === null) throw new Error('nothing was logged'); // null: taken out by the coach (CHALLENGE-STAY-BE)
+    return logged;
+  };
 
   async function put(challengeId: string, userId: string, progress_value: number) {
     const res = await fetch(`${baseUrl}/community/challenges/${challengeId}/progress`, {

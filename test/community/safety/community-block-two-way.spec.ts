@@ -978,7 +978,13 @@ const FILTERED: Record<string, { file: string; method: string; entry?: string }>
   },
   'CommunityChallengesController.list': {
     file: 'challenges/community-challenges.service.ts',
-    method: 'list',
+    method: 'pageOf',
+    entry: 'list',
+  },
+  'CommunityChallengesController.listMine': {
+    file: 'challenges/community-challenges.service.ts',
+    method: 'pageOf',
+    entry: 'listMine',
   },
   'CommunityChallengesController.getOne': {
     file: 'challenges/community-challenges.service.ts',

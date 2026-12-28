@@ -54,6 +54,8 @@ import {
   ChallengeViewSchema,
   LeaderboardView,
   LeaderboardViewSchema,
+  TakenOutResponse,
+  TakenOutResponseSchema,
 } from './community-challenge-view';
 import { CommunitySafetyService, crisisField } from '../safety/community-safety.service';
 import { z } from 'zod';
@@ -73,10 +75,7 @@ const NOT_FOUND = {
   code: 'community.challenge.not_found',
 } as const;
 
-/** CHALLENGE-LIFE-BE: from which day a person's yes to a board counts, in the community of `coachId`: a client who left
- *  that coach and came back is asked again. No day for anybody else, also not for who has another coach now. */
-const yesFrom = (user: User, coachId: string | undefined): Date | null =>
-  user.coach_id === coachId ? user.coach_joined_at : null;
+type ChallengeListQuery = { cohort_id?: string; status?: string; limit?: number; cursor?: string };
 
 const VALID_STATUSES: readonly CommunityChallengeStatus[] = [
   'draft',
@@ -149,19 +148,20 @@ export class CommunityChallengesService {
   }
 
   /**
-   * CHALLENGE-LIST-BE: a challenge with who set it and its space, for a page of one community's challenges the caller
-   * may read. Two reads for the whole page: the names of the people, the names of the spaces.
+   * CHALLENGE-LIST-BE: a challenge with who set it and its space, for a page of challenges the caller may read. Three
+   * reads for the whole page: the names of the people, the names of the spaces, who coaches the communities.
    */
-  private async cardsOf(coachId: string | null, page: CommunityChallenge[]) {
-    const [people, spaces] = await Promise.all([
+  private async cardsOf(page: CommunityChallenge[]) {
+    const [people, spaces, coaches] = await Promise.all([
       this.repo.namesByUserId(page.map((c) => c.created_by_id)),
       this.repo.spaceNames(page.flatMap((c) => c.cohort_id ?? [])),
+      this.repo.coachesOf({ id: { in: page.map((c) => c.workspace_id) } }),
     ]);
     return (c: CommunityChallenge) => ({
       ...this.challengeView(c),
       created_by: {
         first_name: savedNameOrNull(people.get(c.created_by_id), false),
-        is_coach: c.created_by_id === coachId,
+        is_coach: c.created_by_id === coaches.get(c.workspace_id),
       },
       space: c.cohort_id ? { id: c.cohort_id, name: spaces.get(c.cohort_id) ?? '' } : null,
     });
@@ -218,13 +218,7 @@ export class CommunityChallengesService {
 
   /** CHALLENGE-LIFE-BE: the caller's own yes to the board of a challenge, as it stands now. */
   private async shares(user: User, challenge: CommunityChallenge): Promise<boolean> {
-    const since = await this.yesSince(user, challenge);
-    return (await this.repo.findOptIn(challenge.id, user.id, since)) !== null;
-  }
-
-  private async yesSince(user: User, challenge: CommunityChallenge): Promise<Date | null> {
-    if (!user.coach_joined_at) return null;
-    return yesFrom(user, (await this.access.findWorkspace(challenge.workspace_id))?.coach_id);
+    return (await this.repo.findOptIn(challenge.id, user.id)) !== null;
   }
 
   /**
@@ -232,18 +226,23 @@ export class CommunityChallengesService {
    * a cohort is readable only by that cohort's active members (plus coach/owner);
    * a workspace-wide challenge by any workspace member. Cross-tenant access
    * resolves to 404 so challenge existence never leaks.
+   *
+   * CHALLENGE-STAY-BE: with `mine` (its page, the board, a log, sharing) also by who joined it and has another coach
+   * now (joinedElsewhere, what their list has too); its comments stay the community's. Who the coach took out finds
+   * nothing, except that `join` tells them why.
    */
-  private async readableChallenge(user: User, challengeId: string): Promise<CommunityChallenge> {
+  private async readableChallenge(
+    user: User,
+    challengeId: string,
+    how: 'community' | 'mine' | 'join' = 'community',
+  ): Promise<CommunityChallenge> {
     const challenge = await this.repo.findChallengeById(challengeId);
     if (!challenge || challenge.archived_at) {
       throw new NotFoundException(NOT_FOUND);
     }
-    if (challenge.cohort_id) {
-      const cohort = await this.access.findCohort(challenge.cohort_id);
-      if (!cohort || !(await this.access.canAccessCohort(cohort, user))) {
-        throw new NotFoundException(NOT_FOUND);
-      }
-    } else if (!(await this.access.canAccessWorkspace(challenge.workspace_id, user))) {
+    const stays = async () =>
+      how !== 'community' && (await this.repo.joinedElsewhere(user.id)).includes(challengeId);
+    if (!(await this.entersPlaceOf(challenge, user)) && !(await stays())) {
       throw new NotFoundException(NOT_FOUND);
     }
     // Two-way block: a challenge created by someone in a block relation with
@@ -255,7 +254,26 @@ export class CommunityChallengesService {
       NOT_FOUND,
       placeOf(challenge),
     );
+    const mine = await this.repo.findParticipation(challengeId, user.id);
+    if (mine?.removed_at && !(await this.runs(challenge, user))) {
+      throw how === 'join' ? refused('taken_out') : new NotFoundException(NOT_FOUND);
+    }
     return challenge;
+  }
+
+  /** The space of the challenge, or its community for one of the whole community, is open to the caller now. */
+  private async entersPlaceOf(challenge: CommunityChallenge, user: User): Promise<boolean> {
+    if (!challenge.cohort_id) return this.access.canAccessWorkspace(challenge.workspace_id, user);
+    const cohort = await this.access.findCohort(challenge.cohort_id);
+    return cohort !== null && (await this.access.canAccessCohort(cohort, user));
+  }
+
+  /** CHALLENGE-STAY-BE: who may take somebody out of a challenge: the coach of its community, or the platform owner, as
+   *  for a space (CommunityCohortMembersService.remove). */
+  private async runs(challenge: CommunityChallenge, user: User): Promise<boolean> {
+    return (
+      user.role === 'owner' || (await this.access.isWorkspaceCoach(challenge.workspace_id, user.id))
+    );
   }
 
   // ── Coach CRUD ──────────────────────────────────────────────────────────────
@@ -394,6 +412,37 @@ export class CommunityChallengesService {
     });
   }
 
+  /** CHALLENGE-STAY-BE: the coach takes a person out of a challenge, or lets them back in. They are off the board and
+   *  the numbers at once and it no longer opens for them; what they logged stays, so that it is all there again when
+   *  they are back. Nobody is told. Anybody but the coach finds nothing here, as for a challenge that does not exist. */
+  async setTakenOut(
+    user: User,
+    challengeId: string,
+    userId: string,
+    out: boolean,
+  ): Promise<TakenOutResponse> {
+    const challenge = await this.readableChallenge(user, challengeId);
+    if (!(await this.runs(challenge, user))) throw new NotFoundException(NOT_FOUND);
+    await this.repo.setTakenOut(challengeId, userId, out ? user.id : null);
+    const row = await this.repo.findParticipation(challengeId, userId);
+    if (!row) throw new NotFoundException(NOT_FOUND);
+    return TakenOutResponseSchema.parse({
+      participant: { user_id: userId, removed_at: row.removed_at?.toISOString() ?? null },
+    });
+  }
+
+  /** The people the coach took out of a challenge, with the name as on the board: for the coach alone. */
+  private async takenOutOf(challenge: CommunityChallenge) {
+    const out = await this.repo.takenOut(challenge.id);
+    const people = await this.repo.peopleById(out.map((p) => p.user_id));
+    return out.map((p) => ({
+      user_id: p.user_id,
+      name: savedNameOrNull(people.get(p.user_id)?.name, true),
+      avatar_url: people.get(p.user_id)?.profile?.avatar_url ?? null,
+      removed_at: p.removed_at?.toISOString() ?? null,
+    }));
+  }
+
   /** CHALLENGE-LIFE-BE: the coach ends a challenge that has begun. It stays readable, with everyone's result; a second
    *  tap answers the same. One that has not begun is taken away with archive. */
   async end(user: User, challengeId: string): Promise<ChallengeResponse> {
@@ -428,7 +477,7 @@ export class CommunityChallengesService {
   async list(
     user: User,
     workspaceId: string,
-    query: { cohort_id?: string; status?: string; limit?: number; cursor?: string },
+    query: ChallengeListQuery,
     withView = false, // CHALLENGE-LIST-BE: the phone asked for the new keys (CHALLENGE_VIEW_HEADER)
   ): Promise<ChallengeListResponse | ChallengeListView> {
     const workspace = await this.access.findWorkspace(workspaceId);
@@ -464,12 +513,52 @@ export class CommunityChallengesService {
       ? null
       : await this.access.listAccessibleCohortIds(workspaceId, user.id);
 
-    const status = this.parseStatus(query.status);
+    // CHALLENGE-STAY-BE: a client's own list, in the new view, also has what they joined and still take part in elsewhere:
+    // the challenge of the coach they had, or of a public space.
+    const own = withView && !cohortFilter && user.coach_id === workspace.coach_id;
+    return await this.pageOf(
+      user,
+      {
+        workspaceId,
+        cohortId: cohortFilter,
+        visibleCohortIds,
+        joinedElsewhere: own ? await this.repo.joinedElsewhere(user.id) : [],
+      },
+      query,
+      withView,
+      coaches,
+    );
+  }
+
+  /** CHALLENGE-STAY-BE: a client's challenges wherever they are in one: the list of their coach's community as above, and
+   *  for who has no coach (or none with a community) the ones they joined and still take part in. */
+  async listMine(user: User, query: ChallengeListQuery): Promise<ChallengeListResponse> {
+    const coach_id = user.coach_id ?? '';
+    const [home] = (await this.repo.coachesOf({ coach_id, archived_at: null })).keys();
+    if (home && (await this.access.canAccessWorkspace(home, user))) {
+      return this.list(user, home, query, true);
+    }
+    const joinedElsewhere = await this.repo.joinedElsewhere(user.id);
+    const place = { workspaceId: null, cohortId: null, visibleCohortIds: [], joinedElsewhere };
+    return await this.pageOf(user, place, query, true, false);
+  }
+
+  private async pageOf(
+    user: User,
+    place: {
+      workspaceId: string | null;
+      cohortId: string | null;
+      visibleCohortIds: string[] | null;
+      joinedElsewhere: string[];
+    },
+    query: ChallengeListQuery,
+    withView: boolean,
+    coaches: boolean,
+  ): Promise<ChallengeListResponse | ChallengeListView> {
     const page = await this.repo.listChallenges({
-      workspaceId,
-      cohortId: cohortFilter,
-      status,
-      visibleCohortIds,
+      ...place,
+      status: this.parseStatus(query.status),
+      readerId: place.visibleCohortIds === null ? null : user.id,
       limit: query.limit,
       cursor: query.cursor,
     });
@@ -491,9 +580,9 @@ export class CommunityChallengesService {
     }
     const ids = visibleChallenges.map((c) => c.id);
     const [card, mine, shared, crowds] = await Promise.all([
-      this.cardsOf(workspace.coach_id, visibleChallenges),
+      this.cardsOf(visibleChallenges),
       this.repo.participationsOf(user.id, ids),
-      this.repo.optInsOf(workspaceId, user.id, ids, yesFrom(user, workspace.coach_id)),
+      this.repo.optInsOf([...new Set(visibleChallenges.map((c) => c.workspace_id))], user.id, ids),
       coaches ? this.repo.crowds(ids) : null,
     ]);
     return ChallengeListViewSchema.parse({
@@ -511,7 +600,7 @@ export class CommunityChallengesService {
     challengeId: string,
     withView = false, // CHALLENGE_VIEW_HEADER
   ): Promise<ChallengeResponse | ChallengePageView> {
-    const challenge = await this.readableChallenge(user, challengeId);
+    const challenge = await this.readableChallenge(user, challengeId, 'mine');
     const participation = await this.repo.findParticipation(challengeId, user.id);
     const optedIn = participation !== null && (await this.shares(user, challenge));
     const mine = this.mineOf(challenge, participation, optedIn);
@@ -521,10 +610,9 @@ export class CommunityChallengesService {
         participation: mine,
       });
     }
-    const workspace = await this.access.findWorkspace(challenge.workspace_id);
     const coaches = await this.access.isWorkspaceCoach(challenge.workspace_id, user.id);
     const [card, sharing, crowds] = await Promise.all([
-      this.cardsOf(workspace?.coach_id ?? null, [challenge]),
+      this.cardsOf([challenge]),
       this.repo.sharers(user.id, challenge),
       coaches ? this.repo.crowds([challengeId]) : null,
     ]);
@@ -550,7 +638,7 @@ export class CommunityChallengesService {
   // ── Participation ───────────────────────────────────────────────────────────
 
   async join(user: User, challengeId: string): Promise<ParticipationResponse> {
-    const challenge = await this.readableChallenge(user, challengeId);
+    const challenge = await this.readableChallenge(user, challengeId, 'join');
     const existing = await this.repo.findParticipation(challengeId, user.id);
     // Idempotent join: a second join returns the current participation rather
     // than erroring, so the "Join" tap is always safe to repeat, also after
@@ -577,7 +665,7 @@ export class CommunityChallengesService {
     challengeId: string,
     progressValue: number,
   ): Promise<ParticipationResponse> {
-    const challenge = await this.readableChallenge(user, challengeId);
+    const challenge = await this.readableChallenge(user, challengeId, 'mine');
     const existing = await this.repo.findParticipation(challengeId, user.id);
     if (!existing) {
       throw new ForbiddenException({
@@ -595,14 +683,15 @@ export class CommunityChallengesService {
     // can no longer lose the higher value, regress the bar (design §3.4, no
     // shame state), or double-fire completion — completionTransitioned is true
     // for at most one of the concurrent target-reaching writers.
-    const { participation: updated, completionTransitioned } =
-      await this.repo.applyProgressAtomically({
-        challengeId,
-        userId: user.id,
-        incoming: new Prisma.Decimal(progressValue),
-        target: challenge.target_value,
-        now,
-      });
+    const logged = await this.repo.applyProgressAtomically({
+      challengeId,
+      userId: user.id,
+      incoming: new Prisma.Decimal(progressValue),
+      target: challenge.target_value,
+      now,
+    });
+    if (!logged) throw new NotFoundException(NOT_FOUND); // CHALLENGE-STAY-BE: taken out in the same moment
+    const { participation: updated, completionTransitioned } = logged;
 
     const target = this.toNumber(challenge.target_value);
     const next = updated.progress_value.toNumber();
@@ -669,7 +758,7 @@ export class CommunityChallengesService {
     const challenge =
       participation && !optedIn
         ? await this.repo.findChallengeById(challengeId)
-        : await this.readableChallenge(user, challengeId);
+        : await this.readableChallenge(user, challengeId, 'mine');
     if (!challenge) throw new NotFoundException(NOT_FOUND);
     if (!participation) {
       throw new ForbiddenException({
@@ -683,7 +772,6 @@ export class CommunityChallengesService {
         cohortId: challenge.cohort_id,
         challengeId,
         userId: user.id,
-        since: await this.yesSince(user, challenge),
       });
     } else {
       await this.repo.clearOptIn(challengeId, user.id);
@@ -712,15 +800,15 @@ export class CommunityChallengesService {
     query: { limit?: number; cursor?: string } = {},
     withView = false, // CHALLENGE_VIEW_HEADER
   ): Promise<LeaderboardResponse | LeaderboardView> {
-    const challenge = await this.readableChallenge(user, challengeId);
+    const challenge = await this.readableChallenge(user, challengeId, 'mine');
     const selfOptedIn = await this.shares(user, challenge);
     // CHALLENGE-LIFE-BE: with the header the community's coach reads the board of those who said yes without standing
     // on it. Everybody else shares to see it.
-    const reads =
-      selfOptedIn ||
-      (withView && (await this.access.isWorkspaceCoach(challenge.workspace_id, user.id)));
+    const coaches =
+      withView && (await this.access.isWorkspaceCoach(challenge.workspace_id, user.id));
+    const takenOut = coaches ? { taken_out: await this.takenOutOf(challenge) } : {};
 
-    if (!challenge.leaderboard_enabled || !reads) {
+    if (!challenge.leaderboard_enabled || !(selfOptedIn || coaches)) {
       const closed = {
         available: false,
         opted_in: selfOptedIn,
@@ -731,7 +819,7 @@ export class CommunityChallengesService {
       };
       if (!withView) return LeaderboardResponseSchema.parse(closed);
       const { count } = await this.repo.sharers(user.id, challenge);
-      return LeaderboardViewSchema.parse({ ...closed, sharing_count: count });
+      return LeaderboardViewSchema.parse({ ...closed, ...takenOut, sharing_count: count });
     }
 
     // Consent is pushed INTO the repository query as a bounded DB-side relation
@@ -743,24 +831,15 @@ export class CommunityChallengesService {
     // pre-load of the full opt-in id set — only the bounded limit+1 page is read.
     const page = await this.repo.listParticipationsByProgress({
       challengeId,
-      consent: {
-        workspaceId: challenge.workspace_id,
-        lapsed: await this.repo.lapsedYes(challenge), // CHALLENGE-LIFE-BE: whoever left and came back is asked again
-      },
+      consent: { workspaceId: challenge.workspace_id },
       limit: query.limit,
       cursor: query.cursor,
     });
     // Two-way block: drop participants in a block relation with the caller
     // (cursor stays on the unfiltered page, as on every other list).
-    // #168-4: and a participant banned from this community.
-    // FX-1141 (Sol B3): the challenge's own space, so a person who left it drops too.
-    const unblocked = await this.safety.filterBlocked(
-      user.id,
-      page.items,
-      (p) => p.user_id,
-      () => [challenge.workspace_id, challenge.cohort_id],
-    );
-    // CHALLENGE-LIST-BE: and only who takes part now, the caller included (takesPart).
+    const unblocked = await this.safety.filterBlocked(user.id, page.items, (p) => p.user_id);
+    // CHALLENGE-LIST-BE: and only who takes part now, the caller included (takesPart): nobody banned from the community
+    // (#168-4) or gone from the space (FX-1141), and CHALLENGE-STAY-BE: also who joined and has another coach now.
     const part = await this.repo.takingPart(
       challenge,
       unblocked.map((p) => p.user_id),
@@ -793,6 +872,7 @@ export class CommunityChallengesService {
     ]);
     return LeaderboardViewSchema.parse({
       ...answer,
+      ...takenOut,
       sharing_count: count,
       rows: rows.map((r) => ({
         ...r,

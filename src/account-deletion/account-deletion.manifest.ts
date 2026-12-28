@@ -725,6 +725,12 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   { model: 'CommunityResponse', field: 'user_id', action: del },
   { model: 'CommunityEventRsvp', field: 'user_id', action: del },
   { model: 'CommunityChallengeParticipation', field: 'user_id', action: del },
+  // CHALLENGE-STAY-BE: who took somebody else out of a challenge; that person stays out.
+  {
+    model: 'CommunityChallengeParticipation',
+    field: 'removed_by_id',
+    action: detach('removed_by_id'),
+  },
   { model: 'CommunityMembership', field: 'user_id', action: del },
   // SC-BE2: the person's read line and notification setting per space.
   { model: 'CommunitySpaceRead', field: 'user_id', action: del },

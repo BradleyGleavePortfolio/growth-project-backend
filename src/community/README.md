@@ -56,9 +56,10 @@ before. A later key of a challenge answer goes behind the same header.
   never a row or a name.
 - Who takes part now is one rule, `challenges/community-challenge-people.ts`,
   with and without the header: whoever may enter the challenge's space and has
-  not left it. Off the board and not counted are people who left the space, whom
-  the coach took out of it, whose package for it ended, who are banned, who have
-  another coach now (but in a public space), and closed accounts. An archived
+  not left it, and whoever joined and then got another coach (below). Off the
+  board and not counted are people who left the space, whom the coach took out
+  of it or of the challenge, whose package for it ended, who are banned or in a
+  block with the coach, and closed accounts. An archived
   space keeps the people it had at the archive (in a package space: who still
   had a package then). Whoever joined can always stop sharing
   (`PUT .../leaderboard-opt-in` with `opted_in: false`), also when the space is
@@ -98,14 +99,39 @@ else, also reads:
 - the board of a challenge without sharing: `available: true`,
   `opted_in: false`, only people who said yes.
 
-A client who left this community's coach and came back is asked again: their yes
-to a board counts from the day the coach took them on (`User.coach_joined_at`).
-For who has another coach now, a yes stays as it was.
-
 With and without the header: `rank` is the place on the whole board and runs on
 from page to page. Equal totals stand in the order in which they were reached:
 `last_logged_at` moves when the total goes up (it is kept with two decimals), so
 saving the same or a lower number again moves nobody.
+
+## Who stays in a challenge, and whom the coach takes out (CHALLENGE-STAY-BE)
+
+Who joined a challenge and then gets another coach, or has none, keeps that
+challenge: its page, the board, logging, sharing or not, also the result after
+the end, until the coach archives it. They stay on the board and in the coach's
+numbers, and a yes to the board goes on when they come back. Nothing else of
+that community opens: not its spaces, its people or its live signals, and not
+the challenge's own comments. Who had not joined, had left the space, was taken
+out of it, or whose package had ended before the move, is out, and so is
+whoever the coach bans or blocks.
+
+- `GET /community/challenges?status&limit&cursor` — a client's challenges, always
+  with the keys above: those of their coach's community and, in the same order,
+  the ones they joined elsewhere (`created_by` says whose). With the header
+  `GET /community/workspaces/:workspaceId/challenges` answers a client of that
+  coach the same.
+- `DELETE /community/challenges/:challengeId/participants/:userId` — the
+  community's coach (or the platform owner) takes a person out;
+  `POST .../participants/:userId/restore` lets them back in. Both answer
+  `{ participant: { user_id, removed_at } }`, a second tap the same. Anybody
+  else, and a person who never joined: 404 `community.challenge.not_found`.
+- Who is out is off the board and the numbers at once and reads 404 there; what
+  they logged and their yes are kept for the day they are let back in. Joining
+  again is 409 `community.challenge.taken_out`. Nobody is told.
+- `taken_out_count` stands beside `joined_count`, and the coach's board has
+  `taken_out: [{ user_id, name, avatar_url, removed_at }]`: with the header, for
+  the community's coach alone.
+- Record: `community_challenge_participations.removed_at` and `removed_by_id`.
 
 `GET /community/cohorts` and `GET /community/cohorts/:cohortId` say, without a
 header, when a space runs (`starts_at`, `ends_at`, null when not set) and how

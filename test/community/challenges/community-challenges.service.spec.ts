@@ -40,7 +40,6 @@ type RepoMock = {
   findChallengeById: jest.Mock;
   listChallenges: jest.Mock;
   updateRunning: jest.Mock;
-  lapsedYes: jest.Mock;
   archiveChallenge: jest.Mock;
   findParticipation: jest.Mock;
   createParticipation: jest.Mock;
@@ -49,6 +48,7 @@ type RepoMock = {
   listParticipationsByProgress: jest.Mock;
   sharers: jest.Mock;
   takingPart: jest.Mock;
+  joinedElsewhere: jest.Mock;
   findOptIn: jest.Mock;
   setOptIn: jest.Mock;
   clearOptIn: jest.Mock;
@@ -144,15 +144,15 @@ describe('CommunityChallengesService', () => {
       findChallengeById: jest.fn(),
       listChallenges: jest.fn(),
       updateRunning: jest.fn(),
-      lapsedYes: jest.fn().mockResolvedValue([PEER_ID]),
       archiveChallenge: jest.fn(),
-      findParticipation: jest.fn(),
+      findParticipation: jest.fn().mockResolvedValue(null),
       createParticipation: jest.fn(),
       updateParticipation: jest.fn(),
       applyProgressAtomically: jest.fn(),
       listParticipationsByProgress: jest.fn(),
       sharers: jest.fn().mockResolvedValue({ count: 2, place: 1 }),
       takingPart: jest.fn(async (_challenge: unknown, ids: string[]) => new Set(ids)), // everybody, unless a case says
+      joinedElsewhere: jest.fn().mockResolvedValue([]),
       findOptIn: jest.fn(),
       setOptIn: jest.fn(),
       clearOptIn: jest.fn(),
@@ -447,7 +447,7 @@ describe('CommunityChallengesService', () => {
       // returned NOR become a public cursor token (Failure #5 IDOR / #21 / #23).
       const call = repo.listParticipationsByProgress.mock.calls[0][0];
       expect(call.challengeId).toBe(CH_A);
-      expect(call.consent).toEqual({ workspaceId: WS_A, lapsed: [PEER_ID] });
+      expect(call.consent).toEqual({ workspaceId: WS_A });
     });
 
     it('a later page goes on from the place of its first row, as this caller sees the board', async () => {

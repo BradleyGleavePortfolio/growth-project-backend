@@ -18,7 +18,9 @@ export const hasEnded = (c: Life, now: Date): boolean =>
   c.status === 'completed' || (c.ends_at !== null && c.ends_at <= now);
 
 /** The 409 a phone tells apart by its code. */
-export const refused = (why: 'not_started' | 'ended' | 'unit_fixed'): ConflictException =>
+export const refused = (
+  why: 'not_started' | 'ended' | 'unit_fixed' | 'taken_out',
+): ConflictException =>
   new ConflictException({ error: 'conflict', code: `community.challenge.${why}` });
 
 /** Joining and changing: until the end. */

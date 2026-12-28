@@ -566,7 +566,7 @@ describeLive('a challenge begins, ends and is over (live DB)', () => {
       expect(await prisma.communityMessage.count({ where: yes })).toBe(0);
     });
 
-    it('a client who has another coach now keeps their yes, where the space still takes them', async () => {
+    it('a client who has another coach now keeps their yes, in a public space too', async () => {
       const { id: everyone } = await prisma.communityCohort.create({
         data: { workspace_id: ws, name: 'Everyone', visibility: 'public', status: 'active' },
       });
@@ -600,7 +600,8 @@ describeLive('a challenge begins, ends and is over (live DB)', () => {
       }
     });
 
-    it('a client who leaves the coach and comes back is asked again', async () => {
+    // CHALLENGE-STAY-BE: they never left the challenge in between, so nobody is asked again.
+    it('a client who leaves the coach and comes back keeps their yes', async () => {
       const id = await challenge({ [kim]: 7, [ana]: 9 });
       await share(kim, id);
       await share(ana, id);
@@ -612,20 +613,15 @@ describeLive('a challenge begins, ends and is over (live DB)', () => {
       await prisma.user.update({ where: { id: ana }, data: { coach_id: olga } });
       await prisma.user.update({ where: { id: ana }, data: { coach_id: sam } });
 
-      const kims = (await board(kim, id)).body;
-      expect(kims).toMatchObject({ sharing_count: 1, rows: [{ user_id: kim, rank: 1 }] });
-      expect(kims.rows).toHaveLength(1);
-      expect((await board(ana, id)).body).toMatchObject({ available: false, opted_in: false });
-      expect((await one(ana, id)).body.participation.leaderboard_opted_in).toBe(false);
-      expect((await join(ana, id)).body.participation.leaderboard_opted_in).toBe(false);
-      const anas = (await list(ana)).body.challenges[0].my_participation;
-      expect(anas).toMatchObject({ progress_value: 9, leaderboard_opted_in: false });
-
-      await share(ana, id);
       expect((await board(kim, id)).body).toMatchObject({
         sharing_count: 2,
         rows: [{ user_id: ana }, {}],
       });
+      expect((await board(ana, id)).body).toMatchObject({ available: true, opted_in: true });
+      expect((await one(ana, id)).body.participation.leaderboard_opted_in).toBe(true);
+      expect((await join(ana, id)).body.participation.leaderboard_opted_in).toBe(true);
+      const anas = (await list(ana)).body.challenges[0].my_participation;
+      expect(anas).toMatchObject({ progress_value: 9, leaderboard_opted_in: true });
     });
   });
 });
