@@ -110,9 +110,12 @@ export async function main(
     log = (line: string): void => void process.stdout.write(`${line}\n`),
     read = readLibrary,
     connect = (url: string): PrismaClient => new PrismaClient({ datasourceUrl: url, log: [] }),
+    // Not read yet: --server-database comes with the next commit.
+    env = process.env,
   } = {},
 ): Promise<0 | 1 | 2> {
   const say = (line: string) => log(`[recipes] ${line}`);
+  void env;
   const flags = flagsOf(args);
   if (typeof flags === 'string') {
     say(`usage: ${flags}`);

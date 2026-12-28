@@ -41,12 +41,14 @@ const MOVED: Record<string, string> = {
   'house-seed.yml': 'house-seed',
   'name-cleanup.yml': 'name-cleanup',
   'clips-load.yml': 'clips-load',
+  'recipes-load.yml': 'recipes-load',
 };
-// The bound job's exact if. The last three keep a main-only condition in front of the guard's.
+// The bound job's exact if. The last four keep a main-only condition in front of the guard's.
 const BOUND_IF: Record<string, string> = {
   'house-seed.yml': `github.ref == 'refs/heads/main' && ${SUCCESS}`,
   'name-cleanup.yml': `github.ref == 'refs/heads/main' && ${SUCCESS}`,
   'clips-load.yml': `github.ref == 'refs/heads/main' && ${SUCCESS}`,
+  'recipes-load.yml': `github.ref == 'refs/heads/main' && ${SUCCESS}`,
 };
 
 const GUARD_JOB = {
@@ -130,7 +132,8 @@ describe('class: who can reach production credentials without the owner (every w
   it('every job that reads a secret the eight read is Fly Deploy, Fly Secrets List or behind the guard', () => {
     // The names the eight workflows read, from their own text.
     const eight = Object.keys(MOVED);
-    expect(eight).toHaveLength(10); // the eight, name-cleanup.yml since 2026-12-22 and clips-load.yml since 2026-12-27
+    // The eight, name-cleanup.yml since 2026-12-22, clips-load.yml since 2026-12-27, recipes-load.yml since 2026-12-28.
+    expect(eight).toHaveLength(11);
     const names = new Set(
       // The two Stripe Connect address names (CONNECT-RETURN-URLS-BE) are checked with these, not counted.
       eight

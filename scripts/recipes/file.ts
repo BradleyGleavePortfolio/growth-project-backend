@@ -36,6 +36,9 @@ export interface Found extends Numbers {
   may_contain: AllergenCode[];
 }
 
+/** Reads a data file; what a broken one says comes with the next commit. */
+export const readData = <T>(name: string, parse: (file: Buffer) => T): T =>
+  parse(readFileSync(join(DATA, name)));
 export const readJson = <T>(name: string): T =>
   JSON.parse(readFileSync(join(DATA, name), 'utf8')) as T;
 export const readLibrary = (): LibraryRecipe[] => readJson('library-recipes.json');
