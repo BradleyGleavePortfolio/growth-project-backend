@@ -252,15 +252,21 @@ export function takeWithNext(
   take: (tx: Prisma.TransactionClient) => Promise<ScheduledDrop | null>,
 ): Promise<ScheduledDrop | null> {
   return prisma.$transaction(async (tx) => {
-    const [piece] = await tx.$queryRaw<Array<CoachPackageContent & { purchase_status: string }>>`
-      SELECT c.*, p."status" AS "purchase_status"
+    const [piece] = await tx.$queryRaw<
+      Array<CoachPackageContent & { purchase_status: string; entitlement_active: boolean }>
+    >`
+      SELECT c.*, p."status" AS "purchase_status", p."entitlement_active"
       FROM "CoachPackageContent" c, "ClientPurchase" p
       WHERE c."id" = ${content_id} AND p."id" = ${client_purchase_id}
       FOR SHARE OF c, p`;
+    // The plan ended in this second, and what ended it cancels the row: it is not taken. After a refund it is taken,
+    // to be canceled.
+    const stopped = piece && REFUND_STOPS[piece.purchase_status] !== undefined;
+    if (piece && !piece.entitlement_active && !stopped) return null;
     const taken = await take(tx);
     const plan = planOf(taken?.cadence_payload);
     if (!taken || !plan || !piece || piece.removed_at || !goesOn(piece, plan)) return taken;
-    if (REFUND_STOPS[piece.purchase_status]) return taken;
+    if (stopped) return taken;
     const { cadence_kind, cadence_payload } = piece;
     const day = dayOf(piece, plan.day1, clock.zone, now);
     const next = oneAfter(cadence_payload, day, plan, todayFor(cadence_payload, now, clock.zone));
