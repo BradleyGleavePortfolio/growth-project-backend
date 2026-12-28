@@ -32,7 +32,6 @@ type Asked = Prisma.UnpaidChoiceAlertGetPayload<{ include: typeof ASKED }>;
 interface Due {
   row: Asked;
   today: Date;
-  clients: string[];
 }
 
 /**
@@ -73,10 +72,21 @@ export class UnpaidAlertService {
       where: { coach_id },
       include: ASKED,
     });
-    const due = [...waiting].flatMap(([id, clients]): Due[] => {
+    // The row names a client who was answered or paid while others wait: it is read, the next alert is a new one.
+    const named = await this.prisma.notification.findMany({
+      where: { id: { in: rows.flatMap((r) => r.notification_id ?? []) } },
+      select: { user_id: true, payload: true },
+    });
+    const over = named.filter(({ user_id, payload }) => {
+      const id = (payload as { client_id?: string } | null)?.client_id;
+      return id && !waiting.get(user_id)?.includes(id);
+    });
+    if (over.length)
+      await this.end({ coach_id: { in: over.map((n) => n.user_id) }, last_alerted_at: { lt: at } });
+    const due = [...waiting.keys()].flatMap((id): Due[] => {
       const row = rows.find((r) => r.coach_id === id);
       const today = row && this.dayToTell(row, at);
-      return today ? [{ row, today, clients }] : [];
+      return today ? [{ row, today }] : [];
     });
     for (const coach of due.slice(0, limit)) {
       try {
@@ -118,6 +128,15 @@ export class UnpaidAlertService {
         where: { notification_id: ids },
         data: { notification_id: null },
       }),
+      // Its push may still wait for a retry or for room.
+      this.prisma.pushOutbox.updateMany({
+        where: {
+          user_id: { in: rows.map((r) => r.coach_id) },
+          status: 'pending',
+          dedupe_key: { startsWith: 'unpaid_choice:' },
+        },
+        data: { status: 'dropped', result_code: 'obsolete' },
+      }),
     ]);
   }
 
@@ -143,9 +162,12 @@ export class UnpaidAlertService {
    * The day is claimed by one write on the row as it was read, together with the row in the bell; of two machines one
    * wins. The push goes after that and is not tried again: what fails there stands in the bell.
    */
-  private async tell({ row, today, clients }: Due, at: Date): Promise<boolean> {
-    const [client_id, ...more] = clients;
+  private async tell({ row, today }: Due, at: Date): Promise<boolean> {
     const { coach_id, last_alerted_at } = row;
+    // Asked again: the choice or the money may have come since the run began.
+    const clients = (await this.choices.waiting(coach_id)).get(coach_id) ?? [];
+    if (clients.length === 0) return false;
+    const [client_id, ...more] = clients;
     const kind = NotificationKind.COACH_ALERT;
     const payload = more.length
       ? { title: `${clients.length} unpaid plans`, type: UNPAID_PLANS_ROW_TYPE, ...SCREEN }

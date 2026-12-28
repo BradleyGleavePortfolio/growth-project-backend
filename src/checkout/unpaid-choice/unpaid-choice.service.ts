@@ -70,6 +70,11 @@ interface Entry {
 }
 
 const LIST_LIMIT = 100;
+/** The phone has the page, and the page is not refused (NoActiveSubCoachGuard). */
+const MAY_ANSWER = {
+  unpaid_choice_alert: { isNot: null },
+  OR: [{ role: 'owner' }, { sub_coach_assignments_as_sub: { none: { archived_at: null } } }],
+} satisfies Prisma.UserWhereInput;
 /** A Remove younger than this is still on its way in the request that began it. */
 const SETTLE_MS = 5 * 60_000;
 const FREE_SOURCES: string[] = [GRANT_SOURCE.INVITE_FREE, GRANT_SOURCE.FREE_PACKAGE_CLAIM];
@@ -137,9 +142,9 @@ export class UnpaidChoiceService {
   }
 
   /** UNPAID-ALERT-BE: the clients who wait, by coach, the longest unpaid first; of the coaches whose phone has asked. */
-  async waiting(): Promise<Map<string, string[]>> {
+  async waiting(coachId: string | null = null): Promise<Map<string, string[]>> {
     const out = new Map<string, string[]>();
-    for (const { coach_id, client_id, state } of await this.entries(this.prisma, null))
+    for (const { coach_id, client_id, state } of await this.entries(this.prisma, coachId))
       if (state === 'waiting') out.set(coach_id, [...(out.get(coach_id) ?? []), client_id]);
     return out;
   }
@@ -203,7 +208,7 @@ export class UnpaidChoiceService {
     const plans = await closedPlansWhere(
       db,
       coachId === null
-        ? { coach: { unpaid_choice_alert: { isNot: null } }, client: here }
+        ? { coach: MAY_ANSWER, client: here }
         : { coach_user_id: coachId, client: { id: clientId, coach_id: coachId, ...here } },
     );
     if (plans.length === 0) return [];
