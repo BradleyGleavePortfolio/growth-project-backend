@@ -24,6 +24,7 @@ When a run is red, the last line of its summary says why:
 
 | It says                                                               | What to do                                                         |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| the live server did not answer                                        | wait five minutes and start again; still so: tell the operator     |
 | the live server does not have the loader yet, or another list         | release the server from `main`, then start again with step 1       |
 | stopped, nothing written: the file ... is missing, cut off or damaged | nothing to do for you: tell the operator the line                  |
 | stopped, nothing written: any other reason                            | the same                                                           |
@@ -37,7 +38,8 @@ When a run is red, the last line of its summary says why:
   recipe keeps its place in every bookmark, day and plan.
 - **To take a recipe out:** take it out of `library-recipes.json` and `library-recipes.foods.json`, then the same way. It is
   withdrawn: it leaves the list, the suggestions of the Prep guide and what a coach or Roman can pick. It is never
-  deleted: whoever has it in a bookmark, a day or a plan can still open it. Put back into the file, it is offered again.
+  deleted: whoever has it in a bookmark, a day or a plan can still open it. Is something wrong with it? Correct it and
+  load first, and take it out after that. Put back into the file, it is offered again.
 - **A new key** (`library_key`) on the same title is the same recipe: its row goes on under the new key, and the title is
   never there twice.
 - A recipe that a coach or a client wrote is never read, counted or changed.

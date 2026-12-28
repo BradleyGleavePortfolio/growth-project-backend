@@ -250,7 +250,7 @@ const LABELS: Record<string, number[]> = {
 const HOLDS: Record<AllergenCode, RegExp> = {
   peanuts: /peanut|satay/,
   tree_nuts:
-    /almond|walnut|pecan|cashew|pistachio|hazelnut|macadamia|pine nut|marzipan|praline|pesto/,
+    /almond|walnut|pecan|cashew|pistachio|hazelnut|macadamia|pine nut|\bnuts?\b|marzipan|praline|pesto/,
   dairy:
     /(?<!soy |coconut |almond |oat )milk|yogurt|cheese|cheddar|mozzarella|feta|parmesan|(?<!peanut |almond )butter|cream|whey|ranch|pesto|ghee|paneer|ricotta|kefir/,
   eggs: /\beggs?\b|mayonnaise|aioli|meringue/,
@@ -259,10 +259,10 @@ const HOLDS: Record<AllergenCode, RegExp> = {
   soy: /\bsoy\b|tofu|edamame|tempeh|miso|teriyaki|hoisin|tamari/,
   sesame: /sesame|tahini|furikake|hummus|halva/,
   gluten:
-    /(?<!almond |corn |rice )flour|bread|pita|muffin|pasta|noodle|couscous|(?<!corn )tortilla|soy sauce|barley|bulgur|cracker|(?<!buck)wheat|panko|orzo|semolina|teriyaki|hoisin|seitan|farro|spelt|\brye\b|malt/,
+    /(?<!almond |corn |rice )flour|bread|pita|muffin|pasta|noodle|couscous|(?<!corn )tortilla|soy sauce|barley|bulgur|cracker|(?<!buck)wheat|panko|orzo|semolina|teriyaki|hoisin|seitan|farro|spelt|\brye\b|malt|whole grain/,
 };
 /** The words of a food that a normal store brand may make with it, or beside it. */
-const MADE = 'deli|sausage|broth|soup mix|(taco|fajita|ranch) seasoning|dressing';
+const MADE = 'deli|sausage|broth|soup|onion mix|(taco|fajita|ranch) seasoning|dressing';
 const BAKED = 'bread|pita|muffin|(?<!corn )tortilla|granola';
 const SAUCES = 'barbecue|sweet and sour|worcestershire|enchilada';
 const MAY_HOLD: Record<AllergenCode, RegExp> = {
@@ -290,12 +290,16 @@ const PLAIN = new Set(
     'unseasoned unsweetened warmed wedges with'
   ).split(' '),
 );
-/** Every word of the lists above: its food has figures, or its allergen is found by it. */
+/** "Sauce" and "paste" name no food: they are known only behind the word that makes them one of the lists above. */
+const NAMED_SAUCE =
+  /(?<=\b(soy|tomato|barbecue|hot|sour|enchilada|worcestershire) )sauce\b|(?<=\btomato )paste\b/g;
+/** Every other word of those lists: its food has figures, or its allergen is found by it. */
 const NAMED = new Set(
   [...FOODS, ...MIXES]
     .map(([pattern]) => pattern)
     .concat(Object.values(HOLDS), Object.values(MAY_HOLD))
-    .flatMap(({ source }) => source.replace(/\\[a-z]/g, ' ').match(/[a-z]{3,}/g) ?? []),
+    .flatMap(({ source }) => source.replace(/\\[a-z]/g, ' ').match(/[a-z]{3,}/g) ?? [])
+    .filter((word) => !/^(sauce|paste)$/.test(word)),
 );
 const isKnown = (word: string): boolean =>
   PLAIN.has(word) ||
@@ -355,7 +359,10 @@ export function fromWords(r: LibraryRecipe, usda: Map<string, number[]>): Found 
     // "no dressing" names what is not in it.
     const said = [name, note].filter(Boolean).join(', ').toLowerCase();
     const words = said.replace(/,? no [a-z]+/g, '');
-    const unknown = words.match(/\p{L}+/gu)?.find((word) => !isKnown(word));
+    const unknown = words
+      .replace(NAMED_SAUCE, '')
+      .match(/\p{L}+/gu)
+      ?.find((word) => !isKnown(word));
     if (unknown) return `no list knows "${unknown}" in "${words}"`;
     const left = thrown?.[0].test(words) ? thrown[1] : 1;
     for (const [code, pattern] of Object.entries(HOLDS))

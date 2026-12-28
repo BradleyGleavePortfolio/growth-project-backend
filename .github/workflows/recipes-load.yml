@@ -88,8 +88,13 @@ jobs:
           set -euo pipefail
           stop() { echo "::error::$1 Nothing ran."; echo "$1 Nothing ran." >> "${GITHUB_STEP_SUMMARY}"; exit 1; }
           at=/app/dist/recipes-load
-          out=$(flyctl ssh console -a "${APP}" -C "sha256sum ${at}/scripts/recipes/load.js ${at}/prisma/data/library-recipes.json" 2>/dev/null) || true
+          # What is said beside the answer goes to a file that is searched and never shown: this log is public.
+          said=$(mktemp)
+          out=$(flyctl ssh console -a "${APP}" -C "sha256sum ${at}/scripts/recipes/load.js ${at}/prisma/data/library-recipes.json" 2>"${said}") || true
           out=${out//$'\r'/}
+          # No checksum, and no "No such file" of the server (flyctl writes its own with a small n): nobody answered.
+          grep -Eq '^[0-9a-f]{64}  ' <<<"${out}" || grep -Fq 'No such file' - "${said}" <<<"${out}" ||
+            stop "The live server did not answer. Wait five minutes and start again."
           grep -Eq "^[0-9a-f]{64}  ${at}/scripts/recipes/load\.js$" <<<"${out}" ||
             stop "The live server did not answer or does not have the loader yet: release the server from main first."
           main=$(sha256sum prisma/data/library-recipes.json | cut -d' ' -f1)
@@ -112,7 +117,12 @@ jobs:
           lines=$(tr -d '\r' <<<"${out}" | grep -E '^\[recipes\] ' || true)
           shown=${lines:-The loader said nothing.}
           echo "${shown}"
-          printf '### Recipes (%s)\n\n```text\n%s\n```\n' "${DO}" "${shown}" >> "${GITHUB_STEP_SUMMARY}"
+          {
+            printf '### Recipes (%s)\n\n' "${DO}"
+            echo '```text'
+            echo "${shown}"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
           if [ "${rc}" -ne 0 ] || ! grep -Fq "[recipes] ${end}" <<<"${lines}"; then
             echo "::error::The loader did not finish (exit ${rc}, ${DO}). The last line above says why. A load is written whole or not at all; a new look shows what is there."
             exit 1
