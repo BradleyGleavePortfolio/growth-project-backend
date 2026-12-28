@@ -147,16 +147,19 @@ Each workout of the client summary (`recent_workouts`) and of the Timeline (`wor
   is no swap; its sets count.
 
 `[]` is nothing to tell; `null`, always both, is not known: no planned day or two of them, a day without a frozen copy,
-another version of the day, or exercises on no plan of which the save at Finish does not tell. The day is compared as
-it was frozen, with the set counts the coach approved, against every workout that names it, so two workouts of one day
-say the same. Of the save (`completion_payload`, the phone's word) only `plan_order`, `instead_of`,
-`exerciseName` (looked up in our list, never handed on) and `sets[].status` are read, up to 200 exercises and 200 sets
-of each; a longer or broken one counts as none. One read of the days and one of
-the client's other workouts that name them for the whole answer, none when no workout names a day.
+another version of the day, or exercises on no plan of which the save at Finish does not tell by name. Also when one
+that was swapped in has other sets now than in the save (Edit workout), and when a coach's exercise with sets missing
+was done under its own name as one on no plan (two swapped for each other, or added again and done there). The day is
+compared as it was frozen, with the set counts the coach approved, against every workout that names it, so two workouts
+of one day say the same. Of the save (`completion_payload`, the phone's word) only `plan_order`, `instead_of`,
+`exerciseName` (looked up in our list and compared, never handed on) and `sets[].status` are read, up to 200 exercises
+and 200 sets of each; a longer or broken one counts as none. One read of the days and one of the client's other workouts
+that name them for the whole answer, none when no workout names a day.
 
 Roman's facts for the coach (`ClientContextWorkoutAssignment`, `src/ai/context`) carry the same comparison of each day
 in three numbers, `sets_assigned`, `sets_done` and `exercises_skipped`, all `null` when it is not known or when no
-workout names the day; never an exercise by name.
+workout names the day; never an exercise by name. Two reads of ten days at most: the newest up to the client's own
+today, and the next ones ahead (`workout-days.ts` there says which of them each text for the coach gets).
 
 ## Alerts
 
