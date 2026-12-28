@@ -902,6 +902,8 @@ describe('CheckoutService.createPaymentIntentForClient — IDOR + idempotency', 
     expect(prisma._purchases[0]).toMatchObject({
       client_user_id: 'client-join',
       package_id: 'pkg-x',
+      // PAID-JOIN-INVITE-BE: the code as stored, for when the money is there.
+      grant_metadata: { join_code: 'GP-COACHX', join_invite_code_id: null },
     });
   });
 
