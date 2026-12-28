@@ -474,6 +474,22 @@ describeLive('challenge list, page and board as the new phone reads them (live D
           idempotency_key: `idem-${client_user_id}`,
         })),
       });
+      // Maya also pays for one that opens no space here, all the time.
+      const extra = await prisma.coachPackage.create({
+        data: { coach_id: sam, name: 'Meal plans', amount_cents: 5_000 },
+      });
+      await prisma.clientPurchase.create({
+        data: {
+          client_user_id: maya,
+          coach_user_id: sam,
+          package_id: extra.id,
+          amount_cents: 5_000,
+          status: 'paid',
+          entitlement_active: true,
+          stripe_checkout_session_id: 'session-extra',
+          idempotency_key: 'idem-extra',
+        },
+      });
       paid = await space(ws, 'Paid group', 'package');
       await prisma.communityCohortPackage.create({ data: { cohort_id: paid, package_id } });
     });
