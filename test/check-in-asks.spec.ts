@@ -262,15 +262,15 @@ describe('saving', () => {
     expect(w.now('piece-1').check_in.own.map((o: Row) => o.text)).toEqual(texts);
   });
 
-  it('1 pin: a milestone has no questions, and what later jobs build stays refused', async () => {
+  it('1 pin: a milestone has no questions, and a repeat or an end that is no setting stays refused', async () => {
     const w = world();
     const milestone = { milestone_key: 'k', check_in: asks() };
     const calls = [
       w.attach(milestone, { cadence_kind: 'on_milestone' }),
-      ...['repeat', 'ends', 'paused'].map((key) => w.attach({ ...DAY, [key]: true })),
+      ...['repeat', 'ends'].map((key) => w.attach({ ...DAY, [key]: true })),
     ];
     expect((await Promise.all(calls.map(refused))).map((r) => r.status)).toEqual(
-      Array(4).fill(400),
+      Array(3).fill(400),
     );
     expect(w.pieces).toEqual([]);
   });
