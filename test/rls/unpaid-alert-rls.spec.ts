@@ -406,10 +406,10 @@ const says = (ms: number, zone: string) =>
       await flies(sam, to);
       const inBell = jest.spyOn(app.get(NotificationsService), 'createNotification');
       await until(on('12-29 12:00', to));
-      expect(told(sam, to).slice(1)).toEqual([next]);
-      // Nor is the row in the bell made new in between.
-      expect(inBell.mock.calls.filter(([row]) => row.user_id === sam)).toHaveLength(1);
+      const renewed = inBell.mock.calls.filter(([row]) => row.user_id === sam).length;
       inBell.mockRestore();
+      // Nor is the row in the bell made new in between.
+      expect([told(sam, to).slice(1), renewed]).toEqual([[next], 1]);
     });
   });
 
