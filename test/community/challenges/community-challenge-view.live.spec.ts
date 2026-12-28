@@ -442,14 +442,15 @@ describeLive('challenge list, page and board as the new phone reads them (live D
     await prisma.communityWorkspaceBan.create({ data: { workspace_id: ws, user_id: ana } });
     expect(await counts()).toBe(2);
 
+    // CHALLENGE-STAY-BE: Ben joined, so another coach takes nobody off the board.
     await prisma.user.update({ where: { id: ben }, data: { coach_id: otherCoach } });
-    expect(await counts()).toBe(1);
+    expect(await counts()).toBe(2);
 
     // The number is the board's own: whoever shares sees as many rows, themselves included.
     await share(id, chosen, kim);
     const { body } = await board(kim, id);
-    expect(body.rows.map((r: { user_id: string }) => r.user_id)).toEqual([kim, cy]);
-    expect(body.sharing_count).toBe(2);
+    expect(body.rows.map((r: { user_id: string }) => r.user_id)).toEqual([kim, ben, cy]);
+    expect(body.sharing_count).toBe(3);
   });
 
   describe('who is no longer in the space', () => {
@@ -590,14 +591,14 @@ describeLive('challenge list, page and board as the new phone reads them (live D
         .takingPart({ workspace_id: ws, cohort_id }, [kim, maya, ana, ben, cy])),
     ];
 
-    it.each<[CommunitySpaceVisibility, string[], string[], number]>([
-      ['members', [kim, maya, ana, ben], [kim, ben], 0],
-      ['clients', [kim, ana], [kim, ben, cy], 0], // the others enter as Sam's clients
-      ['package', [kim, ana, cy], [kim, ben], 0], // Ben enters with the package; Cy's has run out
-      ['public', [kim, maya, ana, ben], [kim, ben], 1], // another coach changes nothing there
+    it.each<[CommunitySpaceVisibility, string[], string[]]>([
+      ['members', [kim, maya, ana, ben], [kim, ben]],
+      ['clients', [kim, ana], [kim, ben, cy]], // the others enter as Sam's clients
+      ['package', [kim, ana, cy], [kim, ben]], // Ben enters with the package; Cy's has run out
+      ['public', [kim, maya, ana, ben], [kim, ben]],
     ])(
       'the coach archives a %s space: the people it had stay, who left or was taken out before does not',
-      async (visibility, rows, had, afterwards) => {
+      async (visibility, rows, had) => {
         const past = await space(ws, 'Closed group', visibility, rows);
         if (visibility === 'package')
           await prisma.communityCohortPackage.create({ data: { cohort_id: past, package_id } });
@@ -618,10 +619,10 @@ describeLive('challenge list, page and board as the new phone reads them (live D
           }
           expect((await one(kim, id)).status).toBe(404);
 
-          // A ban and another coach count there too, as in an open space.
+          // A ban counts there too, as in an open space; another coach changes nothing (CHALLENGE-STAY-BE).
           await prisma.communityWorkspaceBan.create({ data: { workspace_id: ws, user_id: kim } });
           await prisma.user.update({ where: { id: ben }, data: { coach_id: otherCoach } });
-          expect(await counted(id)).toBe(afterwards);
+          expect(await counted(id)).toBe(1);
         } finally {
           await cys(null);
           await prisma.communityCohort.delete({ where: { id: past } });
@@ -792,19 +793,16 @@ describeLive('challenge list, page and board as the new phone reads them (live D
     expect([...(await repo.takingPart(place, [otherCoach, stranger]))]).toEqual([otherCoach]);
   });
 
-  it('who gets another coach leaves the board of a space, not of a public one', async () => {
+  it('who gets another coach stays on the board, of a space and of a public one', async () => {
     const everyone = await space(ws, 'Open to everyone', 'public', [kim, ben]);
     try {
-      for (const [where, left] of [
-        [chosen, [kim]],
-        [everyone, [ben, kim]],
-      ] as const) {
+      for (const where of [chosen, everyone]) {
         const id = await challenge(where, { [kim]: 2, [ben]: 5 });
         await share(id, where, kim, ben);
         await prisma.user.update({ where: { id: ben }, data: { coach_id: otherCoach } });
         const { rows, sharing_count } = (await board(kim, id)).body;
-        expect(rows.map((r: { user_id: string }) => r.user_id)).toEqual(left);
-        expect(sharing_count).toBe(left.length);
+        expect(rows.map((r: { user_id: string }) => r.user_id)).toEqual([ben, kim]);
+        expect(sharing_count).toBe(2);
         await prisma.user.update({ where: { id: ben }, data: { coach_id: sam } });
       }
     } finally {

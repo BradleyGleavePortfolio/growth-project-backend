@@ -347,6 +347,8 @@ export class CommunityRepository {
           status: 'active',
           archived_at: null,
           ends_at: { not: null },
+          // CHALLENGE-STAY-BE: not one the coach took the caller out of.
+          participants: { none: { user_id: userId, removed_at: { not: null } } },
         },
         orderBy: { ends_at: 'asc' },
       }),

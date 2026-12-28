@@ -1029,9 +1029,9 @@ const ROWS: RegisteredReader[] = [
   r(
     'community/community.repository.ts',
     'CommunityRepository.findTodayContent',
-    ['CommunityPost'],
+    ['CommunityPost', 'CommunityChallengeParticipation'],
     'shown',
-    'Today: the pinned post card',
+    'Today: the pinned post card (a participation only as the NOT EXISTS over a challenge the caller was taken out of)',
     {
       block: 'CommunityService.getToday: hiddenFromViewer',
       ban: 'n/a: no runtime path pins a post (nothing in src sets pinned_at to a date), so the card is empty',
@@ -1400,10 +1400,12 @@ const ROWS: RegisteredReader[] = [
     'shown',
     "challenge leaderboard rows; CommunityMessage only as the EXISTS over each participant's own opt-in sentinel (consent, deleted_at null), no words returned",
     {
-      block: 'CommunityChallengesService.getLeaderboard: filterBlocked with [workspace, space]',
-      ban: 'same (app.community_author_unbanned)',
-      removed: 'deleted_at null (the participation and the opt-in sentinel)',
-      departed: 'same (app.community_author_stays), then CommunityChallengesRepository.takingPart',
+      block: 'CommunityChallengesService.getLeaderboard: filterBlocked',
+      ban: 'CommunityChallengesRepository.takingPart (app.community_author_unbanned)',
+      removed:
+        'removed_at null (whom the coach took out) and deleted_at null on the opt-in sentinel',
+      departed:
+        'CommunityChallengesRepository.takingPart (who left the space, was taken out of it or closed the account; who joined and has another coach now stays)',
     },
     {
       covered:
@@ -1420,9 +1422,10 @@ const ROWS: RegisteredReader[] = [
     {
       block: 'SQL: app.users_in_block, either way',
       ban: 'SQL: takesPart (app.community_author_unbanned)',
-      removed: "SQL: deleted_at IS NULL on each participant's own opt-in sentinel",
+      removed:
+        "SQL: removed_at IS NULL (whom the coach took out) and deleted_at IS NULL on each participant's own opt-in sentinel",
       departed:
-        'SQL: takesPart (app.community_author_stays, and who left the space, was taken out of it or closed the account)',
+        'SQL: takesPart (who left the space, was taken out of it or closed the account; who joined and has another coach now stays)',
     },
     { covered: 'test/community/challenges/community-challenge-view.live.spec.ts (Postgres)' },
   ),
@@ -1432,22 +1435,38 @@ const ROWS: RegisteredReader[] = [
     'CommunityChallengesRepository.crowds',
     ['CommunityChallengeParticipation'],
     'shown',
-    "three numbers for the community's own coach: who joined, who finished, who may join; no person and no words",
+    "four numbers for the community's own coach: who joined, who finished, who may join, who was taken out; no person and no words",
     {
       block: NA_METRIC,
       ban: 'SQL: takesPart (app.community_author_unbanned)',
-      removed: 'n/a: a participation has no removal',
+      removed: 'SQL: removed_at IS NULL (whom the coach took out: only in the fourth number)',
       departed:
-        'SQL: takesPart (who left the space or the coach, was taken out of it or closed the account)',
+        'SQL: takesPart (who left the space, was taken out of it or closed the account; who joined and has another coach now stays)',
     },
     { covered: 'test/community/challenges/community-challenges-life.live.spec.ts (Postgres)' },
   ),
   r(
     'community/challenges/community-challenges.repository.ts',
-    'CommunityChallengesRepository.lapsedYes',
-    ['CommunityChallengeParticipation', 'CommunityMessage'],
+    'CommunityChallengesRepository.joinedElsewhere',
+    ['CommunityChallengeParticipation'],
+    'own',
+    "CHALLENGE-STAY-BE: the ids of the challenges the caller joined and still takes part in, in another coach's community",
+    allNa(NA_OWN),
+  ),
+  r(
+    'community/challenges/community-challenges.repository.ts',
+    'CommunityChallengesRepository.listChallenges',
+    ['CommunityChallengeParticipation'],
     'check',
-    'whose yes to a board is older than the day its coach took them back on: the board leaves them out',
+    'CHALLENGE-STAY-BE: a page of challenges without those the caller was taken out of; no participation is returned',
+    allNa(NA_CHECK),
+  ),
+  r(
+    'community/challenges/community-challenges.repository.ts',
+    'CommunityChallengesRepository.takenOut',
+    ['CommunityChallengeParticipation'],
+    'check',
+    "CHALLENGE-STAY-BE: whom the coach took out of a challenge, for that community's own coach alone; no words",
     allNa(NA_CHECK),
   ),
   r(
@@ -1812,7 +1831,7 @@ const CALLERS: Record<string, string[]> = {
   'CommunityChallengesRepository.createParticipation': ['CommunityChallengesService.join'],
   'CommunityChallengesRepository.crowds': [
     'CommunityChallengesService.getOne',
-    'CommunityChallengesService.list',
+    'CommunityChallengesService.pageOf',
   ],
   'CommunityChallengesRepository.findCommentById': [
     'CommunityChallengesService.addComment',
@@ -1822,21 +1841,29 @@ const CALLERS: Record<string, string[]> = {
   'CommunityChallengesRepository.findParticipation': [
     'CommunityChallengesService.getOne',
     'CommunityChallengesService.join',
+    'CommunityChallengesService.readableChallenge',
     'CommunityChallengesService.setLeaderboardOptIn',
+    'CommunityChallengesService.setTakenOut',
     'CommunityChallengesService.updateProgress',
   ],
-  'CommunityChallengesRepository.lapsedYes': ['CommunityChallengesService.getLeaderboard'],
+  'CommunityChallengesRepository.joinedElsewhere': [
+    'CommunityChallengesService.list',
+    'CommunityChallengesService.listMine',
+    'CommunityChallengesService.readableChallenge',
+  ],
+  'CommunityChallengesRepository.listChallenges': ['CommunityChallengesService.pageOf'],
   'CommunityChallengesRepository.listComments': ['CommunityChallengesService.listComments'],
   'CommunityChallengesRepository.listParticipationsByProgress': [
     'CommunityChallengesService.getLeaderboard',
   ],
-  'CommunityChallengesRepository.optInsOf': ['CommunityChallengesService.list'],
-  'CommunityChallengesRepository.participationsOf': ['CommunityChallengesService.list'],
+  'CommunityChallengesRepository.optInsOf': ['CommunityChallengesService.pageOf'],
+  'CommunityChallengesRepository.participationsOf': ['CommunityChallengesService.pageOf'],
   'CommunityChallengesRepository.setOptIn': ['CommunityChallengesService.setLeaderboardOptIn'],
   'CommunityChallengesRepository.sharers': [
     'CommunityChallengesService.getLeaderboard',
     'CommunityChallengesService.getOne',
   ],
+  'CommunityChallengesRepository.takenOut': ['CommunityChallengesService.takenOutOf'],
   'CommunityChallengesRepository.updateRunning': ['CommunityChallengesService.edit'],
   'CommunityCoachInboxRepository.unansweredMessages': [
     'AiTriageService.fetchCandidates',

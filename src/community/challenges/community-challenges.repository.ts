@@ -28,7 +28,13 @@ export interface ChallengeCrowd {
   joined_count: number;
   finished_count: number;
   can_join_count: number;
+  taken_out_count: number; // CHALLENGE-STAY-BE: beside the three
 }
+
+/** Not the coach of the community and no co-coach of it: `row` has its "workspace_id", "coach_id" and "user_id". */
+const student = (row: Prisma.Sql) => Prisma.sql`${row}."user_id" <> ${row}."coach_id"
+  AND NOT EXISTS (SELECT 1 FROM "community_memberships" m WHERE m."workspace_id" = ${row}."workspace_id"
+    AND m."user_id" = ${row}."user_id" AND m."role" <> 'student' AND m."status" = 'active')`;
 
 /** The place of a challenge as SQL values, for takesPart. */
 const placeSql = (c: Pick<CommunityChallenge, 'workspace_id' | 'cohort_id'>) =>
@@ -140,26 +146,41 @@ export class CommunityChallengesRepository {
    * rows page in a stable, repeatable order.
    */
   async listChallenges(params: {
-    workspaceId: string;
+    // null → no community of their own: only `joinedElsewhere`.
+    workspaceId: string | null;
     cohortId: string | null;
     status: CommunityChallengeStatus | null;
     // null → coach/owner workspace-wide visibility; a list → non-coach who sees
     // workspace-wide rows plus exactly these actively-joined cohorts.
     visibleCohortIds: string[] | null;
+    // CHALLENGE-STAY-BE: whose list it is, without the challenges they were taken out of; none for the coach's own.
+    readerId?: string | null;
+    joinedElsewhere?: string[]; // and these, of other communities (joinedElsewhere)
     limit?: number;
     cursor?: string;
   }): Promise<Page<CommunityChallenge>> {
     const limit = clampLimit(params.limit);
-    const filter: Prisma.CommunityChallengeWhereInput = {
-      workspace_id: params.workspaceId,
-      archived_at: null,
+    const here: Prisma.CommunityChallengeWhereInput = {
+      ...(params.workspaceId !== null ? { workspace_id: params.workspaceId } : {}),
       ...(params.cohortId !== null ? { cohort_id: params.cohortId } : {}),
-      ...(params.status !== null ? { status: params.status } : {}),
       ...(params.visibleCohortIds !== null
         ? {
             OR: [{ cohort_id: null }, { cohort_id: { in: params.visibleCohortIds } }],
           }
         : {}),
+      ...(params.readerId
+        ? { participants: { none: { user_id: params.readerId, removed_at: { not: null } } } }
+        : {}),
+    };
+    const elsewhere = { id: { in: params.joinedElsewhere ?? [] } };
+    const filter: Prisma.CommunityChallengeWhereInput = {
+      archived_at: null,
+      ...(params.status !== null ? { status: params.status } : {}),
+      ...(params.workspaceId === null
+        ? elsewhere
+        : params.joinedElsewhere?.length
+          ? { OR: [here, elsewhere] }
+          : here),
     };
 
     let cursorClause: { cursor: { id: string }; skip: 1 } | null = null;
@@ -240,7 +261,8 @@ export class CommunityChallengesRepository {
    * CHALLENGE-LIFE-BE, for the coach of the community: per challenge how many people joined, how many of those reached
    * the goal, and how many may join (who may enter the space, or the community of a challenge without one). All three
    * count the same people, so the first two never pass the third: nobody who left or is banned, and not the coach or a
-   * co-coach, joined or not. One read for a whole page; numbers only, never who.
+   * co-coach, joined or not. CHALLENGE-STAY-BE: `stayed` joined and has another coach now, they are in all three; who was
+   * taken out is in none. One read for a whole page; numbers only, never who.
    */
   async crowds(challengeIds: string[]): Promise<Map<string, ChallengeCrowd>> {
     const rows = await this.prisma.$queryRaw<(ChallengeCrowd & { id: string })[]>`
@@ -251,15 +273,23 @@ export class CommunityChallengesRepository {
       p AS MATERIALIZED (SELECT place.*, u."id" AS "user_id" FROM place JOIN "User" u ON u."coach_id" = place."coach_id"
             UNION SELECT place.*, m."user_id" FROM place
               JOIN "community_memberships" m ON m."workspace_id" = place."workspace_id"),
-      who AS (SELECT * FROM p
-        WHERE p."user_id" <> p."coach_id"
-          AND NOT EXISTS (SELECT 1 FROM "community_memberships" m WHERE m."workspace_id" = p."workspace_id"
-            AND m."user_id" = p."user_id" AND m."role" <> 'student' AND m."status" = 'active')
-          AND ${takesPart(Prisma.sql`p."workspace_id"`, Prisma.sql`p."cohort_id"`, Prisma.sql`p."user_id"`)})
-      SELECT c."id"::text AS "id", count(who."user_id")::int AS "can_join_count", count(j."id")::int AS "joined_count",
-        count(j."completed_at")::int AS "finished_count"
-      FROM c LEFT JOIN who ON who."workspace_id" = c."workspace_id" AND who."cohort_id" IS NOT DISTINCT FROM c."cohort_id"
-      LEFT JOIN "community_challenge_participations" j ON j."challenge_id" = c."id" AND j."user_id" = who."user_id"
+      who AS (SELECT * FROM p WHERE ${student(Prisma.sql`p`)}
+        AND ${takesPart(Prisma.sql`p."workspace_id"`, Prisma.sql`p."cohort_id"`, Prisma.sql`p."user_id"`, false)}),
+      stayed AS (SELECT c.*, j."user_id" FROM c
+        JOIN "community_challenge_participations" j ON j."challenge_id" = c."id"
+        JOIN "User" u ON u."id" = j."user_id" AND u."coach_id" IS DISTINCT FROM c."coach_id"),
+      crowd AS (SELECT c."id", who."user_id" FROM c
+          JOIN who ON who."workspace_id" = c."workspace_id" AND who."cohort_id" IS NOT DISTINCT FROM c."cohort_id"
+        UNION SELECT stayed."id", stayed."user_id" FROM stayed WHERE ${student(Prisma.sql`stayed`)}
+          AND ${takesPart(Prisma.sql`stayed."workspace_id"`, Prisma.sql`stayed."cohort_id"`, Prisma.sql`stayed."user_id"`, true)})
+      SELECT c."id"::text AS "id",
+        count(crowd."user_id") FILTER (WHERE j."removed_at" IS NULL)::int AS "can_join_count",
+        count(j."id") FILTER (WHERE j."removed_at" IS NULL)::int AS "joined_count",
+        count(j."completed_at") FILTER (WHERE j."removed_at" IS NULL)::int AS "finished_count",
+        (SELECT count(*) FROM "community_challenge_participations" t
+          WHERE t."challenge_id" = c."id" AND t."removed_at" IS NOT NULL)::int AS "taken_out_count"
+      FROM c LEFT JOIN crowd ON crowd."id" = c."id"
+      LEFT JOIN "community_challenge_participations" j ON j."challenge_id" = c."id" AND j."user_id" = crowd."user_id"
       GROUP BY c."id"`;
     return new Map(rows.map(({ id, ...crowd }) => [id, crowd]));
   }
@@ -316,8 +346,8 @@ export class CommunityChallengesRepository {
       UPDATE "community_challenge_participations" AS p SET "completed_at" = ${now}, "updated_at" = ${now}
       FROM "community_challenges" c
       WHERE c."id" = ${challengeId}::uuid AND p."challenge_id" = c."id" AND p."completed_at" IS NULL
-        AND c."target_value" > 0 AND p."progress_value" >= c."target_value"
-        AND ${takesPart(Prisma.sql`c."workspace_id"`, Prisma.sql`c."cohort_id"`, Prisma.sql`p."user_id"`)}
+        AND c."target_value" > 0 AND p."progress_value" >= c."target_value" AND p."removed_at" IS NULL
+        AND ${takesPart(Prisma.sql`c."workspace_id"`, Prisma.sql`c."cohort_id"`, Prisma.sql`p."user_id"`, true)}
       RETURNING p."user_id"`;
     return rows.map((r) => r.user_id);
   }
@@ -355,6 +385,8 @@ export class CommunityChallengesRepository {
    *      on that flag, so racing target-reaching writers produce exactly one
    *      emission.
    *
+   * CHALLENGE-STAY-BE: null, and nothing written, for somebody the coach has taken out.
+   *
    * `target` is null (or <= 0) for an open-ended challenge; the completion claim
    * is skipped entirely in that case and completion stays null.
    */
@@ -367,7 +399,7 @@ export class CommunityChallengesRepository {
   }): Promise<{
     participation: CommunityChallengeParticipation;
     completionTransitioned: boolean;
-  }> {
+  } | null> {
     const hasTarget = params.target !== null && params.target.greaterThan(0);
     const targetSql = hasTarget ? (params.target as Prisma.Decimal).toString() : null;
 
@@ -397,6 +429,7 @@ export class CommunityChallengesRepository {
         updated_at = ${params.now}
       WHERE p.challenge_id = ${params.challengeId}::uuid
         AND p.user_id = ${params.userId}
+        AND p.removed_at IS NULL
       RETURNING
         p.id,
         p.workspace_id,
@@ -409,6 +442,7 @@ export class CommunityChallengesRepository {
         p.updated_at
     `;
     const progressRow = progressRows[0];
+    if (!progressRow) return null; // CHALLENGE-STAY-BE: the coach took them out just now
 
     // Write 2 — completion claim. A SEPARATE conditional statement that only the
     // single transitioning writer can match: `completed_at IS NULL` plus the
@@ -484,18 +518,17 @@ export class CommunityChallengesRepository {
     challengeId: string;
     // null → every participation in the challenge (internal/unfiltered);
     // { workspaceId } → only participants who hold an opt-in sentinel in this
-    // workspace (the consented public leaderboard set), enforced DB-side;
-    // `lapsed` are the people whose yes no longer counts (lapsedYes).
-    consent: { workspaceId: string; lapsed?: string[] } | null;
+    // workspace (the consented public leaderboard set), enforced DB-side.
+    consent: { workspaceId: string } | null;
     limit?: number;
     cursor?: string;
   }): Promise<Page<CommunityChallengeParticipation>> {
     const limit = clampLimit(params.limit);
     const filter: Prisma.CommunityChallengeParticipationWhereInput = {
       challenge_id: params.challengeId,
+      removed_at: null, // CHALLENGE-STAY-BE: nobody the coach took out
       ...(params.consent !== null
         ? {
-            ...(params.consent.lapsed?.length ? { user_id: { notIn: params.consent.lapsed } } : {}),
             user: {
               community_messages_sent: {
                 some: {
@@ -547,23 +580,21 @@ export class CommunityChallengesRepository {
         SELECT p."id", row_number() OVER (
           ORDER BY p."progress_value" DESC, p."last_logged_at" ASC, p."id" ASC) AS "place"
         FROM "community_challenge_participations" p
-        WHERE p."challenge_id" = ${challenge.id}::uuid
+        WHERE p."challenge_id" = ${challenge.id}::uuid AND p."removed_at" IS NULL
           AND EXISTS (SELECT 1 FROM "community_messages" m
             WHERE m."workspace_id" = ${challenge.workspace_id}::uuid
               AND m."plan_context_type" = ${CHALLENGE_OPTIN_CONTEXT_TYPE}
               AND m."plan_context_id" = p."challenge_id"
-              AND m."sender_id" = p."user_id" AND m."deleted_at" IS NULL
-              AND NOT EXISTS (SELECT 1 FROM "User" u JOIN "community_workspaces" w ON w."coach_id" = u."coach_id"
-                WHERE u."id" = m."sender_id" AND w."id" = m."workspace_id"
-                  AND u."coach_joined_at" AT TIME ZONE 'UTC' > m."created_at"))
-          AND ${takesPart(...placeSql(challenge), Prisma.sql`p."user_id"`)}
+              AND m."sender_id" = p."user_id" AND m."deleted_at" IS NULL)
+          AND ${takesPart(...placeSql(challenge), Prisma.sql`p."user_id"`, true)}
           AND NOT app.users_in_block(${viewerId}, p."user_id"))
       SELECT count(*)::int AS "count",
         (min("place") FILTER (WHERE "id" = ${rowId}::uuid))::int AS "place" FROM s`;
     return rows[0];
   }
 
-  /** CHALLENGE-LIST-BE: of these people, the ones who take part in the challenge now (takesPart). One read. */
+  /** CHALLENGE-LIST-BE: of these people, who all joined the challenge, the ones who take part in it now (takesPart).
+   *  One read. */
   async takingPart(
     challenge: Pick<CommunityChallenge, 'workspace_id' | 'cohort_id'>,
     userIds: string[],
@@ -571,31 +602,58 @@ export class CommunityChallengesRepository {
     if (userIds.length === 0) return new Set();
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       SELECT t."id" FROM unnest(${userIds}::text[]) AS t("id")
-      WHERE ${takesPart(...placeSql(challenge), Prisma.sql`t."id"`)}`;
+      WHERE ${takesPart(...placeSql(challenge), Prisma.sql`t."id"`, true)}`;
     return new Set(rows.map((r) => r.id));
+  }
+
+  /** CHALLENGE-STAY-BE: the challenges a person joined and still takes part in, in communities of another coach than
+   *  their own (or of any, for who has none now). An archived space closes its challenges for them as for everybody.
+   *  One read. */
+  async joinedElsewhere(userId: string): Promise<string[]> {
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT c."id"::text AS "id" FROM "community_challenge_participations" p
+      JOIN "community_challenges" c ON c."id" = p."challenge_id" AND c."archived_at" IS NULL
+      JOIN "community_workspaces" w ON w."id" = c."workspace_id" AND w."coach_id" <> p."user_id"
+      JOIN "User" u ON u."id" = p."user_id" AND u."coach_id" IS DISTINCT FROM w."coach_id"
+      LEFT JOIN "community_cohorts" s ON s."id" = c."cohort_id"
+      WHERE p."user_id" = ${userId} AND p."removed_at" IS NULL AND s."archived_at" IS NULL
+        AND ${takesPart(Prisma.sql`c."workspace_id"`, Prisma.sql`c."cohort_id"`, Prisma.sql`p."user_id"`, true)}`;
+    return rows.map((r) => r.id);
+  }
+
+  /** CHALLENGE-STAY-BE: takes a person out of a challenge (`by` the coach), or lets them back in (null). What they
+   *  logged and their yes stay as they are. A second time changes nothing. */
+  async setTakenOut(challengeId: string, userId: string, by: string | null): Promise<void> {
+    await this.prisma.communityChallengeParticipation.updateMany({
+      where: { challenge_id: challengeId, user_id: userId, removed_at: by ? null : { not: null } },
+      data: { removed_at: by ? new Date() : null, removed_by_id: by },
+    });
+  }
+
+  /** CHALLENGE-STAY-BE: the people the coach took out of a challenge, the last one first. */
+  async takenOut(challengeId: string): Promise<CommunityChallengeParticipation[]> {
+    return this.prisma.communityChallengeParticipation.findMany({
+      where: { challenge_id: challengeId, removed_at: { not: null } },
+      orderBy: [{ removed_at: 'desc' }, { id: 'asc' }],
+      take: PAGE_MAX_LIMIT,
+    });
   }
 
   // ── Leaderboard opt-in (CommunityMessage sentinel) ──────────────────────────
 
-  // CHALLENGE-LIFE-BE: a client who left this community's coach and came back is asked again: their yes counts from the
-  // day the coach took them on (User.coach_joined_at, which the database sets on every such change). `since` below is
-  // that day; null for everybody else, also for who has another coach now.
-
   /** CHALLENGE-LIST-BE: of these challenges, the ones the person shares their own progress on. One read. */
   async optInsOf(
-    workspaceId: string,
+    workspaceIds: string[],
     userId: string,
     challengeIds: string[],
-    since: Date | null = null,
   ): Promise<Set<string | null>> {
     const rows = await this.prisma.communityMessage.findMany({
       where: {
-        workspace_id: workspaceId,
+        workspace_id: { in: workspaceIds },
         plan_context_type: CHALLENGE_OPTIN_CONTEXT_TYPE,
         plan_context_id: { in: challengeIds },
         sender_id: userId,
         deleted_at: null,
-        ...(since ? { created_at: { gte: since } } : {}),
       },
       select: { plan_context_id: true },
     });
@@ -605,7 +663,6 @@ export class CommunityChallengesRepository {
   async findOptIn(
     challengeId: string,
     userId: string,
-    since: Date | null = null,
     db: Pick<Prisma.TransactionClient, 'communityMessage'> = this.prisma,
   ): Promise<CommunityMessage | null> {
     return db.communityMessage.findFirst({
@@ -614,39 +671,8 @@ export class CommunityChallengesRepository {
         plan_context_id: challengeId,
         sender_id: userId,
         deleted_at: null,
-        ...(since ? { created_at: { gte: since } } : {}),
       },
     });
-  }
-
-  /** The people who joined a challenge and whose yes to its board is older than the day its coach took them on. */
-  async lapsedYes(
-    challenge: Pick<CommunityChallenge, 'id' | 'workspace_id' | 'created_at'>,
-  ): Promise<string[]> {
-    const yes = {
-      plan_context_type: CHALLENGE_OPTIN_CONTEXT_TYPE,
-      plan_context_id: challenge.id,
-      deleted_at: null,
-    };
-    // Only someone taken on after the challenge was made can have an older yes to it: few people, one read.
-    const people = await this.prisma.user.findMany({
-      where: {
-        coach_joined_at: { gt: challenge.created_at },
-        coach: { community_workspaces_as_coach: { some: { id: challenge.workspace_id } } },
-        community_challenge_participations: { some: { challenge_id: challenge.id } },
-        community_messages_sent: { some: yes },
-      },
-      select: {
-        id: true,
-        coach_joined_at: true,
-        community_messages_sent: { where: yes, select: { created_at: true } },
-      },
-    });
-    return people
-      .filter(({ coach_joined_at: since, community_messages_sent: said }) =>
-        said.every((m) => since !== null && m.created_at < since),
-      )
-      .map((u) => u.id);
   }
 
   /** One yes per person and challenge, also when Share is tapped twice at once: one after the other (keyedWrite). */
@@ -655,13 +681,12 @@ export class CommunityChallengesRepository {
     cohortId: string | null;
     challengeId: string;
     userId: string;
-    since?: Date | null;
   }): Promise<void> {
     await this.prisma.$transaction((tx) =>
       keyedWrite(
         tx,
         `${CHALLENGE_OPTIN_CONTEXT_TYPE}:${params.challengeId}:${params.userId}`,
-        () => this.findOptIn(params.challengeId, params.userId, params.since, tx),
+        () => this.findOptIn(params.challengeId, params.userId, tx),
         () =>
           tx.communityMessage.create({
             data: {
@@ -791,6 +816,16 @@ export class CommunityChallengesRepository {
     return this.prisma.communityMessage.findFirst({
       where: { id: commentId },
     });
+  }
+
+  /** CHALLENGE-STAY-BE: these communities and who coaches each, by id, the oldest first. One read. */
+  async coachesOf(where: Prisma.CommunityWorkspaceWhereInput): Promise<Map<string, string>> {
+    const rows = await this.prisma.communityWorkspace.findMany({
+      where,
+      orderBy: { created_at: 'asc' },
+      select: { id: true, coach_id: true },
+    });
+    return new Map(rows.map((w) => [w.id, w.coach_id]));
   }
 
   /** CHALLENGE-LIST-BE: the names of these spaces, by id. One read. */

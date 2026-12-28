@@ -1,8 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -128,6 +131,14 @@ export class CommunityChallengesController {
     return this.challenges.list(req.user, workspaceId, query, showsChallengeView(view));
   }
 
+  // CHALLENGE-STAY-BE: a client's own challenges, also those of a coach they had. A new route: always the new view.
+  @Get('challenges')
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard)
+  @Roles('student', 'coach', 'owner')
+  async listMine(@Request() req: AuthedRequest, @Query() query: ListChallengesQueryDto) {
+    return this.challenges.listMine(req.user, query);
+  }
+
   @Get('challenges/:challengeId')
   @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard)
   @Roles('student', 'coach', 'owner')
@@ -167,6 +178,37 @@ export class CommunityChallengesController {
   }
 
   // ── Participation writes ──────────────────────────────────────────────────
+
+  // CHALLENGE-STAY-BE: the coach takes a person out of a challenge, and lets them back in. Every role gets here, so that
+  // who may not do it reads "not found" (CommunityChallengesService.setTakenOut), never that the challenge exists.
+  @Delete('challenges/:challengeId/participants/:userId')
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityChallengesEnabledGuard)
+  @Roles('student', 'coach', 'owner')
+  @Throttle({
+    default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_POSTS_PER_MIN },
+  })
+  async takeOut(
+    @Request() req: AuthedRequest,
+    @Param('challengeId', new ParseUUIDPipe({ version: '4' })) challengeId: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.challenges.setTakenOut(req.user, challengeId, userId, true);
+  }
+
+  @Post('challenges/:challengeId/participants/:userId/restore')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityChallengesEnabledGuard)
+  @Roles('student', 'coach', 'owner')
+  @Throttle({
+    default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_POSTS_PER_MIN },
+  })
+  async restore(
+    @Request() req: AuthedRequest,
+    @Param('challengeId', new ParseUUIDPipe({ version: '4' })) challengeId: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.challenges.setTakenOut(req.user, challengeId, userId, false);
+  }
 
   @Post('challenges/:challengeId/join')
   @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityChallengesEnabledGuard)
