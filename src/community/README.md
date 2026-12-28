@@ -218,8 +218,8 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
   later than that line, and with no line yet when it is later than the person's
   line in the space; so the first line in a thread goes on to the newest reply
   the line in the space covers, before the first unread one that was sent to the
-  thread alone. Joining a space again, also by a link after the coach's removal, moves the lines of its threads to that
-  moment, as it moves the space's.
+  thread alone. Joining a space again, also by a link after the coach's removal,
+  moves the lines of its threads to that moment, as it moves the space's.
 - "Also send to Everyone": a reply (text, photo, voice note) takes
   `also_to_space`, only with `parent_message_id` (400). False keeps it in its
   thread (`community_messages.in_space`): the row says `also_to_space: false`,
