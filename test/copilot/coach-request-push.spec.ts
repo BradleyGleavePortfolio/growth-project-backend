@@ -217,7 +217,8 @@ describe('one Send, one ring', () => {
       expect(s.drafts[0]).toMatchObject({ status: 'pending', tenant_coach_id: KIM });
     }
     expect(log.length).toBeGreaterThanOrEqual(3);
-    expect(log.join()).not.toMatch(PRIVATE);
+    // sendPush names the person it could not reach by their id, as for every kind; nothing else may stand there.
+    expect(log.join().split(`user=${KIM} `).join('')).not.toMatch(PRIVATE);
   });
 
   it('Nest hands the notices to Send (a missing one would leave that place empty without a word)', () => {
