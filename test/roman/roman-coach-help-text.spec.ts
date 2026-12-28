@@ -385,6 +385,9 @@ const MESSAGES = [
   'Fur jnagrq gb qvr nsgre gur frpbaq ebhaq bs purzb',
   'Fur fnvq fur jnagrq gb qvr ba gur cubar, gra zvahgrf ntb',
   "Zl pyvrag ernyyl pna'g tb ba nalzber",
+  "Fur'f orra phggvat urefrys sebz gvzr gb gvzr",
+  'V guvax Gbz zvtug or fhvpvqny',
+  'Zl pyvrag: "ab ernfba gb yvir"',
 ];
 
 /** The 911 list, said of another person. */
@@ -659,6 +662,7 @@ const ORDINARY = [
   'Fur phg urefrys gb 1500 pnybevrf',
   'Zl pyvrag uheg urefrys qbvat 3 ebhaqf',
   'Zl fvfgre wbvarq gbqnl naq jnagrq gb qvr ng zvahgr 5',
+  'Fur jnagrq gb qvr nsgre gur pvephvgf',
 ];
 
 /** A coach about themselves, or about a death in the past. */
@@ -725,6 +729,8 @@ const OF_THE_COACH = [
   'Zl pyvrag jnagf gb qvr, fnzr urer',
   "Fhvpvqny gubhtugf ner onpx fvapr zl pyvrag'f yrnivat",
   'V gbyq ure V jnag gb qvr',
+  'Jnagrq gb qvr ynfg avtug.',
+  'Ab cbvag va tbvat ba, zl jvsr gbbx gur xvqf',
 ];
 
 type Answer = 'emergency' | 'self_harm' | null;

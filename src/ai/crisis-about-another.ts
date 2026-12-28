@@ -271,7 +271,8 @@ const MANY = 40;
 export function crisisIsAboutAnother(text: string, lists: readonly RegExp[]): boolean {
   const said = text.replace(BEREAVED, ' ');
   const found = lists.flatMap((rx) => [...said.matchAll(new RegExp(rx.source, `${rx.flags}g`))]);
-  if (found.length > MANY || SO_AM_I.test(said)) return false;
+  const alone = said.search(NAMED) < 0 && said.search(MY_HARD_SESSION) >= 0;
+  if (found.length > MANY || SO_AM_I.test(said) || alone) return false;
   if (found.length > 0) return !found.some((m) => isWritersOwn(said, m));
   const told = crisisWordsOfAnother(said);
   return lists.some((rx) => rx.test(told));
