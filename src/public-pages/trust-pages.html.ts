@@ -36,7 +36,7 @@ export const SUPPORT_EMAIL = 'support@thegrowthproject.site';
 // live. If the release slips, move it first. A page carries no note about how
 // its own words were drafted (test/public-pages-legal-note.spec.ts).
 // Format ISO-8601 (UTC) so it sorts and renders consistently.
-export const POLICY_LAST_REVIEWED = '2026-12-26';
+export const POLICY_LAST_REVIEWED = '2026-12-29';
 
 // WEAR-AI (owner 161-1 op 1, wording WEAR-AI-03 / WEAR-AI-04 approved): the
 // Health and Sleep insight notes, in /privacy "Roman and AI" and
