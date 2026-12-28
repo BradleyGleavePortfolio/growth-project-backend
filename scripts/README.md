@@ -6,13 +6,15 @@ release-command step.
 
 ## Inventory
 
-| Script | Purpose |
-|---|---|
-| `release.sh` | Fly `release_command`. Runs `prisma migrate deploy`; falls back to a guarded `db push` only when explicitly authorized. |
-| `bootstrap-owners.ts` | Promote a fixed list of OWNER emails and back-fill `CoachProfile` rows for existing coaches. Idempotent. |
-| `print-required-secrets.ts` | List required / prod-required / optional env vars for a target `NODE_ENV`. Multiple output formats: `table`, `fly`, `env`, `missing`. |
-| `smoke.ts` | Post-deploy smoke check against a running API. Hits public + 401 paths and exits non-zero on first failure. |
-| `stripe-webhook-smoke.ts` | Replay Stripe fixture events at a running dev server. No real Stripe account required. |
+| Script                      | Purpose                                                                                                                                   |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `release.sh`                | Fly `release_command`. Runs `prisma migrate deploy`; falls back to a guarded `db push` only when explicitly authorized.                   |
+| `bootstrap-owners.ts`       | Promote a fixed list of OWNER emails and back-fill `CoachProfile` rows for existing coaches. Idempotent.                                  |
+| `print-required-secrets.ts` | List required / prod-required / optional env vars for a target `NODE_ENV`. Multiple output formats: `table`, `fly`, `env`, `missing`.     |
+| `smoke.ts`                  | Post-deploy smoke check against a running API. Hits public + 401 paths and exits non-zero on first failure.                               |
+| `stripe-webhook-smoke.ts`   | Replay Stripe fixture events at a running dev server. No real Stripe account required.                                                    |
+| `recipes/check.ts`          | Work out the numbers and the allergens of the app's recipes twice and name every recipe on which the two do not agree. Opens no database. |
+| `recipes/load.ts`           | Put the app's recipes (`prisma/data/library-recipes.json`) into `Recipe`. A dry run unless `--confirm` is given. Idempotent.              |
 
 ## release.sh
 
@@ -121,6 +123,35 @@ STRIPE_WEBHOOK_SECRET=whsec_dev_local \
 # or feed a single fixture by name
 npx ts-node scripts/stripe-webhook-smoke.ts subscription.created
 ```
+
+## recipes/
+
+The recipes that belong to the app are three files in `prisma/data/`:
+`library-recipes.json` (what a client reads), `library-recipes.foods.json`
+(the working table: each ingredient line with its FoodData Central ids and
+grams) and `library-recipes.sources.md` (where they come from and why we may
+use them).
+
+```bash
+# After any change to the files. Exit 0: both checks agree on every recipe.
+npx ts-node --transpile-only scripts/recipes/check.ts
+
+# Counts what a load would do. Writes nothing.
+npx ts-node --transpile-only scripts/recipes/load.ts --database-url <url>
+
+# Writes, in one transaction. A second run changes nothing.
+npx ts-node --transpile-only scripts/recipes/load.ts --database-url <url> --confirm
+```
+
+- `check-foods.ts` works from the working table. `check-words.ts` works from
+  the printed lines alone. They share no table on purpose: do not make one
+  read the other's. When they differ, find out which is wrong; never bend a
+  number to fit.
+- The loader knows a recipe by its `library_key` and never reads or writes a
+  recipe that a person wrote. A key that is no longer in the file is named
+  and left in place: a client may have saved it.
+- It refuses when a check does not agree, or when the migration
+  `20270502014000_recipe_library` is missing.
 
 ## Failure modes and operational notes
 
