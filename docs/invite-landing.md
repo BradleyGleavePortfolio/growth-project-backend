@@ -60,7 +60,11 @@ depend on the visitor's platform (User-Agent; the response sets
 2. **Android** → main button **Open in TGP Fitness** →
    `intent://join/<code>#Intent;scheme=tgp;package=<ANDROID_PACKAGE_NAME>;S.browser_fallback_url=<PLAY_STORE_URL>;end`
    (opens the installed app with the code filled in, otherwise Google Play),
-   plus a Google Play link.
+   plus a Google Play link. While `PLAY_STORE_URL` holds Google's invite link
+   (the app is open by invite test only): main button **Get the Android app** →
+   `<invite host>/download/android/<code>`, our page with the three steps, the
+   coach's name and the code; then **Already have the app? Open it** → the
+   intent link, with that page as its fallback.
 3. **Anything else** → "Open this invite on your phone to join." with both
    store links.
 
@@ -84,7 +88,7 @@ app is on Google Play (v1 is on iPhone only).
 | `PUBLIC_INVITE_BASE_URL` | `https://app.tgp.com/join`       | universal-link base used to build CTA hrefs and to mint default invite-link URLs in `GET /coaches/me/invite-link` |
 | `PUBLIC_WEB_SIGNUP_URL`  | `PUBLIC_INVITE_BASE_URL`         | "Continue without a code" target on the invite-unavailable page                                                   |
 | `APP_STORE_URL`          | `<invite host>/download/ios`     | iOS App Store listing URL                                                                                         |
-| `PLAY_STORE_URL`         | `<invite host>/download/android` | Google Play listing URL                                                                                           |
+| `PLAY_STORE_URL`         | `<invite host>/download/android` | Google Play listing URL, or Google's invite link while the app is open by invite test only                        |
 
 These are read on every request — change them as Fly secrets without a
 redeploy.

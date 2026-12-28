@@ -4,7 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { randomBytes } from 'crypto';
 import { Public } from '../common/decorators/public.decorator';
-import { androidPackageName, appDownloadUrl } from '../common/store-links';
+import { androidPackageName, appDownloadUrl, storeInvite } from '../common/store-links';
 import { resolveCommunityFlag } from '../community/community-feature-flag.guard';
 import { PREVIEW_PER_MINUTE } from '../community/public-spaces/community-public-preview.controller';
 import { CommunityPublicPreviewService } from '../community/public-spaces/community-public-preview.service';
@@ -59,6 +59,7 @@ export class SpaceLandingController {
         token,
         app_store_url: appDownloadUrl('ios', process.env.APP_STORE_URL),
         play_store_url: appDownloadUrl('android', process.env.PLAY_STORE_URL),
+        android_by_invite: storeInvite(process.env.PLAY_STORE_URL) !== null,
         android_package: androidPackageName(),
         platform: landingPlatformFromUserAgent(userAgent),
         nonce,

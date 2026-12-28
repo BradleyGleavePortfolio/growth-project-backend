@@ -16,7 +16,7 @@ import {
   type StripeSubscriptionCheckoutObject,
 } from '../connect/stripe-connect-api.service';
 import { SupabaseService } from '../supabase/supabase.service';
-import { downloadPageUrl, storeListing } from '../common/store-links';
+import { downloadPageUrl, hasAndroidApp } from '../common/store-links';
 import {
   DestinationAccountMissingError,
   SupabaseCreateUserError,
@@ -2969,10 +2969,10 @@ ${lines}</body></html>`,
     const coachName = checkout.package.coach.name?.trim() || 'Your coach';
     const packageName = checkout.package.name;
     // STORE-LINKS-2-BE: a sent email cannot be corrected. Our own pages lead on to the store, so they stand here
-    // and never the settings. The Android button hangs on a real listing in Google Play, as on the pay pages.
+    // and never the settings. The Android button hangs on an app to get, as on the pay pages.
     const appStoreUrl = downloadPageUrl('ios', DIGEST_PUBLIC_ORIGIN);
     const playStoreUrl =
-      storeListing('android', this.config.get<string>('PLAY_STORE_URL')) &&
+      hasAndroidApp(this.config.get<string>('PLAY_STORE_URL')) &&
       downloadPageUrl('android', DIGEST_PUBLIC_ORIGIN);
     const androidButton = playStoreUrl
       ? ` &nbsp;

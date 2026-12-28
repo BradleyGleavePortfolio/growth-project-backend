@@ -18,6 +18,8 @@ export type SpaceLandingLinks = {
   token: string;
   app_store_url: string;
   play_store_url: string;
+  /** ANDROID-INVITE-BE: play_store_url is our page with the steps, not the store. */
+  android_by_invite?: boolean;
   android_package: string;
   platform: LandingPlatform;
   nonce: string;
@@ -42,7 +44,7 @@ export function renderSpaceLanding(view: PublicSpacePreview, links: SpaceLanding
   const { space, coach } = view;
   const appStore = `<a class="btn primary" href="${escapeAttr(links.app_store_url)}" rel="noopener">Get TGP on the App Store</a>`;
   const play = (cls: string) =>
-    `<a class="btn ${cls}" href="${escapeAttr(links.play_store_url)}" rel="noopener">Get TGP on Google Play</a>`;
+    `<a class="btn ${cls}" href="${escapeAttr(links.play_store_url)}" rel="noopener">${links.android_by_invite ? 'Get TGP for Android' : 'Get TGP on Google Play'}</a>`;
   const open = (href: string) =>
     `<a class="btn outline" href="${escapeHtml(href)}">Open in TGP</a>`;
   const actions =
