@@ -251,6 +251,7 @@ const COMMUNITY_MESSAGE_EXPORT_SELECT: Record<string, true> = {
   workspace_id: true,
   scope: true,
   kind: true,
+  title: true,
   body: true,
   voice_duration_ms: true,
   parent_message_id: true,
@@ -1524,6 +1525,7 @@ export class DataExportService {
       communityPosts,
       communityMessages,
       communityReactions,
+      communitySpacePins,
       broadcastDeliveries,
       coachCodeRedemptions,
       inviteRedemptions,
@@ -1654,6 +1656,7 @@ export class DataExportService {
         { user_id: userId },
         { select: COMMUNITY_REACTION_EXPORT_SELECT, orderBy: CHRONOLOGICAL },
       ),
+      this._communitySpacePins(userId),
       this._streamAll(
         'coachBroadcastDelivery',
         { recipient_id: userId },
@@ -1821,6 +1824,7 @@ export class DataExportService {
       community_posts: communityPosts,
       community_messages: communityMessages,
       community_reactions: communityReactions,
+      community_space_pins: communitySpacePins,
       broadcasts_received: broadcastDeliveries,
       coach_code_redemptions: coachCodeRedemptions,
       invite_redemptions: inviteRedemptions,
@@ -1891,6 +1895,16 @@ export class DataExportService {
         compareExportValues(a.created_at, b.created_at) ||
         compareExportValues(a.entry_id, b.entry_id),
     );
+  }
+
+  /** CHAT-PIN-BE: the messages the user (a coach) pinned on top of a space, one row a space, so one read. */
+  private async _communitySpacePins(userId: string): Promise<unknown[]> {
+    if (!Reflect.get(this.prisma, 'communitySpacePin')) return [];
+    return this.prisma.communitySpacePin.findMany({
+      where: { pinned_by_id: userId },
+      select: { cohort_id: true, message_id: true, pinned_at: true },
+      orderBy: [{ pinned_at: 'asc' }, { cohort_id: 'asc' }],
+    });
   }
 
   private async _streamAll(

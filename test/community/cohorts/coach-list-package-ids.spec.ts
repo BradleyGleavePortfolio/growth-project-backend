@@ -129,6 +129,7 @@ function world(left: Array<{ user_id: string; cohort_id: string }> = []) {
         coach_id: args.where.id === M ? K : null,
       })),
     },
+    communitySpacePin: { findUnique: jest.fn(async () => null) }, // CHAT-PIN-BE: nothing is pinned here
     // spacesOpenTo: every [space, person] asked passes (the rule itself runs on Postgres in the live suite);
     // readersNow, the list's member counts and the unread counts find nobody and nothing.
     $queryRaw: jest.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {

@@ -59,9 +59,16 @@ function service(): CommunityService {
     isDefaultCohort: jest.fn(async () => false),
   };
   // FR-1168 (LO-1168 B1): member_count asks who reads the space now (readersNow); nobody here.
+<<<<<<< 5581759fba3610b69102956f33953ab9838ebe68
   const prisma = {
     $queryRaw: jest.fn(async () => []),
     communitySpaceRead: { findUnique: jest.fn(async () => null) }, // notifyRowOf: nothing chosen
+=======
+  // CHAT-PIN-BE: the space says its pin; none here.
+  const prisma = {
+    $queryRaw: jest.fn(async () => []),
+    communitySpacePin: { findUnique: jest.fn(async () => null) },
+>>>>>>> f5597f036a12164dc526c77d3d0366401f43231a
   };
   return new CommunityService(
     stub<PrismaService>(prisma),

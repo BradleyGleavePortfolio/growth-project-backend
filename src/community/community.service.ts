@@ -24,6 +24,7 @@ import {
 } from './space-reads/community-space-reads.service';
 // FR-1168 (LO-1168 B1, owner R7): member_count leaves out the people who left the space (membersNow).
 import { leftSpaces } from './leave-mute/community-leave-mute.service';
+import { pinAuthor, pinOf, pinPlace, pinView } from './messages/community-space-pin.service';
 import {
   CommunityCohortListWithLeftSchema,
   type CommunityCohortListWithLeft,
@@ -584,7 +585,16 @@ export class CommunityService {
       throw new NotFoundException(COHORT_NOT_FOUND);
     }
 
+<<<<<<< 5581759fba3610b69102956f33953ab9838ebe68
     const chosen = await notifyRowOf(this.prisma, user.id, cohort.id);
+=======
+    // CHAT-PIN-BE: the space's pin, filtered by its author as the first page of its messages filters it.
+    const pin = await pinOf(this.prisma, cohort.id);
+    const [pinned] = pin
+      ? await this.safety.filterBlocked(user.id, [pin], pinAuthor, pinPlace)
+      : [];
+
+>>>>>>> f5597f036a12164dc526c77d3d0366401f43231a
     return CommunityCohortResponseSchema.parse({
       feature_flag_state: 'enabled',
       id: cohort.id,
@@ -599,6 +609,7 @@ export class CommunityService {
       description: spacePurpose(cohort.description),
       package_ids: coachView ? cohort.packages.map((l) => l.package_id) : null, // C6-ACCESS: coach only
       member_count: (await membersNow(this.prisma, cohort)).length,
+      pinned: pinView(pinned),
       created_at: cohort.created_at.toISOString(),
       starts_at: cohort.starts_at?.toISOString() ?? null,
       ends_at: cohort.ends_at?.toISOString() ?? null,
