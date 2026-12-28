@@ -527,6 +527,101 @@ const COACH_ONLY = { status: 403, response: { code: 'community.message.coach_onl
       expect(await shown()).toEqual([[post.id, 'Welcome', false]]);
     });
 
+    describe('PIN-PUBLIC-BE: behind the public link the pinned post stands first', () => {
+      beforeEach(async () => {
+        await prisma.$executeRaw`DELETE FROM "community_messages" WHERE "cohort_id" = ${space.pub}::uuid`;
+      });
+      const link = async () => {
+        const view = await preview.find(token);
+        if (!view) throw new Error('the link opens nothing');
+        return view;
+      };
+      /** The words of each post in the order of the answer, the pinned one marked. */
+      const order = async () =>
+        (await link()).posts.map((p) => (p.pinned ? `* ${p.text}` : p.text));
+      const routines = async (from: number, to: number) => {
+        for (let n = from; n <= to; n += 1) await say('C', `Routine ${n}`, { at: 'pub' });
+      };
+      const newestFirst = (from: number, to: number) =>
+        Array.from({ length: to - from + 1 }, (_, i) => `Routine ${to - i}`);
+
+      it('with 3 newer posts it is first and the others follow, newest first, each once', async () => {
+        const top = await say('C', 'Do it, then tell', { at: 'pub', title: 'Welcome', pin: true });
+        await say('K', 'Count me in', { at: 'pub', to: top.id });
+        await routines(1, 3);
+        expect(await order()).toEqual(['* Do it, then tell', ...newestFirst(1, 3)]);
+        expect(await link()).toMatchObject({ has_older: false });
+        expect((await link()).posts[0]).toMatchObject({
+          id: top.id,
+          title: 'Welcome',
+          reply_count: 1,
+        });
+      });
+
+      it('with 20 newer posts it is in the answer still, which stays at 20 and says there are older ones', async () => {
+        const top = await say('C', 'Do it, then tell', { at: 'pub', title: 'Welcome', pin: true });
+        await say('K', 'Count me in', { at: 'pub', to: top.id });
+        await routines(1, 19);
+        expect(await order()).toEqual(['* Do it, then tell', ...newestFirst(1, 19)]);
+        expect((await link()).has_older).toBe(false);
+        await routines(20, 20);
+        expect(await order()).toEqual(['* Do it, then tell', ...newestFirst(2, 20)]);
+        await routines(21, 24);
+        expect(await order()).toEqual(['* Do it, then tell', ...newestFirst(6, 24)]);
+        const view = await link();
+        expect(view.has_older).toBe(true);
+        expect(view.posts[0]).toMatchObject({ id: top.id, reply_count: 1 });
+      });
+
+      it('pinned and newest at once: first, once; nothing pinned: newest first', async () => {
+        await routines(1, 20);
+        expect(await order()).toEqual(newestFirst(1, 20));
+        expect((await link()).has_older).toBe(false);
+        await say('C', 'Do it, then tell', { at: 'pub', pin: true });
+        expect(await order()).toEqual(['* Do it, then tell', ...newestFirst(2, 20)]);
+        expect((await link()).has_older).toBe(true);
+        await pins.unpin(user('C'), space.pub);
+        expect(await order()).toEqual(['Do it, then tell', ...newestFirst(2, 20)]);
+      });
+
+      it('a pinned post that is deleted, or whose row says it is hidden or gone, is no pin and is not shown', async () => {
+        const top = await say('C', 'Do it, then tell', { at: 'pub', pin: true });
+        await routines(1, 2);
+        await chat.remove(user('C'), top.id);
+        expect(await order()).toEqual(newestFirst(1, 2));
+        for (const gone of [{ deleted_at: new Date() }, { visibility: 'hidden' as const }]) {
+          const again = await say('C', 'Once more', { at: 'pub', pin: true });
+          expect(await order()).toEqual(['* Once more', ...newestFirst(1, 2)]);
+          // The database takes the pin along; here it stays, so the reader has to know by itself.
+          await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+            await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+            await tx.communityMessage.updateMany({ where: { id: again.id }, data: gone });
+          });
+          expect(await stored('pub')).toEqual([[again.id, id.C]]);
+          expect(await order()).toEqual(newestFirst(1, 2));
+          await prisma.$executeRaw`DELETE FROM "community_space_pins"`;
+        }
+      });
+
+      it('a pin on a message of a member, or on a photo of the coach, changes nothing and is not told', async () => {
+        await routines(1, 2);
+        const theirs = await say('K', 'A member talks', { at: 'pub' });
+        await pin('C', theirs.id, 'pub');
+        expect(await order()).toEqual(newestFirst(1, 2));
+        const photo = await prisma.communityMessage.create({
+          data: {
+            workspace_id: ws,
+            cohort_id: space.pub,
+            scope: 'cohort',
+            kind: 'image',
+            sender_id: id.C,
+          },
+        });
+        await pin('C', photo.id, 'pub');
+        expect(await order()).toEqual(newestFirst(1, 2));
+      });
+    });
+
     it('the export holds the title and the pins, and the account deletion takes both', async () => {
       const gone = randomUUID();
       const last = randomUUID();
