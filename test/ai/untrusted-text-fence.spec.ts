@@ -55,6 +55,7 @@ function ctx(): ClientContext {
     prescribed: { calories: 1800, protein_g: 140 },
     today: { date: '2026-05-13' },
     weight_trend_90d: [],
+    workouts_today: '2026-05-13',
     recent_workout_assignments: [
       {
         date: '2026-05-12',

@@ -53,6 +53,7 @@ function fixtureCtx(): ClientContext {
       { date: '2026-05-13', weight_lbs: 150 },
     ],
     recent_workout_assignments: [],
+    workouts_today: '2026-05-13',
     food_log_totals_last_7d: {
       days_logged: 6,
       avg_calories: 1750,

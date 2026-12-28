@@ -87,27 +87,30 @@ const planned = (id: string, ago: number, more: Row = {}): Row => ({
   ...{ post_rpe: 7, post_notes: 'Short on time.', completion_payload: null },
   ...{ snapshot: { exercises_json: frozen() }, adjustment_proposals: [], ...more },
 });
-/** A logged exercise: the planned day and the number there (null for one of the client's own), sets done. */
-type Logged = [day: string | null, order: number | null, sets: number];
+/** A logged exercise: the planned day and the number there (null for one of the client's own), sets done, its name. */
+type Logged = [day: string | null, order: number | null, sets: number, name?: string];
+/** What an exercise is called in a workout and in the save; one on no plan is "Sled" where the case names none. */
+const called = (order?: number | null) => (order ? `n${order}` : 'Sled');
 const workout = (id: string, ago: number, exercises: Logged[], user_id = 'jordan'): Row => ({
   ...{ id, user_id, workout_name: 'Lower A', duration_minutes: 43, comments: [] },
   ...{ date: new Date(Date.now() - ago * DAY), created_at: new Date(Date.now() - ago * DAY) },
-  exercises: exercises.map(([plan_assignment_id, plan_order, sets_completed], i) => ({
-    ...{ id: `${id}-${i}`, workout_id: id, exercise_name: `n${i}`, exercise_external_id: null },
+  exercises: exercises.map(([plan_assignment_id, plan_order, sets_completed, name], i) => ({
+    ...{ id: `${id}-${i}`, workout_id: id, exercise_external_id: null },
+    exercise_name: name ?? called(plan_order),
     ...{ plan_assignment_id, plan_order, sets_completed, asked_sets: plan_order && 3 },
   })),
 });
 
 /** An entry of the phone's save at Finish: `done` sets completed, `open` ones left. */
 const entry = (done: number, open: number, keys: Row = {}): Row => ({
-  ...{ exerciseName: 'Any', workoutPlanExerciseId: null },
+  ...{ exerciseName: called(), workoutPlanExerciseId: null },
   sets: [...Array<string>(done).fill('completed'), ...Array<string>(open).fill('skipped')].map(
     (status, i) => ({ set_index: i + 1, status, actual_reps: 8, actual_weight_lbs: 35 }),
   ),
   ...keys,
 });
 const coachs = (plan_order: number, done: number, open = 3 - done) =>
-  entry(done, open, { plan_order, asked_sets: 3 });
+  entry(done, open, { exerciseName: called(plan_order), plan_order, asked_sets: 3 });
 
 function world(days: Row[], workouts: Row[], shares = true) {
   const person = (id: string, coach_id: string) => ({ id, coach_id, name: id, profile: null });
@@ -156,7 +159,7 @@ const left = (plan_order: number, done_sets: number, asked_sets = 3): NotDone =>
 });
 const did = (order: number, sets = 3): Logged => ['d', order, sets];
 /** An exercise that is not on the plan: added, or swapped in. */
-const own = (sets: number): Logged => [null, null, sets];
+const own = (sets: number, name?: string): Logged => [null, null, sets, name];
 const ALL = NAMES.map((_, i) => did(i + 1));
 /** Six of eight, one of them 2 of 3; the client did them in another order than the plan's. */
 const SIX = [did(7), did(1), did(3, 2), did(4), did(5), did(6)];
@@ -200,17 +203,19 @@ describe('SKIPPED-SEEN: the coach reads what was asked for and not done', () => 
 
     it('before a set: its sets count for the row it stands for', async () => {
       const all = saved(instead('Leg Press', 3));
-      expect(await one([...others, own(3)], all)).toEqual([]);
-      expect(await swaps([...others, own(3)], all)).toEqual([swap(PRESS)]);
+      expect(await one([...others, own(3, 'Leg Press')], all)).toEqual([]);
+      expect(await swaps([...others, own(3, 'Leg Press')], all)).toEqual([swap(PRESS)]);
       const some = saved(instead('Leg Press', 1, 2));
-      expect(await one([...others, own(1)], some)).toEqual([left(2, 1)]);
-      expect(await swaps([...others, own(1)], some)).toEqual([swap(PRESS)]);
+      expect(await one([...others, own(1, 'Leg Press')], some)).toEqual([left(2, 1)]);
+      expect(await swaps([...others, own(1, 'Leg Press')], some)).toEqual([swap(PRESS)]);
     });
 
     it('after one set: both count together, "1 of 3" when the new one was left too', async () => {
       const after = (done: number) => saved(coachs(2, 1, 0), instead('Leg Press', done, 2 - done));
-      expect(await one([...others, did(2, 1), own(2)], after(2))).toEqual([]);
-      expect(await swaps([...others, did(2, 1), own(2)], after(2))).toEqual([swap(PRESS)]);
+      expect(await one([...others, did(2, 1), own(2, 'Leg Press')], after(2))).toEqual([]);
+      expect(await swaps([...others, did(2, 1), own(2, 'Leg Press')], after(2))).toEqual([
+        swap(PRESS),
+      ]);
       expect(await one([...others, did(2, 1)], after(0))).toEqual([left(2, 1)]);
       // Nothing was done in its place.
       expect(await swaps([...others, did(2, 1)], after(0))).toEqual([]);
@@ -218,25 +223,55 @@ describe('SKIPPED-SEEN: the coach reads what was asked for and not done', () => 
 
     it('swapped twice: every one that stood in counts, and each is named', async () => {
       const twice = saved(instead('leg press', 1), instead('Kettlebell squat', 2));
-      expect(await one([...others, own(1), own(2)], twice)).toEqual([]);
-      expect(await swaps([...others, own(1), own(2)], twice)).toEqual([swap(PRESS), swap(GOBLET)]);
+      expect(
+        await one([...others, own(1, 'Leg Press'), own(2, 'Kettlebell Squat')], twice),
+      ).toEqual([]);
+      expect(
+        await swaps([...others, own(1, 'Leg Press'), own(2, 'Kettlebell Squat')], twice),
+      ).toEqual([swap(PRESS), swap(GOBLET)]);
     });
 
     it.each<[string, unknown]>([
-      ['our list does not hold', 'My own <b>thing</b>'],
       ['is no text', { name: 'Leg Press' }],
       ['is not there', undefined],
       ['is too long', 'Leg Press'.repeat(500)],
-    ])('a name that %s is never handed on; its sets count all the same', async (_what, name) => {
+    ])('a name that %s can not be found in the workout: nobody can say', async (_what, name) => {
+      expect(await one([...others, own(3, 'Leg Press')], saved(instead(name, 3)))).toBeNull();
+    });
+
+    it('a name our list does not hold is never handed on; its sets count all the same', async () => {
+      const name = 'My own <b>thing</b>';
       const save = saved(instead(name, 3));
-      expect(await one([...others, own(3)], save)).toEqual([]);
-      expect(await swaps([...others, own(3)], save)).toEqual([swap(null)]);
+      expect(await one([...others, own(3, name)], save)).toEqual([]);
+      expect(await swaps([...others, own(3, name)], save)).toEqual([swap(null)]);
     });
 
     it('taken out of the workout later: the save and the workout differ, so nobody can say', async () => {
       expect(await one(others, saved(instead('Leg Press', 3)))).toBeNull();
       // Or all its sets were: it stands there with 0.
       expect(await one([...others, own(0)], saved(instead('Leg Press', 3)))).toBeNull();
+    });
+
+    it.each<[string, saved: [done: number, open: number], now: number]>([
+      ['a set that was not ticked is added in Edit workout', [2, 1], 3],
+      ['a set is taken out in Edit workout', [3, 0], 2],
+    ])('%s: the save tells of other sets, so nobody can say', async (_what, was, now) => {
+      const save = saved(instead('Leg Press', ...was));
+      const before = left(2, was[0]);
+      expect(await one([...others, own(was[0], 'Leg Press')], save)).toEqual(
+        was[1] ? [before] : [],
+      );
+      expect(await one([...others, own(now, 'Leg Press')], save)).toBeNull();
+      expect(await swaps([...others, own(now, 'Leg Press')], save)).toBeNull();
+    });
+
+    it('two that stood in, or one and an added one of its name: each with its own sets', async () => {
+      const two = saved(instead('Leg Press', 1), entry(3, 0, { exerciseName: 'Leg Press' }));
+      const both = (...sets: number[]) => sets.map((n) => own(n, 'Leg Press'));
+      expect(await one([...others, ...both(3, 1)], two)).toEqual([left(2, 1)]);
+      expect(await one([...others, ...both(2, 2)], two)).toBeNull();
+      // Another one now stands where the swapped-in one was.
+      expect(await one([...others, own(1), own(3, 'Leg Press')], two)).toBeNull();
     });
 
     it.each(['seed:legs-027', 'goblet-squat'])(
@@ -248,21 +283,83 @@ describe('SKIPPED-SEEN: the coach reads what was asked for and not done', () => 
           snapshot: { exercises_json },
         });
         const all = back(instead('Goblet Squat', 3));
-        expect(await one([...others, own(3)], all)).toEqual([]);
-        expect(await swaps([...others, own(3)], all)).toEqual([]);
+        expect(await one([...others, own(3, 'Goblet Squat')], all)).toEqual([]);
+        expect(await swaps([...others, own(3, 'Goblet Squat')], all)).toEqual([]);
         const some = back(instead('Goblet Squat', 2, 1));
-        expect(await one([...others, own(2)], some)).toEqual([
+        expect(await one([...others, own(2, 'Goblet Squat')], some)).toEqual([
           { ...left(2, 2), exercise_external_id: id },
         ]);
-        expect(await swaps([...others, own(2)], some)).toEqual([]);
+        expect(await swaps([...others, own(2, 'Goblet Squat')], some)).toEqual([]);
         // One set of another in between: that one is named, the coach's own is not.
         const between = back(instead('Leg Press', 1), instead('Goblet Squat', 2));
-        expect(await one([...others, own(1), own(2)], between)).toEqual([]);
-        expect(await swaps([...others, own(1), own(2)], between)).toEqual([
-          { ...swap(PRESS), exercise_external_id: id },
-        ]);
+        expect(
+          await one([...others, own(1, 'Leg Press'), own(2, 'Goblet Squat')], between),
+        ).toEqual([]);
+        expect(
+          await swaps([...others, own(1, 'Leg Press'), own(2, 'Goblet Squat')], between),
+        ).toEqual([{ ...swap(PRESS), exercise_external_id: id }]);
       },
     );
+  });
+
+  describe('an exercise of the coach done under its own name, but not as its own', () => {
+    // As the app shows the coach's first, third and eighth exercise; our list does not hold the eighth.
+    const [SQUAT, PRESS, OWN] = ['Back Squat', 'Leg Press', "Sam's carry"];
+    const exercises_json = frozen(
+      NAMES.map((name, i) => ({ 0: 'seed:legs-001', 2: 'seed:legs-004', 7: 'x-1' })[i] ?? name),
+    );
+    const row = (n: number, exerciseName: string, done: number): Row => ({
+      ...coachs(n, done),
+      exerciseName,
+    });
+    const rest = [2, 4, 5, 6, 7].map((n) => coachs(n, 3));
+    const fives = [2, 4, 5, 6, 7].map((n) => did(n));
+    const day = (...entries: Row[]) => ({
+      ...{ snapshot: { exercises_json }, completion_payload: { exercises: [...rest, ...entries] } },
+    });
+
+    it('two swapped for each other: nobody can say, and never "skipped"', async () => {
+      const save = day(
+        entry(3, 0, { exerciseName: PRESS, instead_of: 1 }),
+        ...[row(1, SQUAT, 3), row(3, PRESS, 0), row(8, OWN, 3)],
+      );
+      const workout = [...fives, did(1), did(8), own(3, PRESS)];
+      expect(await one(workout, save)).toBeNull();
+      expect(await swaps(workout, save)).toBeNull();
+    });
+
+    it("swapped away, left there, and the coach's own one added again: the save has no row of its own for it", async () => {
+      const save = day(
+        entry(1, 2, { exerciseName: PRESS, instead_of: 1 }),
+        ...[row(3, PRESS, 3), row(8, OWN, 3), entry(3, 0, { exerciseName: SQUAT })],
+      );
+      const workout = [...fives, did(3), did(8), own(1, PRESS), own(3, SQUAT)];
+      expect(await one(workout, save)).toBeNull();
+    });
+
+    it.each([
+      ['of our list', 3, PRESS, 'leg press'],
+      ['our list does not hold', 8, OWN, "SAM'S carry "],
+    ])('one %s left open, added again and done there', async (_what, n, name, typed) => {
+      const others = [row(1, SQUAT, 3), row(3, PRESS, 3), row(8, OWN, 3)];
+      const open = others.map((e) => (e.plan_order === n ? row(n, name, 0) : e));
+      const workout = [...fives, ...[1, 3, 8].filter((order) => order !== n).map((o) => did(o))];
+      const again = entry(2, 1, { exerciseName: typed });
+      expect(await one([...workout, own(2, typed)], day(...open, again))).toBeNull();
+      // Another one added: the open one was left out.
+      const other = entry(2, 1, { exerciseName: SQUAT });
+      expect(await one([...workout, own(2, SQUAT)], day(...open, other))).toMatchObject([
+        { plan_order: n, done_sets: 0 },
+      ]);
+      // Added again after all its sets were done: nothing is short, and it is no entry.
+      expect(await one([...workout, did(n), own(2, typed)], day(...others, again))).toEqual([]);
+    });
+  });
+
+  it("an exercise the client added is told of by its name; its sets are the client's own", async () => {
+    const save = { completion_payload: { exercises: [...NEW, entry(2, 1)] } };
+    expect(await one([...SIX, own(3)], save)).toEqual(LEFT);
+    expect(await one([...SIX, own(2, 'Plank')], save)).toBeNull();
   });
 
   it('an exercise the client added is never an entry; with the save of an older app nobody can say', async () => {
