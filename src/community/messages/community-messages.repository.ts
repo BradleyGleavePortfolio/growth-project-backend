@@ -6,6 +6,7 @@ import type { PlanContextTag } from '../plan-context/plan-context.dto';
 import { bannedAmong } from '../community-ban';
 import { authorsWhoLeft, fullNamesFor, rowsWithSpaceAccess } from '../community-space-access';
 import { clientsAmong, isPublicRowOfMyClient } from '../community-public-row';
+import { authorShown, spacesCte } from '../threads/community-thread-rule';
 import { bytesToPeaks } from '../voice/community-voice.dto';
 import { storeRemovalNotice } from '../safety/community-moderation-notices';
 import { imageErasureTargets, sentImageKey } from '../images/community-image-store';
@@ -43,6 +44,8 @@ export interface NewCohortMessage {
   // CHAT-PIN-BE: the coach's title, and whether the message goes on top of its space in the same transaction.
   title?: string | null;
   pin?: boolean;
+  // THREADS-BE: false for a reply that stands in its thread alone; left out, it stands in the space's chat as well.
+  inSpace?: false;
 }
 
 /** SC-BE3: a new photo message (caption in `body`) and its photo. */
@@ -62,6 +65,7 @@ const cohortMessageData = (
   sender_id: params.senderId,
   body: params.body,
   ...(params.title ? { title: params.title } : {}),
+  ...(params.inSpace === false ? { in_space: false } : {}),
   visibility: 'active',
   parent_message_id: params.parent?.id ?? null,
   parent_message_at: params.parent?.at ?? null,
@@ -414,9 +418,16 @@ export class CommunityMessagesRepository {
     cohortId: string;
     before: Date | null;
     limit: number;
+    // THREADS-BE: the reader of `view=channel`: without the replies that stand in their thread alone, as long as the
+    // thread's first message shows. When it is deleted, removed or by someone this reader may not see, the thread is on
+    // no list of theirs, so its live replies stand here, or no page would lead to them.
+    channelFor?: string;
   }): Promise<CommunityMessage[]> {
+    const channel =
+      params.channelFor === undefined ? null : await this.channelIds(params, params.channelFor);
     return this.prisma.communityMessage.findMany({
       where: {
+        ...(channel ? { id: { in: channel } } : {}),
         cohort_id: params.cohortId,
         scope: 'cohort',
         // REMOVED-BY-BE: live rows, plus a coach's removal (a placeholder).
@@ -427,6 +438,71 @@ export class CommunityMessagesRepository {
       },
       orderBy: { created_at: 'desc' },
       take: params.limit,
+    });
+  }
+
+  /**
+   * THREADS-BE: which rows a page of `view=channel` holds: the page without the replies that stand in their thread
+   * alone ("space"), and in its stretch of time the live ones of those whose first message does not show this reader
+   * ("alone"). Each such thread is looked up once and each author asked once, however many replies the page passes.
+   */
+  private async channelIds(
+    { cohortId, before, limit }: { cohortId: string; before: Date | null; limit: number },
+    reader: string,
+  ): Promise<string[]> {
+    const chat = Prisma.sql`m."cohort_id" = ${cohortId}::uuid AND m."scope" = 'cohort' AND m."plan_context_type" IS NULL
+      AND m."created_at" < COALESCE(${before}::timestamptz, 'infinity')`;
+    const page = await this.prisma.$queryRaw<{ id: string }[]>`
+      WITH ${spacesCte([cohortId])},
+      "space" AS MATERIALIZED (
+        SELECT m."id", m."created_at" FROM "community_messages" m
+        WHERE ${chat} AND m."in_space" AND (m."deleted_at" IS NULL OR m."removed_by_user_id" IS NOT NULL)
+        ORDER BY m."created_at" DESC LIMIT ${limit}),
+      "alone" AS MATERIALIZED (
+        SELECT m."id", m."created_at", m."parent_message_id" AS "first" FROM "community_messages" m
+        WHERE ${chat} AND NOT m."in_space" AND m."deleted_at" IS NULL AND m."created_at" >= (
+          SELECT CASE WHEN count(*) < ${limit} THEN '-infinity' ELSE min("created_at") END FROM "space")),
+      "firsts" AS MATERIALIZED (
+        SELECT f."id", f."sender_id" FROM (SELECT DISTINCT "first" FROM "alone") a
+        JOIN "community_messages" f ON f."id" = a."first" AND f."deleted_at" IS NULL),
+      "who" AS MATERIALIZED (
+        SELECT a."sender_id" FROM (SELECT DISTINCT "sender_id" FROM "firsts") a CROSS JOIN "sp"
+        WHERE a."sender_id" = ${reader} OR ${authorShown(reader, Prisma.sql`a`)})
+      SELECT "id"::text AS "id" FROM (
+        SELECT "id", "created_at" FROM "space"
+        UNION ALL SELECT "id", "created_at" FROM "alone" WHERE "first" NOT IN (
+          SELECT "firsts"."id" FROM "firsts" JOIN "who" ON "who"."sender_id" = "firsts"."sender_id")) rows
+      ORDER BY "created_at" DESC, "id" DESC LIMIT ${limit}`;
+    return page.map((r) => r.id);
+  }
+
+  /**
+   * THREADS-BE: a page of a thread's replies, oldest first, after `after` (the stored time in microseconds and the id,
+   * so two replies of one instant never skip or repeat): the rows the chat's own list keeps, a coach's removal
+   * included. The caller filters them for its reader.
+   */
+  async listReplies(
+    cohortId: string,
+    firstId: string,
+    after: { us: string; id: string } | null,
+    limit: number,
+  ): Promise<Array<CommunityMessage & { us: string }>> {
+    const page = await this.prisma.$queryRaw<{ id: string; us: string }[]>`
+      SELECT m."id"::text AS "id", ((extract(epoch FROM m."created_at") * 1000000)::bigint)::text AS "us"
+      FROM "community_messages" m
+      WHERE m."parent_message_id" = ${firstId}::uuid AND m."cohort_id" = ${cohortId}::uuid AND m."scope" = 'cohort'
+        AND m."plan_context_type" IS NULL AND (m."deleted_at" IS NULL OR m."removed_by_user_id" IS NOT NULL)
+        AND (${after?.us ?? null}::bigint IS NULL OR
+          ((extract(epoch FROM m."created_at") * 1000000)::bigint, m."id") > (${after?.us ?? null}::bigint, ${after?.id ?? null}::uuid))
+      ORDER BY m."created_at", m."id" LIMIT ${limit}`;
+    if (page.length === 0) return [];
+    const rows = await this.prisma.communityMessage.findMany({
+      where: { id: { in: page.map((r) => r.id) } },
+    });
+    const byId = new Map(rows.map((m) => [m.id, m]));
+    return page.flatMap(({ id, us }) => {
+      const m = byId.get(id);
+      return m ? [{ ...m, us }] : [];
     });
   }
 
