@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { findSeedByName } from '../exercise-library/seed-catalog';
+import { findSeedById, findSeedByName } from '../exercise-library/seed-catalog';
 import { visibleAssignmentExercises } from '../workout-builder/assignment-exercises';
 import { isWhole } from '../workout-builder/plan-day-edits';
 import { parseAssignmentRows } from '../workout-builder/plan-exercise-fields';
@@ -42,7 +42,12 @@ export const PLANNED_DAY = {
 
 /** And of each workout. */
 export const LOGGED_WORKOUT = {
-  exercises: { select: { plan_assignment_id: true, plan_order: true, sets_completed: true } },
+  exercises: {
+    select: {
+      ...{ plan_assignment_id: true, plan_order: true, sets_completed: true },
+      exercise_name: true,
+    },
+  },
 } satisfies Prisma.WorkoutSessionSelect;
 
 type Day = Prisma.ClientWorkoutAssignmentGetPayload<{ select: typeof PLANNED_DAY }>;
@@ -56,7 +61,7 @@ const list = <T extends z.ZodType>(one: T) =>
 /**
  * The phone's save at Finish, open JSON: these fields and nothing else are read. `plan_order` stands on the coach's
  * exercises (newer apps only), `instead_of` on one that was swapped in for them. One odd value and the whole save
- * counts as none, so nothing is told from half of it. A name is only looked up in our list, never handed on.
+ * counts as none, so nothing is told from half of it. A name is looked up and compared, never handed on.
  */
 const SAVE = z.object({
   exercises: list(
@@ -72,6 +77,8 @@ const SAVE = z.object({
 const doneIn = ({ sets }: z.infer<typeof SAVE>['exercises'][number]): number =>
   sets.filter((s) => s.status === 'completed').length;
 const sum = (counts: number[]): number => counts.reduce((all, n) => all + n, 0);
+/** One exercise, however it was typed: its row on our list, else the name itself. */
+const byName = (name: string): string => findSeedByName(name)?.id ?? name.trim().toLowerCase();
 /** The things of each key, sorted once. */
 function grouped<T>(things: readonly T[], keyOf: (one: T) => unknown): (key: unknown) => T[] {
   const groups = new Map<unknown, T[]>();
@@ -97,8 +104,10 @@ export function workoutsOfDay(workouts: readonly Workout[]): (id: string) => Wor
  * with the set counts the coach approved, against every set of `workouts`, all those that name the day.
  *
  * Null when it is not known, never a guess: no frozen copy (the plan may have changed since) or one that can not be
- * read; a number that is not on the day, so another version of it was trained; exercises on no plan that are not the
- * ones the save tells of, as nobody can say whether they were added or stood in for one of the coach's.
+ * read; a number that is not on the day, so another version of it was trained; exercises on no plan that are not, by
+ * name, the ones the save tells of, as nobody can say whether they were added or stood in for one of the coach's, or
+ * one that stood in with other sets than in the save, so it was edited since; a coach's exercise with sets missing
+ * that the save also has as one on no plan elsewhere (two swapped for each other, or added again and done there).
  */
 function compared(day: Day, workouts: readonly Workout[]) {
   const frozen = visibleAssignmentExercises({ snapshot: day.snapshot });
@@ -110,10 +119,22 @@ function compared(day: Day, workouts: readonly Workout[]) {
   const read = SAVE.safeParse(day.completion_payload);
   const saved = read.success ? read.data.exercises : [];
   // Only a newer app numbers the coach's exercises; it tells of every other one with a set done.
-  const others = saved.filter((e) => e.plan_order == null && doneIn(e) > 0);
-  const told = saved.some((e) => e.plan_order != null) ? others.length : 0;
+  const newer = saved.some((e) => e.plan_order != null);
+  const others = saved.flatMap((e) => {
+    const done = newer && e.plan_order == null ? doneIn(e) : 0;
+    return done ? [{ instead_of: e.instead_of, name: byName(e.exerciseName), done }] : [];
+  });
   const onNoPlan = sets.filter((s) => s.plan_assignment_id === null && s.sets_completed > 0);
-  if (onNoPlan.length !== told) return null;
+  const othersOf = grouped(others, (e) => e.name);
+  const loggedOf = grouped(onNoPlan, (s) => byName(s.exercise_name));
+  const asSaved = [...new Set(others.map((e) => e.name))].every((name) => {
+    const [then, now] = [othersOf(name), loggedOf(name)];
+    const counts = [then.map((e) => e.done), now.map((s) => s.sets_completed)];
+    // The sets of one the client added say nothing about the coach's exercises.
+    if (then.every((e) => e.instead_of == null)) return then.length === now.length;
+    return counts[0].sort().join() === counts[1].sort().join();
+  });
+  if (onNoPlan.length !== others.length || !asSaved) return null;
 
   const numbers = new Set(rows.map((r) => r.order));
   const named = saved.flatMap((e) => e.plan_order ?? e.instead_of ?? []);
@@ -124,20 +145,26 @@ function compared(day: Day, workouts: readonly Workout[]) {
   const askedOf = new Map(approved.map((r) => [r.order, r.sets]));
   const ownOf = grouped(logged, (s) => s.plan_order);
   const insteadOf = grouped(others, (e) => e.instead_of);
-  return rows.map(({ order, exercise_external_id, sets: asked }) => {
+  const savedAs = grouped(saved, (e) => e.plan_order);
+  const told = rows.map(({ order, exercise_external_id, sets: asked }) => {
     const own = ownOf(order).map((s) => s.sets_completed);
     const stoodIn = insteadOf(order);
     const same = rowOf(exercise_external_id, undefined)?.id;
     return {
       row: { plan_order: order, exercise_external_id },
       asked_sets: askedOf.get(order) ?? asked,
-      done_sets: sum([...own, ...stoodIn.map(doneIn)]),
+      done_sets: sum([...own, ...stoodIn.map((e) => e.done)]),
       // Swapped back to the coach's own exercise: its sets count, and it stood in for nothing.
-      stoodIn: stoodIn
-        .map((e) => findSeedByName(e.exerciseName)?.id ?? null)
-        .filter((id) => id !== same),
+      stoodIn: stoodIn.flatMap((e) => (e.name === same ? [] : [findSeedById(e.name)?.id ?? null])),
+      names: [same, ...savedAs(order).map((e) => byName(e.exerciseName))],
     };
   });
+  const elsewhere = told.some(
+    ({ row, names, asked_sets, done_sets }) =>
+      done_sets < asked_sets &&
+      names.some((name) => othersOf(name).some((e) => e.instead_of !== row.plan_order)),
+  );
+  return elsewhere ? null : told;
 }
 
 /** What the coach reads of the day, told from all workouts that name it (see compared). An empty list: nothing. */

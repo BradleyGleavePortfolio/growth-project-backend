@@ -1,4 +1,5 @@
 import { ClientContext } from '../context/client-context.types';
+import { daysForProgram } from '../context/workout-days';
 import { CoachAIPrompt } from './prompt.types';
 import { SETS_DONE_RULE } from './sets-done-rule';
 import type { PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-fields';
@@ -280,7 +281,7 @@ function serializeContextForPrompt(ctx: ClientContext) {
       equipment_access: p.equipment_access,
       preferred_training_time: p.preferred_training_time,
     },
-    recent_workouts: ctx.recent_workout_assignments.slice(0, 8).map((a) => ({
+    recent_workouts: daysForProgram(ctx).map((a) => ({
       date: a.date,
       completed: a.completed_at !== null,
       post_rpe: a.post_rpe,

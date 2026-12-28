@@ -31,9 +31,9 @@ type Answer = {
   workouts: Workout[];
   events: Array<{ ref: Workout }>;
 };
-/** An exercise at the end of a workout: its number on the day (none: not on the plan), sets done and left. */
-type Did = { order?: number; insteadOf?: number; done: number; open?: number };
-const nameOf = (order?: number) => (order ? `n${order}` : 'Leg Press');
+/** An exercise at the end of a workout: its number on the day (none: not on the plan), sets done and left, its name. */
+type Did = { order?: number; insteadOf?: number; done: number; open?: number; name?: string };
+const nameOf = ({ order, name }: Did) => name ?? (order ? `n${order}` : 'Leg Press');
 const NAMES = ['squat', 'row', 'press', 'plank'];
 const DAY = 86_400_000;
 
@@ -73,23 +73,25 @@ const DAY = 86_400_000;
     }
     return { plan: id, day: days[0] };
   };
-  /** The workout as the phone sends it: the exercises with a set done, and which row of the day each one was. */
-  const log = async (client: string, plan_assignment_id: string, did: Did[]) => {
-    const exercises = did
+  /** The exercises as the phone sends them: those with a set done, and which row of the day each one was. */
+  const logged = (plan_assignment_id: string, did: Did[]) =>
+    did
       .filter((e) => e.done > 0)
-      .map(({ order, done }) => ({
-        ...{ exercise_name: nameOf(order), muscle_group: 'legs', sets_completed: done },
-        ...{ reps_per_set: Array(done).fill(8), weight_per_set: Array(done).fill(35) },
-        ...(order ? { plan_assignment_id, plan_order: order } : {}),
+      .map((e) => ({
+        ...{ exercise_name: nameOf(e), muscle_group: 'legs', sets_completed: e.done },
+        ...{ reps_per_set: Array(e.done).fill(8), weight_per_set: Array(e.done).fill(35) },
+        ...(e.order ? { plan_assignment_id, plan_order: e.order } : {}),
       }));
+  const log = async (client: string, plan_assignment_id: string, did: Did[]) => {
+    const exercises = logged(plan_assignment_id, did);
     const date = new Date().toISOString().slice(0, 10);
     const own = { date, workout_name: 'Lower A', workout_type: 'strength', exercises };
     return (await workouts.createWorkout(client, stub(own))).id;
   };
   /** The save at Finish; an older app names no row. */
   const finish = (client: string, day: string, did: Did[], older = false) => {
-    const exercises = did.map(({ order, insteadOf, done, open = 0 }) => ({
-      ...{ exerciseName: nameOf(order), workoutPlanExerciseId: null },
+    const exercises = did.map(({ order, insteadOf, done, open = 0, name }) => ({
+      ...{ exerciseName: nameOf({ order, name, done }), workoutPlanExerciseId: null },
       sets: Array.from({ length: done + open }, (_, i) => ({
         ...{ set_index: i + 1, status: i < done ? 'completed' : 'skipped' },
         ...{ actual_reps: 8, actual_weight_lbs: 35 },
@@ -145,6 +147,9 @@ const DAY = 86_400_000;
     expect(await seen(A)).toEqual(left);
     await finish(A, day, did);
     expect(await seen(A)).toEqual(left);
+    // Roman is told of the finished day first, and of the next ten of the 25 ahead.
+    const ahead = Array(10).fill([null, null, null]);
+    expect(await facts(A)).toEqual([[12, 8, 1], ...ahead]);
     const gone = { archived_at: new Date(), sets: 9 };
     await prisma.workoutPlanExercise.updateMany({ where: { workout_plan_id: id }, data: gone });
     expect(await seen(A)).toEqual(left);
@@ -174,6 +179,52 @@ const DAY = 86_400_000;
     await finish(A, day, did, older);
     expect(await seen(A)).toEqual([left]);
     expect(await facts(A)).toEqual([older ? [null, null, null] : [12, 9, 1]]);
+  });
+
+  it.each<[string, Did[]]>([
+    [
+      'two exercises swapped for each other',
+      [
+        { insteadOf: 1, done: 3, name: 'Hack Squat' },
+        { order: 1, done: 3 },
+        ...[2, 4].map((order) => ({ order, done: 3 })),
+        { order: 3, done: 0, open: 3, name: 'hack squat' },
+      ],
+    ],
+    [
+      'one left open, added again and done there',
+      [
+        ...[1, 2, 3].map((order) => ({ order, done: 3 })),
+        { order: 4, done: 0, open: 3, name: 'Plank' },
+        { done: 3, name: 'Plank' },
+      ],
+    ],
+  ])('%s: not known, never "skipped", to the coach and to Roman', async (_name, did) => {
+    const A = await person(K);
+    const { day } = await plan(A);
+    await log(A, day, did);
+    await finish(A, day, did);
+    expect(await seen(A)).toEqual([null]);
+    expect(await facts(A)).toEqual([[null, null, null]]);
+  });
+
+  it.each([
+    ['a set that was not ticked is added', 2, 3],
+    ['a set is taken out', 3, 2],
+  ])('a swapped-in exercise, %s in Edit workout: not known', async (_name, was, now) => {
+    const A = await person(K);
+    const { day } = await plan(A);
+    const did = (done: number) => [
+      ...[1, 2, 3].map((order) => ({ order, done: 3 })),
+      { insteadOf: 4, done, open: 3 - done },
+    ];
+    const id = await log(A, day, did(was));
+    await finish(A, day, did(was));
+    const swap = 'plank was seed:legs-004';
+    expect(await seen(A)).toEqual([was < 3 ? [`4 plank ${was}/3`, swap] : [swap]]);
+    await workouts.updateWorkout(A, id, stub({ notes: '', exercises: logged(day, did(now)) }));
+    expect(await seen(A)).toEqual([null]);
+    expect(await facts(A)).toEqual([[null, null, null]]);
   });
 
   it('the coach changed the day while the client trained the one before: told as it was trained', async () => {
