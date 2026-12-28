@@ -404,8 +404,12 @@ const says = (ms: number, zone: string) =>
       await until(on(closes === '20:00' ? '12-28 20:30' : '12-28 09:30', from));
       expect(told(sam)).toHaveLength(1);
       await flies(sam, to);
+      const inBell = jest.spyOn(app.get(NotificationsService), 'createNotification');
       await until(on('12-29 12:00', to));
       expect(told(sam, to).slice(1)).toEqual([next]);
+      // Nor is the row in the bell made new in between.
+      expect(inBell.mock.calls.filter(([row]) => row.user_id === sam)).toHaveLength(1);
+      inBell.mockRestore();
     });
   });
 
