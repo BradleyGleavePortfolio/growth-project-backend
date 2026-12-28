@@ -69,7 +69,7 @@ import {
 //     time). Repeats in one conversation collapse: while a push for the same
 //     thread is unsent it takes the newest copy, and a repeat within
 //     COLLAPSE_WINDOW_MS of a sent one is folded into it (the inbox row still
-//     exists). A push with a dedupe key (a booking event, each Roman safety
+//     exists). A push with a dedupe key (a booking event, each safety
 //     coach alert) never collapses with another. A per-user burst cap
 //     (USER_WINDOW_MAX per USER_WINDOW_MS) DEFERS non-urgent pushes to when
 //     the window has room; it never drops.
@@ -218,7 +218,7 @@ function asContext(v: Prisma.JsonValue | null): OutboxContext | null {
     ...(o.coachBooked === 'one' || o.coachBooked === 'several'
       ? { coachBooked: o.coachBooked }
       : {}),
-    // B-R1F: a Roman safety coach alert keeps its own lock-screen line.
+    // B-R1F: a safety coach alert keeps its own lock-screen line.
     ...(typeof o.safetyAlert === 'string' &&
     Object.prototype.hasOwnProperty.call(SAFETY_ALERT_PUSH_BODY, o.safetyAlert)
       ? { safetyAlert: o.safetyAlert }

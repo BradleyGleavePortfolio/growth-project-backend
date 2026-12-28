@@ -149,6 +149,7 @@ describe('COACH-SPACE-SETTINGS-BE 1: the two setup spaces are stored default spa
       description: null,
       package_ids: [],
       member_count: 0,
+      pinned: null,
       created_at: new Date().toISOString(),
       my_membership: null,
     };
@@ -377,6 +378,7 @@ describe('COACH-SPACE-SETTINGS-BE 2: Replies in threads, per space', () => {
     const writes = new CommunityCohortWriteService(
       stub<Deps[0]>(access),
       new CommunityCohortWriteRepository(stub(prisma)),
+      safetyWithBlocks(),
     );
     const res = await writes.update(
       coach,

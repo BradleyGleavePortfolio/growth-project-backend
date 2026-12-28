@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { StorageApiError } from '@supabase/supabase-js';
 import type { AuthedRequest } from '../src/auth/auth-request';
 import { ExerciseCatalogController } from '../src/exercise-catalog/exercise-catalog.controller';
 import { ExerciseCatalogModule } from '../src/exercise-catalog/exercise-catalog.module';
@@ -83,7 +84,8 @@ class FakeStorage {
 
   private async answer<T>(way: Way, data: T) {
     if (way === 'throws') throw new TypeError(SAID);
-    if (way === 'answers with an error') return { data: null, error: new Error(SAID) };
+    if (way === 'answers with an error')
+      return { data: null, error: new StorageApiError(SAID, 403, '403') };
     if (way === 'never answers') await new Promise(() => undefined);
     if (way === 'answers after 3 seconds') await new Promise((done) => setTimeout(done, 3_000));
     if (way === 'answers after 0.4 seconds') await new Promise((done) => setTimeout(done, 400));
@@ -240,6 +242,23 @@ describe('GET /exercises/:id', () => {
 });
 
 describe('the list of files', () => {
+  it('101 files: the second page is read, and the one file on it has its link', async () => {
+    storage.files = SEED_EXERCISES.map((e) => fileOf(e.id))
+      .sort()
+      .slice(0, 101);
+    const last = storage.files[100];
+    expect((await byId(`seed:${last.replace('.mp4', '')}`)).video_url).toBe(link(last));
+    expect(storage.pages).toEqual([0, 100]);
+  });
+
+  it('a list that answers with an error is told in the log as that error, with its status', async () => {
+    storage.listing = 'answers with an error';
+    expect((await byId('seed:push-003')).video_url).toBeNull();
+    expect(warn.mock.calls).toEqual([
+      ['exercise clips: the files were not read (error=StorageApiError status=403)'],
+    ]);
+  });
+
   it('50 callers at once make one read, and one more when it is ten minutes old', async () => {
     const fifty = () => Promise.all(Array.from({ length: 50 }, () => byId('seed:push-003')));
     for (const reads of [1, 2]) {

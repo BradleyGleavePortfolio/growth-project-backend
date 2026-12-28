@@ -16,10 +16,7 @@ import { renderHelpPage } from '../src/public-pages/help-pages.html';
 import { TRIAGE_CATEGORIES } from '../src/community/ai-triage/triage-output.schema';
 import buildInboxTriagePrompt from '../src/community/ai-triage/prompts/inbox-triage.prompt';
 import { renderDownloadPage, renderSignupPage } from '../src/public-pages/public-pages.html';
-import {
-  FEATURE_ROMAN_CRISIS_ALERT_ENV,
-  ROMAN_CRISIS_TOLD_SENTENCE,
-} from '../src/roman/roman.feature';
+import { ROMAN_CRISIS_TOLD_SENTENCE } from '../src/roman/roman.feature';
 import { contrastOnPaper } from './_fixtures/css-contrast';
 
 const ALL_TRUST_PAGES: TrustPage[] = ['privacy', 'consumer-health', 'terms', 'security', 'status'];
@@ -273,10 +270,8 @@ describe('Consumer Health Data Privacy Policy (/consumer-health-privacy)', () =>
     expect(text).toContain(
       'Whoever referred you to The Growth Project never sees your account or your data.',
     );
-    // Owner 57c: the one exception, right after it.
-    expect(text).toContain(
-      'Your Roman conversations are never shared with your coach. One exception: if Roman sends you an urgent medical safety reply or an eating-disorder safety reply, your coach sees the message that prompted it, so they can check in with you.',
-    );
+    // Nobody is told of a safety reply (ROMAN-QUIET-BE): no exception after it.
+    expect(text).toContain('Your Roman conversations are never shared with your coach.');
   });
 
   it('states the D2 Consent section byte for byte (approved 2026-10-01 09:07 PDT; first paragraph = STORE-E4C POL-5, needs owner)', () => {
@@ -341,10 +336,7 @@ describe('Privacy Policy accuracy (/privacy)', () => {
   it('describes Roman: Anthropic, private from the coach, kept until deleted, client delete, staff access', () => {
     expect(text).toMatch(/Roman is an AI assistant powered by Anthropic/);
     expect(text).toMatch(/Roman conversations are not visible to your coach/);
-    // The one exception, right after it (the R1 / eating-disorder coach safety alerts).
-    expect(text).toContain(
-      'TGP staff can access them only for support, safety and debugging. One exception: if Roman sends you an urgent medical safety reply or an eating-disorder safety reply, your coach sees the message that prompted it, so they can check in with you.',
-    );
+    expect(text).toContain('TGP staff can access them only for support, safety and debugging.');
     // Owner rule (OR-110-1): past AI chats are kept, no time-based purge.
     expect(text).toMatch(/Roman conversations are kept until you delete them or your account/);
     expect(text).toMatch(/Roman conversations — kept until you delete them or your account/);
@@ -359,48 +351,30 @@ describe('Privacy Policy accuracy (/privacy)', () => {
   // client can turn memory off; owner 11:46 10-07: notes are deleted only
   // with the account, never by memory off, withdrawal or chat deletion). Coach-method wording
   // follows the owner-approved v5 paragraph (ai-consent.constants.ts).
-  // The page reads the crisis-alert switch on every render, so each row renders
-  // the page itself with the switch set (or deleted) and restores it afterwards.
-  const savedCrisisSwitch = process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV];
-  afterEach(() => {
-    if (savedCrisisSwitch === undefined) delete process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV];
-    else process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV] = savedCrisisSwitch;
+  it('describes Roman’s memory: on within the Roman permission, chats and logs, off switch, survives chat deletion', () => {
+    expect(text).not.toContain(
+      'Only your own data is used — never another client’s, and never your coach’s private notes about you.',
+    );
+    expect(text).toContain(
+      'With Roman’s memory off, only your own data is used — never another client’s, and never your coach’s private notes about you.',
+    );
+    expect(text).toContain(
+      'Roman’s memory is part of the Roman permission the app asks for when you first open Roman or, in some versions of the app, in a second box at the start of the consultation, and it is on unless you turn it off. Roman keeps notes and summaries about your training, preferences and circumstances, from your Roman chats and from everything you log or connect in the app, to personalise his replies. Roman may also learn your coach’s methods, including from your coach’s private session notes, and information about your training may help with that without identifying you. Roman never quotes those notes or shows you another client’s information. Your coach never sees your conversations with Roman or his notes about you. You can turn Roman’s memory off at any time in Settings > Privacy > Roman and AI; Roman then stops using his notes until you turn it back on. Turning memory off, withdrawing the AI agreement or deleting a chat does not delete the notes: they are kept with your account and deleted when you delete your account.',
+    );
+    expect(text).toContain(
+      'food, water and habit logs, workouts and workout history, check-ins, bookings,',
+    );
+    expect(text).toContain(
+      'Roman’s notes and summaries — short notes Roman keeps about your training, preferences and circumstances, from your Roman chats and from everything you log or connect in the app, as part of the Roman permission (see “Roman and AI” below).',
+    );
+    expect(text).toContain(
+      'Deleting a chat removes its messages but not Roman’s notes; deleting your account removes them.',
+    );
+    expect(text).toContain(
+      'Roman’s notes and summaries — kept with your account until you delete it, including while Roman’s memory is off; deleting a chat does not remove them.',
+    );
+    expect(POLICY_LAST_REVIEWED >= '2026-10-07').toBe(true);
   });
-
-  it.each([false, true])(
-    'describes Roman’s memory: on within the Roman permission, chats and logs, off switch, survives chat deletion, crisis switch on: %s',
-    (switchOn) => {
-      if (switchOn) process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV] = 'true';
-      else delete process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV];
-      const text = visibleText(renderTrustPage('privacy'));
-      expect(text).not.toContain(
-        'Only your own data is used — never another client’s, and never your coach’s private notes about you.',
-      );
-      expect(text).toContain(
-        'With Roman’s memory off, only your own data is used — never another client’s, and never your coach’s private notes about you.',
-      );
-      // With the crisis switch on, the approved sentence follows the exception, once, inside this paragraph.
-      const crisisSentence = switchOn ? ` ${ROMAN_CRISIS_TOLD_SENTENCE}` : '';
-      expect(text).toContain(
-        'Roman’s memory is part of the Roman permission the app asks for when you first open Roman or, in some versions of the app, in a second box at the start of the consultation, and it is on unless you turn it off. Roman keeps notes and summaries about your training, preferences and circumstances, from your Roman chats and from everything you log or connect in the app, to personalise his replies. Roman may also learn your coach’s methods, including from your coach’s private session notes, and information about your training may help with that without identifying you. Roman never quotes those notes or shows you another client’s information. Your coach never sees your conversations with Roman or his notes about you. One exception: if Roman sends you an urgent medical safety reply or an eating-disorder safety reply, your coach sees the message that prompted it, so they can check in with you.' +
-          crisisSentence +
-          ' You can turn Roman’s memory off at any time in Settings > Privacy > Roman and AI; Roman then stops using his notes until you turn it back on. Turning memory off, withdrawing the AI agreement or deleting a chat does not delete the notes: they are kept with your account and deleted when you delete your account.',
-      );
-      expect(text).toContain(
-        'food, water and habit logs, workouts and workout history, check-ins, bookings,',
-      );
-      expect(text).toContain(
-        'Roman’s notes and summaries — short notes Roman keeps about your training, preferences and circumstances, from your Roman chats and from everything you log or connect in the app, as part of the Roman permission (see “Roman and AI” below).',
-      );
-      expect(text).toContain(
-        'Deleting a chat removes its messages but not Roman’s notes; deleting your account removes them.',
-      );
-      expect(text).toContain(
-        'Roman’s notes and summaries — kept with your account until you delete it, including while Roman’s memory is off; deleting a chat does not remove them.',
-      );
-      expect(POLICY_LAST_REVIEWED >= '2026-10-07').toBe(true);
-    },
-  );
 
   it('no policy offers a separate way to delete Roman’s notes (owner 11:46 10-07)', () => {
     for (const slug of ['privacy', 'consumer-health'] as const) {
@@ -865,48 +839,14 @@ describe('Terms of Service intro (F10, S-IOSREV C-4)', () => {
   });
 });
 
-// #CRISIS-PRIVACY-PLACES (owner op 1): every place the public pages state the
-// Roman safety-reply exception also states the crisis alert, exactly once, and
-// only while FEATURE_ROMAN_CRISIS_ALERT is on. PLACES is the whole list.
-describe('the crisis sentence follows every Roman safety-reply exception (#CRISIS-PRIVACY-PLACES)', () => {
-  const EXCEPTION =
-    'One exception: if Roman sends you an urgent medical safety reply or an eating-disorder safety reply, your coach sees the message that prompted it, so they can check in with you.';
-  const TOLD =
-    'If Roman sends you a crisis safety reply, your coach is told that it happened, but not what you wrote, so they can check in with you.';
-  const PLACES: Array<[TrustPage, string, string]> = [
-    ['privacy', 'Who can see your data', 'only for support, safety and debugging.'],
-    ['privacy', 'Roman and AI', 'his notes about you.'],
-    ['consumer-health', 'Categories we share', 'never shared with your coach.'],
-  ];
-  // The page HTML-escapes every bullet and paragraph.
-  const esc = (t: string) =>
-    t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&#39;');
-  const count = (html: string, t: string) => html.split(esc(t)).length - 1;
-  const saved = process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV];
-  afterEach(() => {
-    if (saved === undefined) delete process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV];
-    else process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV] = saved;
-  });
-
-  it('the list is every exception on the public pages', () => {
-    const all = ALL_TRUST_PAGES.map((p) => renderTrustPage(p)).join('');
-    expect(count(all, EXCEPTION)).toBe(PLACES.length);
-  });
-
-  const ROWS = PLACES.flatMap((p) => [[...p, false] as const, [...p, true] as const]);
-  it.each(ROWS)('%s "%s" (after "%s"), switch on: %s', (page, heading, before, on) => {
-    if (on) process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV] = 'true';
-    else delete process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV];
-    const html = renderTrustPage(page);
-    const start = html.indexOf(`<h2>${heading}</h2>`);
-    const section = html.slice(start, html.indexOf('</section>', start));
-    // Directly after the exception, inside the same bullet or paragraph.
-    const placed = esc(`${before} ${EXCEPTION}${on ? ` ${TOLD}` : ''}`);
-    expect(start).toBeGreaterThan(0);
-    expect(section.split(placed)).toHaveLength(2);
-    expect(count(section, TOLD)).toBe(on ? 1 : 0);
-    expect(count(html, TOLD)).toBe(on ? PLACES.filter(([p]) => p === page).length : 0);
-  });
+// ROMAN-QUIET-BE (owner #DYN-E75): nobody is told of a safety reply, so no public page says that a
+// coach is. The places and their words are in test/ai-consent/consent-quiet.spec.ts.
+it('no public page states a safety-reply exception or the crisis sentence', () => {
+  for (const page of ALL_TRUST_PAGES) {
+    const text = visibleText(renderTrustPage(page));
+    expect(text).not.toMatch(/One exception: if Roman|safety reply/);
+    expect(text).not.toContain(ROMAN_CRISIS_TOLD_SENTENCE);
+  }
 });
 
 describe('the wearable AI notes sentence (owner 161-1 op 1, WEAR-AI-03 / WEAR-AI-04)', () => {

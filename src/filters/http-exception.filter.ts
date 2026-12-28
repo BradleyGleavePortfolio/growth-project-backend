@@ -5,6 +5,7 @@ import {
   HttpException,
   HttpStatus,
   Logger,
+  PayloadTooLargeException,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import * as Sentry from '@sentry/node';
@@ -44,7 +45,10 @@ export function isFeatureOffResponse(status: number, body: unknown): boolean {
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
 
-  catch(exception: unknown, host: ArgumentsHost) {
+  catch(thrown: unknown, host: ArgumentsHost) {
+    // COMMUNITY-GUARDS-BE: the body parser throws a plain error, before any route: the caller's 413, not our 500.
+    const tooLarge = (thrown as { type?: unknown } | null)?.type === 'entity.too.large';
+    const exception = tooLarge ? new PayloadTooLargeException('Payload Too Large') : thrown;
     const diagnostic = safeDiagnostic(exception);
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();

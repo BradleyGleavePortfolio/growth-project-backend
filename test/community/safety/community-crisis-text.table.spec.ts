@@ -260,7 +260,9 @@ describe('D. send once', () => {
 
   it.each(eachKeyed)('%s: a race that lands on replayed is the same', async (_n, p) => {
     const w = world();
-    w.race.landed = { title: SELF_HARM, body: p.surface === 'post' ? ORDINARY : SELF_HARM };
+    // Only a post has a title here: a message with another title than the first send's is a 409 (CHAT-PIN-BE).
+    w.race.landed =
+      p.surface === 'post' ? { title: SELF_HARM, body: ORDINARY } : { body: SELF_HARM };
     const a = await p.write(w, SELF_HARM, randomUUID());
     await settled();
     expect(a.crisis_flag).toBe(true);
