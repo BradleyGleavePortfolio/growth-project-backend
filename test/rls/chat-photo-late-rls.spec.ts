@@ -84,17 +84,21 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
     120_000,
   );
 
-  it.each([true, false])(
-    'the second try comes while the first still copies; the first is saved: %s',
-    async (stands) => {
+  // 4 seconds: longer than a claim is young, so only the row says that the first try still works. 6 seconds: longer
+  // than the 5 that a transaction of Prisma lasts unless it is told otherwise.
+  it.each([
+    [true, 4_000],
+    [false, 200],
+    [false, 6_000],
+  ])(
+    'the second try comes while the first still copies; the first is saved: %s, after %s ms',
+    async (stands, wait) => {
       const { id, client } = await newChat();
       const [photos, key] = [[await photo(client)], randomUUID()];
       let second: Promise<Answer> | undefined;
       const run = async () => {
         second = send(client, photos, key);
-        // Longer than a claim is young, so only the row says that the first try still works; and longer than the 5
-        // seconds a transaction of Prisma lasts unless it is told otherwise.
-        await pause(stands ? 6_000 : 200);
+        await pause(wait);
         if (!stands) storage.down = /^copy/;
       };
       storage.meanwhile = { at: /^copy/, run };
