@@ -700,8 +700,8 @@ export class NotificationsService implements OnModuleInit {
    * (lock-screen-copy.ts: no health details, no message text); `data`
    * carries only tap routing (the screen, the deep link and ids).
    *
-   * `dedupe_key` makes an event exactly once (booking events, each Roman
-   * safety coach alert) and it never collapses; without it, repeats in the
+   * `dedupe_key` makes an event exactly once (booking events, each safety
+   * coach alert) and it never collapses; without it, repeats in the
    * same conversation (same kind and deep link) collapse.
    * With `tx` the push commits or rolls back with the caller's write.
    * Never throws without `tx`; returns null when suppressed or unwired.
@@ -764,7 +764,7 @@ export class NotificationsService implements OnModuleInit {
               input.tap_client_id,
               input.tap_purchase_id,
             ),
-            // Owner 57d: a Roman safety alert push opens that alert.
+            // Owner 57d: a safety alert push opens that alert.
             ...(input.context?.safetyAlert && input.context.alertId
               ? safetyAlertTap(input.context.alertId)
               : {}),

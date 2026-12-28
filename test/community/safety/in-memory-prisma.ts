@@ -5,7 +5,7 @@ import { randomUUID } from 'crypto';
  * and repositories touch. Enough of the query language for the safety flow
  * spec: equality, null, in / notIn / lt / lte / gt / gte / not, OR / AND,
  * composite unique keys, to-one relation filters, `some` on to-many
- * relations, nested select, orderBy, take, distinct, groupBy with _count. It is deliberately strict: an
+ * relations, nested select, orderBy, take, distinct, groupBy with _count and _max. It is deliberately strict: an
  * unknown delegate method throws so the spec cannot pass by accident.
  *
  * Transactions (B-610-13) behave like Postgres for what the specs assert:
@@ -27,9 +27,10 @@ interface Args {
   orderBy?: unknown;
   take?: number;
   distinct?: string[];
-  /** groupBy: the fields to group on and the `_count: { _all: true }` it returns per group. */
+  /** groupBy: the fields to group on, and the `_count: { _all: true }` and `_max: { field: true }` it returns per group. */
   by?: string[];
   _count?: Record<string, boolean>;
+  _max?: Record<string, boolean>;
   data?: Row;
   create?: Row;
   update?: Row;
@@ -59,6 +60,7 @@ const TO_ONE: Record<string, [string, string, string]> = {
   author: ['user', 'author_id', 'id'],
   user: ['user', 'user_id', 'id'],
   client: ['user', 'client_id', 'id'],
+  coach: ['user', 'coach_id', 'id'],
 };
 const TO_MANY: Record<string, [string, string]> = {
   memberships: ['communityMembership', 'workspace_id'],
@@ -505,6 +507,13 @@ export class InMemoryPrisma {
         return [...groups.values()].map((rs) => ({
           ...Object.fromEntries((a.by ?? []).map((f) => [f, rs[0][f] ?? null])),
           ...(a._count ? { _count: { _all: rs.length } } : {}),
+          ...(a._max
+            ? {
+                _max: Object.fromEntries(
+                  Object.keys(a._max).map((f) => [f, this.sort(rs, { [f]: 'desc' })[0][f] ?? null]),
+                ),
+              }
+            : {}),
         }));
       },
       create: async (a = {}) => {
@@ -615,6 +624,8 @@ export const RAW_SQL_ASKS = {
   block: 'app.users_in_block',
   live: '"deleted_at" IS NULL',
   access: 'app.community_can_access',
+  // COMMUNITY-GUARDS-BE: a community's coach whose role may not coach today is not its coach.
+  coachRole: '"role" NOT IN',
 } as const;
 export type RawSqlAsk = keyof typeof RAW_SQL_ASKS;
 
@@ -700,7 +711,8 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
     reader: 'CommunityAccessService.formerClientsIn (src/community/community-access.service.ts)',
     marker: 'app.community_dm_former_client',
     reads: [],
-    // The clients of the [coach, client] pairs the function lets keep their thread.
+    // The clients of the [coach, client] pairs the function lets keep their thread. The coach's role (the query's
+    // second condition) is not modelled here: test/rls/community-coach-role-rls.spec.ts runs it on Postgres.
     answer(db, _rules, values) {
       const [coaches, clients, workspaceId] = values as [string[], string[], string];
       return clients.flatMap((k, i) =>
@@ -711,7 +723,7 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
   {
     reader: 'spacesOpenTo (src/community/community-space-access.ts)',
     marker: 'app.community_can_access',
-    reads: ['access'],
+    reads: ['access', 'coachRole'],
     // app.community_can_access (20270502005600): the space's coach, or a member in good standing who is not banned
     // and, for a student, still coached by the community's coach. The function is the rule, so it is the marker.
     answer(db, asks, values) {
@@ -724,8 +736,14 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
           .find((w) =>
             db.table('communityCohort').some((r) => r.id === c && r.workspace_id === w.id),
           );
+        const person = db.table('user').find((p) => p.id === u);
+        const lostRole =
+          asks.coachRole &&
+          ws?.coach_id === u &&
+          !['coach', 'owner'].includes(person?.role as string);
         const open =
           !!ws &&
+          !lostRole &&
           (ws.coach_id === u ||
             (!db.authorBanned(ws.id as string, u) &&
               db

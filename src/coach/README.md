@@ -137,7 +137,8 @@ Coach guidelines screen reads.
 
 `getAlerts` runs two rules per client:
 
-- `weight_increasing` — last 3+ weight logs are strictly increasing.
+- `weight_increasing` — the client's last 3 or 4 days with a weigh-in (of the
+  last 30 days) go strictly up. A day counts once, by its newest weigh-in.
 - `missed_workouts` — no `WorkoutSession` in the last 5 days.
 
 Both queries are batched (`groupBy`, `findMany` with `_count`) so the
@@ -231,11 +232,18 @@ crosses a behavioral threshold.
 
 ### Alert types
 
-| `alert_type`          | Severity   | Triggered by                                                        |
-| --------------------- | ---------- | ------------------------------------------------------------------- |
-| `risk_red_transition` | `critical` | `PtmRecomputeService` — bucket flips `green/amber → red`            |
-| `consecutive_misses`  | `warning`  | `CheckInsService` — client has ≥ 3 consecutive missed check-in days |
-| `streak_dropped`      | `info`     | `CheckInsService` — prior streak ≥ 7, new streak = 0                |
+| `alert_type`             | Severity   | Triggered by                                                         |
+| ------------------------ | ---------- | -------------------------------------------------------------------- |
+| `risk_red_transition`    | `critical` | `PtmRecomputeService` — bucket flips `green/amber → red`             |
+| `consecutive_misses`     | `warning`  | `CheckInsService` — client has ≥ 3 consecutive missed check-in days  |
+| `streak_dropped`         | `info`     | `CheckInsService` — prior streak ≥ 7, new streak = 0                 |
+| `community_photo_safety` | `critical` | the safety check stopped a photo of the client in a space chat       |
+| `community_text_safety`  | `critical` | something the client wrote in the community set off the safety check |
+
+The two `community_*_safety` types are the only safety alerts (`SAFETY_ALERT_TYPES`). They reach the client's own coach and the
+leaders of that community, never the owner's lists. A safety reply of Roman (911, 988, urgent, eating disorder) tells nobody: no
+row, no push, no audit entry (owner #DYN-E75, 2026-12-26). The rule `CoachAlert_alert_type_check` on the table refuses the three
+types such a reply once wrote, and `open_safety_alert` in the client summary is always null.
 
 ### Endpoints
 

@@ -1,11 +1,11 @@
 // test/roman-safety-coach-alerts.spec.ts
 //
-// B-R1F (owner 22a, 57, 57w, 57x): the two Roman safety coach alerts on the
-// coach side. The stored row and every push name no one and carry no message;
-// the alert card (action queue) is built for the client's current coach only,
-// with the client's one triggering message. R1F-2: the urgent push breaks
-// quiet hours (owner 57q), and a push or inbox tap reads that one alert by id
-// (owner 57d). No network, no DB.
+// B-R1F, now for the community's two safety alerts, the only ones left
+// (ROMAN-QUIET-BE: nobody is told of a safety reply of Roman). The stored row
+// and every push name no one and carry no message; the alert card (action
+// queue) is built for the client's current coach only and quotes nothing. The
+// push breaks quiet hours (owner 57q), and a push or inbox tap reads that one
+// alert by id (owner 57d). No network, no DB.
 
 import { NotFoundException } from '@nestjs/common';
 import { CoachAlertsService, onceAlertId } from '../src/coach/coach-alerts.service';
@@ -34,39 +34,27 @@ import { pushOutboxWorld } from './utils/push-outbox-fake';
 import { whereMatches } from './utils/notification-where';
 
 const URGENT_PUSH = 'Urgent safety alert for one of your clients. Open TGP to see details.';
-const ED_PUSH = 'Safety alert for one of your clients. Open TGP to see details.';
 // Owner 57d: the coach's inbox row for the same alerts.
 const URGENT_INBOX = 'Urgent safety alert for one of your clients. Tap to see details.';
-const ED_INBOX = 'Safety alert for one of your clients. Tap to see details.';
-// ROMAN-CRISIS-ALERT: the approved in-app title, first name only.
-const CRISIS_LINE = 'Roman sent Jane a crisis safety reply. Please check in with them today.';
+// The approved in-app titles, first name only.
+const PHOTO_LINE =
+  'Our safety check stopped a space chat photo from Jane. Please check in with them today.';
+const TEXT_LINE =
+  'Something Jane wrote in the community set off the safety check. Please check in with them today.';
 
 describe('the lock-screen push', () => {
   it('is the fixed line for each safety alert, under the coach-alert title, and never the alert text', () => {
     const now = new Date('2026-10-12T12:00:00Z');
-    const urgent = lockScreenCopy(
-      NotificationKind.COACH_ALERT,
-      'Jane Doe',
-      { safetyAlert: 'roman_urgent_reply' },
-      now,
-    );
-    const ed = lockScreenCopy(
-      NotificationKind.COACH_ALERT,
-      'Jane Doe',
-      { safetyAlert: 'roman_eating_disorder_reply' },
-      now,
-    );
     const plain = lockScreenCopy(NotificationKind.COACH_ALERT, 'Jane Doe', {}, now);
-    expect(urgent).toEqual({ title: plain.title, body: URGENT_PUSH });
-    expect(ed).toEqual({ title: plain.title, body: ED_PUSH });
+    for (const safetyAlert of ['community_photo_safety', 'community_text_safety']) {
+      expect(
+        lockScreenCopy(NotificationKind.COACH_ALERT, 'Jane Doe', { safetyAlert }, now),
+      ).toEqual({ title: plain.title, body: URGENT_PUSH });
+    }
     expect(
       lockScreenCopy(NotificationKind.COACH_ALERT, 'x', { safetyAlert: 'toString' }, now),
     ).toEqual(plain);
-    // ROMAN-CRISIS-ALERT: the crisis alert reuses the approved urgent line.
     expect(SAFETY_ALERT_PUSH_BODY).toEqual({
-      roman_urgent_reply: URGENT_PUSH,
-      roman_eating_disorder_reply: ED_PUSH,
-      roman_crisis_reply: URGENT_PUSH,
       // FR-1152 (#172-5): the space chat photo safety alert, the same line.
       community_photo_safety: URGENT_PUSH,
       // COMMUNITY-ALERT-BE (#DYN-E66): a client's community text, the same line.
@@ -94,18 +82,14 @@ describe('the emitter', () => {
     clientUserId: 'client-1',
   };
 
-  it.each([
-    ['roman_urgent_reply', URGENT_PUSH, URGENT_INBOX],
-    ['roman_eating_disorder_reply', ED_PUSH, ED_INBOX],
-    ['roman_crisis_reply', URGENT_PUSH, URGENT_INBOX],
-  ])(
+  it.each(['community_photo_safety', 'community_text_safety'])(
     '%s: the inbox row has its own line, and the row and the push open that alert',
-    async (alertType, push, inbox) => {
+    async (alertType) => {
       const { e, create, sendPush } = emitter();
-      await e.emit({ ...base, alertType, message: push });
+      await e.emit({ ...base, alertType, message: URGENT_PUSH });
       const tap = { actionScreen: COACH_SAFETY_ALERT_SCREEN, actionParams: { alertId: 'a1' } };
       expect(create.mock.calls[0][0]).toMatchObject({
-        body: inbox,
+        body: URGENT_INBOX,
         payload: { alertId: 'a1', alertType, ...tap },
       });
       expect(sendPush.mock.calls[0][0]).toMatchObject({
@@ -114,18 +98,13 @@ describe('the emitter', () => {
     },
   );
 
-  it('owner 57q: each safety alert is one push of its own; only the urgent and crisis ones are urgent', async () => {
-    // FR-1154: urgency is read from the severity Roman writes (roman.service.ts: eating-disorder 'warning').
+  it('owner 57q: each safety alert is one push of its own; only a critical one is urgent', async () => {
+    // FR-1154: urgency is read from the severity, so a safety alert written as 'warning' would wait.
     const { e, sendPush } = emitter();
-    await e.emit({ ...base, alertType: 'roman_urgent_reply', message: URGENT_PUSH });
-    await e.emit({
-      ...base,
-      alertId: 'a2',
-      alertType: 'roman_eating_disorder_reply',
-      severity: 'warning',
-      message: ED_PUSH,
-    });
-    await e.emit({ ...base, alertId: 'a3', alertType: 'roman_crisis_reply', message: URGENT_PUSH });
+    const photo = { ...base, alertType: 'community_photo_safety', message: URGENT_PUSH };
+    await e.emit(photo);
+    await e.emit({ ...photo, alertId: 'a2', severity: 'warning' });
+    await e.emit({ ...photo, alertId: 'a3', alertType: 'community_text_safety' });
     expect(sendPush.mock.calls[0][0]).toMatchObject({ urgent: true, dedupe_key: 'coach_alert:a1' });
     expect(sendPush.mock.calls[1][0]).toMatchObject({ dedupe_key: 'coach_alert:a2' });
     expect(sendPush.mock.calls[1][0]).not.toHaveProperty('urgent');
@@ -148,14 +127,14 @@ describe('the emitter', () => {
 });
 
 describe('alert storage', () => {
-  it('onceAlertId is stable per conversation, UUID-shaped and differs across conversations', () => {
-    const a = onceAlertId('roman_eating_disorder_reply', 'sess_1');
-    expect(a).toBe(onceAlertId('roman_eating_disorder_reply', 'sess_1'));
+  it('onceAlertId is stable per key, UUID-shaped and differs across keys', () => {
+    const a = onceAlertId('community_text_safety', 'key_1');
+    expect(a).toBe(onceAlertId('community_text_safety', 'key_1'));
     expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    expect(a).not.toBe(onceAlertId('roman_eating_disorder_reply', 'sess_2'));
+    expect(a).not.toBe(onceAlertId('community_text_safety', 'key_2'));
   });
 
-  it('the eating-disorder alert skips the 24h window and is written with its fixed id', async () => {
+  it('the photo alert skips the 24h window and keeps an id it is given', async () => {
     const prisma = {
       coachAlert: {
         findFirst: jest.fn(async () => ({ id: 'older' })),
@@ -163,46 +142,34 @@ describe('alert storage', () => {
       },
     };
     const svc = new CoachAlertsService(fakeOf<PrismaService>(prisma));
-    const id = onceAlertId('roman_eating_disorder_reply', 'sess_1');
+    const id = onceAlertId('community_photo_safety', 'key_1');
     await svc.createAlert({
       id,
       coachId: 'coach-1',
       clientId: 'client-1',
-      alertType: 'roman_eating_disorder_reply',
-      message: ED_PUSH,
+      alertType: 'community_photo_safety',
+      message: URGENT_PUSH,
     });
     expect(prisma.coachAlert.findFirst).not.toHaveBeenCalled();
     expect(prisma.coachAlert.create.mock.calls[0][0]).toMatchObject({
-      data: { id, message: ED_PUSH },
+      data: { id, message: URGENT_PUSH },
     });
   });
 });
 
 describe('the alert card in the action queue', () => {
-  const SENT = new Date('2026-10-12T09:41:00Z');
-  function queue(opts: { messages?: Array<Record<string, unknown>>; crisisName?: string } = {}) {
+  function queue(textName = 'Jane Doe') {
     const alerts = [
       {
-        id: 'a-urgent',
+        id: 'a-photo',
         coach_id: 'coach-1',
         client_id: 'client-1',
-        alert_type: 'roman_urgent_reply',
+        alert_type: 'community_photo_safety',
         message: URGENT_PUSH,
         payload: { roman_message_id: 'm1' },
         created_at: new Date('2026-10-12T09:41:02Z'),
         acknowledged_at: null,
         client: { name: 'Jane Doe' },
-      },
-      {
-        id: 'a-ed',
-        coach_id: 'coach-1',
-        client_id: 'client-2',
-        alert_type: 'roman_eating_disorder_reply',
-        message: ED_PUSH,
-        payload: { roman_message_id: 'm2' },
-        created_at: new Date('2026-10-12T08:00:00Z'),
-        acknowledged_at: null,
-        client: { name: 'Sam Lee' },
       },
       {
         id: 'a-other',
@@ -216,39 +183,25 @@ describe('the alert card in the action queue', () => {
         client: { name: 'Jane Doe' },
       },
       {
-        // Roman stores no message id on a crisis alert; even one is never read.
-        id: 'a-crisis',
+        // No safety alert stores a message id; even one is never read.
+        id: 'a-text',
         coach_id: 'coach-1',
         client_id: 'client-1',
-        alert_type: 'roman_crisis_reply',
+        alert_type: 'community_text_safety',
         message: URGENT_PUSH,
         payload: { roman_message_id: 'm1' },
         created_at: new Date('2026-10-12T06:00:00Z'),
         acknowledged_at: null,
-        client: { name: opts.crisisName ?? 'Jane Doe' },
-      },
-    ];
-    const messages = opts.messages ?? [
-      {
-        id: 'm1',
-        user_id: 'client-1',
-        content: 'A persistent-vomiting message, in full.',
-        created_at: SENT,
-      },
-      {
-        id: 'm2',
-        user_id: 'client-2',
-        content: 'A below-the-floor calorie question.',
-        created_at: SENT,
+        client: { name: textName },
       },
     ];
     const prisma = {
-      user: { findMany: jest.fn(async () => [{ id: 'client-1' }, { id: 'client-2' }]) },
+      user: { findMany: jest.fn(async () => [{ id: 'client-1' }]) },
       coachAlert: {
         findMany: jest.fn(async (_a: unknown) => alerts),
         count: jest.fn(async () => alerts.length),
       },
-      romanMessage: { findMany: jest.fn(async (_a: unknown) => messages) },
+      romanMessage: { findMany: jest.fn() },
       communityCohort: { findMany: jest.fn(async () => []) }, // FR-1152R3 B1: leads no public space
     };
     const svc = new CommandCenterService(
@@ -259,57 +212,41 @@ describe('the alert card in the action queue', () => {
     return { svc, prisma };
   }
 
-  it('line 1 names the client; the quote and the time sent are the one triggering message', async () => {
+  it('line 1 names the client by the first name; quote and sent_at stay in the answer as null, and no chat of Roman is read', async () => {
     const { svc, prisma } = queue();
     const out = await svc.getActionQueue('coach-1', {});
     expect(out.items[0]).toMatchObject({
-      alert_type: 'roman_urgent_reply',
-      message: 'Urgent: Roman sent Jane Doe a medical safety reply. Check in with them →',
-      quote: 'A persistent-vomiting message, in full.',
-      sent_at: SENT.toISOString(),
+      alert_type: 'community_photo_safety',
+      message: PHOTO_LINE,
+      quote: null,
+      sent_at: null,
     });
-    expect(out.items[1]).toMatchObject({
-      alert_type: 'roman_eating_disorder_reply',
-      message: 'Roman sent Sam Lee an eating-disorder safety reply. Check in with them →',
-      quote: 'A below-the-floor calorie question.',
-    });
-    expect(out.items[2]).toEqual(expect.not.objectContaining({ quote: expect.anything() }));
-    expect(out.items[2].message).toBe('New labs uploaded.');
-    expect(out.items[3]).toEqual({
-      alert_id: 'a-crisis',
+    expect(out.items[1]).not.toHaveProperty('quote');
+    expect(out.items[1].message).toBe('New labs uploaded.');
+    expect(out.items[2]).toEqual({
+      alert_id: 'a-text',
       client_id: 'client-1',
       client_name: 'Jane Doe',
-      alert_type: 'roman_crisis_reply',
-      message: CRISIS_LINE,
+      alert_type: 'community_text_safety',
+      message: TEXT_LINE,
       created_at: '2026-10-12T06:00:00.000Z',
       dismissed_at: null,
       quote: null,
       sent_at: null,
     });
-    expect(prisma.romanMessage.findMany.mock.calls[0][0]).toMatchObject({
-      where: { id: { in: ['m1', 'm2'] }, role: 'user', session: { deleted_at: null } },
-    });
+    expect(prisma.romanMessage.findMany).not.toHaveBeenCalled();
   });
 
-  // The crisis card's first name: a leading space or a one-word name still
-  // gives it; with no word in the name, the name as the urgent card shows it.
+  // The card's first name: a leading space or a one-word name still gives it;
+  // with no word in the name, the name as it is.
   it.each([
     [' Jane Doe', 'Jane'],
     ['Jane', 'Jane'],
     ['  ', '  '],
-  ])('the crisis card names %j as %j', async (crisisName, first) => {
-    const { svc } = queue({ crisisName });
+  ])('the card names %j as %j', async (name, first) => {
+    const { svc } = queue(name);
     const out = await svc.getActionQueue('coach-1', {});
-    expect(out.items[3].message).toBe(CRISIS_LINE.replace('Jane', first));
-  });
-
-  it("a deleted chat or another person's message gives no quote", async () => {
-    const { svc } = queue({
-      messages: [{ id: 'm2', user_id: 'client-1', content: 'not this client', created_at: SENT }],
-    });
-    const out = await svc.getActionQueue('coach-1', {});
-    expect(out.items[0]).toMatchObject({ quote: null, sent_at: null });
-    expect(out.items[1]).toMatchObject({ quote: null, sent_at: null });
+    expect(out.items[2].message).toBe(TEXT_LINE.replace('Jane', first));
   });
 });
 
@@ -342,14 +279,12 @@ describe('owner 4: the current coach only', () => {
     if (w.client?.coach_id !== undefined && row.client.coach_id !== w.client.coach_id) return false;
     return true;
   }
-  const SENT_AT = new Date('2026-10-12T08:59:00Z');
   function world(clientCoach: string) {
     const users = [{ id: 'client-1', name: 'Jane Doe', coach_id: clientCoach }];
     const rows: Row[] = [
-      ['a-safe', 'roman_urgent_reply', URGENT_PUSH, { roman_message_id: 'm1' }],
-      ['a-ed', 'roman_eating_disorder_reply', ED_PUSH, { roman_message_id: 'm1' }],
+      ['a-safe', 'community_photo_safety', URGENT_PUSH, null],
       ['a-labs', 'bloodwork_review', 'New labs uploaded.', null],
-      ['a-crisis', 'roman_crisis_reply', URGENT_PUSH, null],
+      ['a-text', 'community_text_safety', URGENT_PUSH, null],
     ].map(([id, alert_type, message, payload]) => ({
       id: id as string,
       coach_id: 'coach-1',
@@ -382,16 +317,6 @@ describe('owner 4: the current coach only', () => {
           },
         ),
       },
-      romanMessage: {
-        findMany: jest.fn(async () => [
-          {
-            id: 'm1',
-            user_id: 'client-1',
-            content: 'A persistent-vomiting message.',
-            created_at: SENT_AT,
-          },
-        ]),
-      },
       // COACH-COUNT-BE: nobody here is archived.
       user: {
         findMany: jest.fn(async (a: { where: { id: { in: string[] } } }) =>
@@ -419,26 +344,23 @@ describe('owner 4: the current coach only', () => {
   const types = async (svc: CommandCenterService, caller: string) =>
     (await svc.getActionQueue(caller, {})).items.map((i) => i.alert_type);
 
-  it('the current coach sees every safety alert and the quote, and can dismiss one', async () => {
+  it('the current coach sees every safety alert, and can dismiss one', async () => {
     const { svc, rows } = world('coach-1');
     const out = await svc.getActionQueue('coach-1', {});
     expect(out.items.map((i) => i.alert_type)).toEqual([
-      'roman_urgent_reply',
-      'roman_eating_disorder_reply',
+      'community_photo_safety',
       'bloodwork_review',
-      'roman_crisis_reply',
+      'community_text_safety',
     ]);
-    expect(out.items[0].quote).toBe('A persistent-vomiting message.');
     await expect(svc.dismissAlert('a-safe', 'coach-1')).resolves.toEqual({ ok: true });
     expect(rows[0].acknowledged_at).not.toBeNull();
   });
 
-  it('an assistant assigned to the client sees no safety alert and no quote, and cannot dismiss one', async () => {
+  it('an assistant assigned to the client sees no safety alert, and cannot dismiss one', async () => {
     const { svc, rows } = world('coach-1');
     const out = await svc.getActionQueue('sub-1', {});
     expect(out.items.map((i) => i.alert_type)).toEqual(['bloodwork_review']);
     expect(out.total_pending).toBe(1);
-    expect(JSON.stringify(out)).not.toContain('persistent-vomiting');
     await expect(svc.dismissAlert('a-safe', 'sub-1')).rejects.toThrow('Alert not found');
     expect(rows[0].acknowledged_at).toBeNull();
     await expect(svc.dismissAlert('a-labs', 'sub-1')).resolves.toEqual({ ok: true });
@@ -448,23 +370,8 @@ describe('owner 4: the current coach only', () => {
     const { svc } = world('coach-2');
     expect(await types(svc, 'coach-1')).toEqual([]);
     expect(await types(svc, 'sub-1')).toEqual(['bloodwork_review']);
-    await expect(svc.dismissAlert('a-ed', 'sub-1')).rejects.toThrow('Alert not found');
-    await expect(svc.dismissAlert('a-crisis', 'coach-1')).rejects.toThrow('Alert not found');
-  });
-
-  it('ROMAN-CRISIS-ALERT by id: the current coach opens it with no quote; others get the 404', async () => {
-    const { svc, prisma } = world('coach-1');
-    await expect(svc.getSafetyAlert('a-crisis', 'coach-1')).resolves.toMatchObject({
-      alert_type: 'roman_crisis_reply',
-      message: CRISIS_LINE,
-      quote: null,
-      sent_at: null,
-    });
-    expect(prisma.romanMessage.findMany).not.toHaveBeenCalled();
-    await expect(svc.getSafetyAlert('a-crisis', 'sub-1')).rejects.toThrow('Alert not found');
-    await expect(world('coach-2').svc.getSafetyAlert('a-crisis', 'coach-1')).rejects.toThrow(
-      'Alert not found',
-    );
+    await expect(svc.dismissAlert('a-text', 'sub-1')).rejects.toThrow('Alert not found');
+    await expect(svc.dismissAlert('a-text', 'coach-1')).rejects.toThrow('Alert not found');
   });
 
   // Owner 57d: the tap of a push or inbox row reads that one alert by id.
@@ -475,10 +382,10 @@ describe('owner 4: the current coach only', () => {
     expect(item).toMatchObject({
       alert_id: 'a-safe',
       client_name: 'Jane Doe',
-      alert_type: 'roman_urgent_reply',
-      message: 'Urgent: Roman sent Jane Doe a medical safety reply. Check in with them →',
-      quote: 'A persistent-vomiting message.',
-      sent_at: SENT_AT.toISOString(),
+      alert_type: 'community_photo_safety',
+      message: PHOTO_LINE,
+      quote: null,
+      sent_at: null,
     });
     rows[0].acknowledged_at = new Date('2026-10-12T10:00:00Z');
     await expect(svc.getSafetyAlert('a-safe', 'coach-1')).resolves.toMatchObject({
@@ -486,12 +393,10 @@ describe('owner 4: the current coach only', () => {
     });
   });
 
-  it('by id: an assistant, a former coach, another alert type or a deleted message is the same 404', async () => {
+  it('by id: an assistant, a former coach, or another alert type is the same 404', async () => {
     const team = world('coach-1');
     await expect(team.svc.getSafetyAlert('a-safe', 'sub-1')).rejects.toThrow('Alert not found');
     await expect(team.svc.getSafetyAlert('a-labs', 'coach-1')).rejects.toThrow('Alert not found');
-    team.prisma.romanMessage.findMany.mockResolvedValueOnce([]);
-    await expect(team.svc.getSafetyAlert('a-ed', 'coach-1')).rejects.toThrow('Alert not found');
     const moved = world('coach-2');
     await expect(moved.svc.getSafetyAlert('a-safe', 'coach-1')).rejects.toThrow('Alert not found');
     await expect(moved.svc.getSafetyAlert('a-safe', 'sub-1')).rejects.toThrow('Alert not found');
@@ -512,12 +417,7 @@ describe('owner 4: the current coach only', () => {
       read_at: Date | null;
       inbox_hidden: boolean;
     };
-    const TYPES = [
-      'roman_crisis_reply',
-      'roman_urgent_reply',
-      'roman_eating_disorder_reply',
-      'bloodwork_review',
-    ];
+    const TYPES = ['community_photo_safety', 'community_text_safety', 'bloodwork_review'];
     async function world(move: boolean) {
       const users = [{ id: 'client-1', coach_id: 'coach-1' }];
       const rows: Row[] = TYPES.map((alert_type, i) => ({
@@ -526,7 +426,7 @@ describe('owner 4: the current coach only', () => {
         client_id: 'client-1',
         alert_type,
         message: 'Fixed line.',
-        payload: alert_type === 'roman_crisis_reply' ? null : { roman_message_id: 'm1' },
+        payload: null,
         created_at: new Date('2026-10-12T09:00:00Z'),
         acknowledged_at: null,
       }));
@@ -565,11 +465,6 @@ describe('owner 4: the current coach only', () => {
               return { count: hit.length };
             },
           ),
-        },
-        romanMessage: {
-          findMany: jest.fn(async () => [
-            { id: 'm1', user_id: 'client-1', content: 'A message.', created_at: SENT_AT },
-          ]),
         },
         user: {
           findUnique: jest.fn(async () => ({ role: 'coach', coach_id: null })),
@@ -661,64 +556,64 @@ describe('owner 4: the current coach only', () => {
       return n;
     };
     const PATHS: Array<[string, number, number, (w: W) => Promise<number>]> = [
-      ['GET /coach/alerts', 4, 0, async (w) => (await w.alerts.list(req)).length],
+      ['GET /coach/alerts', 3, 0, async (w) => (await w.alerts.list(req)).length],
       [
         'POST /coach/alerts/:id/acknowledge',
-        4,
+        3,
         0,
         (w) => served(w.ids, (id) => w.alerts.acknowledge(req, id)),
       ],
       [
         'GET /coach/command-center/overview (open alerts)',
-        4,
+        3,
         0,
         async (w) => (await w.cc.getOverview(req)).open_alerts,
       ],
       [
         'GET /coach/command-center/action-queue',
-        4,
+        3,
         0,
         async (w) => (await w.cc.getActionQueue(req)).items.length,
       ],
       [
         'GET /coach/command-center/action-queue/:alertId (safety types)',
-        3,
+        2,
         0,
         (w) => served(w.ids, (id) => w.cc.getSafetyAlert(req, id)),
       ],
       [
         'POST /coach/command-center/action-queue/:alertId/dismiss',
-        4,
+        3,
         0,
         (w) => served(w.ids, (id) => w.cc.dismissAlert(req, id)),
       ],
       [
         'GET /notifications (rows)',
-        6,
+        5,
         2,
         async (w) => (await w.inbox.listNotifications(req, {})).items.length,
       ],
       [
         'GET /notifications (unread count)',
-        6,
+        5,
         2,
         async (w) => (await w.inbox.listNotifications(req, {})).unreadCount,
       ],
       [
         'GET /notifications/unread-count',
-        6,
+        5,
         2,
         async (w) => (await w.inbox.getUnreadCount(req)).count,
       ],
       [
         'POST /notifications/:id/read',
-        4,
+        3,
         0,
         (w) => served(w.alertInbox, (id) => w.inbox.markRead(id, req)),
       ],
       [
         'POST /notifications/mark-all-read',
-        6,
+        5,
         2,
         async (w) => (await w.inbox.markAllRead(req)).updated,
       ],
@@ -732,7 +627,7 @@ describe('owner 4: the current coach only', () => {
     );
   });
 
-  // Owner 57q and the team chain: Roman writes the alert to the client's coach
+  // Owner 57q and the team chain: the alert is written to the client's coach
   // of record, which can be a team sub-coach. The real SubCoachScopeService:
   // head coach-1 has seats for sub-1 and sub-2; each coaches one client.
   function team() {
@@ -752,9 +647,9 @@ describe('owner 4: the current coach only', () => {
       id,
       coach_id,
       client_id,
-      alert_type: 'roman_urgent_reply',
+      alert_type: 'community_photo_safety',
       message: URGENT_PUSH,
-      payload: { roman_message_id: `m-${client_id}` },
+      payload: null,
       created_at: new Date('2026-10-12T09:00:00Z'),
       acknowledged_at: null,
     }));
@@ -803,16 +698,6 @@ describe('owner 4: the current coach only', () => {
           },
         ),
       },
-      romanMessage: {
-        findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-          where.id.in.map((id) => ({
-            id,
-            user_id: id.replace(/^m-/, ''),
-            content: 'The client message.',
-            created_at: SENT_AT,
-          })),
-        ),
-      },
       checkIn: { groupBy: jest.fn(async () => []), count: jest.fn(async () => 0) },
       ptmPrediction: { groupBy: jest.fn(async () => []) },
       clientSignal: { groupBy: jest.fn(async () => []) },
@@ -843,7 +728,7 @@ describe('owner 4: the current coach only', () => {
     await expect(svc.getSafetyAlert('a-sub1', 'sub-1')).resolves.toMatchObject({
       alert_id: 'a-sub1',
       client_name: 'Jane Doe',
-      quote: 'The client message.',
+      quote: null,
     });
     await expect(svc.dismissAlert('a-sub1', 'sub-1')).resolves.toEqual({ ok: true });
     expect(rows[0].acknowledged_at).not.toBeNull();
@@ -912,13 +797,12 @@ describe('the coach phone receives the safety push line', () => {
       undefined,
       delivery,
     );
-    const emit = (alertType: string, message: string, alertId = 'a1') =>
+    const emit = (alertType: string, message: string, alertId = 'a1', severity = 'critical') =>
       new CoachAlertEmitter(notifications).emit({
         coachId: 'coach-1',
         alertId,
         alertType,
-        // FR-1154: the severity Roman writes (roman.service.ts); urgency is read from it.
-        severity: alertType === 'roman_eating_disorder_reply' ? 'warning' : 'critical',
+        severity, // FR-1154: urgency is read from it.
         message,
         clientUserId: 'client-1',
       });
@@ -931,19 +815,18 @@ describe('the coach phone receives the safety push line', () => {
     return p.send.mock.calls[0][0][0];
   }
 
-  it.each([
-    ['roman_urgent_reply', URGENT_PUSH],
-    ['roman_eating_disorder_reply', ED_PUSH],
-    ['roman_crisis_reply', URGENT_PUSH],
-  ])('%s: the exact line under "Client update", opening that alert', async (alertType, line) => {
-    const sent = await deliver(alertType, line);
-    expect(sent).toMatchObject({ to: TOKEN, title: 'Client update', body: line });
-    expect(sent.data).toMatchObject({
-      actionScreen: COACH_SAFETY_ALERT_SCREEN,
-      actionParams: { alertId: 'a1' },
-      kind: NotificationKind.COACH_ALERT,
-    });
-  });
+  it.each(['community_photo_safety', 'community_text_safety'])(
+    '%s: the exact line under "Client update", opening that alert',
+    async (alertType) => {
+      const sent = await deliver(alertType, URGENT_PUSH);
+      expect(sent).toMatchObject({ to: TOKEN, title: 'Client update', body: URGENT_PUSH });
+      expect(sent.data).toMatchObject({
+        actionScreen: COACH_SAFETY_ALERT_SCREEN,
+        actionParams: { alertId: 'a1' },
+        kind: NotificationKind.COACH_ALERT,
+      });
+    },
+  );
 
   it('any other coach alert keeps the generic line', async () => {
     const sent = await deliver('streak_dropped', 'Streak dropped.');
@@ -957,9 +840,9 @@ describe('the coach phone receives the safety push line', () => {
   const MORNING = new Date('2026-06-03T12:00:00Z'); // 08:00
 
   it.each([
-    ['22:00', 'roman_urgent_reply', NIGHT],
-    ['07:59', 'roman_urgent_reply', DAWN],
-    ['22:00', 'roman_crisis_reply', NIGHT],
+    ['22:00', 'community_photo_safety', NIGHT],
+    ['07:59', 'community_photo_safety', DAWN],
+    ['22:00', 'community_text_safety', NIGHT],
   ])('at %s the %s push goes out at once', async (_label, alertType, at) => {
     const p = phone(at);
     await p.emit(alertType, URGENT_PUSH);
@@ -971,32 +854,36 @@ describe('the coach phone receives the safety push line', () => {
   it.each([
     ['22:00', NIGHT],
     ['07:59', DAWN],
-  ])('at %s the eating-disorder alert push still waits until 08:00', async (_label, at) => {
-    const p = phone(at);
-    await p.emit('roman_eating_disorder_reply', ED_PUSH);
-    expect(p.rows[0]).toMatchObject({
-      urgent: false,
-      not_before: MORNING,
-      deferred_reason: 'quiet_hours',
-    });
-    expect(await p.delivery.drain()).toBe(0);
-    expect(p.send).not.toHaveBeenCalled();
-    clock = MORNING;
-    expect(await p.delivery.drain()).toBe(1);
-    expect(p.send.mock.calls[0][0][0]).toMatchObject({ body: ED_PUSH });
-  });
+  ])(
+    'at %s the push of a safety alert that is not critical still waits until 08:00',
+    async (_label, at) => {
+      const p = phone(at);
+      await p.emit('community_photo_safety', URGENT_PUSH, 'a-calm', 'warning');
+      expect(p.rows[0]).toMatchObject({
+        urgent: false,
+        not_before: MORNING,
+        deferred_reason: 'quiet_hours',
+      });
+      expect(await p.delivery.drain()).toBe(0);
+      expect(p.send).not.toHaveBeenCalled();
+      clock = MORNING;
+      expect(await p.delivery.drain()).toBe(1);
+      expect(p.send.mock.calls[0][0][0]).toMatchObject({ body: URGENT_PUSH });
+    },
+  );
 
   it.each([
-    ['before it', ['ed', 'urgent']],
-    ['while it waits to be sent', ['urgent', 'ed']],
-    ['just after it was sent', ['urgent', 'send', 'ed']],
+    ['before it', ['calm', 'urgent']],
+    ['while it waits to be sent', ['urgent', 'calm']],
+    ['just after it was sent', ['urgent', 'send', 'calm']],
   ])(
-    'at 22:00, an eating-disorder alert %s leaves the urgent push whole and still waits until 08:00',
+    'at 22:00, a safety alert that is not critical, %s, leaves the urgent push whole and still waits until 08:00',
     async (_label, steps) => {
       const p = phone(NIGHT);
       for (const step of steps) {
-        if (step === 'urgent') await p.emit('roman_urgent_reply', URGENT_PUSH, 'a-urgent');
-        if (step === 'ed') await p.emit('roman_eating_disorder_reply', ED_PUSH, 'a-ed');
+        if (step === 'urgent') await p.emit('community_text_safety', URGENT_PUSH, 'a-urgent');
+        if (step === 'calm')
+          await p.emit('community_photo_safety', URGENT_PUSH, 'a-calm', 'warning');
         if (step === 'send') await p.delivery.drain();
       }
       await p.delivery.drain();
@@ -1014,12 +901,12 @@ describe('the coach phone receives the safety push line', () => {
       await p.delivery.drain();
       expect(sent()).toEqual([
         [URGENT_PUSH, { alertId: 'a-urgent' }],
-        [ED_PUSH, { alertId: 'a-ed' }],
+        [URGENT_PUSH, { alertId: 'a-calm' }],
       ]);
     },
   );
 
-  // EDPUSH (owner 57q): the eating-disorder push waits for 08:00 on its own
+  // EDPUSH (owner 57q): a safety push that waits for 08:00 waits on its own
   // row. An ordinary coach alert for the same client (same collapse key)
   // never takes it over, and it never takes over the ordinary one.
   const OTHER_PUSH = 'There is a new update about a client. Open the app to see it.';
@@ -1027,18 +914,19 @@ describe('the coach phone receives the safety push line', () => {
     p.send.mock.calls.map(([[m]]) => [m.body, (m.data as { actionParams?: unknown }).actionParams]);
 
   it.each([
-    ['then an ordinary coach alert', ['ed', 'other']],
-    ['after an ordinary coach alert', ['other', 'ed']],
+    ['then an ordinary coach alert', ['calm', 'other']],
+    ['after an ordinary coach alert', ['other', 'calm']],
   ])(
-    'at 22:00, an eating-disorder alert %s: at 08:00 both arrive, each with its own line',
+    'at 22:00, a safety alert that is not critical %s: at 08:00 both arrive, each with its own line',
     async (_label, steps) => {
       const p = phone(NIGHT);
       for (const step of steps) {
-        if (step === 'ed') await p.emit('roman_eating_disorder_reply', ED_PUSH, 'a-ed');
+        if (step === 'calm')
+          await p.emit('community_photo_safety', URGENT_PUSH, 'a-calm', 'warning');
         if (step === 'other') await p.emit('streak_dropped', 'Streak dropped.', 'a-other');
       }
       expect(p.rows).toHaveLength(2);
-      expect(p.rows.find((r) => r.dedupe_key === 'coach_alert:a-ed')).toMatchObject({
+      expect(p.rows.find((r) => r.dedupe_key === 'coach_alert:a-calm')).toMatchObject({
         urgent: false,
         not_before: MORNING,
         deferred_reason: 'quiet_hours',
@@ -1049,23 +937,23 @@ describe('the coach phone receives the safety push line', () => {
       expect(lines(p)).toHaveLength(2);
       expect(lines(p)).toEqual(
         expect.arrayContaining([
-          [ED_PUSH, { alertId: 'a-ed' }],
+          [URGENT_PUSH, { alertId: 'a-calm' }],
           [OTHER_PUSH, undefined],
         ]),
       );
     },
   );
 
-  it('at 08:00, an ordinary coach alert just after the eating-disorder push was sent is not folded into it', async () => {
+  it('at 08:00, an ordinary coach alert just after the held safety push was sent is not folded into it', async () => {
     const p = phone(NIGHT);
-    await p.emit('roman_eating_disorder_reply', ED_PUSH, 'a-ed');
+    await p.emit('community_photo_safety', URGENT_PUSH, 'a-calm', 'warning');
     clock = MORNING;
     expect(await p.delivery.drain()).toBe(1);
     clock = new Date(MORNING.getTime() + 20_000);
     await p.emit('streak_dropped', 'Streak dropped.', 'a-other');
     expect(await p.delivery.drain()).toBe(1);
     expect(lines(p)).toEqual([
-      [ED_PUSH, { alertId: 'a-ed' }],
+      [URGENT_PUSH, { alertId: 'a-calm' }],
       [OTHER_PUSH, undefined],
     ]);
   });

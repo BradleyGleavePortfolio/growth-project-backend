@@ -88,6 +88,8 @@ const LS_B4 =
 // COUNT_LIVE runs the same readers live on the replayed migrations.
 const COUNT_LIVE =
   'test/rls/count-deleted-be-rls.spec.ts (live: 2, then 1 under the rule, then 2 when undone)';
+const MESSAGE_EXTRAS =
+  'test/community/messages/community-message-extras.spec.ts, and live in test/rls/community-message-extras-rls.spec.ts';
 const AUTHOR_LIVE =
   'test/ls-1197-blocked-senders.spec.ts (the author of each message, not only the thread client)';
 const COUNTED_DELETED =
@@ -853,6 +855,75 @@ const ROWS: RegisteredReader[] = [
       removed: 'deleted_at null',
       departed: PLACE_GONE,
     },
+  ),
+  // CHAT-REACTIONS-READ-BE: the reactions and the replies under each message of a page (messageExtras counts both).
+  r(
+    'community/messages/community-messages.repository.ts',
+    'CommunityMessagesRepository.reactionsFor',
+    ['CommunityResponse'],
+    'shown',
+    'reaction counts of the space messages on a page, and which are the reader\u2019s own',
+    {
+      block:
+        'messageExtras: countedReactions (common/count-rule.ts), filterBlocked with the space as place, for each person once',
+      ban: 'countedReactions: a reaction by a member banned from the community adds nothing',
+      removed:
+        'messageExtras asks only for live messages, so a deleted or removed one reads []; an unreact deletes the row',
+      departed: 'countedReactions: a reaction by a member who moved to another coach adds nothing',
+    },
+    { covered: MESSAGE_EXTRAS },
+  ),
+  r(
+    'community/messages/community-messages.repository.ts',
+    'CommunityMessagesRepository.repliesTo',
+    ['CommunityMessage'],
+    'shown',
+    'reply counts and the time of the last reply of the first messages on a page (no words, no name)',
+    {
+      block:
+        'messageExtras: countedReactions (common/count-rule.ts), filterBlocked with the space as place, for each person once',
+      ban: 'countedReactions: a reply by a member banned from the community adds no number and no time',
+      removed:
+        'deleted_at null, so a deleted or removed reply adds nothing; asked only for live first messages',
+      departed:
+        'countedReactions: a reply by a member who moved to another coach adds no number and no time',
+    },
+    { covered: MESSAGE_EXTRAS },
+  ),
+  // CHAT-PIN-BE: the message on top of a space, on the first page of its messages and on the space.
+  r(
+    'community/messages/community-space-pin.service.ts',
+    'pinOf',
+    ['CommunityMessage'],
+    'shown',
+    "the pinned message's title, a 120 character excerpt and its kind",
+    {
+      block: `CommunityMessagesService.list and CommunityService.getCohort: ${PLACE}`,
+      ban: PLACE_BAN,
+      removed:
+        'deleted_at null: a deleted or removed message is no pin (and its pin row goes with it, 20270502015300)',
+      departed: PLACE_GONE,
+    },
+    {
+      covered:
+        'test/community/messages/community-space-pin.spec.ts and test/rls/community-space-pins-rls.spec.ts (each rule in turn)',
+    },
+  ),
+  r(
+    'community/messages/community-space-pin.service.ts',
+    'writePin',
+    ['CommunityMessage'],
+    'check',
+    "the pin's own statement: is the message still a live first message of the space",
+    allNa(NA_CHECK),
+  ),
+  r(
+    'community/messages/community-space-pin.service.ts',
+    'CommunitySpacePinService.pin',
+    ['CommunityMessage'],
+    'check',
+    'whose message the coach pins (assertVisibleTo, then the write)',
+    allNa(NA_CHECK),
   ),
   // COMMUNITY-MENTIONS-BE: whom each message on a page names, as the reader may see them now.
   r(
@@ -1720,10 +1791,12 @@ const CALLERS: Record<string, string[]> = {
   ],
   'CommunityMessagesRepository.listCohortMessages': ['CommunityMessagesService.list'],
   'CommunityMessagesRepository.listComments': ['CommunityPostsService.listComments'],
+  'CommunityMessagesRepository.reactionsFor': ['messageExtras'],
   'CommunityMessagesRepository.removeByCoach': [
     'CommunityMessagesService.remove',
     'CommunityModerationService.hideTarget',
   ],
+  'CommunityMessagesRepository.repliesTo': ['messageExtras'],
   'CommunityMessagesRepository.softDeleteImage': ['CommunityMessagesService.removeImage'],
   'CommunityMessagesRepository.voiceNotesFor': ['CommunityMessagesService.voiceOf'],
   'CommunityModerationRepository.findById': [

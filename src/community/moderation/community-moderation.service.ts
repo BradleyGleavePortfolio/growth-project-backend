@@ -35,7 +35,7 @@ import {
 import { ReportAlertService } from '../../report-alerts/report-alert.service';
 import { WIN_NOT_FOUND, winModerationWorkspaceId } from '../community-wins.policy';
 import { recordWorkspaceBan } from '../community-ban';
-import { placeOf, rowsByAuthorsWhoStay } from '../community-space-access';
+import { mayCoach, placeOf, rowsByAuthorsWhoStay } from '../community-space-access';
 import { onlyByLink } from '../link-joiners';
 import { memberName } from '../member-display-name';
 import {
@@ -429,7 +429,8 @@ export class CommunityModerationService {
       win.user_id === user.id ||
       (win.coach_id !== null &&
         authorCoach === win.coach_id &&
-        (win.coach_id === user.id || (user.role === 'student' && user.coach_id === win.coach_id)));
+        ((win.coach_id === user.id && mayCoach(user.role)) ||
+          (user.role === 'student' && user.coach_id === win.coach_id)));
     if (!sameCircle) throw new NotFoundException(WIN_NOT_FOUND);
     const workspaceId = await winModerationWorkspaceId(this.prisma, win.coach_id);
     if (!workspaceId) throw new NotFoundException(WIN_NOT_FOUND);
@@ -482,7 +483,8 @@ export class CommunityModerationService {
     // Rule D (FR-1173, LS-INBOX2 B1): the space's team and the poster's own coach read the reports on that public
     // space's rows here too, newest first, the reporter withheld; anyone else, as before, 403.
     const moderator = await this.isModerator(workspaceId, user);
-    if (!moderator && !(await this.moderation.isRuleDReaderOf(workspaceId, user.id)))
+    const ownId = workspace.coach_id === user.id; // COMMUNITY-GUARDS-BE: its coach or nobody (listForRuleDReader too)
+    if (!moderator && (ownId || !(await this.moderation.isRuleDReaderOf(workspaceId, user.id))))
       throw new ForbiddenException(FORBIDDEN);
     const params = {
       workspaceId,
@@ -762,7 +764,7 @@ export class CommunityModerationService {
    */
   private async assertBannable(workspaceId: string, ownerId: string | null): Promise<void> {
     if (!ownerId) return;
-    if (await this.access.isWorkspaceCoach(workspaceId, ownerId)) {
+    if (await this.access.isWorkspaceCoach(workspaceId, ownerId, true)) {
       throw new ForbiddenException(CANNOT_BAN_COACH);
     }
     const owner = await this.prisma.user.findUnique({
@@ -895,6 +897,7 @@ export class CommunityModerationService {
         select: {
           id: true,
           kind: true,
+          title: true,
           body: true,
           sender_id: true,
           cohort_id: true,
@@ -1028,7 +1031,8 @@ export class CommunityModerationService {
             authorId = m.sender_id;
             cohortId = m.cohort_id;
             if (!m.deleted_at) {
-              content = m.body ?? '';
+              // CHAT-PIN-BE: a titled message is judged with its title, as a post is.
+              content = [m.title, m.body].filter((x): x is string => !!x).join('\n\n');
               removed = false;
             }
             // FX-1139: a reported photo comes with the photo itself (signed for the queue's 15 minutes).
