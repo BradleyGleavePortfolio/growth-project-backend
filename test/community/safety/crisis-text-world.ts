@@ -255,6 +255,7 @@ export function world(opts: WorldOptions = {}) {
     markCohortClientMessagesReplied: async () => undefined,
     listCohortPushRecipients: async () => [{ user_id: MEMBER, notify_level: 'all' }],
     listCohortMessages: async () => [...messages.values()],
+    pinOf: async () => null, // CHAT-PIN-BE: nothing on top of the space
     chatExtras: async () => ({
       parents: [],
       people: new Map(),

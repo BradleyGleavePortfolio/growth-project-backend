@@ -185,6 +185,20 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
   reply is not counted, and a reply has no replies of its own. The answers of a
   send, an edit and a delete do not carry the three keys, nor does a public
   space's row read by the poster's own coach from outside that space.
+- The coach pins one message on top of a space:
+  `PUT /community/cohorts/:cohortId/pin { message_id }` (a live first message of
+  that space, never a reply; it replaces the pin of before) and
+  `DELETE .../pin`; both answer `{ pinned }`. `POST .../messages` takes
+  `title` (one line, 2 to 160 characters) and `pin: true`, written with the
+  message or not at all. A title and a pin are the space's coach's alone: 403
+  `community.message.coach_only`. Each message answers its `title` (null when
+  none), and the first page of `GET .../messages` (no `before`) and
+  `GET /community/cohorts/:cohortId` answer `pinned`:
+  `{ message_id, title, excerpt, kind, pinned_at }`, or null when nothing is
+  pinned or the reader may not see its author (a block, a ban, a departure). A
+  message that is deleted or removed takes its pin with it in the same
+  transaction, whoever hides it (`community_pin_follows_message`, migration
+  20270502015300). A pin rings nobody.
 
 ### 4. Published contact
 

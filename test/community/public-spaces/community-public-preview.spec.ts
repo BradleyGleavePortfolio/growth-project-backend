@@ -250,10 +250,12 @@ describe("COMMUNITY-PUBLIC-PREVIEW-BE: the coach's own text is sent exactly as t
         findMany: async () => [{ name: 'Riley Quinn' }, { name: 'Dana Lee' }],
       },
       communitySpaceRead: { findMany: async () => [] },
+      communitySpacePin: { findUnique: async () => null }, // CHAT-PIN-BE: nothing on top
       communityMessage: {
         findMany: async () => [
           {
             id: '00000000-0000-4000-8000-000000000001',
+            title: null,
             body,
             created_at: new Date(Date.UTC(2026, 11, 1, 7)),
           },
