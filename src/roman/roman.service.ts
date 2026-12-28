@@ -1417,7 +1417,7 @@ export class RomanService implements OnModuleDestroy {
       contextUnavailable: grounded && contextUnavailable,
       exclamationAllowed: false,
       fallbackFloorKcal: inQuestion?.block.floorKcal,
-      ...(coachSide ? { coach: { loggedKcal: inQuestion?.block.loggedKcal } } : {}),
+      ...(coachSide ? { coach: inQuestion?.block ?? {} } : {}),
     });
     // COACH-ROMAN-CLIENT-BE: an amount that neither the block nor the coach gave is taken out, then code adds its line.
     const numbers =

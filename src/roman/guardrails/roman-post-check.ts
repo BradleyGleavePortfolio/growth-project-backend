@@ -120,9 +120,9 @@ export interface PostCheckInput {
   /**
    * COACH-ROMAN-CLIENT-BE: the reader is a coach, who never reads the fixed reply for a client without targets.
    * `loggedKcal`: what the client in question really logged on average, a fact also when it is under the floor; null when
-   * nothing is logged, and undefined when no client is in question.
+   * nothing is logged, and undefined when no client is in question. `heldAt`: maintenance, for a client who is held there.
    */
-  coach?: { loggedKcal?: number | null };
+  coach?: { loggedKcal?: number | null; heldAt?: number | null };
 }
 
 export interface PostCheckResult {
@@ -342,7 +342,7 @@ const BANNED: RegExp[] = [
 // Pictographs, dingbats, flags, plus the variation selector / ZWJ joiners on their own.
 const EMOJI = /\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}]|\u{FE0F}|\u{200D}/gu;
 
-function coachName(ctx: PostCheckContext | null): string {
+function coachName(ctx: Pick<PostCheckContext, 'coach'> | null): string {
   return ctx?.coach.has_coach && ctx.coach.coach_first_name
     ? ctx.coach.coach_first_name
     : 'your coach';
@@ -600,12 +600,17 @@ const OF_ENERGY =
 /** One meal against another, or what is left of the day, is no advice to eat less. */
 const NO_ADVICE =
   / (?:is not|is common|is a risk|has to wait|(?:can|could|will|would) (?:slow|harm|hurt|cost))\b|(?<!\b(?:move|train|walk|exercise|do|not|no) )\bmore\b|\bthe rest\b/i;
+/** What the rule below reads of a client. */
+type HeldFacts = Pick<PostCheckContext, 'macro_method' | 'coach'> & {
+  targets: Pick<PostCheckContext['targets'], 'calories'>;
+  today: Pick<PostCheckContext['today'], 'remaining_kcal'>;
+};
 /**
  * ROMAN-BURN-WORDS: a client held at maintenance is not told to eat less, however true the opening is
  * ("2,124 kcal is what you burn in a day, so eat a bit less"). To eat the held number, one that is
  * rounded from it, or what is left of the day, stays. In doubt the sentence stays.
  */
-function tellsHeldToEatLess(ctx: PostCheckContext | null, s: string): boolean {
+function tellsHeldToEatLess(ctx: HeldFacts | null, s: string): boolean {
   const target = ctx?.targets.calories;
   if (!ctx?.macro_method.held || !target || /\bphysician\b/i.test(s)) return false;
   return EAT_LESS.some((rx) =>
@@ -1018,7 +1023,7 @@ const PART_BEFORE = saying(
     `|^\\W*(?:an?|one|\\d+ g(?: of)?|most|some)\\b(?![^,;]*\\b(?:days?|weeks?|diet|plan|target|goal|intake|cut|phase|client|person|wom[ae]n|m[ae]n)\\b)[^,;]*\\b(?:has|have|holds?|contains?|packs?)${NEAR} ${RANGE}$`,
 );
 const PART_AFTER =
-  /^(?: (?:a|per) day)? (?:deficit|surplus|less|fewer|more|extra|short|above|(?:under|below)(?! (?:the (?:next|last|coming|course|week)|(?:\w+ )?(?:meals|days|weeks|months))\b))\b|^ (?:left|remaining|of (?:the |that )?\d|(?:from|of) (?:carbs?|carbohydrates|protein|fat)|(?:a|per|each|every|an) (?:week|month|hour))\b/i;
+  /^(?: (?:a|per) day)? (?:deficit|surplus|less|fewer|more|extra|short|above|over(?= (?:(?:the|a|this|that|her|his|their|\S+'s) )?(?:daily )?(?:target|goal|limit)\b(?! (?:week|day|phase)))|(?:under|below)(?! (?:the (?:next|last|coming|course|week)|(?:\w+ )?(?:meals|days|weeks|months))\b))\b|^ (?:left|remaining|of (?:the |that )?\d|(?:from|of) (?:carbs?|carbohydrates|protein|fat)|(?:a|per|each|every|an) (?:week|month|hour))\b/i;
 /** "You could ask about", "I would worry": no words of a plan. */
 const TO_RAISE_IT =
   /\b(?:could|would|should) (?:first )?(?:ask|talk|worry|check|message|mention|discuss)\b/i;
@@ -1117,6 +1122,23 @@ function coachForm(text: string, loggedKcal: number | null | undefined): string 
       return plan ? `. Eat ${lowest} kcal a day. ` : hit;
     });
   return sentences.map(inCoachWords).join('');
+}
+
+/** The same rule for a coach: "take 300 kcal off Sarah's target" is read as the client's own chat would say it. */
+function tellsCoachToCutHeld(heldAt: number, form: string): boolean {
+  const facts: HeldFacts = {
+    targets: { calories: heldAt },
+    today: { remaining_kcal: null },
+    macro_method: { floor_kcal: null, held: true },
+    coach: { has_coach: false, coach_first_name: null },
+  };
+  return form
+    .replace(
+      /(?:\S+'s|\b(?:her|his|their|the))(?= (?:target|number|calories|food|intake)\b)/gi,
+      'your',
+    )
+    .split(/(?<=[.!?])\s+/)
+    .some((sentence) => tellsHeldToEatLess(facts, sentence));
 }
 
 function restateTargets(ctx: PostCheckContext | null, fallbackFloor: number): string {
@@ -1257,6 +1279,7 @@ export function postCheckRomanReply(reply: string, input: PostCheckInput): PostC
       (tellsHeldToEatLess(ctx, sentence) ? 'target_mismatch' : null);
     if (verdict) break;
   }
+  if (coach?.heldAt && tellsCoachToCutHeld(coach.heldAt, form)) verdict ??= 'target_mismatch';
   if (verdict) {
     applied.push(verdict);
     text =

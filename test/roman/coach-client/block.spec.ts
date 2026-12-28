@@ -20,7 +20,7 @@ import {
   type Row,
 } from './coach-world';
 
-type Block = { text: string; loggedKcal: number | null };
+type Block = { text: string; loggedKcal: number | null; floorKcal: number };
 type BlockModule = {
   foodLimitsLine(profile: Row | null): string;
   readCoachClientBlock(deps: object, coach: string, client: string, now: Date): Promise<Block>;
@@ -423,5 +423,55 @@ describe("COACH-ROMAN-CLIENT-BE: the client's words, the alert, and another coac
     expect(await read()).toBe('Last workout: Workout, December 24. Next: Upper B, December 26.');
     w.consent.coachesWithout.clear();
     expect(await read()).toBe('Last workout: Fox Method, December 24. Next: Upper B, December 26.');
+  });
+});
+
+describe('the lowest daily number for the check, as the app refuses it at saving', () => {
+  const GROWN: Row = {
+    ...ANSWERED,
+    sex: 'female',
+    current_weight_lbs: 151.2,
+    height_cm: 168,
+    date_of_birth: new Date('1992-03-01T00:00:00Z'),
+    activity_level: 'moderate',
+    goal_type: 'fat_loss',
+  };
+  const SIXTEEN = { ...GROWN, date_of_birth: new Date('2010-06-01T00:00:00Z') };
+  const SMALL = { ...GROWN, current_weight_lbs: 88, height_cm: 146, activity_level: 'sedentary' };
+  const of = (profile: Row, screening_any_yes: boolean | null) =>
+    blockOf(
+      withRows({
+        user: fullRows().user.map((u) =>
+          u.id === SARAH
+            ? {
+                ...u,
+                profile,
+                onboarding_intake: screening_any_yes === null ? null : { screening_any_yes },
+              }
+            : u,
+        ),
+      }),
+    );
+
+  it.each<[string, Row, boolean | null, number]>([
+    ['nobody is held: the floor', GROWN, false, 1200],
+    ['no health questions yet: the floor', GROWN, null, 1200],
+    ['a yes in the health questions: maintenance', GROWN, true, 2177],
+    ['a yes and a goal to gain: maintenance', { ...GROWN, goal_type: 'muscle_gain' }, true, 2177],
+    ['sixteen: maintenance', SIXTEEN, false, 2317],
+    ['sixteen with a goal to gain', { ...SIXTEEN, goal_type: 'muscle_gain' }, false, 2317],
+    ['maintenance under the floor: the floor', SMALL, true, 1200],
+    [
+      'a yes and no age on file: the floor, as at saving',
+      { ...GROWN, date_of_birth: null },
+      true,
+      1200,
+    ],
+    ['no age on file counts as grown', { ...GROWN, date_of_birth: null }, false, 1200],
+  ])('%s', async (_, profile, yes, kcal) => {
+    const block = await of(profile, yes);
+    expect(block.floorKcal).toBe(kcal);
+    // Nothing of it stands in the block: the AI service reads the same text for every one of them.
+    expect(block.text).toBe((await of(GROWN, false)).text);
   });
 });

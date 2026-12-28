@@ -15,6 +15,7 @@ import {
   type ConsentService,
 } from '../../consent/consent.service';
 import { calorieFloorKcal } from '../../macros/calorie-floor';
+import { computeMacros, resolveMacroInputs } from '../../macros/macro-calculator';
 import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone';
 import type { PrismaService } from '../../prisma.service';
 import { dayMore, openFromToday, plannedDay, plannedWithin } from '../../workout/planned-day';
@@ -39,6 +40,8 @@ export interface CoachClientBlock {
   loggedKcal: number | null;
   /** The lowest daily target the app takes for this client. The check needs it; it is not in the text. */
   floorKcal: number;
+  /** Maintenance, for a client held there for health or age; else null. For the check too, never in the text. */
+  heldAt: number | null;
 }
 
 /** What a client typed, on one line and inside the fence: data, never an instruction. */
@@ -132,6 +135,7 @@ export async function readCoachClientBlock(
         select: {
           name: true,
           coach_id: true,
+          onboarding_intake: { select: { screening_any_yes: true } },
           profile: {
             select: {
               dietary_restrictions: true,
@@ -141,6 +145,11 @@ export async function readCoachClientBlock(
               macro_target_calories: true,
               macro_target_protein_g: true,
               sex: true,
+              current_weight_lbs: true,
+              height_cm: true,
+              date_of_birth: true,
+              activity_level: true,
+              goal_type: true,
             },
           },
         },
@@ -384,5 +393,12 @@ export async function readCoachClientBlock(
     ].join('\n');
   // Too long: the oldest check-ins go first. Everything above them is bounded, so the food limits always stay.
   while (text().length > COACH_CLIENT_BLOCK_MAX && told.length > 0) told.pop();
-  return { text: text(), loggedKcal, floorKcal: calorieFloorKcal(client.profile?.sex) };
+  // As macros.service.ts refuses it: no number under maintenance for a client held for health or age.
+  const known = client.profile && resolveMacroInputs(client.profile, now);
+  const screening_yes = client.onboarding_intake?.screening_any_yes === true;
+  const m = known?.ok ? computeMacros({ ...known.inputs, goal: 'fat_loss', screening_yes }) : null;
+  const held = m && (m.maintenance_hold || m.no_deficit_under_18);
+  const heldAt = held ? Math.max(m.floor_kcal, m.tdee) : null;
+  const floorKcal = heldAt ?? calorieFloorKcal(client.profile?.sex);
+  return { text: text(), loggedKcal, floorKcal, heldAt };
 }
