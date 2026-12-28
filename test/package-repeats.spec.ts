@@ -229,7 +229,7 @@ describe('when there is no next one', () => {
     expect(w.state('piece-1')).toEqual(['delivered', 'delivered', 'canceled']);
   });
 
-  it('7: the purchase is refunded and its waiting row was left: canceled, and none is made', async () => {
+  it('7 pin: the purchase is refunded and its waiting row was left: canceled, and none is made', async () => {
     const w = await joined({ ...daily, at: '07:00' });
     Object.assign(w.purchases[0], { status: 'refunded', entitlement_active: false });
     await w.until(on(NY, '02-01 00:00'));
@@ -386,7 +386,7 @@ describe('a change reaches the clients who are under way', () => {
   });
 
   it.each([
-    ['once', { offset_days: 5, at: '07:00' }, { offset_days: 5, at: '08:00' }, []],
+    ['once (pin)', { offset_days: 5, at: '07:00' }, { offset_days: 5, at: '08:00' }, []],
     ['a repeat', { ...daily, at: '07:00' }, { ...daily, at: '08:00' }, ['02-01 08:00 piece-1']],
   ])(
     '9, attack g: %s, the hour changed while the plan is locked and paid three weeks later: no old text',
@@ -403,7 +403,7 @@ describe('a change reaches the clients who are under way', () => {
     },
   );
 
-  it('9, attack g: changed and changed back while the plan is locked: no old text either', async () => {
+  it('9, attack g, pin: changed and changed back while the plan is locked: no old text either', async () => {
     const w = await joined({ offset_days: 5, at: '07:00' });
     w.purchases[0].entitlement_active = false;
     await w.change('piece-1', { offset_days: 5, at: '08:00' }, on(NY, '01-31 08:00'));
@@ -415,7 +415,7 @@ describe('a change reaches the clients who are under way', () => {
 
   it.each([
     ['another hour', { offset_days: 29, at: '18:30' }, '01-08 18:30'],
-    ['another day', { offset_days: 40 }, '01-08 09:00'],
+    ['another day (pin)', { offset_days: 40 }, '01-08 09:00'],
     ['a repeat', { ...daily, at: '18:30' }, '01-08 18:30'],
   ])(
     '9e, attack g, check 7: a Day 30 text sent by hand for Friday, changed on Wednesday to %s: on Friday, once',
@@ -468,7 +468,7 @@ describe('a change reaches the clients who are under way', () => {
     expect([w.writes, w.events]).toEqual([[], []]);
   });
 
-  it('4, 9: a row written before both changes, without a plan, is neither woken nor planned again', async () => {
+  it('4, 9 pin: a row written before both changes, without a plan, is neither woken nor planned again', async () => {
     const w = await joined({ offset_days: 3 });
     w.rows[0].cadence_payload = { offset_days: 3 };
     await w.change('piece-1', { offset_days: 5 }, on(NY, '01-05 03:00'));
@@ -486,7 +486,7 @@ describe('a change reaches the clients who are under way', () => {
   it.each<[string, Row, Row, string | undefined, string[]]>([
     ['from right away to a day', {}, { offset_days: 5 }, undefined, ['01-04 23:00']],
     ['from a day to right away', { offset_days: 5 }, {}, 'immediate', ['01-09 09:00']],
-  ])('10: %s: for new clients only', async (_name, from, to, kind, comes) => {
+  ])('10 pin: %s: for new clients only', async (_name, from, to, kind, comes) => {
     const w = await joined(from);
     w.writes.length = 0;
     await w.change('piece-1', to, on(NY, '01-05 12:00'), kind);
@@ -495,7 +495,7 @@ describe('a change reaches the clients who are under way', () => {
     expect(w.read('maya').map((m) => m.slice(0, 11))).toEqual(comes);
   });
 
-  it('10: to another day and a minute later to right away: the one that waits keeps the day it had', async () => {
+  it('10 pin: to another day and a minute later to right away: the one that waits keeps the day it had', async () => {
     const w = await joined({ offset_days: 5 });
     await w.change('piece-1', { offset_days: 6 }, on(NY, '01-05 12:00'));
     await w.change('piece-1', {}, on(NY, '01-05 12:00'), 'immediate');
