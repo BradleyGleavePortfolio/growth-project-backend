@@ -10,6 +10,7 @@ import {
 import type { Prisma, UnpaidPlanChoice, User } from '@prisma/client';
 import { AuditAction, AuditService, type AuditWriteInput } from '../../audit/audit.service';
 import { clientArchivedAudit, setArchived } from '../../coach/archive-client';
+import { PAID_WHERE } from '../../coach-money/coach-money.service';
 import {
   GRANT_SOURCE,
   grantRevokedAudit,
@@ -185,6 +186,7 @@ export class UnpaidChoiceService {
    * Who waits for this coach's choice, or is being removed: one entry per client, the longest unpaid first. The client
    * is this coach's and neither archived nor deleted; a plan this coach sold is closed because nobody paid and has no
    * finished choice; and what else the client has is free packages of this coach, at least one, and nothing more.
+   * An unpaid plan that has ended is settled once the client bought from this coach again after it had closed, and paid.
    */
   private async entries(db: Db, coachId: string, clientId?: string): Promise<Entry[]> {
     const plans = await closedPlansWhere(db, {
@@ -204,9 +206,18 @@ export class UnpaidChoiceService {
         ...{ package: { select: { name: true } }, client: { select: { name: true } } },
       },
     });
+    const paid = await db.clientPurchase.findMany({
+      where: { client_user_id: { in: ids }, coach_user_id: coachId, ...PAID_WHERE },
+      select: { client_user_id: true, coach_user_id: true, source: true, created_at: true },
+    });
+    const settles = (b: (typeof paid)[number], p: ClosedPlan) =>
+      b.client_user_id === p.client_id && b.created_at > p.closed_since && !isFreeOf(b, coachId);
+    const settled = (p: ClosedPlan) => p.ended && paid.some((b) => settles(b, p));
     // `plans` stand in the order of their first failed payment, so the entries do too.
     return ids.flatMap((client_id): Entry[] => {
-      const open = plans.filter((p) => p.client_id === client_id && !rowOf(rows, p)?.done_at);
+      const open = plans.filter(
+        (p) => p.client_id === client_id && !rowOf(rows, p)?.done_at && !settled(p),
+      );
       const has = live.filter((p) => p.client_user_id === client_id);
       if (!open.length || !has.length || !has.every((p) => isFreeOf(p, coachId))) return [];
       const removing = rows.some((r) => r.client_id === client_id && !r.done_at);
