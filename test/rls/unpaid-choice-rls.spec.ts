@@ -21,6 +21,7 @@ import { BillingService } from '../../src/billing/billing.service';
 import { ClientBillingReconciler } from '../../src/checkout/client-billing.reconciler';
 import { ClientBillingService } from '../../src/checkout/client-billing.service';
 import { DunningV2Service } from '../../src/checkout/dunning-v2/dunning-v2.service';
+import { closedPieces } from '../../src/checkout/dunning-v2/unpaid-plan-pieces';
 import {
   StripeConnectApiError,
   StripeConnectApiService,
@@ -1075,6 +1076,42 @@ interface Sub {
     expect((await list(sam.id)).items.map((i) => i.state)).toEqual(['removing']);
     await hourlyJob();
     expect(await state(sam, riley)).toEqual({ ...REMOVED, plan: ['refunded', false, false] });
+  });
+
+  it('UNPAID-RARE-BE: the same, and Sam taps Remove again before the hourly job: "refunded" stays, the file stays open', async () => {
+    const sam = await coach();
+    const riley = await client(sam, 'Riley');
+    await unpaid(riley);
+    once.set('cancelSubscription', () => {
+      throw down();
+    });
+    expect(await choose(sam.id, riley.plan, 'remove')).toEqual(PENDING);
+    await ends(riley);
+    await refund(riley);
+    expect((await choose(sam.id, riley.plan, 'remove')).status).toBe(200);
+    for (const job of [async () => undefined, hourlyJob, hourlyJob]) {
+      await job();
+      expect(await state(sam, riley)).toEqual({ ...REMOVED, plan: ['refunded', false, false] });
+      expect((await closedPieces(prisma, riley.id, new Date())).ids).toEqual([]);
+    }
+  });
+
+  it('UNPAID-RARE-BE: a cancel of the own that got stuck, and the plan ended: the next tap leaves nothing to do', async () => {
+    const sam = await coach();
+    const riley = await client(sam, 'Riley');
+    await unpaid(riley);
+    once.set('cancelSubscription', () => {
+      throw down();
+    });
+    const tap = () => call(riley.id, 'POST', `/v1/checkout/subscriptions/${riley.plan}/cancel`, {});
+    expect((await tap()).status).toBe(503);
+    await ends(riley);
+    expect((await state(sam, riley)).open_operations).toBe(1);
+    expect((await tap()).json).toMatchObject({ outcome: 'already_ended' });
+    const after = await state(sam, riley);
+    expect([after.plan, after.open_operations]).toEqual([['canceled', false, false], 0]);
+    await hourlyJob();
+    expect(await state(sam, riley)).toEqual(after);
   });
 
   it('5 and 8: one plan ended and the other could not be: it goes on, it does not start again', async () => {
