@@ -16,7 +16,8 @@
 //     Derivation parses the single `name` column: first token = first name,
 //     last token = last name (initial only). "Sarah Connor" → "Sarah C."
 //   * A configured name passes the community content filter (Apple 1.2):
-//     refused with 422 on save, and never shown to peers if it fails later.
+//     refused with 422 on save, and shown as "Member" if it fails later
+//     (board-name.ts).
 //   * Only opted-in users appear; opt-out hides the row for all peers.
 //   * Scope is the requesting user's coach roster only — never platform-wide.
 //   * People in a block with the requester (either way), people removed or
@@ -37,6 +38,7 @@ import { PrismaService } from '../prisma.service';
 import { removedFromWorkspace, winModerationWorkspaceId } from '../community/community-wins.policy';
 import { checkCommunityText } from '../community/safety/community-content-filter';
 import { inBlockWith } from '../messaging/block-pair';
+import { boardName } from './board-name';
 import { boardRowKey } from './board-row-key';
 
 /**
@@ -186,7 +188,7 @@ export class LeaderboardService {
       const score = await this.getCachedScore(member.id);
       scored.push({
         userId: member.id,
-        displayName: this.resolveDisplayName(member),
+        displayName: boardName(member),
         score,
       });
     }
@@ -279,8 +281,9 @@ export class LeaderboardService {
    * Clears the cache on opt-out so a stale score is never served.
    *
    * LEADERBOARD-PRIVATE-BE: who starts to share and sends no name shares under
-   * the name they had with an earlier coach; who shares already and sends none
-   * clears it.
+   * the name they had with an earlier coach, and keeps it when the start is sent
+   * again (`leaderboard_name_kept`, set by the trigger). Who shares already under
+   * a name chosen since, and sends none, clears it.
    */
   async setOptIn(userId: string, enabled: boolean, displayName?: string): Promise<void> {
     if (enabled && !checkCommunityText(displayName).allowed) {
@@ -291,14 +294,21 @@ export class LeaderboardService {
     if (enabled) {
       const { count } = await this.prisma.user.updateMany({
         where: { id: userId, show_on_leaderboard: false },
-        data: { show_on_leaderboard: true, ...(name ? { leaderboard_display_name: name } : {}) },
+        data: {
+          show_on_leaderboard: true,
+          ...(name ? { leaderboard_display_name: name, leaderboard_name_kept: false } : {}),
+        },
       });
       starts = count > 0;
     }
     if (!starts) {
-      await this.prisma.user.update({
-        where: { id: userId },
-        data: { show_on_leaderboard: enabled, leaderboard_display_name: enabled ? name : null },
+      await this.prisma.user.updateMany({
+        where: { id: userId, ...(enabled && !name ? { leaderboard_name_kept: false } : {}) },
+        data: {
+          show_on_leaderboard: enabled,
+          leaderboard_display_name: enabled ? name : null,
+          leaderboard_name_kept: false,
+        },
       });
     }
 
@@ -420,31 +430,5 @@ export class LeaderboardService {
       streakRate * W_STREAK;
 
     return Math.round(raw * 100);
-  }
-
-  // ─── Helpers ───────────────────────────────────────────────────────────────
-
-  /**
-   * Derives a safe display name from the user record.
-   * Priority:
-   *   1. leaderboard_display_name (explicitly set by user)
-   *   2. "{first token} {last-token initial}." derived from `name`
-   *   3. "Member" (fallback when name is blank)
-   *
-   * The derivation never exposes the full name — only "Sarah C." style.
-   * This matches the Phase 7C privacy doctrine: no full name without consent.
-   */
-  private resolveDisplayName(member: {
-    name: string;
-    leaderboard_display_name: string | null;
-  }): string {
-    const chosen = member.leaderboard_display_name?.trim();
-    // A name saved before the filter (or before a term was added) never reaches peers.
-    if (chosen && checkCommunityText(chosen).allowed) return chosen;
-    const parts = (member.name ?? '').trim().split(/\s+/).filter(Boolean);
-    if (parts.length === 0) return 'Member';
-    const first = parts[0];
-    const lastInitial = parts.length > 1 ? parts[parts.length - 1][0] : '';
-    return lastInitial ? `${first} ${lastInitial}.` : first;
   }
 }

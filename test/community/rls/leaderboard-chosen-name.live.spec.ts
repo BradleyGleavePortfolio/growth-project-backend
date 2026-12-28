@@ -399,12 +399,19 @@ describeLive(
           }
         });
 
-        it('by the key the list says, also when a coach has changed since', async () => {
-          await fromCommunity(await keyOf(kim, 'JB'));
-          await setCoach(kim, lee);
-          const [{ blocks }] = await lists();
-          expect((await lift(blocks[0].user_id)).status).toBe(200);
-          expect(await stands()).toBe(0);
+        it('by the key the list says, also when a coach has changed since and in capitals', async () => {
+          const key = await keyOf(kim, 'JB');
+          for (const [placed, sent] of [
+            [key, key.toUpperCase()],
+            [key.toUpperCase(), key],
+          ]) {
+            await setCoach(kim, sam);
+            await fromCommunity(placed);
+            await setCoach(kim, lee);
+            expect(await lists()).toEqual(listed([key, 'JB']));
+            expect((await lift(sent)).status).toBe(200);
+            expect(await stands()).toBe(0);
+          }
         });
 
         it('by the key when it was placed by the user id', async () => {
@@ -417,7 +424,9 @@ describeLive(
         it('a key of another reader, or a made-up one, lifts nothing, like an unknown id', async () => {
           await fromCommunity(await keyOf(kim, 'JB'));
           const unknown = await lift(randomUUID());
-          for (const sent of [await keyOf(ana, 'JB'), await keyOf(ana, 'Kim O.')]) {
+          const [anas, another] = [await keyOf(ana, 'JB'), await keyOf(ana, 'Kim O.')];
+          await call(ana, 'POST', '/community/blocks', { user_id: anas }); // a block of Ana's own holds it
+          for (const sent of [anas, another]) {
             const res = await lift(sent);
             expect(res.status).toBe(unknown.status);
             expect(Object.keys(res.body)).toEqual(Object.keys(unknown.body));
@@ -670,11 +679,12 @@ describeLive(
           await Promise.all([share(jordan), share(jordan)]);
           expect(await sharing(jordan)).toEqual([true, 'JB']);
         }
+        await setCoach(jordan, lee);
         await share(jordan, 'Jay');
         await share(jordan);
         expect(await sharing(jordan)).toEqual([true, null]);
         await share(jordan, 'JB');
-        await setCoach(jordan, lee);
+        await setCoach(jordan, sam);
         await share(jordan, ' '); // a blank name is no name
         await call(jordan, 'POST', '/me/leaderboard/opt-in', { enabled: false });
         await share(jordan);
@@ -724,6 +734,7 @@ describeLive(
           await setCoach(jordan, null, tx);
           await setCoach(jordan, lee, tx);
         });
+        expect(await sharing(jordan)).toEqual([true, 'JB']);
         await share(jordan);
         expect(await sharing(jordan)).toEqual([true, 'JB']);
         await setCoach(jordan, null);

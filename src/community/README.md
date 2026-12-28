@@ -194,6 +194,13 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
   own key of a row of `GET /me/leaderboard` (`src/leaderboard/README.md`); the
   answer names the one that was sent, and any other key is a 404 like an unknown
   id.
+- A block made from the board is listed under the name the board showed, with the
+  key of the row as its `user_id` (`blockedId` in `GET /users/blocks`); the
+  `DELETE` route of each list takes back what the list gave. One row for a pair:
+  a block by a user id stays as it is when the same person is blocked from the
+  board, and the other way round it is listed by the user id from then on. All
+  of it is in `src/messaging/user-block.ts`; what a block does never asks how it
+  was made.
 - A block is **two-way** (owner-approved copy: "If you block someone, they can
   no longer see your posts or message you, and they are not told"). The
   blocker no longer sees anything the blocked user authored, and the blocked

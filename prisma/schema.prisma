@@ -376,6 +376,9 @@ model User {
   // NEVER surfaces raw weight, body-fat, or finance data on the leaderboard.
   show_on_leaderboard      Boolean @default(false)
   leaderboard_display_name String?
+  // LEADERBOARD-PRIVATE-BE: the chosen name is one from an earlier coach (set by
+  // the trigger of 20270502015500): a start without a name keeps it.
+  leaderboard_name_kept    Boolean @default(false)
 
   // Phase 9 — Notification Center + Digest
   // notifications receives all inbox rows; digest_logs tracks sent digest windows.
@@ -1842,6 +1845,11 @@ model UserBlock {
   blocked_id String
   blocked    User     @relation("UserBlockBlocked", fields: [blocked_id], references: [id], onDelete: Cascade)
   created_at DateTime @default(now())
+  // LEADERBOARD-PRIVATE-BE: made from the leaderboard: the key of the row and the
+  // name it showed. The blocker's lists show these two; without `board_name` they
+  // show the user id and today's name. A block does the same either way.
+  board_key  String?
+  board_name String?
 
   @@unique([blocker_id, blocked_id], name: "UserBlock_pair_key")
   @@index([blocked_id])

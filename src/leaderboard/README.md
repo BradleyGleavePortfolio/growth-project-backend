@@ -37,7 +37,10 @@ Returns the leaderboard scoped to the requesting user's coach roster.
 
 - `userId` — the requesting user's own id on their row; on every other row the key of the row (`board-row-key.ts`): the
   form of a UUID, the same from read to read, made for one reader and one coach. The apps key their rows by it, and
-  `POST /community/blocks` takes it as `user_id`.
+  `POST /community/blocks` takes it as `user_id`. The block then keeps the key and the name the row showed, both lists of
+  the caller's blocks show these two, and the key lifts the block again (`src/messaging/user-block.ts`).
+- `displayName` — the chosen name, else `"{firstName} {lastInitial}."`, else `Member` (`board-name.ts`). A chosen name the
+  community content filter refuses by now reads `Member`.
 - `combinedScore` — integer in `[0, 100]`. Never raw weight, body fat, or finance data.
 - `weekDelta` — change since the last nightly computation. `null` when the server holds none (after a restart, or for
   a person who shares since today).
@@ -61,13 +64,13 @@ Returns the leaderboard scoped to the requesting user's coach roster.
 ```
 
 - `enabled` — required. `true` = appear on the leaderboard; `false` = hide.
-- `displayName` — optional. Max 40 characters. If omitted, the service derives
+- `displayName` — optional. Max 40 characters. Blank is the same as omitted. Without a chosen name the row reads
   `"{firstName} {lastInitial}."` from the user's profile. Cleared on opt-out.
-- Who starts to share and sends no `displayName` shares under the name kept from an earlier coach, if there is one. Who
-  shares already and sends none clears the name.
+- Omitted, a name kept from an earlier coach stays, also when the start is sent again (`leaderboard_name_kept`). A name
+  chosen since is cleared.
 - A `displayName` the community content filter (`src/community/safety/community-content-filter.ts`) blocks is refused with
   `422 { error: "content_rejected", code: "community.content.rejected", message }` and nothing is saved. A stored name
-  that fails the filter is never shown to peers; the derived name is used instead.
+  that fails the filter is never shown: the row reads `Member`.
 
 ---
 
@@ -145,4 +148,4 @@ export class AppModule {}
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `test/leaderboard.service.spec.ts`                        | Formula correctness, opt-out exclusion, coach-roster scoping, blocked and banned people, the key of a row, the change since the nightly count, the number of people who share, display name derivation, score clamping, kill switch. |
 | `test/leaderboard.controller.spec.ts`                     | Auth identity forwarding, opt-in flow, response shapes.                                                                                                                                                                              |
-| `test/community/rls/leaderboard-chosen-name.live.spec.ts` | Real routes on a real database: chosen names, the key of a row and a block by it, who is on the board and who reads it, sharing off with a new coach.                                                                                |
+| `test/community/rls/leaderboard-chosen-name.live.spec.ts` | Real routes on a real database: chosen names, the key of a row, a block by it in both lists and on both routes that lift it, who is on the board and who reads it, sharing off with a new coach.                                     |
