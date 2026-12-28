@@ -62,6 +62,14 @@ export function notifySettingOf(
   };
 }
 
+/** What a person chose for one space, for notifySettingOf; null when they chose nothing yet. */
+export function notifyRowOf(prisma: PrismaService, userId: string, cohortId: string) {
+  return prisma.communitySpaceRead.findUnique({
+    where: { user_id_cohort_id: { user_id: userId, cohort_id: cohortId } },
+    select: { notify_mode: true, silenced_until: true },
+  });
+}
+
 interface SpaceRow {
   c: string;
   n: number;
@@ -238,7 +246,7 @@ export class CommunitySpaceReadsService {
   /** GET /community/cohorts/:cohortId/notifications */
   async getNotify(user: User, cohortId: string): Promise<SpaceNotifySetting> {
     const cohort = await this.readable(user, cohortId);
-    return notifySettingOf(cohort, await this.rowOf(user.id, cohortId));
+    return notifySettingOf(cohort, await notifyRowOf(this.prisma, user.id, cohortId));
   }
 
   /** PUT .../notifications { mode }, POST .../notifications/silence { hours }, DELETE .../notifications/silence */
@@ -255,13 +263,6 @@ export class CommunitySpaceReadsService {
       select: { notify_mode: true, silenced_until: true },
     });
     return notifySettingOf(cohort, row);
-  }
-
-  private rowOf(userId: string, cohortId: string) {
-    return this.prisma.communitySpaceRead.findUnique({
-      where: { user_id_cohort_id: { user_id: userId, cohort_id: cohortId } },
-      select: { notify_mode: true, silenced_until: true },
-    });
   }
 
   /** The read line as it stands; before the first read, their join time (#168-15) and no message. */
