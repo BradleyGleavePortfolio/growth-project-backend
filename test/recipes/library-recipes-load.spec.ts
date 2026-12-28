@@ -124,7 +124,9 @@ describe('RECIPES-LOAD-BE: the loader', () => {
     const fails = Object.assign(new Error(`cannot reach ${URL}`), { code: 'P1001' });
     const { code, said } = await run(RIGHT, database({ fails }));
     expect([code, said.length]).toEqual([1, 1]);
-    expect(said[0]).toMatch(/^\[recipes\] stopped, nothing written: error=/);
+    expect(said[0]).toMatch(
+      /^\[recipes\] stopped, the database did not answer as it should \(error=/,
+    );
     expect(said[0]).not.toContain('example.test');
   });
 

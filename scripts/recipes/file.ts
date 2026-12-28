@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import type { AllergenCode } from '../../src/recipes/allergens';
+import { canonicalAllergens, type AllergenCode } from '../../src/recipes/allergens';
 
 export const DATA = join(__dirname, '..', '..', 'prisma', 'data');
 export const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'] as const;
@@ -40,7 +40,55 @@ export const readJson = <T>(name: string): T =>
   JSON.parse(readFileSync(join(DATA, name), 'utf8')) as T;
 export const readLibrary = (): LibraryRecipe[] => readJson('library-recipes.json');
 
+const KEY = /^tgp\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const FIELDS =
+  'library_key title description meal prep_time_min cook_time_min servings calories protein carbs fat fiber ' +
+  'ingredients instructions tags contains may_contain source_name source_page';
+
+const isText = (v: unknown): boolean => typeof v === 'string' && v !== '' && v === v.trim();
+const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every(isText);
+const isWhole = (v: unknown, least: number): boolean => Number.isInteger(v) && Number(v) >= least;
+
+/** Why this entry cannot be taken; none when it is well formed. */
+function faultsOf(r: LibraryRecipe): string[] {
+  const no: string[] = [];
+  const must = (ok: boolean, why: string) => void (ok || no.push(why));
+  must(Object.keys(r).sort().join(' ') === FIELDS.split(' ').sort().join(' '), 'its fields');
+  must(typeof r.library_key === 'string' && KEY.test(r.library_key), 'library_key');
+  for (const k of ['title', 'description', 'source_name'] as const) must(isText(r[k]), k);
+  must(MEALS.includes(r.meal), 'meal');
+  for (const k of ['prep_time_min', 'cook_time_min'] as const) must(isWhole(r[k], 0), k);
+  for (const k of ['servings', 'source_page'] as const) must(isWhole(r[k], 1), k);
+  for (const k of NUMBERS) must(Number.isFinite(r[k]) && r[k] >= 0, k);
+  must(r.calories > 0, 'calories');
+  must(isTexts(r.ingredients), 'ingredients');
+  must(
+    isTexts(r.instructions) && r.instructions.length >= 3 && r.instructions.length <= 7,
+    'steps',
+  );
+  must(isTexts(r.tags) && new Set(r.tags).size === r.tags.length, 'tags');
+  must(isTexts(r.tags) && MEALS.filter((m) => r.tags.includes(m)).join() === r.meal, 'meal tag');
+  // Only the nine codes, each once over both lists, in the one order.
+  for (const k of ['contains', 'may_contain'] as const) {
+    must(Array.isArray(r[k]) && r[k].join() === canonicalAllergens(r[k]).join(), k);
+  }
+  const both = [r.contains, r.may_contain].flat();
+  must(new Set(both).size === both.length, 'an allergen in both lists');
+  return no;
+}
+
 /** Every fault of the file, a line each, named by the key of the recipe (or its place, where it has none). */
-export function faultsOfFile(_recipes: LibraryRecipe[]): string[] {
-  return [];
+export function faultsOfFile(recipes: LibraryRecipe[]): string[] {
+  if (!Array.isArray(recipes) || recipes.length === 0) return ['the file holds no recipes'];
+  const seen = new Set<string>();
+  return recipes.flatMap((r, i) => {
+    if (typeof r !== 'object' || r === null) return [`recipe ${i + 1}: not a recipe`];
+    const name = isText(r.library_key) ? r.library_key : `recipe ${i + 1}`;
+    const faults = faultsOf(r).map((why) => `${name}: ${why}`);
+    for (const id of [`key ${r.library_key}`, `title ${r.title}`].map((s) => s.toLowerCase())) {
+      if (seen.has(id)) faults.push(`${name}: a second ${id.split(' ')[0]}`);
+      seen.add(id);
+    }
+    return faults;
+  });
 }
