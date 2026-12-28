@@ -154,6 +154,10 @@ say the same. Of the save (`completion_payload`, the phone's word) only `plan_or
 of each; a longer or broken one counts as none. One read of the days and one of
 the client's other workouts that name them for the whole answer, none when no workout names a day.
 
+Roman's facts for the coach (`ClientContextWorkoutAssignment`, `src/ai/context`) carry the same comparison of each day
+in three numbers, `sets_assigned`, `sets_done` and `exercises_skipped`, all `null` when it is not known or when no
+workout names the day; never an exercise by name.
+
 ## Alerts
 
 `getAlerts` runs two rules per client:

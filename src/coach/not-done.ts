@@ -153,3 +153,22 @@ export function againstPlan(day: Day, workouts: readonly Workout[]): AgainstPlan
     ),
   };
 }
+
+/** ROMAN-COUNTS-BE: a planned day in three numbers; all null when it is not known. */
+export interface DayCounts {
+  sets_assigned: number | null;
+  /** More sets of one exercise than asked do not make up for another one. */
+  sets_done: number | null;
+  exercises_skipped: number | null;
+}
+
+/** The same comparison in numbers, without a name. No workout names the day: not known, it may still be ahead. */
+export function dayCounts(day: Day, workouts: readonly Workout[]): DayCounts {
+  const rows = workouts.length ? compared(day, workouts) : null;
+  if (!rows) return { sets_assigned: null, sets_done: null, exercises_skipped: null };
+  return {
+    sets_assigned: sum(rows.map((r) => r.asked_sets)),
+    sets_done: sum(rows.map((r) => Math.min(r.done_sets, r.asked_sets))),
+    exercises_skipped: rows.filter((r) => r.asked_sets > 0 && r.done_sets === 0).length,
+  };
+}

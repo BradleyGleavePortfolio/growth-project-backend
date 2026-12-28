@@ -21,6 +21,8 @@
 //   * food_log_totals_last_7d (rolling 7-day macro adherence)
 //   * recent_check_ins (last 3)
 
+import type { DayCounts } from '../../coach/not-done';
+
 export type GoalType = 'fat_loss' | 'muscle_gain' | 'maintenance' | string;
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active' | string;
 export type WorkoutExperience = 'beginner' | 'intermediate' | 'advanced' | string;
@@ -79,7 +81,8 @@ export interface ClientContextWeightPoint {
   weight_lbs: number;
 }
 
-export interface ClientContextWorkoutAssignment {
+/** With its counts: how much of the day was done, in numbers only (ROMAN-COUNTS-BE). */
+export interface ClientContextWorkoutAssignment extends DayCounts {
   date: string; // scheduled_for ISO date
   completed_at: string | null;
   post_rpe: number | null;

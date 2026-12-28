@@ -1,5 +1,6 @@
 import { ClientContext } from '../context/client-context.types';
 import { CoachAIPrompt } from './prompt.types';
+import { SETS_DONE_RULE } from './sets-done-rule';
 import { UNTRUSTED_TEXT_RULE, fenceUntrusted } from '../utils/untrusted-text';
 
 // Coach AI v1 — weekly client insight prompt. Lower-temperature, fixed
@@ -28,6 +29,7 @@ ABSOLUTE RULES:
 3. questions_for_coach are gentle prompts the coach might raise with the
    client next session.
 4. No emoji, no exclamation marks, no corporate wellness speak.
+5. ${SETS_DONE_RULE}
 
 OUTPUT SCHEMA (return ONLY valid JSON conforming to this shape):
 {
@@ -48,7 +50,7 @@ function stringArray(v: unknown, field: string): string[] {
 
 export const ClientInsightPrompt: CoachAIPrompt<ClientInsightInput, ClientInsightPayload> = {
   name: 'client-insight',
-  version: 'v2',
+  version: 'v3',
   system: SYSTEM,
   buildUser(ctx, input) {
     const lines: string[] = [];
