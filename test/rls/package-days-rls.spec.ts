@@ -946,6 +946,19 @@ class Phones extends PushDeliveryService {
       return ids;
     };
 
+    it('LS 1479 r1: Maya is archived on day 3: a text that repeats without an end does not go on', async () => {
+      const pkg = await newPackage();
+      await text(pkg, 'How was today?', daily, true);
+      const maya = await person('Maya Lopez', NY);
+      await buy(maya, pkg);
+      for (const n of [2, 3]) await tick(on(n, '07:00'));
+      const archived_at = on(3, '12:00');
+      await prisma.user.update({ where: { id: maya }, data: { archived_at } });
+      const before = (await chat(maya)).length;
+      for (let n = 4; n <= 30; n += 1) await tick(on(n, '07:00'));
+      expect((await chat(maya)).length).toBe(before);
+    });
+
     // STEP 6, THE ACCEPTANCE TABLE, printed before it compares.
     it('45 days: Maya joins on Monday at 23:00 in New York', async () => {
       const pkg = await newPackage();
@@ -1394,6 +1407,11 @@ class Phones extends PushDeliveryService {
       expect(new Set(rows.map((r) => `${r.status} ${reads(r.fire_at!)}`))).toEqual(
         new Set(['pending day 3 6:30']),
       );
+      // The cases behind this one walk their days without these clients.
+      await prisma.scheduledDrop.updateMany({
+        where: { client_purchase_id: { in: [...kims, ...lees] }, status: 'pending' },
+        data: { status: 'canceled' },
+      });
     });
 
     it('13, check 6: the paper plane on a repeat, by two presses at once: each client has one, on the next date', async () => {
@@ -1444,6 +1462,54 @@ class Phones extends PushDeliveryService {
         3,
         ['day 2 7:00 delivered', 'day 3 7:00 canceled'],
         ['day 3 7:00 delivered', 'day 4 7:00 delivered', 'day 5 7:00 pending'],
+      ]);
+    });
+
+    it('LO B1: Kim archives Maya, whose plan has no end: nothing more comes; back on the list, the next one on its day', async () => {
+      // The clients of the cases above still have their next one waiting, 260 of them in one case.
+      await prisma.scheduledDrop.updateMany({
+        where: { status: 'pending' },
+        data: { status: 'canceled' },
+      });
+      const pkg = await newPackage();
+      await text(pkg, 'Time to weigh in.', daily);
+      const maya = await person('Maya Lopez', NY);
+      const sale = await buy(maya, pkg);
+      await tick(on(2, '07:00'));
+      const archived = (archived_at: Date | null) =>
+        prisma.user.update({ where: { id: maya }, data: { archived_at } });
+      await archived(on(2, '12:00'));
+      for (let n = 3; n <= 12; n += 1) await tick(on(n, '07:00'));
+      const meanwhile = (await chat(maya)).length - 1;
+      await archived(null);
+      await tick(on(13, '07:00'));
+      expect([meanwhile, (await chat(maya)).length]).toEqual([0, 2]);
+      expect((await chain(sale)).pop()).toBe('day 14 7:00 pending');
+    });
+
+    it('archived for ten days, then back: the repeat goes on with its next date, what goes once still comes', async () => {
+      const pkg = await newPackage();
+      await text(pkg, 'Time to weigh in.', daily);
+      await text(pkg, 'One week done.', { offset_days: 6, at: '12:00' });
+      const maya = await person('Maya Lopez', NY);
+      const sale = await buy(maya, pkg);
+      await tick(on(2, '07:00'));
+      const archived = (archived_at: Date | null) =>
+        prisma.user.update({ where: { id: maya }, data: { archived_at } });
+      await archived(on(2, '12:00'));
+      expect(await until(sale, maya, on(12, '12:00'))).toEqual(['day 7 12:00 One week done.']);
+      await archived(null);
+      expect(await until(sale, maya, on(14, '12:00'))).toEqual([
+        'day 13 7:00 Time to weigh in.',
+        'day 14 7:00 Time to weigh in.',
+      ]);
+      const rows = await rowsOf(sale);
+      const left = rows.filter((r) => r.failure_reason === 'the client is archived');
+      expect(left.map((r) => `${r.status} ${reads(r.fire_at!)}`)).toEqual(
+        Array.from({ length: 10 }, (_, i) => `skipped day ${i + 3} 7:00`),
+      );
+      expect(rows.filter((r) => r.status === 'pending').map((r) => reads(r.fire_at!))).toEqual([
+        'day 15 7:00',
       ]);
     });
   });

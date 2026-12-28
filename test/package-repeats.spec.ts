@@ -6,6 +6,7 @@
  * main and must stay green; the others are red there. 2027-01-04 is a Monday.
  */
 import { ForbiddenException } from '@nestjs/common';
+import { PushRequestSchema } from '../src/packages/package-contents.dto';
 import { HONOLULU, LA, NY, on, type Row, world } from './support/package-world';
 import { stub } from './utils/trial-fakes';
 
@@ -676,6 +677,82 @@ describe('pause', () => {
   });
 });
 
+describe('a client the coach has archived', () => {
+  it('for ten days, then back: the repeat stops and goes on with its next date, what goes once still comes', async () => {
+    const w = await joined({ ...daily, at: '07:00' });
+    w.piece({ offset_days: 6, at: '12:00' });
+    await w.buy('ben', JOIN);
+    w.archived.ben = on(NY, '01-05 12:00');
+    await w.until(on(NY, '01-15 12:00'));
+    expect(w.read('ben', NY)).toEqual(['01-05 10:00 piece-1', '01-10 15:00 piece-2']);
+    expect(waiting(w, 'buy-2')).toBe(1);
+    w.archived.ben = null;
+    await w.until(on(NY, '01-17 12:00'));
+    expect(w.read('ben', NY).slice(2)).toEqual(['01-16 10:00 piece-1', '01-17 10:00 piece-1']);
+    const his = w.rows.filter((r) => r.client_purchase_id === 'buy-2' && r.status === 'skipped');
+    expect(his.map((r) => r.failure_reason)).toEqual(Array(10).fill('the client is archived'));
+    // Nobody else is touched.
+    expect(w.read('maya')).toHaveLength(13);
+  });
+
+  it('the days they are away count: after 5 times it is over', async () => {
+    const w = await joined({ ...daily, at: '07:00', ends: { times: 5 } });
+    w.archived.maya = on(NY, '01-06 12:00');
+    await w.until(on(NY, '01-08 12:00'));
+    w.archived.maya = null;
+    await w.until(on(NY, '02-01 00:00'));
+    expect(w.read('maya').map((m) => m.slice(0, 5))).toEqual(['01-05', '01-06', '01-09']);
+  });
+
+  it('changed to once while they are away: it is a piece that comes once, and is delivered', async () => {
+    const w = await joined({ offset_days: 3, at: '07:00', repeat: { every_days: 1 } });
+    w.archived.maya = on(NY, '01-05 12:00');
+    await w.change('piece-1', { offset_days: 3, at: '07:00' }, on(NY, '01-05 13:00'));
+    await w.until(on(NY, '02-01 00:00'));
+    expect(w.read('maya')).toEqual(['01-07 07:00 piece-1']);
+  });
+});
+
+describe('one row that fails does not stop the others of that minute', () => {
+  const two = async () => {
+    const w = await joined({ ...daily, at: '07:00' });
+    w.zones.ben = NY;
+    await w.buy('ben', JOIN);
+    return w;
+  };
+
+  it('before it is taken: the others go out, and it goes out a minute later', async () => {
+    const w = await two();
+    const read = w.db.clientPurchase.findUnique;
+    w.db.clientPurchase.findUnique = async (args: Row) => {
+      if (args.where.id === 'buy-1') throw new RangeError('it can not be read');
+      return read(args);
+    };
+    await w.tick(on(NY, '01-05 07:00'));
+    expect([w.read('maya'), w.read('ben')]).toEqual([[], ['01-05 07:00 piece-1']]);
+    w.db.clientPurchase.findUnique = read;
+    await w.tick(on(NY, '01-05 07:01'));
+    expect(w.read('maya')).toEqual(['01-05 07:01 piece-1']);
+    expect([waiting(w, 'buy-1'), waiting(w, 'buy-2')]).toEqual([1, 1]);
+  });
+
+  it('after it is taken: the others go out, and it goes out when its take has run out', async () => {
+    const w = await two();
+    const read = w.db.clientPurchase.findUnique;
+    let reads = 0;
+    w.db.clientPurchase.findUnique = async (args: Row) => {
+      // The first read is the look before the take, the second one the step after it.
+      if (args.where.id === 'buy-1' && (reads += 1) === 2) throw new Error('it can not be read');
+      return read(args);
+    };
+    await w.tick(on(NY, '01-05 07:00'));
+    expect([w.read('maya'), w.read('ben')]).toEqual([[], ['01-05 07:00 piece-1']]);
+    await w.tick(on(NY, '01-05 07:06'));
+    expect(w.read('maya')).toEqual(['01-05 07:06 piece-1']);
+    expect([waiting(w, 'buy-1'), waiting(w, 'buy-2')]).toEqual([1, 1]);
+  });
+});
+
 describe('the paper plane on a text that repeats', () => {
   const mornings = { offset_days: 0, at: '07:00', repeat: weekly(1, 1, 4) };
   /** Maya and Ben bought before the coach made this text. */
@@ -839,6 +916,8 @@ describe('20: settings of a wrong form', () => {
     ['all weekdays, every 4 weeks', day({ repeat: weekly(4, 1, 2, 3, 4, 5, 6, 7) })],
     ['until its own first day', day({ repeat, ends: { offset_days: 2 } })],
     ['until Day 731', day({ repeat, ends: { offset_days: 730 } })],
+    ['Day 366', { offset_days: 365 }],
+    ['the last day of 2100', { release_at: '2100-12-31T12:00:00.000Z' }],
     ['on a date until that date', date({ repeat, ends: { date: '2027-02-01' } })],
     ['paused', day({ repeat, paused: true })],
     ['once and paused', day({ paused: true })],
@@ -874,9 +953,44 @@ describe('20: settings of a wrong form', () => {
     ['a date that does not exist', date({ repeat, ends: { date: '2027-02-30' } })],
     ['two ends', day({ repeat, ends: { times: 5, offset_days: 9 } })],
     ['paused: false', day({ paused: false })],
+    ['Day 367', { offset_days: 366 }],
+    ['a date after 2100', { release_at: '2101-01-02T12:00:00.000Z' }],
+    ['a date before 2000', { release_at: '1999-12-30T12:00:00.000Z' }],
+    ['until a date after 2100', date({ repeat, ends: { date: '2101-01-01' } })],
   ])('20: refused on attach and on patch: %s', async (_name, payload) => {
     for (const answer of await both(payload))
       expect(answer).toEqual([400, 'CADENCE_INVALID', expect.any(String)]);
+  });
+
+  it.each<[string, Row, string]>([
+    ['a day', { offset_days: 366 }, 'Pick a day from 1 to 366.'],
+    ['a date', { release_at: '2101-01-02T12:00:00.000Z' }, 'Pick a date from 2000 to 2100.'],
+    [
+      'an end before the first day',
+      day({ repeat, ends: { offset_days: 1 } }),
+      'The last day must not be before the first one.',
+    ],
+    [
+      'an end before the first date',
+      date({ repeat, ends: { date: '2027-01-31' } }),
+      'The last day must not be before the first one.',
+    ],
+  ])('20: refused in words a coach can read: %s', async (_name, payload, sentence) => {
+    const refused = [400, 'CADENCE_INVALID', sentence];
+    expect(await both(payload)).toEqual([refused, refused]);
+    if (!payload.repeat) expect(await both(payload, 'workout_plan')).toEqual([refused, refused]);
+  });
+
+  it('20: the day picked for the paper plane has the bounds of a date', () => {
+    const answer = (fire_at: string) => {
+      const press = { audience: 'all', mode: 'push_existing', fire_at };
+      const { success, error } = PushRequestSchema.safeParse(press);
+      return success ? 'taken' : error.issues[0].message;
+    };
+    expect(['2027-02-01T05:00:00.000Z', '2101-01-02T05:00:00.000Z'].map(answer)).toEqual([
+      'taken',
+      'Pick a date from 2000 to 2100.',
+    ]);
   });
 
   it('20: weekdays are kept in their order', async () => {

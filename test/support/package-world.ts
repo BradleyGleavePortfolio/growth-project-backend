@@ -42,6 +42,8 @@ export function world() {
   const rows: Row[] = [];
   const fanouts: Row[] = [];
   const checkIns: Row[] = [];
+  /** Who is off the client list, and since when. */
+  const archived: Record<string, Date | null> = {};
   const events: string[] = [];
   /** Every write to the rows, in order: 'dispatching row-1', 'new row-2', 'delivered row-1'. */
   const writes: string[] = [];
@@ -112,7 +114,12 @@ export function world() {
           ? { timezone: 'profile' in zones ? zones.profile : zones.kim }
           : null,
     },
-    user: { findUnique: async () => ({ coach_id: 'kim', name: 'Maya Lopez', email: '' }) },
+    user: {
+      findUnique: async ({ where }: Row) => ({
+        ...{ coach_id: 'kim', name: 'Maya Lopez', email: '' },
+        archived_at: archived[where.id] ?? null,
+      }),
+    },
     checkIn: {
       findUnique: async ({ where }: Row) =>
         one(checkIns)({ where: where.CheckIn_user_id_date_key }),
@@ -227,7 +234,7 @@ export function world() {
 
   const w = {
     ...{ zones, pieces, purchases, rows, checkIns, events, writes, chat, told, hooks, contents },
-    ...{ cron, fanout, db },
+    ...{ cron, fanout, db, archived },
     /** A text of the package, unless `over` says another thing. */
     piece: (cadence_payload: Row = {}, over: Row = {}) => {
       const id = `piece-${pieces.length + 1}`;
