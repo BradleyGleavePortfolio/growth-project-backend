@@ -73,17 +73,19 @@ type Row = Record<string, unknown>;
     may?: string[];
     declared?: boolean;
     tags?: string[];
+    minutesAgo?: number;
   }): Promise<string> => {
     const allergens = row.allergens === undefined ? [] : row.allergens;
     const id = row.id ?? randomUUID();
     await prisma.$executeRaw`
       INSERT INTO "Recipe" ("id", "title", "prep_time_min", "cook_time_min", "servings", "calories", "protein",
         "carbs", "fat", "ingredients", "instructions", "tags", "allergens", "allergens_declared", "is_public",
-        "created_by_id", "library_key", "fiber", "allergens_may_contain", "source_name", "updated_at")
+        "created_by_id", "library_key", "fiber", "allergens_may_contain", "source_name", "updated_at", "created_at")
       VALUES (${id}, ${row.title ?? 'Dish'}, 10, 20, 4, 313, 17, 48, 6, ARRAY['1 cup rice'], ARRAY['Cook it.'],
         ${row.tags ?? []}::text[], ${allergens}::text[], ${row.declared ?? true}, ${row.shared ?? false},
         ${row.by ?? null}::text, ${row.key ?? null}::text, ${row.key ? 11 : null}::float8, ${row.may ?? []}::text[],
-        ${row.key ? 'One-Pot Meals, November 2022' : null}::text, CURRENT_TIMESTAMP)`;
+        ${row.key ? 'One-Pot Meals, November 2022' : null}::text, CURRENT_TIMESTAMP,
+        CURRENT_TIMESTAMP - make_interval(mins => ${row.minutesAgo ?? 0}::int))`;
     return id;
   };
   const stored = async (table: 'Recipe' | 'SavedRecipe', where: string, ...values: string[]) =>
@@ -124,8 +126,8 @@ type Row = Record<string, unknown>;
       may: ['gluten'],
       tags: ['meal-prep'],
     });
-    samOwn = await insert({ title: 'Sam private', by: sam.id });
-    samShared = await insert({ title: 'Sam shared', by: sam.id, shared: true });
+    samOwn = await insert({ title: 'Sam private', by: sam.id, minutesAgo: 20 });
+    samShared = await insert({ title: 'Sam shared', by: sam.id, shared: true, minutesAgo: 10 });
     kimShared = await insert({ title: 'Kim shared', by: kim.id, shared: true });
   });
   afterAll(() => prisma.$disconnect());
@@ -333,6 +335,31 @@ type Row = Record<string, unknown>;
       expect(titles(await recipes.list(ana))).toEqual(['Sam shared', ...lib]);
       expect(titles(await recipes.list(sam))).toEqual(['Sam shared', 'Sam private', ...lib]);
       expect(titles(await recipes.list(jordan))).toEqual(lib);
+    });
+
+    // RECIPE-ORDER-BE. A row that is written again stands at another place in the table, so without a last key
+    // the order of two of one moment turns with it.
+    it('two recipes made, or saved, in the same moment keep their order from read to read', async () => {
+      const lee = await person('Lee', null, 'coach');
+      const mine = [randomUUID(), randomUUID()].sort();
+      const moment = new Date('2026-07-01T10:00:00.000Z');
+      for (const id of [...mine].reverse()) {
+        await insert({ id, title: id, by: lee.id });
+        await recipes.saveRecipe(id, lee);
+      }
+      const write = async (id: string) => {
+        await prisma.recipe.update({ where: { id }, data: { created_at: moment } });
+        await prisma.savedRecipe.updateMany({
+          where: { recipe_id: id },
+          data: { saved_at: moment },
+        });
+      };
+      await write(mine[1]);
+      for (let read = 0; read < 10; read++) {
+        await write(mine[read % 2]);
+        expect([read, ...titles(await recipes.list(lee)).slice(0, 2)]).toEqual([read, ...mine]);
+        expect([read, ...titles(await recipes.listSaved(lee))]).toEqual([read, ...mine]);
+      }
     });
 
     it('6: with "Nut Allergy" the recipe that may contain tree nuts is gone from list, saved, address and save', async () => {

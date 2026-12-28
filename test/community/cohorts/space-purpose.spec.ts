@@ -49,6 +49,7 @@ const detail = (extra: object) => ({
   visibility: 'public',
   package_ids: null,
   member_count: 3,
+  pinned: null, // CHAT-PIN-BE: every space says its pin, or null
   created_at: '2026-01-01T00:00:00.000Z',
   my_membership: null,
   ...STANDING,

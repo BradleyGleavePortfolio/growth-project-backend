@@ -937,6 +937,8 @@ const FILTERED: Record<string, { file: string; method: string; entry?: string }>
   // COMMUNITY-NAME-BE: the community's home names its coach (first name and photo); not to somebody in a block with them.
   'CommunityController.getWorkspace': { file: 'community.service.ts', method: 'getWorkspace' },
   'CommunityController.getFeed': { file: 'community.service.ts', method: 'getFeed' },
+  // CHAT-PIN-BE: the space says the message pinned on top of it.
+  'CommunityController.getCohort': { file: 'community.service.ts', method: 'getCohort' },
   // Coach-authored lessons, events and challenges are "posts" too: a block
   // between the coach and a member (community block by the coach, or a coach
   // messaging block in either direction, same UserBlock row) hides them.
@@ -1004,7 +1006,6 @@ const EXEMPT: Record<string, string> = {
   'CommunityController.getMe': "the caller's own membership and flags",
   'CommunityController.getLeaderboard': 'an empty list; the board is GET /me/leaderboard',
   'CommunityController.getCohorts': 'cohort metadata, no member content',
-  'CommunityController.getCohort': 'cohort metadata and member count, no member content',
   // COMMUNITY-PACKAGE-REACH-BE: the workspace's own coach only; one number (how many of his clients
   // a package space would open to), never a name, id or post. A block hides content, not access.
   'CommunityPackageReachController.reach':
