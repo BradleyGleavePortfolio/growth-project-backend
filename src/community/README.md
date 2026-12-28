@@ -33,11 +33,12 @@ names it after that. Nothing is renamed by itself.
 ## The events list (EVENTS-PAGE-BE)
 
 `GET /community/workspaces/:workspaceId/events?limit&before&cohort_id&state`:
-the events still to come, the nearest first, then the past ones, the newest
-first (by `starts_at`: an event that has begun is past). `next_before` is the
-place the next page begins at, null on the last page; send it back unread as
-`before`. It keeps the moment the first page was asked, so an event that begins
-while somebody scrolls comes once. A page can be shorter than `limit`, or empty,
+the events still to come and those that began less than two hours ago, the
+earliest first, then the past ones, the newest first (by `starts_at` alone,
+whatever `ends_at` says). `next_before` is the place the next page begins at,
+null on the last page; send it back unread as `before`. It keeps the moment that
+parted the two on the first page, so an event that begins while somebody scrolls
+comes once. A page can be shorter than `limit`, or empty,
 because of a block or a client who left: only `next_before: null` is the end. A
 `before` this list never gave is `400 community.event.invalid_before`.
 

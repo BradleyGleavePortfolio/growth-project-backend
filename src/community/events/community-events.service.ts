@@ -34,6 +34,8 @@ import {
 
 const DEFAULT_PAGE = 30;
 const MAX_PAGE = 100;
+// An event that has begun stays with those to come for this long, whatever its end says (the app sends none).
+const RUNNING_MS = 2 * 60 * 60 * 1000;
 
 // The mark of the next page: the start and the id of its first event, and the moment that parted coming from
 // past on the first page. Servers before EVENTS-PAGE-BE gave the start of the last event shown, nothing else.
@@ -133,21 +135,21 @@ export class CommunityEventsService {
   }
 
   private parseMark(before: string | undefined): {
-    now: Date;
+    parted: Date;
     from: { at: Date; id: string } | null;
   } {
-    if (!before) return { now: new Date(), from: null };
+    if (!before) return { parted: new Date(Date.now() - RUNNING_MS), from: null };
     // An old mark goes on as it was given, the oldest first: every event is one to come, after that start.
-    const [, start, id = 'ffffffff-ffff-ffff-ffff-ffffffffffff', parted = '0000-01-01'] =
+    const [, start, id = 'ffffffff-ffff-ffff-ffff-ffffffffffff', moment = '0000-01-01'] =
       MARK.exec(before) ?? [];
-    const [at, now] = [new Date(start), new Date(parted)];
-    if (Number.isNaN(at.getTime()) || Number.isNaN(now.getTime())) {
+    const [at, parted] = [new Date(start), new Date(moment)];
+    if (Number.isNaN(at.getTime()) || Number.isNaN(parted.getTime())) {
       throw new BadRequestException({
         error: 'bad_request',
         code: 'community.event.invalid_before',
       });
     }
-    return { now, from: { at, id } };
+    return { parted, from: { at, id } };
   }
 
   private parseState(state: string | undefined): CommunityEventState | null {
@@ -304,13 +306,13 @@ export class CommunityEventsService {
     }
 
     const limit = this.parsePage(query.limit);
-    const { now, from } = this.parseMark(query.before);
+    const { parted, from } = this.parseMark(query.before);
     // One more than the page: it is where the next one begins, and without it this page is the last.
     const read = await this.events.list({
       workspaceId,
       cohortScope,
       state: this.parseState(query.state),
-      now,
+      parted,
       from,
       limit: limit + 1,
     });
@@ -329,7 +331,9 @@ export class CommunityEventsService {
     const views = await Promise.all(visibleRows.map((e) => this.buildView(e, user.id)));
     return CommunityEventListResponseSchema.parse({
       events: views,
-      next_before: next ? `${next.starts_at.toISOString()}_${next.id}_${now.toISOString()}` : null,
+      next_before: next
+        ? `${next.starts_at.toISOString()}_${next.id}_${parted.toISOString()}`
+        : null,
     });
   }
 

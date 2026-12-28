@@ -53,9 +53,10 @@ export class CommunityEventsRepository {
 
   /**
    * List events visible in a workspace (optionally one cohort + one state).
-   * Excludes canceled rows. EVENTS-PAGE-BE: what comes (from `now` on) first,
-   * the nearest first, then what is past, the newest first; the id decides
-   * between two of one moment. A page begins with the row `from` names.
+   * Excludes canceled rows. EVENTS-PAGE-BE: what starts at `parted` or later
+   * first, the earliest first, then what started before it, the newest first;
+   * the id decides between two of one moment. A page begins with the row `from`
+   * names.
    *
    * `cohortScope` controls cross-cohort visibility (the IDOR boundary — #5):
    *  - `null`            → no cohort restriction (coach/owner of the workspace,
@@ -71,7 +72,7 @@ export class CommunityEventsRepository {
     workspaceId: string;
     cohortScope: null | { cohortId: string } | { accessibleCohortIds: string[] };
     state: CommunityEventState | null;
-    now: Date;
+    parted: Date;
     from: { at: Date; id: string } | null;
     limit: number;
   }): Promise<CommunityEvent[]> {
@@ -87,7 +88,7 @@ export class CommunityEventsRepository {
             }
           : { cohort_id: null };
     }
-    const { now, from, limit } = params;
+    const { parted, from, limit } = params;
     const read = (
       part: Prisma.CommunityEventWhereInput,
       after: Prisma.CommunityEventWhereInput[] | null,
@@ -106,18 +107,18 @@ export class CommunityEventsRepository {
         take,
       });
 
-    const inPast = from !== null && from.at < now;
+    const inPast = from !== null && from.at < parted;
     const coming = inPast
       ? []
       : await read(
-          { starts_at: { gte: now } },
+          { starts_at: { gte: parted } },
           from && [{ starts_at: { gt: from.at } }, { starts_at: from.at, id: { gte: from.id } }],
           'asc',
           limit,
         );
     if (coming.length === limit) return coming;
     const past = await read(
-      { starts_at: { lt: now } },
+      { starts_at: { lt: parted } },
       inPast
         ? [{ starts_at: { lt: from.at } }, { starts_at: from.at, id: { lte: from.id } }]
         : null,
