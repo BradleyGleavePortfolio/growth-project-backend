@@ -27,6 +27,13 @@ import { CommunityController } from '../../../src/community/community.controller
 import { CommunityRepository } from '../../../src/community/community.repository';
 import { CommunityService } from '../../../src/community/community.service';
 import { CommunityCohortWriteRepository } from '../../../src/community/cohorts/community-cohort-write.repository';
+import { CommunityCohortMembersController } from '../../../src/community/cohorts/community-cohort-members.controller';
+import { CommunityCohortMembersRepository } from '../../../src/community/cohorts/community-cohort-members.repository';
+import { CommunityCohortMembersService } from '../../../src/community/cohorts/community-cohort-members.service';
+import { CommunityCohortWriteController } from '../../../src/community/cohorts/community-cohort-write.controller';
+import { CommunityCohortWriteService } from '../../../src/community/cohorts/community-cohort-write.service';
+import { CommunityLeaveMuteController } from '../../../src/community/leave-mute/community-leave-mute.controller';
+import { CommunityLeaveMuteService } from '../../../src/community/leave-mute/community-leave-mute.service';
 import { CommunityChallengesController } from '../../../src/community/challenges/community-challenges.controller';
 import { CommunityChallengesRepository } from '../../../src/community/challenges/community-challenges.repository';
 import { CommunityChallengesService } from '../../../src/community/challenges/community-challenges.service';
@@ -87,8 +94,20 @@ describeLive('challenge list, page and board as the new phone reads them (live D
     await prisma.$connect();
     stub<{ $on: (e: string, f: () => void) => void }>(prisma).$on('query', () => (queries += 1));
     const moduleRef = await Test.createTestingModule({
-      controllers: [CommunityChallengesController, CommunityController, LeaderboardController],
+      controllers: [
+        CommunityChallengesController,
+        CommunityController,
+        LeaderboardController,
+        CommunityCohortWriteController,
+        CommunityCohortMembersController,
+        CommunityLeaveMuteController,
+      ],
       providers: [
+        CommunityCohortWriteService,
+        CommunityCohortWriteRepository,
+        CommunityCohortMembersService,
+        CommunityCohortMembersRepository,
+        CommunityLeaveMuteService,
         CommunityChallengesService,
         CommunityChallengesRepository,
         CommunityService,
@@ -434,14 +453,15 @@ describeLive('challenge list, page and board as the new phone reads them (live D
   });
 
   describe('who is no longer in the space', () => {
-    let paid: string; // opens with a package; Kim, Maya and Ana have it
-    const buyers = [kim, maya, ana];
+    let paid: string; // opens with a package; these five have it
+    let package_id: string;
+    const buyers = [kim, maya, ana, ben, cy];
     const mayas = { where: { client_user_id: maya } };
 
     beforeAll(async () => {
-      const { id: package_id } = await prisma.coachPackage.create({
+      ({ id: package_id } = await prisma.coachPackage.create({
         data: { coach_id: sam, name: 'Coaching', amount_cents: 15_000 },
-      });
+      }));
       await prisma.clientPurchase.createMany({
         data: buyers.map((client_user_id) => ({
           client_user_id,
@@ -536,6 +556,201 @@ describeLive('challenge list, page and board as the new phone reads them (live D
       },
     );
 
+    /** The routes a person taps: leave the space, take somebody out of it, archive it. */
+    const tap = async (who: string, method: 'POST' | 'DELETE', path: string) => {
+      const headers = { [H_USER]: who };
+      const res = await fetch(`${baseUrl}/community/cohorts/${path}`, { method, headers });
+      expect(res.status).toBe(200);
+    };
+    const cys = (access_expires_at: Date | null) =>
+      prisma.clientPurchase.updateMany({
+        where: { client_user_id: cy },
+        data: { access_expires_at },
+      });
+    const counted = async (id: string) => (await one(sam, id)).body.challenge.sharing_count;
+    const inside = async (cohort_id: string) => [
+      ...(await app
+        .get(CommunityChallengesRepository)
+        .takingPart({ workspace_id: ws, cohort_id }, [kim, maya, ana, ben, cy])),
+    ];
+
+    it.each<[CommunitySpaceVisibility, string[], string[], number]>([
+      ['members', [kim, maya, ana, ben], [kim, ben], 0],
+      ['clients', [kim, ana], [kim, ben, cy], 0], // the others enter as Sam's clients
+      ['package', [kim, ana, cy], [kim, ben], 0], // Ben enters with the package; Cy's has run out
+      ['public', [kim, maya, ana, ben], [kim, ben], 1], // another coach changes nothing there
+    ])(
+      'the coach archives a %s space: the people it had stay, who left or was taken out before does not',
+      async (visibility, rows, had, afterwards) => {
+        const past = await space(ws, 'Closed group', visibility, rows);
+        if (visibility === 'package')
+          await prisma.communityCohortPackage.create({ data: { cohort_id: past, package_id } });
+        await cys(new Date(Date.now() - 60_000));
+        const id = await challenge(past, { [kim]: 7, [maya]: 11, [ana]: 2, [ben]: 5 });
+        await share(id, past, kim, maya, ana, ben);
+        try {
+          expect(await counted(id)).toBe(4);
+          await tap(maya, 'POST', `${past}/leave`);
+          await tap(sam, 'DELETE', `${past}/members/${ana}`);
+          expect(await inside(past)).toEqual(had);
+          expect(await counted(id)).toBe(2);
+
+          for (const _twice of [1, 2]) {
+            await tap(sam, 'DELETE', past);
+            expect(await inside(past)).toEqual(had);
+            expect(await counted(id)).toBe(2);
+          }
+          expect((await one(kim, id)).status).toBe(404);
+
+          // A ban and another coach count there too, as in an open space.
+          await prisma.communityWorkspaceBan.create({ data: { workspace_id: ws, user_id: kim } });
+          await prisma.user.update({ where: { id: ben }, data: { coach_id: otherCoach } });
+          expect(await counted(id)).toBe(afterwards);
+        } finally {
+          await cys(null);
+          await prisma.communityCohort.delete({ where: { id: past } });
+        }
+      },
+    );
+
+    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+    const shut = { entitlement_active: false };
+    // Maya's package, then whether it still ran at an archive of now, and at one of yesterday.
+    it.each<
+      [string, object, { status: string; locked_out_at: Date | null } | null, boolean, boolean]
+    >([
+      ['is still running', {}, null, true, true],
+      ['ran out an hour ago', { access_expires_at: ago(1) }, null, false, true],
+      [
+        'has a failed bill, in the days to pay it',
+        { status: 'past_due', access_expires_at: ago(48) },
+        { status: 'active', locked_out_at: null },
+        true,
+        true,
+      ],
+      [
+        'has a failed bill and no days to pay it',
+        { status: 'past_due', access_expires_at: ago(1) },
+        null,
+        false,
+        true,
+      ],
+      [
+        'was closed once for a bill that is paid since',
+        {},
+        { status: 'resolved', locked_out_at: ago(48) },
+        true,
+        true,
+      ],
+      [
+        'was closed an hour ago for that bill',
+        { ...shut, status: 'past_due', access_expires_at: ago(48) },
+        { status: 'active', locked_out_at: ago(1) },
+        false,
+        true,
+      ],
+      [
+        'was closed for that bill two days ago and cancelled now',
+        { ...shut, status: 'canceled', canceled_at: ago(-1) },
+        { status: 'abandoned', locked_out_at: ago(48) },
+        false,
+        false,
+      ],
+      [
+        'was cancelled at once an hour ago, days before its end',
+        { ...shut, status: 'canceled', canceled_at: ago(1), current_period_end: ago(-99) },
+        null,
+        false,
+        true,
+      ],
+      [
+        'was cancelled days ago and ended with its month an hour ago',
+        {
+          ...shut,
+          status: 'canceled',
+          canceled_at: ago(99),
+          cancel_at_period_end: true,
+          current_period_end: ago(1),
+        },
+        null,
+        false,
+        true,
+      ],
+      [
+        'was cancelled an hour ago to end with a month nobody wrote down',
+        { ...shut, status: 'canceled', canceled_at: ago(1), cancel_at_period_end: true },
+        null,
+        false,
+        true,
+      ],
+      ['was paid back', { ...shut, status: 'refunded' }, null, false, false],
+      ['was never paid', { ...shut, status: 'expired', canceled_at: ago(-1) }, null, false, false],
+    ])(
+      'an archived package space, whose package %s',
+      async (_what, bought, due, now, yesterday) => {
+        const had = async (rows: string[]) => {
+          const past = await space(ws, 'Closed group', 'package', rows);
+          await prisma.communityCohortPackage.create({ data: { cohort_id: past, package_id } });
+          try {
+            await tap(sam, 'DELETE', past);
+            const today = await inside(past);
+            const data = { archived_at: ago(24) };
+            await prisma.communityCohort.update({ where: { id: past }, data });
+            await prisma.communityMembership.updateMany({
+              where: { cohort_id: past },
+              data: { removed_at: data.archived_at },
+            });
+            return [today.includes(maya), (await inside(past)).includes(maya)];
+          } finally {
+            await prisma.communityCohort.delete({ where: { id: past } });
+          }
+        };
+        const { id: purchase_id } = await prisma.clientPurchase.update({
+          where: { idempotency_key: `idem-${maya}` },
+          data: bought,
+        });
+        if (due) await prisma.dunningState.create({ data: { purchase_id, ...due } });
+        try {
+          expect([await had([maya]), await had([])]).toEqual([
+            [now, yesterday],
+            [now, yesterday],
+          ]);
+        } finally {
+          await prisma.dunningState.deleteMany({ where: { purchase_id } });
+          await prisma.clientPurchase.updateMany({
+            ...mayas,
+            data: {
+              status: 'paid',
+              entitlement_active: true,
+              access_expires_at: null,
+              canceled_at: null,
+              cancel_at_period_end: false,
+              current_period_end: null,
+            },
+          });
+        }
+      },
+    );
+
+    it('an archived package space keeps a helper, who never needed the package', async () => {
+      const past = await space(ws, 'Closed group', 'package', [ola]);
+      await prisma.communityMembership.updateMany({
+        where: { cohort_id: past },
+        data: { role: 'assistant' },
+      });
+      const place = { workspace_id: ws, cohort_id: past };
+      const helper = async () => [
+        ...(await app.get(CommunityChallengesRepository).takingPart(place, [ola])),
+      ];
+      try {
+        expect(await helper()).toEqual([ola]);
+        await tap(sam, 'DELETE', past);
+        expect(await helper()).toEqual([ola]);
+      } finally {
+        await prisma.communityCohort.delete({ where: { id: past } });
+      }
+    });
+
     it('they can stop sharing, not start; and who never joined finds nothing there', async () => {
       const id = await challenge(chosen, { [kim]: 7, [maya]: 11 });
       await takenOut(chosen, true);
@@ -578,44 +793,6 @@ describeLive('challenge list, page and board as the new phone reads them (live D
       }
     } finally {
       await prisma.communityCohort.delete({ where: { id: everyone } });
-    }
-  });
-
-  it('an archived space keeps the people it had, for its coach to look back at', async () => {
-    const people = [kim, maya, ana, ben];
-    const past = await space(ws, 'Last spring', 'members', people);
-    const id = await challenge(past, { [kim]: 7, [maya]: 11, [ana]: 2, [ben]: 5 });
-    await share(id, past, ...people);
-    const counted = async () => (await one(sam, id)).body.challenge.sharing_count;
-    try {
-      const gone = { cohort_id: past, user_id: ana };
-      await prisma.communityMembership.updateMany({ where: gone, data: { status: 'removed' } });
-      expect(await counted()).toBe(3);
-
-      const shut = { status: 'archived', archived_at: new Date() } as const;
-      await prisma.communityCohort.update({ where: { id: past }, data: shut });
-      expect(await counted()).toBe(3);
-      expect((await one(kim, id)).status).toBe(404);
-      // Cy never had a place there; where every client may enter, nobody needs one.
-      const inside = async () => [
-        ...(await app
-          .get(CommunityChallengesRepository)
-          .takingPart({ workspace_id: ws, cohort_id: past }, [cy, kim, ana])),
-      ];
-      expect(await inside()).toEqual([kim]);
-      const reach = (visibility: CommunitySpaceVisibility) =>
-        prisma.communityCohort.update({ where: { id: past }, data: { visibility } });
-      await reach('clients');
-      expect(await inside()).toEqual([cy, kim]);
-      await reach('members');
-
-      // A ban and another coach count there too, as before.
-      await prisma.communityWorkspaceBan.create({ data: { workspace_id: ws, user_id: maya } });
-      expect(await counted()).toBe(2);
-      await prisma.user.update({ where: { id: ben }, data: { coach_id: otherCoach } });
-      expect(await counted()).toBe(1);
-    } finally {
-      await prisma.communityCohort.delete({ where: { id: past } });
     }
   });
 

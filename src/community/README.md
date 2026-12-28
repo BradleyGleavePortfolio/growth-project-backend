@@ -59,7 +59,8 @@ before. A later key of a challenge answer goes behind the same header.
   not left it. Off the board and not counted are people who left the space, whom
   the coach took out of it, whose package for it ended, who are banned, who have
   another coach now (but in a public space), and closed accounts. An archived
-  space keeps the people it had. Whoever joined can always stop sharing
+  space keeps the people it had at the archive (in a package space: who still
+  had a package then). Whoever joined can always stop sharing
   (`PUT .../leaderboard-opt-in` with `opted_in: false`), also when the space is
   closed to them.
 - `GET /me/leaderboard` (`src/leaderboard/README.md`) takes the same header.
