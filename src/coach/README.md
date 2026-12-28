@@ -25,6 +25,7 @@ coach's own roster.
 | --------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `coach.controller.ts` | `/coach/*` HTTP surface; class-level `@UseGuards(JwtAuthGuard, CoachGuard)`                                         |
 | `coach.service.ts`    | Roster filtering, timeline aggregation, alert rules, guidelines persistence                                         |
+| `not-done.ts`         | What the coach asked for on a planned day and the client did not do, or swapped (a plain function)                  |
 | `coach.module.ts`     | Wires the controller and service; imports `AuthModule`, `NotificationsModule`, and `AdminModule` (via `forwardRef`) |
 
 ## Endpoints
@@ -133,6 +134,26 @@ coach read. The client's own read is `getClientGuidelines(clientId)`
 client), returned as the text and its dates under the names the app's
 Coach guidelines screen reads.
 
+## Asked for and not done
+
+Each workout of the client summary (`recent_workouts`) and of the Timeline (`workouts`, and the same row under
+`events[].ref`) carries two keys, both worked out when read (`not-done.ts`), nothing is stored:
+
+- `not_done`: `[{ plan_order, exercise_external_id, asked_sets, done_sets }]`, the coach's exercises with fewer sets
+  done than asked, in the plan's order; 0 done sets is "skipped". One whose sets were all taken out in Edit workout
+  still stands in `exercises` with 0 sets, and is here once.
+- `swapped`: `[{ plan_order, exercise_external_id, done_exercise_external_id }]`, the coach's exercise and the one the
+  client did in its place (`null` when our exercise list does not hold it). Swapped away and back to the coach's own
+  is no swap; its sets count.
+
+`[]` is nothing to tell; `null`, always both, is not known: no planned day or two of them, a day without a frozen copy,
+another version of the day, or exercises on no plan of which the save at Finish does not tell. The day is compared as
+it was frozen, with the set counts the coach approved, against every workout that names it, so two workouts of one day
+say the same. Of the save (`completion_payload`, the phone's word) only `plan_order`, `instead_of`,
+`exerciseName` (looked up in our list, never handed on) and `sets[].status` are read, up to 200 exercises and 200 sets
+of each; a longer or broken one counts as none. One read of the days and one of
+the client's other workouts that name them for the whole answer, none when no workout names a day.
+
 ## Alerts
 
 `getAlerts` runs two rules per client:
@@ -162,6 +183,7 @@ endpoint is one round-trip per rule, not one per client.
 | `test/coach-ptm-risk-board.spec.ts`          | Role guard (coach ✓, owner ✓, student 403, unauth 403); happy path (rows are redacted, risk_score/success_score null); empty roster; cross-coach isolation; bucket filter forwarded; cursor pagination |
 | `test/coach.service.spec.ts`                 | Tenancy, archive/unarchive, alert rule output                                                                                                                                                          |
 | `test/coach-timeline.spec.ts`                | 90-day timeline composition + ordering                                                                                                                                                                 |
+| `test/skipped-seen.spec.ts`                  | `not_done` and `swapped` on both routes; the same with the real services in `test/rls/skipped-seen-rls.spec.ts`                                                                                        |
 | `test/coach-client-row-redaction.spec.ts`    | Timeline, archive and unarchive send the client as `{ id, name, archived_at }` only: no push token, deletion token or auth id                                                                          |
 | `test/coach-sub-coach-client-lookup.spec.ts` | A sub-coach's archive, unarchive, timeline and summary lookups match only an assigned client: the client id and the caller scope are combined with `AND` (B-878-SOL-I-131-1)                           |
 | `test/v1-coach.service.spec.ts`              | The BFF analogue under `src/v1/`                                                                                                                                                                       |

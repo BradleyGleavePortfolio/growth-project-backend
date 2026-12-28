@@ -158,6 +158,8 @@ describe('C-6: no barred word in any server-side text a model or person reads', 
     ...walk(join(ROOT, 'seed')).filter((p) => /^seed\/[^/]+\.v1\.json$/.test(p)),
     // seed-foods.ts reads the client-visible names from this fixture.
     'prisma/data/seed-foods.json',
+    // scripts/recipes/load.ts puts these before clients.
+    'prisma/data/library-recipes.json',
   ].filter((p) => !exempt(p));
 
   it('every scanned source and seed file is free of the word', () => {
@@ -187,6 +189,7 @@ describe('C-6: no barred word in any server-side text a model or person reads', 
       'prisma/seed-foods.ts',
       'prisma/seed-recipes.ts',
       'prisma/data/seed-foods.json',
+      'prisma/data/library-recipes.json',
       PROGRAM_SEED,
     ].map((p) => [mask(p), p]),
   )('%s is scanned', (_label, p) => {
