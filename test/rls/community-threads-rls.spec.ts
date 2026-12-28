@@ -758,6 +758,10 @@ const BAD = { status: 400, response: { code: 'community.threads.invalid_query' }
     const sent = async (limit: number) => {
       statements.length = 0;
       const got = await list('K', { limit: String(limit) });
+      // The client tells of a statement after its answer: ask one more and wait until that one has come.
+      await prisma.$queryRaw`SELECT 'end of list'`;
+      while (!statements.some((s) => s.includes('end of list')))
+        await new Promise((r) => setTimeout(r, 5));
       expect(got.threads).toHaveLength(limit);
       expect(got.new_threads).toBe(200);
       for (const t of got.threads) expect(t).toMatchObject({ reply_count: 10, new_count: 7 });
