@@ -74,8 +74,8 @@ describe('open times count from the start of the free piece', () => {
 });
 
 describe('a length is a whole number of minutes', () => {
-  it.each([0, -30, 0.5, 30.5, Number.NaN, Number.POSITIVE_INFINITY])(
-    'a length that is not a whole number of at least 1 has no times: %p',
+  it.each([0, -30, 0.5, 30.5, 481, Number.NaN, Number.POSITIVE_INFINITY])(
+    'a length that is not a whole number from 1 to 480 has no times: %p',
     (durationMinutes) => {
       expect(computeOpenSlots(monday({ durationMinutes }))).toEqual([]);
     },

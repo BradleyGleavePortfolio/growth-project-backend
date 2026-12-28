@@ -229,11 +229,11 @@ function subtractRanges(solid: MinuteRange[], holes: MinuteRange[]): MinuteRange
 // The times are counted from the start of each free piece, never from the
 // minute of asking, and those that start in [from, to) are listed. A piece that
 // runs over the coach's midnight is counted anew there: what is known of the
-// day before depends on `from`, the day itself does not. A length that is no
-// whole number of at least 1 has no times.
+// day before depends on `from`, the day itself does not. A length that no
+// session can have has no times.
 export function computeOpenSlots(input: ComputeInput): ComputedSlot[] {
   const { from, to, durationMinutes, coachTimezone } = input;
-  if (!Number.isInteger(durationMinutes) || durationMinutes < 1) return [];
+  if (!isSessionLength(durationMinutes)) return [];
   // The last session of the range may end on the day after `to`.
   const lastEnd = new Date(to.getTime() + durationMinutes * 60_000);
   const free = joinRanges(computeFreeRanges({ ...input, to: lastEnd }));
