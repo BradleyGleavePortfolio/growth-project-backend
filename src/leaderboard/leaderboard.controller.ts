@@ -14,6 +14,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Post,
@@ -23,6 +24,10 @@ import { ApiTags } from '@nestjs/swagger';
 import { LeaderboardService } from './leaderboard.service';
 import { OptInDto } from './leaderboard.dto';
 import type { AuthedRequest } from '../auth/auth-request';
+import {
+  CHALLENGE_VIEW_HEADER,
+  showsChallengeView,
+} from '../community/challenges/community-challenge-view';
 
 @ApiTags('leaderboard')
 @Controller('me/leaderboard')
@@ -55,11 +60,18 @@ export class LeaderboardController {
    *     rank: number | null,    // null when not opted in
    *     score: number | null,   // null when not opted in
    *   },
+   *   sharing_count?: number,   // only with the header x-client-challenge-view: 2
    * }
+   *
+   * With that header the board opens when a client shares: a requester who
+   * does not share gets `entries: []` and the number.
    */
   @Get()
-  async getLeaderboard(@Request() req: AuthedRequest) {
-    return this.leaderboard.getLeaderboard(req.user.id);
+  async getLeaderboard(
+    @Request() req: AuthedRequest,
+    @Headers(CHALLENGE_VIEW_HEADER) view?: string,
+  ) {
+    return this.leaderboard.getLeaderboard(req.user.id, showsChallengeView(view));
   }
 
   /**
@@ -77,10 +89,7 @@ export class LeaderboardController {
    */
   @Post('opt-in')
   @HttpCode(HttpStatus.OK)
-  async optIn(
-    @Request() req: AuthedRequest,
-    @Body() dto: OptInDto,
-  ) {
+  async optIn(@Request() req: AuthedRequest, @Body() dto: OptInDto) {
     await this.leaderboard.setOptIn(req.user.id, dto.enabled, dto.displayName);
     return { success: true, enabled: dto.enabled };
   }

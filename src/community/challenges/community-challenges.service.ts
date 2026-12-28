@@ -15,6 +15,7 @@ import type {
 } from '@prisma/client';
 import { CommunityAccessService } from '../community-access.service';
 import { placeOf } from '../community-space-access';
+import { savedNameOrNull } from '../member-display-name';
 import { CommunityRealtimeService } from '../realtime/community-realtime.service';
 import { CommunityNotificationsService } from '../notifications/community-notifications.service';
 import { COMMUNITY_BROADCAST_EVENTS } from '../community-events';
@@ -45,6 +46,14 @@ import {
   ParticipationResponseSchema,
   ParticipationView,
 } from './community-challenges.dto';
+import {
+  ChallengeListView,
+  ChallengeListViewSchema,
+  ChallengePageView,
+  ChallengeViewSchema,
+  LeaderboardView,
+  LeaderboardViewSchema,
+} from './community-challenge-view';
 import { CommunitySafetyService, crisisField } from '../safety/community-safety.service';
 import { z } from 'zod';
 import { RemovedKeys, removedByOf, type Removed } from '../posts/community-post-removal';
@@ -131,6 +140,25 @@ export class CommunityChallengesService {
       updated_at: c.updated_at.toISOString(),
       archived: c.archived_at !== null,
     };
+  }
+
+  /**
+   * CHALLENGE-LIST-BE: a challenge with who set it and its space, for a page of one community's challenges the caller
+   * may read. Two reads for the whole page: the names of the people, the names of the spaces.
+   */
+  private async cardsOf(coachId: string | null, page: CommunityChallenge[]) {
+    const [people, spaces] = await Promise.all([
+      this.repo.namesByUserId(page.map((c) => c.created_by_id)),
+      this.repo.spaceNames(page.flatMap((c) => c.cohort_id ?? [])),
+    ]);
+    return (c: CommunityChallenge) => ({
+      ...this.challengeView(c),
+      created_by: {
+        first_name: savedNameOrNull(people.get(c.created_by_id), false),
+        is_coach: c.created_by_id === coachId,
+      },
+      space: c.cohort_id ? { id: c.cohort_id, name: spaces.get(c.cohort_id) ?? '' } : null,
+    });
   }
 
   private participationView(
@@ -348,7 +376,8 @@ export class CommunityChallengesService {
     user: User,
     workspaceId: string,
     query: { cohort_id?: string; status?: string; limit?: number; cursor?: string },
-  ): Promise<ChallengeListResponse> {
+    withView = false, // CHALLENGE-LIST-BE: the phone asked for the new keys (CHALLENGE_VIEW_HEADER)
+  ): Promise<ChallengeListResponse | ChallengeListView> {
     const workspace = await this.access.findWorkspace(workspaceId);
     if (!workspace || !(await this.access.canAccessWorkspace(workspaceId, user))) {
       throw new NotFoundException(NOT_FOUND);
@@ -401,24 +430,61 @@ export class CommunityChallengesService {
       (c) => c.created_by_id,
       placeOf,
     );
-    return ChallengeListResponseSchema.parse({
-      challenges: visibleChallenges.map((c) => this.challengeView(c)),
+    if (!withView) {
+      return ChallengeListResponseSchema.parse({
+        challenges: visibleChallenges.map((c) => this.challengeView(c)),
+        next_cursor: page.nextCursor,
+      });
+    }
+    const ids = visibleChallenges.map((c) => c.id);
+    const [card, mine, shared] = await Promise.all([
+      this.cardsOf(workspace.coach_id, visibleChallenges),
+      this.repo.participationsOf(user.id, ids),
+      this.repo.optInsOf(workspaceId, user.id, ids),
+    ]);
+    return ChallengeListViewSchema.parse({
+      challenges: visibleChallenges.map((c) => ({
+        ...card(c),
+        my_participation: this.mineOf(c, mine.get(c.id) ?? null, shared.has(c.id)),
+      })),
       next_cursor: page.nextCursor,
     });
   }
 
-  async getOne(user: User, challengeId: string): Promise<ChallengeResponse> {
+  async getOne(
+    user: User,
+    challengeId: string,
+    withView = false, // CHALLENGE_VIEW_HEADER
+  ): Promise<ChallengeResponse | ChallengePageView> {
     const challenge = await this.readableChallenge(user, challengeId);
     const participation = await this.repo.findParticipation(challengeId, user.id);
     const optedIn =
       participation !== null && (await this.repo.findOptIn(challengeId, user.id)) !== null;
-    return ChallengeResponseSchema.parse({
-      challenge: this.challengeView(challenge),
-      participation:
-        participation === null
-          ? null
-          : this.participationView(participation, this.toNumber(challenge.target_value), optedIn),
+    const mine = this.mineOf(challenge, participation, optedIn);
+    if (!withView) {
+      return ChallengeResponseSchema.parse({
+        challenge: this.challengeView(challenge),
+        participation: mine,
+      });
+    }
+    const workspace = await this.access.findWorkspace(challenge.workspace_id);
+    const [card, sharing] = await Promise.all([
+      this.cardsOf(workspace?.coach_id ?? null, [challenge]),
+      this.repo.sharers(user.id, challenge),
+    ]);
+    return ChallengeViewSchema.parse({
+      challenge: { ...card(challenge), sharing_count: sharing.count },
+      participation: mine,
     });
+  }
+
+  /** The caller's own participation in a challenge as the answers carry it; null when not joined. */
+  private mineOf(
+    c: CommunityChallenge,
+    p: CommunityChallengeParticipation | null,
+    optedIn: boolean,
+  ): ParticipationView | null {
+    return p && this.participationView(p, this.toNumber(c.target_value), optedIn);
   }
 
   // ── Participation ───────────────────────────────────────────────────────────
@@ -531,8 +597,13 @@ export class CommunityChallengesService {
     challengeId: string,
     optedIn: boolean,
   ): Promise<ParticipationResponse> {
-    const challenge = await this.readableChallenge(user, challengeId);
     const participation = await this.repo.findParticipation(challengeId, user.id);
+    // CHALLENGE-LIST-BE: whoever joined can always stop sharing, also when the space is closed to them now.
+    const challenge =
+      participation && !optedIn
+        ? await this.repo.findChallengeById(challengeId)
+        : await this.readableChallenge(user, challengeId);
+    if (!challenge) throw new NotFoundException(NOT_FOUND);
     if (!participation) {
       throw new ForbiddenException({
         error: 'forbidden',
@@ -564,24 +635,30 @@ export class CommunityChallengesService {
    * The board lists only other opted-in participants (consent on both sides),
    * is cohort-local (winnable), and exposes opaque user ids + rank — never a
    * "you are losing" framing and never a row for a non-consenting participant.
+   * CHALLENGE-LIST-BE: with the header a row also names its person, by the rule
+   * of the space's chat, and every answer says how many share (a number only).
    */
   async getLeaderboard(
     user: User,
     challengeId: string,
     query: { limit?: number; cursor?: string } = {},
-  ): Promise<LeaderboardResponse> {
+    withView = false, // CHALLENGE_VIEW_HEADER
+  ): Promise<LeaderboardResponse | LeaderboardView> {
     const challenge = await this.readableChallenge(user, challengeId);
     const selfOptedIn = (await this.repo.findOptIn(challengeId, user.id)) !== null;
 
     if (!challenge.leaderboard_enabled || !selfOptedIn) {
-      return LeaderboardResponseSchema.parse({
+      const closed = {
         available: false,
         opted_in: selfOptedIn,
         rows: [],
         // An unavailable board exposes no rows, so it can never hand back a
         // cursor an opted-out caller could replay.
         next_cursor: null,
-      });
+      };
+      if (!withView) return LeaderboardResponseSchema.parse(closed);
+      const { count } = await this.repo.sharers(user.id, challenge);
+      return LeaderboardViewSchema.parse({ ...closed, sharing_count: count });
     }
 
     // Consent is pushed INTO the repository query as a bounded DB-side relation
@@ -601,25 +678,51 @@ export class CommunityChallengesService {
     // (cursor stays on the unfiltered page, as on every other list).
     // #168-4: and a participant banned from this community.
     // FX-1141 (Sol B3): the challenge's own space, so a person who left it drops too.
-    const visibleItems = await this.safety.filterBlocked(
+    const unblocked = await this.safety.filterBlocked(
       user.id,
       page.items,
       (p) => p.user_id,
       () => [challenge.workspace_id, challenge.cohort_id],
     );
-    // Every returned row is already opted in, so ranks are simply page-local
-    // (1-based within the returned page).
+    // CHALLENGE-LIST-BE: and only who takes part now, the caller included (takesPart).
+    const part = await this.repo.takingPart(
+      challenge,
+      unblocked.map((p) => p.user_id),
+    );
+    const visibleItems = unblocked.filter((p) => part.has(p.user_id));
+    // CHALLENGE-LIST-BE: a rank is the place on the whole board the caller sees, so a later page goes on where the
+    // last one ended: the place of its first row, then one by one. (No place: that row left the board just now.)
+    const { count, place } = await this.repo.sharers(
+      user.id,
+      challenge,
+      visibleItems[0]?.id ?? null,
+    );
     const rows: LeaderboardRowView[] = visibleItems.map((p, i) => ({
       user_id: p.user_id,
-      rank: i + 1,
+      rank: (place ?? 1) + i,
       progress_value: p.progress_value.toNumber(),
       is_self: p.user_id === user.id,
     }));
-    return LeaderboardResponseSchema.parse({
-      available: true,
-      opted_in: true,
-      rows,
-      next_cursor: page.nextCursor,
+    const answer = { available: true, opted_in: true, rows, next_cursor: page.nextCursor };
+    if (!withView) return LeaderboardResponseSchema.parse(answer);
+
+    const space = challenge.cohort_id;
+    const [people, full] = await Promise.all([
+      this.repo.peopleById(rows.map((r) => r.user_id)),
+      this.access.fullNamesFor(
+        user.id,
+        challenge.workspace_id,
+        rows.map((r) => [space, r.user_id] as const),
+      ),
+    ]);
+    return LeaderboardViewSchema.parse({
+      ...answer,
+      sharing_count: count,
+      rows: rows.map((r) => ({
+        ...r,
+        name: savedNameOrNull(people.get(r.user_id)?.name, full(space, r.user_id)),
+        avatar_url: people.get(r.user_id)?.profile?.avatar_url ?? null,
+      })),
     });
   }
 
