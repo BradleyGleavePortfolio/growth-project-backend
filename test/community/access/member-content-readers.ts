@@ -890,6 +890,41 @@ const ROWS: RegisteredReader[] = [
     },
     { covered: MESSAGE_EXTRAS },
   ),
+  // CHAT-PIN-BE: the message on top of a space, on the first page of its messages and on the space.
+  r(
+    'community/messages/community-space-pin.service.ts',
+    'pinOf',
+    ['CommunityMessage'],
+    'shown',
+    "the pinned message's title, a 120 character excerpt and its kind",
+    {
+      block: `CommunityMessagesService.list and CommunityService.getCohort: ${PLACE}`,
+      ban: PLACE_BAN,
+      removed:
+        'deleted_at null: a deleted or removed message is no pin (and its pin row goes with it, 20270502015300)',
+      departed: PLACE_GONE,
+    },
+    {
+      covered:
+        'test/community/messages/community-space-pin.spec.ts and test/rls/community-space-pins-rls.spec.ts (each rule in turn)',
+    },
+  ),
+  r(
+    'community/messages/community-space-pin.service.ts',
+    'writePin',
+    ['CommunityMessage'],
+    'check',
+    "the pin's own statement: is the message still a live first message of the space",
+    allNa(NA_CHECK),
+  ),
+  r(
+    'community/messages/community-space-pin.service.ts',
+    'CommunitySpacePinService.pin',
+    ['CommunityMessage'],
+    'check',
+    'whose message the coach pins (assertVisibleTo, then the write)',
+    allNa(NA_CHECK),
+  ),
   // COMMUNITY-MENTIONS-BE: whom each message on a page names, as the reader may see them now.
   r(
     'community/messages/community-message-mentions.ts',
