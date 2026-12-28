@@ -1,5 +1,7 @@
 import { ClientContext } from '../context/client-context.types';
+import { daysForProgram } from '../context/workout-days';
 import { CoachAIPrompt } from './prompt.types';
+import { SETS_DONE_RULE } from './sets-done-rule';
 import type { PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-fields';
 import { rowOf } from '../../workout/same-exercise';
 import { UNTRUSTED_TEXT_RULE, fenceUntrusted } from '../utils/untrusted-text';
@@ -113,6 +115,7 @@ ABSOLUTE RULES:
    Choose an advanced exercise (muscle up, snatch, pistol squat) only when
    profile.workout_experience is advanced or the coach asks for it by name.
    The server swaps any other.
+12. ${SETS_DONE_RULE}
 
 OUTPUT SCHEMA (return ONLY valid JSON conforming to this shape):
 {
@@ -190,7 +193,7 @@ function numberOf(v: unknown, field: string): number {
 
 export const WorkoutProgramPrompt: CoachAIPrompt<WorkoutProgramInput, WorkoutProgramPayload> = {
   name: 'workout-program',
-  version: 'v7',
+  version: 'v8',
   system: SYSTEM,
   buildUser(ctx, input) {
     const lines: string[] = [];
@@ -278,11 +281,14 @@ function serializeContextForPrompt(ctx: ClientContext) {
       equipment_access: p.equipment_access,
       preferred_training_time: p.preferred_training_time,
     },
-    recent_workouts: ctx.recent_workout_assignments.slice(0, 8).map((a) => ({
+    recent_workouts: daysForProgram(ctx).map((a) => ({
       date: a.date,
       completed: a.completed_at !== null,
       post_rpe: a.post_rpe,
       plan_type: a.plan_type,
+      sets_assigned: a.sets_assigned,
+      sets_done: a.sets_done,
+      exercises_skipped: a.exercises_skipped,
     })),
     coach: { has_coach: ctx.coach.has_coach },
   };
