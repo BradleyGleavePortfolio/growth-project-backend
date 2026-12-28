@@ -622,6 +622,8 @@ export class MessagingService {
    *   ChatPhotosService.save, after its checks, and there asks once more who may
    *   write here (assertStillOpen). Whatever refuses it, a row that was saved
    *   with this key in the meantime is the answer.
+   * - a row it points to is gone (P2003): the answer is the refusal of a chat
+   *   that is closed by now, if it is.
    */
   private async insertThreadMessage(
     thread: { coachId: string; clientId: string },
@@ -672,11 +674,13 @@ export class MessagingService {
         : await create(this.prisma);
       return { row, replayed: false };
     } catch (err) {
-      const taken = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
-      if (key && (taken || payload.photos)) {
+      const code = err instanceof Prisma.PrismaClientKnownRequestError ? err.code : null;
+      if (key && (code === 'P2002' || payload.photos)) {
         const winner = await findReplay();
         if (winner) return { row: winner, replayed: true };
       }
+      // P2003: a row it points to is gone, as when it waited for the deletion of an account.
+      if (code === 'P2003') await this.assertStillOpen(this.prisma, thread, senderId);
       throw err;
     }
   }
@@ -686,7 +690,8 @@ export class MessagingService {
    * photo message asks again what both send paths asked before the copies: is
    * this still the client of this coach (and the sender on the team), are both
    * accounts there, is there no block. Each refusal has the words of its path.
-   * Words and voice notes are one insert without a transaction and stay so.
+   * Words and voice notes are one insert without a transaction and stay so;
+   * they are asked only when the database refused that insert (P2003).
    */
   private async assertStillOpen(
     db: Prisma.TransactionClient,

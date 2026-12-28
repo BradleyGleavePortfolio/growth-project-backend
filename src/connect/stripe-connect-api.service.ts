@@ -695,6 +695,9 @@ export class StripeConnectApiService {
     // Optional transfer_group tying the charge to its settlement transfers.
     transferGroup?: string;
     metadata: Record<string, string>;
+    // The web pay page: its form offers cards only (Apple Pay is a card), and a
+    // web payment is taken up for 24 hours only, so no slower method may start.
+    cardsOnly?: boolean;
     idempotencyKey: string;
   }): Promise<StripePaymentIntentObject> {
     const form: Record<string, string> = {
@@ -707,11 +710,15 @@ export class StripeConnectApiService {
       // routing the customer to off-host bank redirects we cannot
       // currently complete from the storefront.  The frontend treats
       // `requires_action` as a normal confirm step.
-      // b#1131 B2 (OPERATOR RULING 6353458098) — not pinned to cards: a
-      // delayed payment here stays `processing` and grants nothing; access
+      // b#1131 B2 (OPERATOR RULING 6353458098) — the app's sheet is not pinned
+      // to cards: a delayed payment here stays `processing` and grants nothing; access
       // starts only at payment_intent.succeeded (processing is not routed).
-      'automatic_payment_methods[enabled]': 'true',
-      'automatic_payment_methods[allow_redirects]': 'never',
+      ...(params.cardsOnly
+        ? { 'payment_method_types[0]': 'card' }
+        : {
+            'automatic_payment_methods[enabled]': 'true',
+            'automatic_payment_methods[allow_redirects]': 'never',
+          }),
     };
     if (typeof params.customer === 'string' && params.customer.length > 0) {
       form.customer = params.customer;
