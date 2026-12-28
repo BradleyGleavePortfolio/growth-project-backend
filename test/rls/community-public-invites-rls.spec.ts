@@ -67,7 +67,11 @@ const NOT_FOUND = { error: 'not_found', code: 'community.space.invite_not_found'
       new CommunityPublicInvitesService(db, access, leaveMute),
     );
     const community = new CommunityService(db, new CommunityRepository(db), safety);
-    const spaces = new CommunityCohortWriteService(access, new CommunityCohortWriteRepository(db));
+    const spaces = new CommunityCohortWriteService(
+      access,
+      new CommunityCohortWriteRepository(db),
+      new CommunitySafetyService(db),
+    );
     const ids = <K extends string>(list: readonly K[]) =>
       Object.fromEntries(list.map((k) => [k, randomUUID()])) as Record<K, string>;
     const id = ids(PEOPLE);

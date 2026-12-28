@@ -442,7 +442,8 @@ describe('7: what the server does when an author deletes', () => {
     await posts.softDelete('p1');
     await messages.softDelete({ id: 'm1', created_at: new Date(0) });
     expect(post.mock.calls[0][0].data).toEqual(HIDE);
-    expect(message.mock.calls[0][0].data).toEqual(HIDE);
+    // CHAT-PIN-BE: a coach's title goes at once; the words stay, as on a post.
+    expect(message.mock.calls[0][0].data).toEqual({ ...HIDE, title: null });
   });
 
   it('a message in the coaching chat loses its words at once, and the delete leaves the brief and the drafts as they are', async () => {

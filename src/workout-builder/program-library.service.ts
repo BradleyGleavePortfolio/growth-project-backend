@@ -37,6 +37,7 @@ import {
 import * as Sentry from '@sentry/node';
 import { Prisma, WorkoutPlanType } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
+import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
@@ -1320,41 +1321,6 @@ export class ProgramLibraryService {
     idempotencyKey: string,
     scheduledTime: string | null,
   ): Promise<BulkAssignResult> {
-    try {
-      await this.workoutBuilder.assertCanAccessClient(actor.id, clientId);
-    } catch (e) {
-      if (e instanceof NotFoundException) {
-        return {
-          client_id: clientId,
-          status: 'failed',
-          code: 'client_not_found',
-          message: 'This client account no longer exists.',
-        };
-      }
-      if (e instanceof ForbiddenException) {
-        return {
-          client_id: clientId,
-          status: 'failed',
-          code: 'not_your_client',
-          message: 'This person is not on your client list, so the program was not assigned.',
-        };
-      }
-      return this.unexpectedFailure(clientId, masterId, e);
-    }
-    // A deleted (tombstoned) account keeps its User row, so the access check
-    // above can still pass for it; never copy a program onto it (B-640-3).
-    const client = await this.prisma.user.findUnique({
-      where: { id: clientId },
-      select: { deleted_at: true },
-    });
-    if (!client || client.deleted_at) {
-      return {
-        client_id: clientId,
-        status: 'failed',
-        code: 'client_not_found',
-        message: 'This client account no longer exists.',
-      };
-    }
     // The key is the whole logical intent (C-640-8): master, start date, the
     // repeat choice and (C2-C0) the planned time. Reusing one Idempotency-Key
     // for a different program, start date or time is a NEW intent, never a
@@ -1366,16 +1332,22 @@ export class ProgramLibraryService {
       return await this.prisma.$transaction(
         async (tx) => {
           await lockProgramForClient(tx, masterId, clientId);
+          const out = await this.leftOut(tx, actor.id, clientId);
+          if (out) return out;
           const replay = await tx.workoutProgram.findUnique({
             where: { delivery_key: deliveryKey },
             select: { id: true },
           });
           if (!replay && !allowRepeat) {
+            // A copy that is closed because its plan stayed unpaid is not in progress.
+            const open = openWorkoutsWhere(await closedPieces(tx, clientId));
             const active = await tx.workoutProgram.findFirst({
               where: {
                 ...this.copiesForClientWhere(masterId, clientId),
                 plans: {
-                  some: { assignments: { some: { client_id: clientId, completed_at: null } } },
+                  some: {
+                    assignments: { some: { client_id: clientId, completed_at: null, ...open } },
+                  },
                 },
               },
               select: { id: true },
@@ -1439,6 +1411,41 @@ export class ProgramLibraryService {
         return { client_id: clientId, status: 'failed', code, message };
       }
       return this.unexpectedFailure(clientId, masterId, e);
+    }
+  }
+
+  /**
+   * Why this client is left out; null: the program may be given. ARCHIVED-NO-GIVE-BE: asked inside the transaction of the
+   * copy with the client's row held, as giveToSeveral does: an archive, a move or a deletion in the same moment is seen
+   * here, or waits until the copy is through. A deleted account keeps its row and is "not found" (B-640-3).
+   */
+  private async leftOut(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    clientId: string,
+  ): Promise<BulkAssignResult | null> {
+    await tx.$executeRaw`SELECT 1 FROM "User" WHERE "id" = ${clientId} FOR SHARE`;
+    try {
+      await this.workoutBuilder.assertMayGiveTo(actorId, clientId, tx);
+      return null;
+    } catch (e) {
+      if (e instanceof NotFoundException) {
+        return {
+          client_id: clientId,
+          status: 'failed',
+          code: 'client_not_found',
+          message: 'This client account no longer exists.',
+        };
+      }
+      if (e instanceof ForbiddenException) {
+        return {
+          client_id: clientId,
+          status: 'failed',
+          code: 'not_your_client',
+          message: 'This person is not on your client list, so the program was not assigned.',
+        };
+      }
+      throw e;
     }
   }
 
