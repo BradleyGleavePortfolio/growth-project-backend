@@ -245,5 +245,118 @@ const statements = (file: string) =>
       expect([await standing(), [...audits].sort()]).toEqual([2, gone]);
       expect(told).toEqual([expect.stringMatching(/^Sam cancelled 4 of your /)]);
     }, 30_000);
+
+    // LO-PAUSED-B-1: my own cases, never merged.
+    const client = { id: jordan, role: 'student', email: null, coach_id: sam } as const;
+    const after = () =>
+      prisma.coachingSession.findMany({ where: { coach_id: sam }, orderBy: { start_at: 'asc' } });
+    const byCoach = async () =>
+      (await after()).filter((r) => r.status === 'canceled' && r.end_reason === 'Away').length;
+    const heard = () => told.filter((t) => t.startsWith('Sam cancelled'));
+    /** The number a notice of the coach's cancel says; one alone has no number. */
+    const said = (t: string) => Number(/cancelled (\d+) of your/.exec(t)?.[1] ?? 1);
+    const code = (p: Promise<unknown>) =>
+      p.then(
+        () => 200,
+        (e: { getStatus?: () => number }) => e.getStatus?.() ?? String(e),
+      );
+
+    it('LO1 25 rounds: Jordan cancels one of the row in the second in which Sam cancels all that follow', async () => {
+      const seen: Record<string, number> = {};
+      for (let n = 0; n < 25; n++) {
+        await prisma.coachingSession.deleteMany({ where: { coach_id: sam } });
+        const ids = await row(8, -2);
+        [audits.length, told.length] = [0, 0];
+        const sams = () => code(svc.cancelSession(coach, ids[1], { following: true, reason: 'Away' }));
+        const his = () => code(svc.cancelSession(client, ids[5], {}));
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const [a, b] = await Promise.all([
+          sams(),
+          wait((n % 5) * 2).then(his),
+        ]);
+        const rows = await after();
+        // Before the pressed one, and the one that has just begun: as they were.
+        expect([rows[0].status, rows[2].status]).toEqual(['scheduled', 'scheduled']);
+        expect([1, 3, 4, 5, 6, 7].map((i) => rows[i].status)).toEqual(Array(6).fill('canceled'));
+        expect(a).toBe(200);
+        const mine = await byCoach();
+        expect(mine).toBe(b === 200 ? 5 : 6);
+        expect(heard().map(said)).toEqual([mine]);
+        expect(audits.length).toBe(6);
+        expect(new Set(audits).size).toBe(6);
+        seen[String(b)] = (seen[String(b)] ?? 0) + 1;
+      }
+      console.log('LO1', JSON.stringify(seen));
+    }, 60_000);
+
+    it('LO2 25 rounds: two presses at one time, from the second and from the fifth: each session once, the numbers add up', async () => {
+      const seen: Record<string, number> = {};
+      for (let n = 0; n < 25; n++) {
+        await prisma.coachingSession.deleteMany({ where: { coach_id: sam } });
+        const ids = await row(9, -1);
+        [audits.length, told.length] = [0, 0];
+        const press = (i: number) =>
+          code(svc.cancelSession(coach, ids[i], { following: true, reason: 'Away' }));
+        const both = n % 2 ? [press(2), press(5)] : [press(5), press(2)];
+        const got = (await Promise.all(both)).join(' ');
+        const rows = await after();
+        expect(rows.map((r) => r.status)).toEqual([
+          ...['scheduled', 'scheduled'],
+          ...Array(7).fill('canceled'),
+        ]);
+        expect(heard().reduce((sum, t) => sum + said(t), 0)).toBe(7);
+        expect([audits.length, new Set(audits).size]).toEqual([7, 7]);
+        seen[got] = (seen[got] ?? 0) + 1;
+      }
+      console.log('LO2', JSON.stringify(seen));
+    }, 60_000);
+
+    it('LO3 every status before, now and ahead: only what holds time and lies ahead goes', async () => {
+      const STATES = ['scheduled', 'requested', 'pending_provider', 'completed', 'no_show', 'declined', 'expired', 'canceled'] as const;
+      const press = await row(1, -5);
+      const make = async (hours: number) => {
+        const out: Record<string, string> = {};
+        for (const [i, status] of STATES.entries()) {
+          const id = (out[status] = randomUUID());
+          const start_at = new Date(Date.now() + (hours + i * 2) * HOUR);
+          await prisma.coachingSession.create({
+            data: { id, series_id: press[0], coach_id: sam, client_id: jordan, status, title: 'Strength', start_at, end_at: new Date(+start_at + HOUR) },
+          });
+        }
+        return out;
+      };
+      const [past, ahead] = [await make(-200), await make(200)];
+      const [before] = await make(-1000).then(async (r) => [r]);
+      // Two that have begun and are not over.
+      const begun = randomUUID();
+      await prisma.coachingSession.create({
+        data: { id: begun, series_id: press[0], coach_id: sam, client_id: jordan, status: 'scheduled', title: 'Strength', start_at: new Date(Date.now() - 60_000), end_at: new Date(Date.now() + HOUR) },
+      });
+      // The same coach, another row and one alone; and another client of the coach in no row.
+      const alone = randomUUID();
+      const other = randomUUID();
+      for (const [id, series_id, h] of [[alone, null, 500], [other, 'another row', 502]] as const)
+        await prisma.coachingSession.create({
+          data: { id, series_id, coach_id: sam, client_id: jordan, status: 'scheduled', title: 'Strength', start_at: new Date(Date.now() + h * HOUR), end_at: new Date(Date.now() + (h + 1) * HOUR) },
+        });
+      const was = new Map((await after()).map((r) => [r.id, JSON.stringify(r)]));
+      [audits.length, told.length] = [0, 0];
+      await svc.cancelSession(coach, press[0], { following: true, reason: 'Away' });
+      const changed = (await after()).filter((r) => was.get(r.id) !== JSON.stringify(r));
+      const gone = [press[0], ahead.scheduled, ahead.requested, ahead.pending_provider].sort();
+      expect(changed.map((r) => r.id).sort()).toEqual(gone);
+      expect(changed.every((r) => r.status === 'canceled' && r.end_reason === 'Away' && r.ended_at)).toBe(true);
+      expect([...audits].sort()).toEqual(gone);
+      expect(heard().map(said)).toEqual([4]);
+      void past; void before;
+    });
+
+    it('LO4 the last one of the row, and one that has begun with nothing ahead: one session, the words of one', async () => {
+      const ids = await row(3, -2);
+      told.length = 0;
+      await svc.cancelSession(coach, ids[2], { following: true });
+      expect(told).toEqual([expect.stringMatching(/^Sam cancelled (the|your upcoming) .*You can book a new time in Calendar\.$/)]);
+      expect((await after()).map((r) => r.status)).toEqual(['scheduled', 'scheduled', 'canceled']);
+    });
   });
 });
