@@ -23,7 +23,11 @@ import {
   tellMealPlanChange,
   whoSeesToday,
 } from './meal-plan-notice';
-import { linkableRecipesWhere, visibleRecipesWhere } from '../recipes/recipe-access';
+import {
+  linkableRecipesWhere,
+  linkedRecipesWhere,
+  visibleRecipesWhere,
+} from '../recipes/recipe-access';
 import { loadViewerAllergens } from '../recipes/allergens';
 import {
   CHANGES_TODAY_LIMIT,
@@ -846,7 +850,7 @@ export class RealMealPlansService {
             where: {
               AND: [
                 { id: { in: recipeIds } },
-                linkableRecipesWhere(coachId),
+                linkedRecipesWhere(coachId),
                 visibleRecipesWhere(viewer, avoid),
               ],
             },
