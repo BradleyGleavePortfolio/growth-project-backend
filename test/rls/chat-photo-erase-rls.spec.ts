@@ -255,7 +255,13 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
   });
 
   type Name = 'client' | 'coach' | 'member';
-  type What = 'a photo' | 'a photo sent twice' | 'a photo that is a reply' | 'a reply in words';
+  type What =
+    | 'a photo'
+    | 'a photo sent twice'
+    | 'a photo that is a reply'
+    | 'a reply in words'
+    | 'a reply in a voice note'
+    | 'a photo reply sent twice';
   it.each<[Name, What, Name]>([
     ['client', 'a photo', 'coach'],
     ['client', 'a photo', 'member'],
@@ -272,6 +278,15 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
     ['client', 'a photo that is a reply', 'client'],
     ['client', 'a reply in words', 'coach'],
     ['client', 'a reply in words', 'client'],
+    // LO-PAUSED-B-1: my own, never merged.
+    ['client', 'a photo sent twice', 'member'],
+    ['client', 'a photo that is a reply', 'member'],
+    ['client', 'a reply in words', 'member'],
+    ['client', 'a reply in a voice note', 'member'],
+    ['client', 'a reply in a voice note', 'coach'],
+    ['client', 'a reply in a voice note', 'client'],
+    ['client', 'a photo reply sent twice', 'coach'],
+    ['client', 'a photo reply sent twice', 'client'],
   ])(
     'the account of the %s goes while %s of the %s waits for it: refused as after it, nothing is left',
     async (gone, what, by) => {
@@ -282,18 +297,29 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
         by === 'client'
           ? ({ id: ids.client, role: 'student', chat: '/messages' } as const)
           : coachOf(ids[by], ids.client);
-      const photos = what === 'a reply in words' ? [] : [await photo(who)];
+      const photos = /words|voice/.test(what) ? [] : [await photo(who)];
       const client_message_id = randomUUID();
       const message = {
         client_message_id,
-        ...(photos.length ? { photos } : { body: 'Words' }),
+        ...(photos.length
+          ? { photos }
+          : /voice/.test(what)
+            ? {
+                voice: {
+                  url: `${(process.env.SUPABASE_URL || 'https://s.test').replace(/\/$/, '')}/storage/v1/object/public/voice-notes/${who.id}/abc.m4a`,
+                  duration_sec: 30,
+                  size_bytes: 200_000,
+                  content_type: 'audio/m4a',
+                },
+              }
+            : { body: 'Words' }),
         ...(/reply/.test(what) && { reply_to_id: (await write(chat, coach)).id }),
       };
       const again = async () => {
         const answer = await call(who, 'POST', who.chat, message);
         return [answer.status, answer.body.error, answer.body.message];
       };
-      const tries = what === 'a photo sent twice' ? 2 : 1;
+      const tries = /twice/.test(what) ? 2 : 1;
       // Both tries read their file before one of them claims the copy.
       storage.together = tries;
       let sending: Promise<unknown[][]> | undefined;

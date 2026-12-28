@@ -265,4 +265,89 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
       expect(copies(photos)).toEqual([false]);
     },
   );
+
+  // LO-PAUSED-B-1: my own cases, never merged.
+  it('LO1 a hundred presses of four tries each, and the chat closes at some moment: one message told once, or none and one reason', async () => {
+    const seen: Record<string, Record<string, number>> = {};
+    for (let n = 0; n < 100; n++) {
+      const [name, run, coachSide, clientSide] = events[n % events.length];
+      const by = n % 2 ? ('client' as const) : ('coach' as const);
+      const chat = await newChat();
+      const [who, other] = [chat[by], by === 'client' ? H : chat.id];
+      const [photos, key] = [[await photo(who)], randomUUID()];
+      storage.slow = 30;
+      const at = Math.random() * 160;
+      const closes = pause(at).then(() => run({ id: chat.id, me: who.id, other }));
+      const tries = Array.from({ length: 4 }, async () => {
+        await pause(Math.random() * 60);
+        return send(who, photos, key);
+      });
+      const answers = await Promise.all(tries);
+      await closes;
+      await db.user.update({ where: { id: H }, data: { deleted_at: null } });
+      storage.slow = 0;
+      const list = answers.map(says);
+      const wanted = by === 'client' ? clientSide : coachSide;
+      const reason = `${wanted[0]} ${wanted[1]}`;
+      const sent = list.filter((s) => s === '201 sent').length;
+      // A client who moved writes to the new coach from then on: these uploads are used for that chat.
+      const moved = by === 'client' && /moves/.test(name);
+      const allowed = ['201 sent', reason, ...(moved ? ['422 messaging.photo.key_used'] : [])];
+      if (list.some((s) => !allowed.includes(s)))
+        throw new Error(`${name} ${by} ${at}: ${list.join(' | ')}`);
+      const rows = await db.coachMessage.count({ where: { client_id: chat.id } });
+      expect([
+        name,
+        by,
+        rows,
+        new Set(answers.filter((a) => a.status === 201).map((a) => a.body.id)).size,
+      ]).toEqual([...[name, by, sent ? 1 : 0, sent ? 1 : 0]]);
+      const t = (seen[`${name}, ${by}`] ??= {});
+      for (const one of list) t[one] = (t[one] ?? 0) + 1;
+    }
+    process.stdout.write(`LO1 ${JSON.stringify(seen, null, 1)}\n`);
+  }, 240_000);
+
+  it('LO2 the first try fails at storage while the chat is open: the second hears that these uploads are used, and new ones land once', async () => {
+    const { id, coach } = await newChat();
+    const [photos, key] = [[await photo(coach)], randomUUID()];
+    storage.down = /^copy/;
+    const two = await Promise.all([send(coach, photos, key), send(coach, photos, key)]);
+    storage.down = null;
+    expect(two.map(says).sort()).toEqual([
+      '422 messaging.photo.key_used',
+      '503 messaging.photo.storage_unavailable',
+    ]);
+    expect((await send(coach, [await photo(coach)], key)).status).toBe(201);
+    expect(await told(id)).toEqual([1, 1, 1]);
+  });
+
+  it('LO3 the words of a block are the same for both people, and name nobody', async () => {
+    const heard: unknown[] = [];
+    for (const by of ['client', 'coach'] as const)
+      for (const first of [true, false]) {
+        const chat = await newChat();
+        const [who, other] = [chat[by], by === 'client' ? H : chat.id];
+        const [photos, key] = [[await photo(who)], randomUUID()];
+        let second: Promise<Answer> | undefined;
+        storage.meanwhile = {
+          at: /^copy/,
+          run: async () => {
+            second = send(who, photos, key);
+            await held();
+            await (first ? block(who.id, other) : block(other, who.id));
+          },
+        };
+        for (const a of [await send(who, photos, key), await second])
+          heard.push([
+            a?.status,
+            Object.keys(a?.body ?? {}).sort(),
+            a?.body.error,
+            a?.body.message,
+            a?.body.code,
+          ]);
+      }
+    expect(new Set(heard.map((h) => JSON.stringify(h))).size).toBe(1);
+    process.stdout.write(`LO3 ${JSON.stringify(heard[0])}\n`);
+  });
 });
