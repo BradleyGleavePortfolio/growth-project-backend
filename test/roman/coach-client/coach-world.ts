@@ -328,7 +328,6 @@ export function coachWorld(rows: Record<string, Row[]> = fullRows()) {
     null,
     null,
     null,
-    null,
     coachClient,
   ]);
 

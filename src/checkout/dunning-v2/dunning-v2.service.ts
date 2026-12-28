@@ -1205,7 +1205,8 @@ export class DunningV2Service {
       if (!purchase || !DunningV2Service.isEligiblePurchase(purchase)) return;
       if (PLAN_ENDED_STATUSES.has(purchase.status)) return;
       const state = await tx.dunningState.findUnique({ where: { purchase_id: purchaseId } });
-      if (state && isDisputePausedRow(state)) return;
+      // A plan that ended unpaid has nothing left to pause, also when the refund is told a second time.
+      if (state && (state.status === 'abandoned' || isDisputePausedRow(state))) return;
       const data = {
         status: 'active',
         step_index: DUNNING_V2_PAUSE_STEP,
@@ -1944,14 +1945,17 @@ export class DunningV2Service {
       take: 10,
     });
     const eligible = rows.filter((r) => DunningV2Service.isEligiblePurchase(r.purchase));
-    const row = eligible.find((r) => r.locked_out_at != null) ?? eligible[0];
-    if (!row) return base;
+    const first = eligible.find((r) => r.locked_out_at != null) ?? eligible[0];
+    if (!first) return base;
     // B-628-7: the guard's rule, so the screen matches what requests do.
-    const lock = row.locked_out_at ? await effectiveLock(this.prisma, clientUserId) : null;
+    const lock = first.locked_out_at ? await effectiveLock(this.prisma, clientUserId) : null;
     const lockWaived = lock != null && !lock.locked;
-    const { purchase_id } = row;
     const closed = lockWaived ? await closedUnpaidPlans(this.prisma, clientUserId) : [];
-    const plan_closed = closed.some((plan) => plan.purchase_id === purchase_id);
+    const plan_closed = closed.some((plan) => plan.purchase_id === first.purchase_id);
+    // Of several closed plans the one unpaid longest is named, as in the coach's list.
+    const longest = closed.map((p) => eligible.find((r) => r.purchase_id === p.purchase_id));
+    const row = (plan_closed && longest.find(Boolean)) || first;
+    const { purchase_id } = row;
     const kept = plan_closed
       ? await this.prisma.clientPurchase.findFirst({
           where: otherLiveAccessWhere(clientUserId, purchase_id),
