@@ -89,9 +89,9 @@ describe('R7 fenceUntrusted', () => {
 
 describe('R7 coach AI drafts', () => {
   it.each([
-    ['workout-program', WorkoutProgramPrompt, 'v7'],
+    ['workout-program', WorkoutProgramPrompt, 'v8'],
     ['meal-plan', MealPlanPrompt, 'v2'],
-    ['client-insight', ClientInsightPrompt, 'v2'],
+    ['client-insight', ClientInsightPrompt, 'v3'],
   ] as const)('%s: system ends with the rule and the version moved', (_n, prompt, version) => {
     expect(prompt.system.trimEnd().endsWith(UNTRUSTED_TEXT_RULE)).toBe(true);
     expect(prompt.version).toBe(version);
