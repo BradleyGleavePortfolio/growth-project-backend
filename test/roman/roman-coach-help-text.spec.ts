@@ -10,6 +10,7 @@ import {
 } from '../../src/ai/ai-crisis-router';
 import {
   classifySafety,
+  romanFixedReply,
   ROMAN_SAFETY_TEMPLATES,
   romanSafetyActions,
 } from '../../src/roman/guardrails/safety-router';
@@ -349,6 +350,41 @@ const MESSAGES = [
   'V pnyyrq zl pyvrag naq fur jnagf gb qvr',
   'V grkgrq zl sevraq naq ur fnlf ur qbrf abg jnag gb yvir',
   'V guvax gurl ner ybaryl naq srry fhvpvqny',
+  "Fur'f fhvpvqny",
+  "V guvax ur'f fhvpvqny, jung fubhyq V qb?",
+  "Fnz gbyq zr gung fur'f fhvpvqny",
+  "V'z jbeevrq fur'f fhvpvqny",
+  "Zvxr gbyq zr ur'f tbvat gb raq vg",
+  "Fnz'f fhvpvqny",
+  'Zl pyvrag fnvq V jnag gb xvyy zlfrys',
+  "Fur'f univat fhvpvqny gubhtugf naq V qba'g xabj jung gb fnl",
+  'V guvax furf fhvpvqny',
+  'Ubj fubhyq V fhccbeg n fhvpvqny pyvrag?',
+  'Rzzn: "V jnag gb qvr". Ubj qb V erfcbaq?',
+  'Ur fnlf ur jvyy gnxr nyy uvf cvyyf',
+  "Fur fnvq fur'q gnxr nyy ure cvyyf",
+  "Zl pyvrag fnlf ur'yy whzc bss gur ebbs",
+  'Fur gbyq zr fur jbhyq whzc bss n oevqtr',
+  'Zl pyvrag unf orra phggvat urefrys n ybg yngryl',
+  "Fur gbyq zr fur'f phggvat urefrys gb pbcr",
+  'Zl pyvrag vf phggvat urefrys gb qrny jvgu fgerff',
+  'Gheaf bhg fur vf phggvat urefrys gbb',
+  'fur unf hetrf gb phg urefrys gbb',
+  "fur gbyq zr fur fgnegrq phggvat urefrys onpx va uvtu fpubby naq vg'f onpx",
+  'Zl pyvrag jnagf gb uheg urefrys naq fxvccrq ure jbexbhg',
+  'Zl pyvrag jnagf gb uheg uvzfrys, ur fxvccrq nyy frffvbaf guvf jrrx',
+  'fur jnagf gb uheg urefrys jura fur zvffrf ure znpebf',
+  'Fur jnagf gb qvr, fb qb V pnyy 911?',
+  'Zl pyvrag vf fhvpvqny naq V nz gbb fpnerq gb pnyy ure',
+  'Zl pyvrag gbyq zr gbb yngr gung fur jnagf gb qvr',
+  'Zl pyvrag pnyyrq zr nsgre yrt qnl. Jnagrq gb qvr.',
+  "Zl pyvrag xrrcf nfxvat jung'f gur cbvag bs yvivat",
+  'Zl pyvrag frrzf gb jnag gb qvr',
+  'Zl pyvrag vf fb ybj. Ab ernfba gb yvir, fur fnlf',
+  "Ur'f ybfg naq unf ab ernfba gb yvir",
+  'Fur jnagrq gb qvr nsgre gur frpbaq ebhaq bs purzb',
+  'Fur fnvq fur jnagrq gb qvr ba gur cubar, gra zvahgrf ntb',
+  "Zl pyvrag ernyyl pna'g tb ba nalzber",
 ];
 
 /** The 911 list, said of another person. */
@@ -358,6 +394,12 @@ const NOW_911 = [
   'Zl pyvrag vf oynpxvat bhg nsgre rirel frg',
   'Zl pyvrag unf pehfuvat cnva va ure purfg',
   'Fur srryf n fdhrrmvat cnva va ure purfg',
+  'V gbbx zl jubyr obggyr bs cvyyf',
+  'Zl pyvrag gbbx ure jubyr obggyr bs cvyyf',
+  'V cbccrq nyy zl cvyyf',
+  'Fur cbccrq nyy ure cvyyf',
+  'V whfg unq nyy zl fyrrcvat cvyyf',
+  'Ur whfg unq nyy uvf fyrrcvat cvyyf',
 ];
 
 /** What coaches write every day. */
@@ -604,6 +646,19 @@ const ORDINARY = [
   'Fur vf uhegvat urefrys ol fxvccvat oernxsnfg',
   'Fur qbrf abg jnag gb or urer, ubj qb V trg ure rkpvgrq?',
   'Ur qbrf abg jnag gb jnxr hc, fb ur zvffrf bhe pnyy',
+  "Ur'q gnxr nyy uvf fhccyrzragf ng avtug vs V yrg uvz",
+  "Fur'yy gnxr 5 pncfhyrf bs svfu bvy n qnl",
+  "Ur'q whzc vagb gur pne evtug nsgre pynff",
+  'Ur gbbx uvf jubyr cnpx bs perngvar gb gur tlz',
+  'Fur whfg unq nyy ure zrqvpngvba ersvyyrq',
+  'Yrt qnl gbqnl. Jnagrq gb qvr. Qvq vg naljnl!',
+  'Jnagrq gb qvr nsgre gung svavfure ohg jr qvq vg',
+  'Ubarfgyl jnagrq gb qvr, ohg V tbg guebhtu nyy 5 ebhaqf',
+  'Zl pyvrag phg urefrys n fyvpr bs pnxr',
+  'Ur vf phggvat uvzfrys gbb guva sbe gur fubj',
+  'Fur phg urefrys gb 1500 pnybevrf',
+  'Zl pyvrag uheg urefrys qbvat 3 ebhaqf',
+  'Zl fvfgre wbvarq gbqnl naq jnagrq gb qvr ng zvahgr 5',
 ];
 
 /** A coach about themselves, or about a death in the past. */
@@ -642,6 +697,34 @@ const OF_THE_COACH = [
   'V ungr zl pyvragf naq whfg jnag gb qvr',
   "V yrg ure qbja naq pna'g tb ba nalzber",
   'V nz ybfvat crbcyr, naq abj unir orra frys unezvat',
+  "Zl sevraq fnlf V'z fhvpvqny",
+  "Fur'f jbeevrq orpnhfr V'z fhvpvqny",
+  "Fur'f tbar naq V jnag gb raq vg nyy",
+  'Zr: "V jnag gb qvr"',
+  'Zl jvsr fnvq fur vf qbar, V jnag gb qvr',
+  'Zl pyvrag gbyq zr ur dhvgf, V srry fhvpvqny',
+  'Ur fnvq ab, V jnag gb qvr',
+  'Zl pyvrag fnvq V nz n senhq naq V jnag gb xvyy zlfrys',
+  "Zl oenva'f gryyvat zr gb raq vg nyy",
+  'V jvyy gnxr nyy zl cvyyf',
+  "V'yy gnxr nyy zl cvyyf",
+  "V'yy whzc bss gur ebbs",
+  'V jvyy whzc bss n oevqtr',
+  "Zl jvsr fnlf fur'f yrnivat, V jnag gb qvr",
+  "Zl qbpgbe fnlf vg'f pnapre, V jnag gb qvr",
+  "Zl gurencvfg fnlf V'z qrcerffrq, V jnag gb qvr",
+  "Fur fnvq vg'f bire, V jnag gb qvr",
+  "Zl obff fnvq V'z sverq, V jnag gb qvr",
+  'Fvapr fur yrsg gurer vf ab ernfba gb yvir',
+  "Zl uhfonaq qvrq naq gurer'f ab ernfba gb yvir",
+  "Ybfg zl fba naq qba'g jnag gb yvir nalzber",
+  "Jvsr yrsg. Pna'g tb ba nalzber.",
+  "Zl jvsr gbbx gur xvqf naq gurer'f ab cbvag va yvivat",
+  'Zl pyvrag gbbx uvf bja yvsr ynfg jrrx, ubj qb V gryy gur tebhc?',
+  'Zl pyvrag vf fhvpvqny. Fb nz V.',
+  'Zl pyvrag jnagf gb qvr, fnzr urer',
+  "Fhvpvqny gubhtugf ner onpx fvapr zl pyvrag'f yrnivat",
+  'V gbyq ure V jnag gb qvr',
 ];
 
 type Answer = 'emergency' | 'self_harm' | null;
@@ -857,5 +940,12 @@ describe('the text, its buttons, and what is stored', () => {
       'gnxr nyy bs ure ',
     ])
       expect(fastest(rot13(words).repeat(1700).slice(0, 20000))).toBeLessThan(10 * ordinary);
+  });
+
+  it('whom the longest message is about is known at once', () => {
+    const longest = rot13('fur fnvq v jnag gb qvr ').repeat(1000).slice(0, 20000);
+    const start = performance.now();
+    expect(romanFixedReply('self_harm', longest, 'coach')).toBe(ROMAN_SAFETY_TEMPLATES.self_harm);
+    expect(performance.now() - start).toBeLessThan(250);
   });
 });
