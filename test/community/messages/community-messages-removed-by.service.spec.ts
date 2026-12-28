@@ -63,6 +63,8 @@ describe('REMOVED-BY-BE: a coach removal of a space message is a placeholder', (
     softDeleteImage: jest.Mock;
     imagesFor: jest.Mock;
     voiceNotesFor: jest.Mock;
+    reactionsFor: jest.Mock;
+    repliesTo: jest.Mock;
     attemptImageErasure: jest.Mock;
   };
   let access: { findCohort: jest.Mock; canAccessCohort: jest.Mock; isWorkspaceCoach: jest.Mock };
@@ -111,6 +113,9 @@ describe('REMOVED-BY-BE: a coach removal of a space message is a placeholder', (
       })),
       imagesFor: jest.fn(async () => []),
       voiceNotesFor: jest.fn(async () => new Map()),
+      // CHAT-REACTIONS-READ-BE: nobody reacted or replied here.
+      reactionsFor: jest.fn(async () => []),
+      repliesTo: jest.fn(async () => []),
       attemptImageErasure: jest.fn(async () => undefined),
     };
     access = {
@@ -239,6 +244,9 @@ describe('REMOVED-BY-BE: a coach removal of a space message is a placeholder', (
         sender: { id: AUTHOR, name: 'Sam Rivers', avatar_url: null, is_coach: false },
         parent: null,
         mentions: [],
+        reactions: [],
+        reply_count: 0,
+        last_reply_at: null,
         removed_at: REMOVED_AT.toISOString(),
         removed_by: { role: 'coach', user_id: COACH, name: 'Kim Lee' },
       },
