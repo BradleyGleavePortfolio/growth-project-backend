@@ -190,12 +190,14 @@ export class SchedulingCoachBookingService {
     const count = readCount(dto.starts.length);
     const starts = dto.starts.map(readStart);
     const [first, last] = [starts[0], starts[count - 1]];
-    const now = new Date();
+    // One clock for the whole press, read once the calendar is ours.
+    let now: Date;
     let minutes = 0;
     const calendarOf = (db: Db) =>
       this.openSlots.loadCalendarInputs(db, actor.id, first, last, {
         sessionTypeId: null,
         excludeSessionId: null,
+        now,
       });
     const takenOf = ({ bookings }: Pick<CoachCalendarInputs, 'bookings'>) =>
       starts.filter((start) => {
@@ -204,6 +206,7 @@ export class SchedulingCoachBookingService {
       });
     const booked = await this.lifecycle
       .runBookingTx(actor.id, actor.role, async (tx) => {
+        now = new Date();
         const there = await tx.coachingSession.findUnique({ where: { id: dto.id } });
         if (there) {
           if (there.coach_id !== actor.id || there.client_id !== dto.client_id) throw unreadDates();
@@ -289,7 +292,7 @@ export class SchedulingCoachBookingService {
     }
   }
 
-  /** Read from what stands, for the first press and for each one after it. */
+  /** Read from what stands or took place, for the first press and for each one after it. */
   private async answer(actor: ActorContext, id: string): Promise<BookedPayload> {
     const [session, row] = await Promise.all([
       this.prisma.coachingSession.findUniqueOrThrow({
@@ -297,14 +300,18 @@ export class SchedulingCoachBookingService {
         include: SESSION_VIEW_INCLUDE,
       }),
       this.prisma.coachingSession.findMany({
-        where: { coach_id: actor.id, OR: [{ id }, { series_id: id }] },
+        where: {
+          coach_id: actor.id,
+          OR: [{ id }, { series_id: id }],
+          status: { in: [...OCCUPYING_SESSION_STATUSES, 'completed', 'no_show'] },
+        },
         select: { start_at: true },
         orderBy: { start_at: 'asc' },
       }),
     ]);
     return {
       count: row.length,
-      last_start_at: row[row.length - 1].start_at.toISOString(),
+      last_start_at: (row[row.length - 1] ?? session).start_at.toISOString(),
       session: toSessionView(session, actor),
     };
   }
