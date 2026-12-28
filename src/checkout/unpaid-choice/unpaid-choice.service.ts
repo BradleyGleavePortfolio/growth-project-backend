@@ -10,6 +10,7 @@ import {
 import type { Prisma, UnpaidPlanChoice, User } from '@prisma/client';
 import { AuditAction, AuditService, type AuditWriteInput } from '../../audit/audit.service';
 import { clientArchivedAudit, setArchived } from '../../coach/archive-client';
+import { PAID_WHERE } from '../../coach-money/coach-money.service';
 import {
   GRANT_SOURCE,
   grantRevokedAudit,
@@ -194,7 +195,8 @@ export class UnpaidChoiceService {
    * Who waits for this coach's choice, or is being removed: one entry per client, the longest unpaid first. The client
    * is this coach's and neither archived nor deleted; a plan this coach sold is closed because nobody paid and has no
    * finished choice; and what else the client has is free packages of this coach, at least one, and nothing more.
-   * Without a coach (null): the same for every coach whose phone has asked for the list.
+   * An unpaid plan that has ended is settled once the client bought from this coach again after it had closed, and paid.
+   * Without a coach (null): the same for every coach whose phone has asked for the list, each with the own plans.
    */
   private async entries(db: Db, coachId: string | null, clientId?: string): Promise<Entry[]> {
     const here = { archived_at: null, deleted_at: null };
@@ -220,6 +222,16 @@ export class UnpaidChoiceService {
         },
       },
     });
+    const paid = await db.clientPurchase.findMany({
+      where: { client_user_id: { in: ids }, ...PAID_WHERE },
+      select: { client_user_id: true, coach_user_id: true, source: true, created_at: true },
+    });
+    const settles = (b: (typeof paid)[number], p: ClosedPlan) =>
+      b.client_user_id === p.client_id &&
+      b.coach_user_id === p.coach_id &&
+      b.created_at > p.closed_since &&
+      !isFreeOf(b, p.coach_id);
+    const settled = (p: ClosedPlan) => p.ended && paid.some((b) => settles(b, p));
     // `plans` stand in the order of their first failed payment, so the entries do too.
     return ids.flatMap((client_id): Entry[] => {
       const has = live.filter((p) => p.client_user_id === client_id);
@@ -227,7 +239,7 @@ export class UnpaidChoiceService {
       if (!coach_id || !has.every((p) => isFreeOf(p, coach_id))) return [];
       const theirs = { client_id, coach_id };
       const of = (r: typeof theirs) => r.client_id === client_id && r.coach_id === coach_id;
-      const open = plans.filter((p) => of(p) && !rowOf(rows, p)?.done_at);
+      const open = plans.filter((p) => of(p) && !rowOf(rows, p)?.done_at && !settled(p));
       if (!open.length) return [];
       const removing = rows.some((r) => of(r) && !r.done_at);
       return [
@@ -371,9 +383,14 @@ export class UnpaidChoiceService {
     const name = { select: { name: true } };
     const row = await this.prisma.unpaidPlanChoice.findUniqueOrThrow({
       where: { purchase_id_cycle_entered_at: { purchase_id, cycle_entered_at } },
-      include: { client: name, purchase: { select: { status: true, package: name } } },
+      include: {
+        client: name,
+        purchase: {
+          select: { status: true, package: name, dunning: { select: { status: true } } },
+        },
+      },
     });
-    const { client_id, coach_id } = row;
+    const { client_id, coach_id, purchase } = row;
     const removed = row.choice === 'remove';
     const free = await this.prisma.clientPurchase.findMany({
       where: {
@@ -386,9 +403,10 @@ export class UnpaidChoiceService {
     const entries = await this.entries(this.prisma, coach_id);
     return {
       ...{ id: purchase_id, choice: removed ? 'remove' : 'keep' },
-      ...{ client_id, client_name: row.client.name, plan_name: row.purchase.package.name },
+      ...{ client_id, client_name: row.client.name, plan_name: purchase.package.name },
       free_plan_names: free.map((p) => p.package.name),
-      plan_ended: removed || row.purchase.status === 'canceled',
+      plan_ended:
+        removed || purchase.status === 'canceled' || purchase.dunning?.status === 'abandoned',
       chosen_at: row.chosen_at.toISOString(),
       left: entries.filter((e) => e.state === 'waiting').length,
     };

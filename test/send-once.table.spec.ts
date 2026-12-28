@@ -1529,7 +1529,7 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
         {
           file: 'src/community/challenges/community-challenges.repository.ts',
           holds:
-            /keyedWrite\(tx, id, \(\) => tx\.communityMessage\.findFirst\(\{ where: \{ id \} \}\)/,
+            /keyedWrite\(\s*tx,\s*id,\s*\(\) => tx\.communityMessage\.findFirst\(\{ where: \{ id \} \}\)/,
         },
       ],
       proof: async () => {

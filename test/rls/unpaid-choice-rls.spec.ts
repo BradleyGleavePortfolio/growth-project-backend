@@ -21,6 +21,7 @@ import { BillingService } from '../../src/billing/billing.service';
 import { ClientBillingReconciler } from '../../src/checkout/client-billing.reconciler';
 import { ClientBillingService } from '../../src/checkout/client-billing.service';
 import { DunningV2Service } from '../../src/checkout/dunning-v2/dunning-v2.service';
+import { closedPieces } from '../../src/checkout/dunning-v2/unpaid-plan-pieces';
 import {
   StripeConnectApiError,
   StripeConnectApiService,
@@ -110,6 +111,9 @@ interface Sub {
       return shown(subscriptionId);
     },
     retrieveAccount: async (id: string) => ({ id, ...ACCOUNT }),
+    retrieveCharge: async (id: string) => ({
+      ...{ id, amount: 4900, currency: 'usd', payment_intent: id.replace('ch_', 'pi_') },
+    }),
   };
   const READS = /^(retrieve|list)/;
   const payments = new Proxy(pay, {
@@ -271,6 +275,33 @@ interface Sub {
   const day = async (d: number) => {
     jest.setSystemTime(on(d));
     await app.get(DunningV2Service).runSweep(new Date());
+  };
+  /** Riley is paying in the app: the pay screen holds the plan while `run` goes on. */
+  const whilePaying = async (c: Client, run: () => Promise<unknown>) => {
+    const where = { purchase_id: c.plan };
+    const held = { holder: 'paying:app', holder_until: new Date(Date.now() + 120_000) };
+    const create = { ...where, fence: 1, ...held };
+    await prisma.clientBillingLease.upsert({ where, create, update: held });
+    await run();
+    const free = { holder: null, holder_until: null };
+    await prisma.clientBillingLease.update({ where, data: free });
+  };
+  /** The payment service ends the plan by itself. */
+  const ends = async (c: Client) => {
+    sub(c.sub).status = 'canceled';
+    const canceled_at = Math.floor(Date.now() / 1000);
+    const news = { id: c.sub, status: 'canceled', canceled_at };
+    await tell('customer.subscription.deleted', c.sub, news);
+  };
+  /** The coach gives the last payment back in full. */
+  const refund = async (c: Client) => {
+    const data = { stripe_payment_intent_id: `pi_${c.plan}` };
+    await prisma.clientPurchase.update({ where: { id: c.plan }, data });
+    const back = { id: `re_${c.plan}`, amount: 4900, status: 'succeeded' };
+    await tell('charge.refunded', '', {
+      ...{ id: `ch_${c.plan}`, amount: 4900, amount_refunded: 4900 },
+      refunds: { data: [back], has_more: false },
+    });
   };
   const hourlyJob = async () => {
     jest.setSystemTime(Date.now() + 3_600_000);
@@ -787,6 +818,94 @@ interface Sub {
       });
     });
 
+    describe('a Remove is stuck, two bills are open, and this server hears that Riley paid the older one', () => {
+      type Tap = () => Promise<unknown>;
+      const own = (c: Client) => () =>
+        call(c.id, 'POST', `/v1/checkout/subscriptions/${c.plan}/cancel`, {});
+      /** The newer bill is void, and the void of the older one fails; then Riley pays that one. */
+      const voided = async (c: Client, tap: Tap) => {
+        const { listOpenInvoices } = pay;
+        pay.listOpenInvoices = async (id) => ((await listOpenInvoices(id)) as object[]).reverse();
+        const second = () => {
+          throw down();
+        };
+        once.set('voidInvoice', () => void once.set('voidInvoice', second));
+        const answer = await tap();
+        pay.listOpenInvoices = listOpenInvoices;
+        expect(sub(c.sub).bills.map((b) => b.status)).toEqual(['paid', 'open', 'void']);
+        await settle(c.sub);
+        return answer;
+      };
+      /** Riley was paying in the app as Sam tapped, and the bank took one bill of the two. */
+      const paying = async (c: Client, tap: Tap) => {
+        let answer: unknown;
+        await whilePaying(c, async () => {
+          answer = await tap();
+          sub(c.sub).bills[1].status = 'paid';
+          await hears(c.sub);
+        });
+        return answer;
+      };
+      /** And then the bank declines the newer bill once more: a new cycle begins. */
+      const declined = async (c: Client, tap: Tap) => {
+        const answer = await paying(c, tap);
+        const id = sub(c.sub).bills[2].id;
+        const again = { ...CYCLE, id, attempt_count: 2, status: 'open' };
+        await tell('invoice.payment_failed', c.sub, again);
+        return answer;
+      };
+      const story = async (happens: typeof voided, ask: (sam: Sam, c: Client) => Tap) => {
+        const sam = await coach();
+        const riley = await client(sam, 'Riley');
+        await unpaid(riley);
+        sub(riley.sub).bills.push({ id: `in_${riley.sub}_2`, status: 'open' });
+        const answer = await happens(riley, ask(sam, riley));
+        const [cycle] = (await rows(riley.id)).cycles;
+        return { sam, riley, answer, cycle: cycle.status };
+      };
+      const remove = (sam: Sam, c: Client) => () => choose(sam.id, c.plan, 'remove');
+      const stories = [
+        ['the void of it failed', voided, 'resolved', PAID],
+        ['Riley was paying in the app', paying, 'resolved', PAID],
+        ['Riley was paying in the app, and the newer one fails again', declined, 'active', NOTHING],
+      ] as const;
+
+      describe.each(['the hourly job', 'a second tap'])('%s leaves the paid plan alone', (who) => {
+        it.each(stories)('%s', async (_name, happens, cycle, told) => {
+          const told_of = await story(happens, remove);
+          const { sam, riley } = told_of;
+          expect([told_of.answer, told_of.cycle]).toEqual([PENDING, cycle]);
+          const books = structuredClone(sub(riley.sub));
+          if (who === 'a second tap') expect(await remove(sam, riley)()).toEqual(told);
+          await hourlyJob();
+          await hourlyJob();
+          const after = await state(sam, riley);
+          expect([after.gift, after.archived, after.pieces_to_come]).toEqual([
+            ...[['paid', true], false, [1, 1]],
+          ]);
+          expect([after.choice, after.open_operations, after.cycle]).toEqual([
+            ...[[], 0, [[cycle, false]]],
+          ]);
+          expect(after.plan.slice(1)).toEqual([true, false]);
+          // Nothing was asked of the payment service any more, and nobody is told that a choice was made.
+          expect(sub(riley.sub)).toEqual(books);
+          expect(calls.filter((c) => /cancel|CancelAt/i.test(c))).toEqual([]);
+          expect(await audits(riley.id)).toEqual([]);
+        });
+      });
+
+      it('pin: a cancel of the own that got stuck the same way still ends the plan, as before', async () => {
+        const { sam, riley, answer, cycle } = await story(voided, (_sam, c) => own(c));
+        expect([answer, cycle]).toMatchObject([{ status: 503 }, 'resolved']);
+        await hourlyJob();
+        const after = await state(sam, riley);
+        expect([after.plan, after.gift, after.archived]).toEqual([
+          ...[['canceled', false, false], ['paid', true], false],
+        ]);
+        expect([after.open_operations, sub(riley.sub).status]).toEqual([0, 'canceled']);
+      });
+    });
+
     it('paid, and a dispute was opened meanwhile: the plan is left alone and stays a disputed one', async () => {
       const sam = await coach();
       const riley = await client(sam, 'Riley');
@@ -923,6 +1042,76 @@ interface Sub {
         expect([again.status, again.json?.free_plan_names]).toEqual([200, [FREE]]);
       });
     });
+  });
+
+  it('5: a Remove that stands is not forgotten by a second failure, also when no step was taken yet', async () => {
+    const sam = await coach();
+    const riley = await client(sam, 'Riley');
+    await unpaid(riley);
+    await whilePaying(riley, async () =>
+      expect(await choose(sam.id, riley.plan, 'remove')).toEqual(PENDING),
+    );
+    expect((await rows(riley.id)).operations).toEqual([]);
+    once.set('listOpenInvoices', () => {
+      throw down();
+    });
+    // Not 502: Sam was told before that Riley is being removed.
+    expect(await choose(sam.id, riley.plan, 'remove')).toEqual(PENDING);
+    expect((await choices(riley.id)).map((r) => [r.choice, r.done_at])).toEqual([['remove', null]]);
+    expect((await list(sam.id)).items.map((i) => i.state)).toEqual(['removing']);
+    await hourlyJob();
+    expect(await state(sam, riley)).toEqual(REMOVED);
+  });
+
+  it('5: the plan ends by itself and is refunded in full while a Remove is stuck: finished, and "refunded" stays', async () => {
+    const sam = await coach();
+    const riley = await client(sam, 'Riley');
+    await unpaid(riley);
+    once.set('cancelSubscription', () => {
+      throw down();
+    });
+    expect(await choose(sam.id, riley.plan, 'remove')).toEqual(PENDING);
+    await ends(riley);
+    await refund(riley);
+    expect((await list(sam.id)).items.map((i) => i.state)).toEqual(['removing']);
+    await hourlyJob();
+    expect(await state(sam, riley)).toEqual({ ...REMOVED, plan: ['refunded', false, false] });
+  });
+
+  it('UNPAID-RARE-BE: the same, and Sam taps Remove again before the hourly job: "refunded" stays, the file stays open', async () => {
+    const sam = await coach();
+    const riley = await client(sam, 'Riley');
+    await unpaid(riley);
+    once.set('cancelSubscription', () => {
+      throw down();
+    });
+    expect(await choose(sam.id, riley.plan, 'remove')).toEqual(PENDING);
+    await ends(riley);
+    await refund(riley);
+    expect((await choose(sam.id, riley.plan, 'remove')).status).toBe(200);
+    for (const job of [async () => undefined, hourlyJob, hourlyJob]) {
+      await job();
+      expect(await state(sam, riley)).toEqual({ ...REMOVED, plan: ['refunded', false, false] });
+      expect((await closedPieces(prisma, riley.id, new Date())).ids).toEqual([]);
+    }
+  });
+
+  it('UNPAID-RARE-BE: a cancel of the own that got stuck, and the plan ended: the next tap leaves nothing to do', async () => {
+    const sam = await coach();
+    const riley = await client(sam, 'Riley');
+    await unpaid(riley);
+    once.set('cancelSubscription', () => {
+      throw down();
+    });
+    const tap = () => call(riley.id, 'POST', `/v1/checkout/subscriptions/${riley.plan}/cancel`, {});
+    expect((await tap()).status).toBe(503);
+    await ends(riley);
+    expect((await state(sam, riley)).open_operations).toBe(1);
+    expect((await tap()).json).toMatchObject({ outcome: 'already_ended' });
+    const after = await state(sam, riley);
+    expect([after.plan, after.open_operations]).toEqual([['canceled', false, false], 0]);
+    await hourlyJob();
+    expect(await state(sam, riley)).toEqual(after);
   });
 
   it('5 and 8: one plan ended and the other could not be: it goes on, it does not start again', async () => {
@@ -1106,7 +1295,7 @@ interface Sub {
   describe('the table', () => {
     const text = (name: string) =>
       readFileSync(
-        join(__dirname, '../../prisma/migrations/20270502014900_unpaid_plan_choice', name),
+        join(__dirname, '../../prisma/migrations/20270502015250_unpaid_plan_choice', name),
         'utf8',
       )
         .replace(/^\s*--.*$/gm, '')

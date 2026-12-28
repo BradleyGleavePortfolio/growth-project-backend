@@ -365,6 +365,13 @@ const undoneRemoveOf = (p: ClientPurchase) => ({
   ...{ choice: 'remove', done_at: null },
 });
 
+/**
+ * The plan is over. For a coach's Remove its cycle says it as well: that stays when the last payment goes back later and
+ * the status then tells of the money (refunded, disputed, chargeback_lost), which no cancel may write over.
+ */
+const isOver = (p: PurchaseWithDunning, whenPaid: WhenPaid): boolean =>
+  p.status === 'canceled' || (whenPaid === 'leave' && p.dunning?.status === 'abandoned');
+
 /** MOVEBILL (Opus C6): a cancel of a plan a move ended is logged as the move's, not the client's. */
 function cancelCause(p: { moved_away_at: Date | null }): 'moved_plan' | 'client' {
   return p.moved_away_at ? 'moved_plan' : 'client';
@@ -1525,7 +1532,14 @@ export class ClientBillingService {
       });
     }
     const pending = await this.openCancelOperation(purchase.id);
-    if (purchase.status === 'canceled') {
+    if (isOver(purchase, whenPaid)) {
+      // Nothing is left to end: the hourly job must not go on with a cancel that got stuck before.
+      if (pending) {
+        await this.prisma.clientBillingOperation.update({
+          where: { id: pending.id },
+          data: { phase: 'ended', completed_at: new Date() },
+        });
+      }
       return {
         outcome: 'already_ended',
         purchase_id: purchase.id,
@@ -1672,6 +1686,15 @@ export class ClientBillingService {
     const leave = whenPaid === 'leave';
     const lease = await this.claimLease(purchase.id, 'canceling');
     try {
+      if (leave) {
+        // This server may have heard of the payment since the Remove began: who has paid is not removed.
+        const where = { purchase_id: purchase.id };
+        const cycle = await this.prisma.dunningState.findUnique({ where });
+        if (cycle?.status === 'resolved') {
+          const open = await this.openCancelOperation(purchase.id);
+          return await this.leavePaid(purchase, lease, open?.id ?? null);
+        }
+      }
       let invoices: StripeInvoiceObject[];
       try {
         invoices = await this.stripe.listOpenInvoices(purchase.stripe_subscription_id as string);
@@ -2028,13 +2051,14 @@ export class ClientBillingService {
           continue;
         }
         if (op.kind === 'cancel') {
-          if (purchase.status === 'canceled') {
+          const whenPaid = await this.whoBegan(purchase, op);
+          if (isOver(purchase, whenPaid)) {
             await this.prisma.clientBillingOperation.update({
               where: { id: op.id },
               data: { phase: 'ended', completed_at: now },
             });
           } else {
-            await this.runDunningCancel(purchase, await this.whoBegan(purchase, op));
+            await this.runDunningCancel(purchase, whenPaid);
           }
           finished += 1;
         } else if (op.kind === 'card_pay') {

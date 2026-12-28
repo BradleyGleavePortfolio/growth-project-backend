@@ -65,6 +65,7 @@ interface ActivityRow {
   coach_id: string;
   actor_id: string;
   message_kind: 'text' | 'voice' | 'image';
+  title: string | null;
   body: string | null;
   voice_duration_ms: number | null;
   thread_message_id: string | null;
@@ -92,7 +93,9 @@ export async function activitySpaces(
       AND (w."coach_id" = ${userId}
            OR w."coach_id" = (SELECT u."coach_id" FROM "User" u WHERE u."id" = ${userId})
            OR EXISTS (SELECT 1 FROM "community_memberships" m WHERE m."cohort_id" = c."id" AND m."user_id" = ${userId}))
-      AND app.community_can_access(c."id", ${userId})`;
+      AND app.community_can_access(c."id", ${userId})
+      AND NOT EXISTS (SELECT 1 FROM "User" u WHERE u."id" = ${userId} AND u."id" = w."coach_id"
+                      AND u."role" NOT IN ('coach', 'owner'))`;
 }
 
 /**
@@ -111,8 +114,8 @@ export function activityCtes(
       FROM "community_cohorts" c JOIN "community_workspaces" w ON w."id" = c."workspace_id"
       WHERE c."id" = ANY(${spaceIds}::uuid[]) AND c."kind" IN ('chat', 'announcement')),
     "msg" AS (
-      SELECT m."id", m."created_at", m."cohort_id", m."sender_id", m."kind"::text AS "message_kind", m."body",
-             m."voice_duration_ms", m."parent_message_id"
+      SELECT m."id", m."created_at", m."cohort_id", m."sender_id", m."kind"::text AS "message_kind", m."title",
+             m."body", m."voice_duration_ms", m."parent_message_id"
       FROM "sp" JOIN "community_messages" m ON m."cohort_id" = "sp"."id"
       WHERE m."scope" = 'cohort' AND m."plan_context_type" IS NULL AND m."deleted_at" IS NULL
         AND m."kind" IN ('text', 'voice', 'image') AND m."sender_id" <> ${userId}),
@@ -178,7 +181,7 @@ async function activityRows(
     SELECT o."id"::text AS "id", ((extract(epoch FROM o."created_at") * 1000000)::bigint)::text AS "us",
       o."created_at", o."cohort_id"::text AS "space_id", "sp"."workspace_id"::text AS "workspace_id",
       "sp"."name" AS "space_name", "sp"."kind"::text AS "space_kind", "sp"."coach_id", o."sender_id" AS "actor_id",
-      o."message_kind", o."body", o."voice_duration_ms", o."parent_message_id"::text AS "thread_message_id",
+      o."message_kind", o."title", o."body", o."voice_duration_ms", o."parent_message_id"::text AS "thread_message_id",
       o."kind", ${UNREAD} AS "unread"
     FROM "one" o CROSS JOIN (SELECT ${userId}::text AS "id") ar_user
     ${READ_STATE}
@@ -314,7 +317,8 @@ export class CommunityActivityService {
       space: { id: r.space_id, name: r.space_name, kind: r.space_kind },
       message: {
         kind: r.message_kind,
-        excerpt: excerptOf(r.message_kind, r.body),
+        // CHAT-PIN-BE: an announcement shows its title, when it has one.
+        excerpt: excerptOf(r.message_kind, (r.kind === 'announcement' && r.title) || r.body),
         voice_duration_ms: r.message_kind === 'voice' ? r.voice_duration_ms : null,
       },
       thread_message_id: r.thread_message_id,

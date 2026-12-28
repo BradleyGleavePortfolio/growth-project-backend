@@ -1,4 +1,5 @@
 import type { PrismaService } from '../prisma.service';
+import { COACH_ROLES } from './community-space-access';
 
 /**
  * Rule D (owner, 10-26; decision #178-2 op 1; SoT A6.0-178), the poster's own coach: a public space's row by a
@@ -35,12 +36,26 @@ export async function unbannedSpaces(
 /** The author side: the reading coach's current client. */
 export const clientOf = (viewerId: string) => ({ coach_id: viewerId, role: 'student' as const });
 
-/** True when `authorId`'s row in the space reaches `viewerId` as the poster's own coach. */
-export async function isPublicRowOfMyClient(db: RowDb, cohortId: string, viewerId: string, authorId: string): Promise<boolean> {
+/** The same, while the reading coach's own role may coach. */
+export const clientOfCoach = (viewerId: string) => ({
+  ...clientOf(viewerId),
+  coach: { role: { in: COACH_ROLES } },
+});
+
+/** True when `authorId`'s row in the space reaches `viewerId` as the poster's own coach, whose role may coach now. */
+export async function isPublicRowOfMyClient(
+  db: RowDb,
+  cohortId: string,
+  viewerId: string,
+  authorId: string,
+): Promise<boolean> {
   if (authorId === viewerId) return false;
   const [space, client] = await Promise.all([
-    db.communityCohort.findFirst({ where: { id: cohortId, ...PUBLIC_SPACE }, select: { id: true, workspace_id: true } }),
-    db.user.count({ where: { id: authorId, ...clientOf(viewerId) } }),
+    db.communityCohort.findFirst({
+      where: { id: cohortId, ...PUBLIC_SPACE },
+      select: { id: true, workspace_id: true },
+    }),
+    db.user.count({ where: { id: authorId, ...clientOfCoach(viewerId) } }),
   ]);
   return !!space && client > 0 && (await unbannedSpaces(db, viewerId, [space])).length > 0;
 }
@@ -48,14 +63,26 @@ export async function isPublicRowOfMyClient(db: RowDb, cohortId: string, viewerI
 /** Rule D, the owner's team: an active coach or assistant membership in the space (the inbox's team arm). */
 export async function isSpaceTeam(db: RowDb, cohortId: string, viewerId: string): Promise<boolean> {
   const team = await db.communityMembership.count({
-    where: { cohort_id: cohortId, user_id: viewerId, status: 'active', role: { in: ['coach', 'assistant'] } },
+    where: {
+      cohort_id: cohortId,
+      user_id: viewerId,
+      status: 'active',
+      role: { in: ['coach', 'assistant'] },
+    },
   });
   return team > 0;
 }
 
 /** The people among `ids` who are `viewerId`'s current clients. */
-export async function clientsAmong(db: RowDb, viewerId: string, ids: string[]): Promise<Set<string>> {
+export async function clientsAmong(
+  db: RowDb,
+  viewerId: string,
+  ids: string[],
+): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
-  const rows = await db.user.findMany({ where: { id: { in: ids }, ...clientOf(viewerId) }, select: { id: true } });
+  const rows = await db.user.findMany({
+    where: { id: { in: ids }, ...clientOf(viewerId) },
+    select: { id: true },
+  });
   return new Set(rows.map((r) => r.id));
 }
