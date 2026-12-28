@@ -1,0 +1,3 @@
+test/rls/lo-challenge-life.spec.ts
+test/community/challenges/community-challenges-life.rls.live.spec.ts
+test/community/challenges/community-challenge-view.rls.live.spec.ts
