@@ -1,6 +1,6 @@
 /**
- * EVENTS-PAGE-BE: the events of a community, page after page, on a real database. Coming events first, the
- * nearest first, then the past ones, the newest first; each exactly once.
+ * EVENTS-PAGE-BE: the events of a community, page after page, on a real database. Coming events first and those that
+ * began less than two hours ago, the earliest first, then the past ones, the newest first; each exactly once.
  *
  * Asked as the phone asks: the query through the pipe of main.ts, then the real controller, service and reads. The
  * order expected is worked out here, apart from the code. X is the coach; Ann is in space one, Ben in space two,
@@ -13,8 +13,11 @@ import { Prisma } from '@prisma/client';
 import { CommunityAccessService } from '../../src/community/community-access.service';
 import { ListEventsQueryDto } from '../../src/community/dto/community-event.dto';
 import type { CommunityEventListResponse } from '../../src/community/dto/community-event.dto';
+import { CommunityRepository } from '../../src/community/community.repository';
+import { CommunityService } from '../../src/community/community.service';
 import { CommunityEventsController } from '../../src/community/events/community-events.controller';
 import { CommunityEventsRepository } from '../../src/community/events/community-events.repository';
+import { CommunityEventsScheduler } from '../../src/community/events/community-events.scheduler';
 import { CommunityEventsService } from '../../src/community/events/community-events.service';
 import { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
 import { PrismaService } from '../../src/prisma.service';
@@ -47,10 +50,28 @@ interface Event {
 type Query = { before?: string; limit?: string; cohort_id?: string; state?: string };
 
 const up = (a: Event, b: Event) => a.at.getTime() - b.at.getTime() || (a.id < b.id ? -1 : 1);
-const inOrder = (events: Event[], now = NOW) => [
-  ...events.filter((e) => e.at.getTime() >= now).sort(up),
-  ...events.filter((e) => e.at.getTime() < now).sort((a, b) => up(b, a)),
+/** As a list opened at `now` shows them: what began less than two hours before still stands with the coming ones. */
+const inOrder = (events: Event[], now = NOW, parted = now - 2 * HOUR) => [
+  ...events.filter((e) => e.at.getTime() >= parted).sort(up),
+  ...events.filter((e) => e.at.getTime() < parted).sort((a, b) => up(b, a)),
 ];
+/** The server's clock stands at this moment; its timers run on. */
+const clock = (now: number) =>
+  jest.useFakeTimers({
+    now,
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  });
 const ids = (events: { id: string }[]) => events.map((e) => e.id);
 
 (DB_URL ? describe : describe.skip)('EVENTS-PAGE-BE: the events, page by page', () => {
@@ -104,13 +125,14 @@ const ids = (events: { id: string }[]) => events.map((e) => e.id);
     by,
   });
   /**
-   * n events in the order the coach reads them, the first `coming` still to come. Each two of them begin at one
-   * moment, the 30th with the 31st and the 60th with the 61st: a page border falls between them.
+   * n events in the order the coach reads them, the first `coming` still to come, the others long begun. Each two
+   * of them begin at one moment, the 30th with the 31st and the 60th with the 61st: a page border falls between
+   * them.
    */
   const story = (n: number, coming: number) =>
     Array.from({ length: n }, (_, i) => {
       const hours = 1 + Math.floor((i + 1) / 2);
-      return event(inHours(i < coming ? hours : -hours));
+      return event(inHours(i < coming ? hours : -hours - 2));
     });
   const put = async (events: Event[]) => {
     // Stored in an order of their own.
@@ -183,12 +205,31 @@ const ids = (events: { id: string }[]) => events.map((e) => e.id);
   });
 
   it('coming events first, the nearest first, then the past ones, the newest first', async () => {
-    const events = await put([-1, 5, -30, 2, -2, 700].map((h) => event(inHours(h))));
-    const [ago1, in5, ago30, in2, ago2, in700] = ids(events);
+    const events = await put([-3, 5, -30, 2, -4, 700].map((h) => event(inHours(h))));
+    const [ago3, in5, ago30, in2, ago4, in700] = ids(events);
     const page = await ask(X);
-    expect(ids(page.events)).toEqual([in2, in5, in700, ago1, ago2, ago30]);
+    expect(ids(page.events)).toEqual([in2, in5, in700, ago3, ago4, ago30]);
     expect(Object.keys(page).sort()).toEqual(['events', 'next_before']);
     expect(page.next_before).toBeNull();
+  });
+
+  it('an event that has begun stays on top for two hours, whatever its end says, then it is past', async () => {
+    const events = await put([
+      ...[-2 - 1 / 3600, -2, -1, -1, -1 / 60, -50].map((h) => event(inHours(h))),
+      ...Array.from({ length: 35 }, (_, i) => event(inHours(24 * (i + 1)))),
+    ]);
+    const [past, twoHours, one, sameHour, minute, old] = ids(events);
+    await prisma.communityEvent.update({
+      where: { id: minute },
+      data: { ends_at: inHours(-1 / 120) },
+    });
+    clock(NOW);
+    const weeks = ids(events.slice(6));
+    const order = [twoHours, ...[one, sameHour].sort(), minute, ...weeks, past, old];
+    expect(ids((await ask(X)).events)).toEqual(order.slice(0, PAGE));
+    for (const limit of ['1', '2', '3', '7', '30']) {
+      expect([limit, ...shown(await walk(X, { limit }))]).toEqual([limit, ...order]);
+    }
   });
 
   it.each([
@@ -222,28 +263,12 @@ const ids = (events: { id: string }[]) => events.map((e) => e.id);
 
   it('an event that begins between two pages comes once', async () => {
     const events = inOrder(await put(story(31, 20)));
-    const clock = (ms: number) =>
-      jest.useFakeTimers({
-        now: ms,
-        doNotFake: [
-          'hrtime',
-          'nextTick',
-          'performance',
-          'queueMicrotask',
-          'setImmediate',
-          'clearImmediate',
-          'setInterval',
-          'clearInterval',
-          'setTimeout',
-          'clearTimeout',
-        ],
-      });
     clock(NOW);
     const first = await ask(X, { limit: '5' });
-    clock(NOW + 4 * HOUR); // the first six have begun
+    clock(NOW + 4 * HOUR); // the first six have begun, some of them more than two hours ago
     const rest = await walk(X, { limit: '5', before: first.next_before ?? '' });
     expect(shown([first, ...rest])).toEqual(ids(events));
-    // A list opened now begins with what still comes.
+    // A list opened now begins with what still comes or began less than two hours ago.
     expect(shown(await walk(X))).toEqual(ids(inOrder(events, NOW + 4 * HOUR)));
   });
 
@@ -285,7 +310,7 @@ const ids = (events: { id: string }[]) => events.map((e) => e.id);
   it('a new event between two pages doubles and loses nothing', async () => {
     const events = inOrder(await put(story(61, 40)));
     const first = await ask(X);
-    const added = ids(await put([event(inHours(1)), event(inHours(20)), event(inHours(-1))]));
+    const added = ids(await put([event(inHours(1)), event(inHours(20)), event(inHours(-3))]));
     const rest = await walk(X, { before: first.next_before ?? '' });
     const all = shown([first, ...rest]);
     expect(all.filter((id) => !added.includes(id))).toEqual(ids(events));
@@ -472,5 +497,49 @@ const ids = (events: { id: string }[]) => events.map((e) => e.id);
     expect(await as(ann, ann)).toEqual(ids(events));
     expect(await as(Y, X)).toEqual([]);
     expect(await as(ben, X)).toEqual(ids(events.filter((e) => e.space === null)));
+  });
+
+  it("a client's Today keeps the next event on its last day, after the minute job has moved it on", async () => {
+    process.env.FEATURE_COMMUNITY_API = 'true';
+    const reads = new CommunityService(
+      prisma,
+      new CommunityRepository(prisma),
+      new CommunitySafetyService(prisma),
+    );
+    const today = async (id: string) =>
+      (await reads.getToday(stub({ id, role: 'student' }))).event?.id ?? null;
+    const job = new CommunityEventsScheduler(
+      new CommunityEventsService(
+        new CommunityAccessService(prisma),
+        new CommunityEventsRepository(prisma),
+        stub({ broadcastCommunityEvent: async () => undefined }),
+        stub(null),
+        new CommunitySafetyService(prisma),
+      ),
+    );
+    const [tonight, bens, nextWeek] = ids(
+      await put([event(inHours(5)), event(inHours(3), two), event(inHours(24 * 7))]),
+    );
+    const states = async () =>
+      Promise.all(
+        [tonight, bens, nextWeek].map(
+          async (id) => (await prisma.communityEvent.findUniqueOrThrow({ where: { id } })).state,
+        ),
+      );
+    expect([await today(ann), await today(ben)]).toEqual([tonight, bens]);
+    await job.runOnce(new Date());
+    expect(await states()).toEqual(['tomorrow', 'tomorrow', 'scheduled']);
+    expect([await today(ann), await today(ben)]).toEqual([tonight, bens]);
+    // Canceled, it leaves; begun, it leaves too, as before.
+    await prisma.communityEvent.update({ where: { id: bens }, data: { canceled_at: new Date() } });
+    expect(await today(ben)).toBe(tonight);
+    await prisma.communityEvent.update({
+      where: { id: tonight },
+      data: { starts_at: inHours(-1) },
+    });
+    expect(await today(ben)).toBe(nextWeek);
+    await job.runOnce(new Date());
+    expect(await states()).toEqual(['live', 'tomorrow', 'scheduled']);
+    expect([await today(ann), await today(ben)]).toEqual([nextWeek, nextWeek]);
   });
 });
