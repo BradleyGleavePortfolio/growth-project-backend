@@ -709,6 +709,10 @@ const BAD = { status: 400, response: { code: 'community.threads.invalid_query' }
         from = got.next_before;
       } while (from);
       expect(walked).toEqual(now);
+      // Older than everything else on the page, they stand on it still.
+      await chat.remove(user('B'), before);
+      now.pop();
+      expect(await inChannel('B')).toEqual(now);
       // One that is itself deleted or removed leaves nothing behind.
       await chat.remove(user('M'), gate);
       await chat.remove(user('C'), door);
