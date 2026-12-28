@@ -12,6 +12,7 @@ import type {
   User,
 } from '@prisma/client';
 import { CommunityAccessService } from '../community-access.service';
+import { mayCoach } from '../community-space-access';
 import { CommunityRealtimeService } from '../realtime/community-realtime.service';
 import { CommunityNotificationsService } from '../notifications/community-notifications.service';
 import { COMMUNITY_BROADCAST_EVENTS } from '../community-events';
@@ -350,7 +351,7 @@ export class CommunityDmsService {
     // current clients (assertDmOpen's coach pair), kept before the page is cut. COMMUNITY-DM-RULES-BE (203-D12):
     // and with their former clients who keep a thread (formerClientsIn); such a former client lists that one thread.
     // COMMUNITY-DM-FORMER-REACH-BE: the former-client arm is formerClientArm, which GET /community/me asks too.
-    const coach = workspace.coach_id === user.id;
+    const coach = workspace.coach_id === user.id && mayCoach(user.role);
     const arm = await formerClientArm(this.access, this.safety, workspace, user.id, membership);
     const former = arm !== 'none';
     if (!(membership || coach || former)) {

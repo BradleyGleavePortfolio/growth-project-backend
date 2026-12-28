@@ -1,7 +1,7 @@
 import { Transform } from 'class-transformer';
 import { Matches } from 'class-validator';
 import { z } from 'zod';
-import { checkCommunityText } from '../safety/community-content-filter';
+import { checkCommunityText, withoutHiddenInWords } from '../safety/community-content-filter';
 
 // Path-param input schema. Server never trusts client query params for tenant
 // scope (gap G14) — only the resource id in the path is accepted here.
@@ -18,7 +18,9 @@ export type CommunityWorkspaceParams = z.infer<typeof CommunityWorkspaceParamsSc
 // half a picture character (the database refuses half of one).
 const NAME_SPACES = /[^\S\n\v\f\r\u2028\u2029]+/g;
 const NAME_RULE = /^(?=.*[\p{L}\p{N}\p{P}\p{S}])[^\p{Cc}\p{Cs}\u2028\u2029]{2,60}$/u;
-const tidyName = (name: string): string => name.trim().replace(NAME_SPACES, ' ');
+const CONTROL = /[^\P{Cc}\s]/u; // refused, so never taken out
+const tidyName = (name: string): string =>
+  (CONTROL.test(name) ? name : withoutHiddenInWords(name.trim())).replace(NAME_SPACES, ' ');
 
 /** PATCH /community/workspaces/:workspaceId: the name and nothing else (no switch for member DMs, owner 203-D80). */
 export class RenameWorkspaceDto {

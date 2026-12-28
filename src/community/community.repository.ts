@@ -155,8 +155,8 @@ export class CommunityRepository {
   /**
    * CHALLENGE-LIST-BE: isDefaultCohort and the member count (membersNow) for a whole list of spaces, in two reads
    * however many spaces there are. The people of a space are the ones membersNow finds: whom app.community_can_access
-   * lets in now (the coach, the coach's clients and people with a row in the community are the only candidates), without
-   * those who left it. test/community/challenges/community-challenge-view.live.spec.ts holds the two together.
+   * lets in now (the coach while their role may coach, the coach's clients and people with a row in the community are the
+   * only candidates), without those who left it. test/community/challenges/community-challenge-view.live.spec.ts holds the two together.
    */
   async spaceFacts(
     cohorts: ReadonlyArray<{ id: string; workspace_id: string }>,
@@ -184,6 +184,8 @@ export class CommunityRepository {
                 JOIN "community_memberships" m ON m."workspace_id" = s."workspace_id")
         SELECT p."c"::text AS "c", count(*)::int AS "n" FROM p
         WHERE app.community_can_access(p."c", p."u", false)
+          AND NOT EXISTS (SELECT 1 FROM s JOIN "User" u ON u."id" = s."coach_id"
+            WHERE s."id" = p."c" AND u."id" = p."u" AND u."role" NOT IN ('coach', 'owner'))
           AND NOT EXISTS (SELECT 1 FROM "community_space_reads" r
             WHERE r."cohort_id" = p."c" AND r."user_id" = p."u" AND r."left_at" IS NOT NULL)
         GROUP BY p."c"`,
@@ -318,7 +320,8 @@ export class CommunityRepository {
         where: {
           ...inSpace,
           workspace_id: workspaceId,
-          state: 'scheduled',
+          // Until its start: the minute job moves an event on to `tomorrow` 24 hours before it.
+          state: { in: ['scheduled', 'tomorrow'] },
           starts_at: { gte: now },
           canceled_at: null,
         },

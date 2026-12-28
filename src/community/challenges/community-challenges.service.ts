@@ -284,6 +284,9 @@ export class CommunityChallengesService {
       });
     }
 
+    // COMMUNITY-GUARDS-BE: the word check every member text passes (422). A coach's own text alerts nobody.
+    const words = [input.title, input.description, input.metric_key, input.unit];
+    this.safety.screenText(user.id, [workspaceId, cohortId], words);
     const created = await this.repo.createChallenge({
       workspaceId,
       cohortId,
@@ -332,6 +335,8 @@ export class CommunityChallengesService {
       });
     }
 
+    const words = [input.title, input.description, input.metric_key, input.unit];
+    this.safety.screenText(user.id, placeOf(challenge), words);
     const data: Prisma.CommunityChallengeUpdateInput = {
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.description !== undefined ? { description: input.description } : {}),

@@ -128,12 +128,15 @@ describe("CHAT-PIN-BE: a title and a pin on a coach's message", () => {
     ) => pipe.transform(body, { type: 'body', metatype });
 
     it.each([CreateMessageDto, EditMessageDto])(
-      '%p takes a title of 2 to 160 characters, trimmed, on one line',
+      '%p takes a title of 2 to 160 characters, trimmed and cleaned as a message is, on one line',
       async (dto) => {
         for (const [title, kept] of [
           ['  Week 3  ', 'Week 3'],
           ['ab', 'ab'],
           ['😀'.repeat(160), '😀'.repeat(160)],
+          // COMMUNITY-GUARDS-BE: as in a message, what nobody sees inside a word goes before the length is checked.
+          ['Le\u200bg d\u00aday', 'Leg day'],
+          ['A\u0000b', 'Ab'],
           [null, null],
         ])
           expect(await take(dto, { body: 'Words', title })).toMatchObject({ title: kept });
@@ -144,7 +147,7 @@ describe("CHAT-PIN-BE: a title and a pin on a coach's message", () => {
           'a'.repeat(161),
           'Two\nlines',
           'Two\u2028lines',
-          'A\u0000b',
+          'A \u0000 b',
           7,
           ['ab'],
         ])

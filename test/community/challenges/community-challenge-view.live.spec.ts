@@ -633,6 +633,20 @@ describeLive('challenge list, page and board as the new phone reads them (live D
       );
       expect(three.map((id) => size.get(id))).toEqual([2, 2, 3]); // coach and client; the same; and Buddy
     });
+
+    it('a coach whose role may not coach now is not counted, in the list and on the page of a space', async () => {
+      const id = await space(home, 'Counted', 'clients');
+      const counted = async () => {
+        const { cohorts } = (await get(client, '/community/cohorts')).body;
+        const listed = cohorts.find((c: { id: string }) => c.id === id)?.member_count;
+        return [listed, (await membersNow(prisma, { id, workspace_id: home })).length];
+      };
+      expect(await counted()).toEqual([3, 3]); // the coach and two clients
+      await prisma.user.update({ where: { id: coach }, data: { role: 'student' } });
+      const without = await counted();
+      await prisma.user.update({ where: { id: coach }, data: { role: 'coach' } });
+      expect(without).toEqual([2, 2]);
+    });
   });
 
   // ── /me/leaderboard ─────────────────────────────────────────────────────────────────────────────────────────────
