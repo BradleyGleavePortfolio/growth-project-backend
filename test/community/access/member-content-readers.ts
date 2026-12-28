@@ -1403,7 +1403,7 @@ const ROWS: RegisteredReader[] = [
       block: 'CommunityChallengesService.getLeaderboard: filterBlocked with [workspace, space]',
       ban: 'same (app.community_author_unbanned)',
       removed: 'deleted_at null (the participation and the opt-in sentinel)',
-      departed: 'same (app.community_author_stays)',
+      departed: 'same (app.community_author_stays), then CommunityChallengesRepository.takingPart',
     },
     {
       covered:
@@ -1419,9 +1419,10 @@ const ROWS: RegisteredReader[] = [
     'how many people share their progress on a challenge, and the place of one row; no person and no words',
     {
       block: 'SQL: app.users_in_block, either way',
-      ban: 'SQL: app.community_author_unbanned',
+      ban: 'SQL: takesPart (app.community_author_unbanned)',
       removed: "SQL: deleted_at IS NULL on each participant's own opt-in sentinel",
-      departed: 'SQL: app.community_author_stays with the challenge\u2019s space',
+      departed:
+        'SQL: takesPart (app.community_author_stays, and who left the space, was taken out of it or closed the account)',
     },
     { covered: 'test/community/challenges/community-challenge-view.live.spec.ts (Postgres)' },
   ),

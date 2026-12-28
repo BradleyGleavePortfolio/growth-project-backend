@@ -7,6 +7,7 @@ import type {
   CommunityMessage,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
+import { takesPart } from './community-challenge-people';
 import { keyedWrite } from '../messages/message-idempotency';
 
 /**
@@ -21,6 +22,10 @@ export interface Page<T> {
   items: T[];
   nextCursor: string | null;
 }
+
+/** The place of a challenge as SQL values, for takesPart. */
+const placeSql = (c: Pick<CommunityChallenge, 'workspace_id' | 'cohort_id'>) =>
+  [Prisma.sql`${c.workspace_id}::uuid`, Prisma.sql`${c.cohort_id}::uuid`] as const;
 
 /**
  * Clamp a repository limit defensively. The DTO already enforces 1..50, but the
@@ -307,7 +312,7 @@ export class CommunityChallengesRepository {
       SET
         progress_value = GREATEST(p.progress_value, ${params.incoming}),
         last_logged_at = CASE
-          WHEN p.last_logged_at IS NULL OR p.progress_value < ${params.incoming} THEN ${params.now}
+          WHEN p.last_logged_at IS NULL OR p.progress_value < ${params.incoming}::numeric(12, 2) THEN ${params.now}
           ELSE p.last_logged_at END,
         updated_at = ${params.now}
       WHERE p.challenge_id = ${params.challengeId}::uuid
@@ -446,9 +451,9 @@ export class CommunityChallengesRepository {
   /**
    * CHALLENGE-LIST-BE: how many people share their progress on a challenge, of those `viewerId` may see, and the
    * place of one row among them (`rowId`, a participation; null when it is not one of them). The same people as the
-   * board (listParticipationsByProgress with the consent, then filterBlocked with the challenge's place) and the same
-   * order, so the number is the board's length and a page can go on where the last one ended. One read; no words and
-   * no person come back.
+   * board (listParticipationsByProgress with the consent, then filterBlocked and takingPart) and the same order, so the
+   * number is the board's length and a page can go on where the last one ended. One read; no words and no person come
+   * back.
    */
   async sharers(
     viewerId: string,
@@ -466,12 +471,23 @@ export class CommunityChallengesRepository {
               AND m."plan_context_type" = ${CHALLENGE_OPTIN_CONTEXT_TYPE}
               AND m."plan_context_id" = p."challenge_id"
               AND m."sender_id" = p."user_id" AND m."deleted_at" IS NULL)
-          AND app.community_author_stays(${challenge.workspace_id}::uuid, ${challenge.cohort_id}::uuid, p."user_id")
-          AND app.community_author_unbanned(${challenge.workspace_id}::uuid, p."user_id")
+          AND ${takesPart(...placeSql(challenge), Prisma.sql`p."user_id"`)}
           AND NOT app.users_in_block(${viewerId}, p."user_id"))
       SELECT count(*)::int AS "count",
         (min("place") FILTER (WHERE "id" = ${rowId}::uuid))::int AS "place" FROM s`;
     return rows[0];
+  }
+
+  /** CHALLENGE-LIST-BE: of these people, the ones who take part in the challenge now (takesPart). One read. */
+  async takingPart(
+    challenge: Pick<CommunityChallenge, 'workspace_id' | 'cohort_id'>,
+    userIds: string[],
+  ): Promise<Set<string>> {
+    if (userIds.length === 0) return new Set();
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT t."id" FROM unnest(${userIds}::text[]) AS t("id")
+      WHERE ${takesPart(...placeSql(challenge), Prisma.sql`t."id"`)}`;
+    return new Set(rows.map((r) => r.id));
   }
 
   // ── Leaderboard opt-in (CommunityMessage sentinel) ──────────────────────────

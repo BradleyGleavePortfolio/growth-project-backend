@@ -15,7 +15,7 @@ import type {
 } from '@prisma/client';
 import { CommunityAccessService } from '../community-access.service';
 import { placeOf } from '../community-space-access';
-import { memberFirstName, memberName } from '../member-display-name';
+import { savedNameOrNull } from '../member-display-name';
 import { CommunityRealtimeService } from '../realtime/community-realtime.service';
 import { CommunityNotificationsService } from '../notifications/community-notifications.service';
 import { COMMUNITY_BROADCAST_EVENTS } from '../community-events';
@@ -154,7 +154,7 @@ export class CommunityChallengesService {
     return (c: CommunityChallenge) => ({
       ...this.challengeView(c),
       created_by: {
-        first_name: memberFirstName(people.get(c.created_by_id)),
+        first_name: savedNameOrNull(people.get(c.created_by_id), false),
         is_coach: c.created_by_id === coachId,
       },
       space: c.cohort_id ? { id: c.cohort_id, name: spaces.get(c.cohort_id) ?? '' } : null,
@@ -597,8 +597,13 @@ export class CommunityChallengesService {
     challengeId: string,
     optedIn: boolean,
   ): Promise<ParticipationResponse> {
-    const challenge = await this.readableChallenge(user, challengeId);
     const participation = await this.repo.findParticipation(challengeId, user.id);
+    // CHALLENGE-LIST-BE: whoever joined can always stop sharing, also when the space is closed to them now.
+    const challenge =
+      participation && !optedIn
+        ? await this.repo.findChallengeById(challengeId)
+        : await this.readableChallenge(user, challengeId);
+    if (!challenge) throw new NotFoundException(NOT_FOUND);
     if (!participation) {
       throw new ForbiddenException({
         error: 'forbidden',
@@ -673,12 +678,18 @@ export class CommunityChallengesService {
     // (cursor stays on the unfiltered page, as on every other list).
     // #168-4: and a participant banned from this community.
     // FX-1141 (Sol B3): the challenge's own space, so a person who left it drops too.
-    const visibleItems = await this.safety.filterBlocked(
+    const unblocked = await this.safety.filterBlocked(
       user.id,
       page.items,
       (p) => p.user_id,
       () => [challenge.workspace_id, challenge.cohort_id],
     );
+    // CHALLENGE-LIST-BE: and only who takes part now, the caller included (takesPart).
+    const part = await this.repo.takingPart(
+      challenge,
+      unblocked.map((p) => p.user_id),
+    );
+    const visibleItems = unblocked.filter((p) => part.has(p.user_id));
     // CHALLENGE-LIST-BE: a rank is the place on the whole board the caller sees, so a later page goes on where the
     // last one ended: the place of its first row, then one by one. (No place: that row left the board just now.)
     const { count, place } = await this.repo.sharers(
@@ -709,7 +720,7 @@ export class CommunityChallengesService {
       sharing_count: count,
       rows: rows.map((r) => ({
         ...r,
-        name: memberName(people.get(r.user_id)?.name, full(space, r.user_id)),
+        name: savedNameOrNull(people.get(r.user_id)?.name, full(space, r.user_id)),
         avatar_url: people.get(r.user_id)?.profile?.avatar_url ?? null,
       })),
     });
