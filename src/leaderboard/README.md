@@ -24,7 +24,7 @@ Returns the leaderboard scoped to the requesting user's coach roster.
   "entries": [
     {
       "rank": 1,
-      "userId": "cuid...",
+      "userId": "7b0c...",
       "displayName": "Amara O.",
       "combinedScore": 87,
       "weekDelta": 4,
@@ -35,12 +35,16 @@ Returns the leaderboard scoped to the requesting user's coach roster.
 }
 ```
 
+- `userId` — the requesting user's own id on their row; on every other row the key of the row (`board-row-key.ts`): the
+  form of a UUID, the same from read to read, made for one reader and one coach. The apps key their rows by it, and
+  `POST /community/blocks` takes it as `user_id`.
 - `combinedScore` — integer in `[0, 100]`. Never raw weight, body fat, or finance data.
 - `weekDelta` — change since the last nightly computation. `null` when the server holds none (after a restart, or for
   a person who shares since today).
 - `selfRank` — the requesting user's current rank; `null` when they are not opted in.
-- Only opted-in users appear in `entries`. People in a block with the requester, either way, and people banned from the
-  coach's community are left out before the ranks are given, so the ranks have no hole.
+- Only opted-in users appear in `entries`. People in a block with the requester, either way, people removed or banned
+  from the coach's community and archived clients are left out before the ranks are given, so the ranks have no hole. A
+  requester who is removed, banned or archived reads the own row alone.
 - With the header `x-client-challenge-view: 2` (CHALLENGE-LIST-BE) the answer also carries `sharing_count`: how many
   people of this board share, the requester included. The board opens when a client shares: a requester who does not
   share gets `entries: []` and the number. Without the header the keys are as above.
@@ -59,6 +63,8 @@ Returns the leaderboard scoped to the requesting user's coach roster.
 - `enabled` — required. `true` = appear on the leaderboard; `false` = hide.
 - `displayName` — optional. Max 40 characters. If omitted, the service derives
   `"{firstName} {lastInitial}."` from the user's profile. Cleared on opt-out.
+- Who starts to share and sends no `displayName` shares under the name kept from an earlier coach, if there is one. Who
+  shares already and sends none clears the name.
 - A `displayName` the community content filter (`src/community/safety/community-content-filter.ts`) blocks is refused with
   `422 { error: "content_rejected", code: "community.content.rejected", message }` and nothing is saved. A stored name
   that fails the filter is never shown to peers; the derived name is used instead.
@@ -100,6 +106,9 @@ area cannot compensate for total absence in another.
 - Raw weight, body fat, income, and finance data are **never** returned.
 - Scope is restricted to the requesting user's coach roster — never platform-wide.
 - Default is **opt-out**. Users must explicitly set `enabled: true`.
+- With a new coach sharing starts off, and the display name is kept: the trigger `User_leaderboard_off_with_new_coach`
+  (migration `20270502015500`) does it for every way a client's `coach_id` changes (given to another coach, left,
+  joined, coach account closed). The same coach written again changes nothing.
 
 ---
 
@@ -132,7 +141,8 @@ export class AppModule {}
 
 ## Tests
 
-| File                                  | What it pins                                                                                                                                                                                                       |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `test/leaderboard.service.spec.ts`    | Formula correctness, opt-out exclusion, coach-roster scoping, blocked and banned people, the change since the nightly count, the number of people who share, display name derivation, score clamping, kill switch. |
-| `test/leaderboard.controller.spec.ts` | Auth identity forwarding, opt-in flow, response shapes.                                                                                                                                                            |
+| File                                                      | What it pins                                                                                                                                                                                                                         |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test/leaderboard.service.spec.ts`                        | Formula correctness, opt-out exclusion, coach-roster scoping, blocked and banned people, the key of a row, the change since the nightly count, the number of people who share, display name derivation, score clamping, kill switch. |
+| `test/leaderboard.controller.spec.ts`                     | Auth identity forwarding, opt-in flow, response shapes.                                                                                                                                                                              |
+| `test/community/rls/leaderboard-chosen-name.live.spec.ts` | Real routes on a real database: chosen names, the key of a row and a block by it, who is on the board and who reads it, sharing off with a new coach.                                                                                |

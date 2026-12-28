@@ -611,66 +611,6 @@ export class CommunityService {
 
   // ── Legacy endpoints (preserved from v0; see community.controller.ts) ──────
 
-  async getLeaderboard(userId: string, period: 'week' | 'month' = 'week') {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    const coachId = user?.role === 'coach' ? user.id : user?.coach_id;
-    if (!coachId) return [];
-
-    // B-AUTHZ-3: a client removed (or banned) from the coach's community no
-    // longer sees teammates' rows; they keep their own (same rule as wins).
-    let viewerRemoved = false;
-    let workspaceId: string | null = null;
-    if (user?.role === 'student') {
-      workspaceId = await winModerationWorkspaceId(this.prisma, coachId);
-      viewerRemoved =
-        workspaceId !== null &&
-        (await removedFromWorkspace(this.prisma, workspaceId, [userId])).has(userId);
-    }
-
-    // Privacy: only clients who opted in to leaderboard sharing (default off)
-    // appear, plus the caller's own row; deleted accounts never appear. Same
-    // rule as /me/leaderboard (leaderboard.service.ts).
-    const students = await this.prisma.user.findMany({
-      where: viewerRemoved
-        ? { id: userId, coach_id: coachId, role: 'student', deleted_at: null }
-        : {
-            coach_id: coachId,
-            role: 'student',
-            deleted_at: null,
-            OR: [{ show_on_leaderboard: true }, { id: userId }],
-          },
-    });
-    if (students.length === 0) return [];
-
-    const start = new Date();
-    if (period === 'week') start.setDate(start.getDate() - 7);
-    else start.setMonth(start.getMonth() - 1);
-
-    const grouped = await this.prisma.workoutSession.groupBy({
-      by: ['user_id'],
-      where: { user_id: { in: students.map((s) => s.id) }, date: { gte: start } },
-      _count: { _all: true },
-    });
-
-    const countByUser = new Map<string, number>();
-    for (const g of grouped) countByUser.set(g.user_id, g._count._all);
-
-    // Two-way block: hide roster rows in a block relation with the caller.
-    const visibleStudents = await this.safety.filterBlocked(userId, students, (s) => s.id);
-    // Client privacy: members see first names, full names where #C6-NAMES-EVERYWHERE allows
-    // (fullNamesFor; the coach view has no workspace here, so no query); the coach sees full names.
-    const isCoachView = user?.role === 'coach';
-    const named = visibleStudents.map((s) => [null, s.id] as const);
-    const full = await fullNamesFor(this.prisma, userId, workspaceId, named);
-    const leaderboard = visibleStudents.map((s) => ({
-      user_id: s.id,
-      name: isCoachView ? s.name : memberName(s.name, full(null, s.id)),
-      workouts_completed: countByUser.get(s.id) ?? 0,
-    }));
-
-    return leaderboard.sort((a, b) => b.workouts_completed - a.workouts_completed);
-  }
-
   /**
    * GET /community/feed — the last 30 member wins the caller may see (see
    * community-wins.policy.ts): the coach's circle when the coach runs a

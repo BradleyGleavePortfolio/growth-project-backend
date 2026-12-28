@@ -1,0 +1,3 @@
+test/rls/community-moved-client-rls.spec.ts
+test/rls/community-names-everywhere-rls.spec.ts
+test/rls/user-coach-joined-at.spec.ts

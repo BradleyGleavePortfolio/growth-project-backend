@@ -15,6 +15,7 @@ import {
   LeaderboardService,
   LEADERBOARD_NAME_REJECTED,
 } from '../src/leaderboard/leaderboard.service';
+import { boardRowKey } from '../src/leaderboard/board-row-key';
 
 async function rejection(p: Promise<unknown>): Promise<unknown> {
   try {
@@ -79,6 +80,13 @@ function buildPrisma(users: FakeUser[], signals: FakeSignal[], safety: Safety = 
         Object.assign(u, data);
         return u;
       }),
+      updateMany: jest.fn(async ({ where, data }: any) => {
+        const hit = users.filter(
+          (u) => u.id === where.id && u.show_on_leaderboard === where.show_on_leaderboard,
+        );
+        for (const u of hit) Object.assign(u, data);
+        return { count: hit.length };
+      }),
     },
     userBlock: {
       findMany: jest.fn(async ({ where }: any) =>
@@ -94,6 +102,7 @@ function buildPrisma(users: FakeUser[], signals: FakeSignal[], safety: Safety = 
       ),
     },
     communityWorkspace: { findFirst: jest.fn(async () => ({ id: 'community-1' })) },
+    communityMembership: { findMany: jest.fn(async () => []) },
     communityWorkspaceBan: {
       findMany: jest.fn(async ({ where }: any) =>
         (safety.banned ?? [])
@@ -127,6 +136,9 @@ function buildPrisma(users: FakeUser[], signals: FakeSignal[], safety: Safety = 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
 const COACH_ID = 'coach-1';
+/** What `userId` says on the rows of these people: the reader's own id, else the key of the row. */
+const rowsFor = (reader: string, ids: string[]) =>
+  ids.map((id) => (id === reader ? id : boardRowKey(reader, COACH_ID, id)));
 const NOW = new Date();
 const WITHIN_30 = (daysAgo: number) => new Date(NOW.getTime() - daysAgo * 24 * 60 * 60 * 1_000);
 
@@ -339,8 +351,9 @@ describe('LeaderboardService', () => {
       ];
       const svc = new LeaderboardService(buildPrisma(allUsers, allSignals) as any);
       const { entries } = await svc.getLeaderboard(USER_PERFECT.id);
-      const ids = entries.map((e) => e.userId);
-      expect(ids).not.toContain(USER_OPTED_OUT.id);
+      expect(entries.map((e) => e.userId)).toEqual(
+        rowsFor(USER_PERFECT.id, [USER_PERFECT.id, USER_PARTIAL.id]),
+      );
     });
 
     it('never includes users from a different coach roster', async () => {
@@ -351,8 +364,9 @@ describe('LeaderboardService', () => {
       ];
       const svc = new LeaderboardService(buildPrisma(allUsers, allSignals) as any);
       const { entries } = await svc.getLeaderboard(USER_PERFECT.id);
-      const ids = entries.map((e) => e.userId);
-      expect(ids).not.toContain(USER_OTHER_COACH.id);
+      expect(entries.map((e) => e.userId)).toEqual(
+        rowsFor(USER_PERFECT.id, [USER_PERFECT.id, USER_PARTIAL.id]),
+      );
     });
 
     it('ranks higher-scoring users above lower-scoring users', async () => {
@@ -364,7 +378,7 @@ describe('LeaderboardService', () => {
       const svc = new LeaderboardService(buildPrisma(allUsers, allSignals) as any);
       const { entries } = await svc.getLeaderboard(USER_PERFECT.id);
       const perfectEntry = entries.find((e) => e.userId === USER_PERFECT.id)!;
-      const partialEntry = entries.find((e) => e.userId === USER_PARTIAL.id)!;
+      const partialEntry = entries.find((e) => !e.isRequester)!;
       expect(perfectEntry.rank).toBeLessThan(partialEntry.rank);
       expect(perfectEntry.combinedScore).toBeGreaterThan(partialEntry.combinedScore);
     });
@@ -412,6 +426,8 @@ describe('LeaderboardService', () => {
       new LeaderboardService(buildPrisma(users, logged, safety));
     const board = async (svc: LeaderboardService, id: string) =>
       (await svc.getLeaderboard(id)).entries.map((e) => [e.userId, e.rank]);
+    const ranked = (reader: string, ids: string[]) =>
+      rowsFor(reader, ids).map((key, i) => [key, i + 1]);
 
     it.each([
       ['kim blocked ann', [['kim', 'ann']]],
@@ -420,16 +436,9 @@ describe('LeaderboardService', () => {
       '%s, and bo is banned: both are gone and the ranks have no hole',
       async (_name, blocks) => {
         const svc = service(world(), signals(), { blocks, banned: ['bo'] });
-        expect(await board(svc, 'kim')).toEqual([
-          ['kim', 1],
-          ['dee', 2],
-        ]);
+        expect(await board(svc, 'kim')).toEqual(ranked('kim', ['kim', 'dee']));
         // Dee is in no block: only the banned person is missing.
-        expect(await board(svc, 'dee')).toEqual([
-          ['ann', 1],
-          ['kim', 2],
-          ['dee', 3],
-        ]);
+        expect(await board(svc, 'dee')).toEqual(ranked('dee', ['ann', 'kim', 'dee']));
       },
     );
 
@@ -476,13 +485,13 @@ describe('LeaderboardService', () => {
         sharing_count: 2,
       });
       const open = await svc.getLeaderboard('kim', true);
-      expect(open.entries.map((e) => e.userId)).toEqual(['ann', 'kim', 'dee']);
+      expect(open.entries.map((e) => e.userId)).toEqual(rowsFor('kim', ['ann', 'kim', 'dee']));
       expect(open.sharing_count).toBe(3);
 
       // Without the header: the keys the store version reads.
       const today = await svc.getLeaderboard('zoe');
       expect(Object.keys(today)).toEqual(['entries', 'selfRank', 'viewer']);
-      expect(today.entries.map((e) => e.userId)).toEqual(['kim', 'dee']);
+      expect(today.entries.map((e) => e.userId)).toEqual(rowsFor('zoe', ['kim', 'dee']));
       expect(today.entries.map((e) => Object.keys(e))[0]).toEqual([
         'rank',
         'userId',
@@ -585,7 +594,7 @@ describe('LeaderboardService', () => {
       ];
       const svc = new LeaderboardService(buildPrisma(allUsers, allSignals) as any);
       const { entries } = await svc.getLeaderboard(USER_PERFECT.id);
-      const partialEntry = entries.find((e) => e.userId === USER_PARTIAL.id)!;
+      const partialEntry = entries.find((e) => !e.isRequester)!;
       expect(partialEntry.displayName).toBe('JW');
     });
 
@@ -611,7 +620,7 @@ describe('LeaderboardService', () => {
       ];
       const svc = new LeaderboardService(buildPrisma([USER_PERFECT, saved], allSignals));
       const { entries } = await svc.getLeaderboard(USER_PERFECT.id);
-      expect(entries.find((e) => e.userId === saved.id)?.displayName).toBe('James W.');
+      expect(entries.find((e) => !e.isRequester)?.displayName).toBe('James W.');
     });
   });
 });
