@@ -1,4 +1,5 @@
 /** CLIP-TOOLS-BE: the clips are made out of the seller's files, whatever those are called and wherever they lie. */
+import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   readdirSync,
@@ -8,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { look, videoOf } from '../../scripts/clips/check';
+import { look, sumOf, videoOf } from '../../scripts/clips/check';
 import { SELLERS } from '../../scripts/clips/clip-map';
 import { filmsIn, LIMITS, placeFor } from '../../scripts/clips/films';
 import { prepare } from '../../scripts/clips/prepare';
@@ -105,7 +106,7 @@ describe('looking through a folder and the ZIP files in it', () => {
     await expect(film.save(to)).rejects.toThrow();
     expect(existsSync(to)).toBe(false);
     writeFileSync(join(from, 'pack.zip'), readFileSync(join(from, 'pack.zip')).subarray(0, 3000));
-    await expect(saved(from)).rejects.toThrow('unzip cannot read it');
+    await expect(saved(from)).rejects.toThrow('this is not a whole ZIP');
   });
 });
 
@@ -138,6 +139,27 @@ withFilms('making the clips', () => {
       expect((await videoOf(clip)).seconds).toBeCloseTo(seconds, 1);
       expect(readFileSync(clip).includes('bought by A')).toBe(false);
     }
+  });
+
+  it('a film gives the same clip on a machine with one core and with several', async () => {
+    const from = newFolder();
+    film(join(from, 'push-up.mp4'), ['-vf', 'noise=alls=20:allf=t'], '1920x1080', 2);
+    const pid = `${process.pid}`;
+    const cores = (...which: string[]) =>
+      execFileSync('taskset', ['-cp', ...which, pid]).toString();
+    const all = cores().split(': ')[1].trim();
+    const sums: string[] = [];
+    try {
+      for (const some of [all, all.split(/[-,]/)[0]]) {
+        cores(some);
+        const to = join(newFolder(), 'ready');
+        await prepare(from, to, only('push-003'), quiet);
+        sums.push(sumOf(join(to, 'push-003.mp4')));
+      }
+    } finally {
+      cores(all);
+    }
+    expect(sums[1]).toBe(sums[0]);
   });
 
   it('takes the wide 1920x1080 file without a logo out of several', async () => {

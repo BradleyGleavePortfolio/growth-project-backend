@@ -23,10 +23,10 @@ const found = (labels: string[], which = 'all', seller = first) => {
 };
 
 describe('the list of a seller', () => {
-  it('255 the same movement and 49 close, each id once and in our list', () => {
+  it('247 the same movement and 57 close, each id once and in our list', () => {
     const all = [...Object.keys(first.same), ...Object.keys(first.close)];
-    expect(Object.keys(first.same)).toHaveLength(255);
-    expect(Object.keys(first.close)).toHaveLength(49);
+    expect(Object.keys(first.same)).toHaveLength(247);
+    expect(Object.keys(first.close)).toHaveLength(57);
     expect(new Set(all).size).toBe(304);
     expect(all.filter((id) => !OUR_NAMES.has(id))).toEqual([]);
   });
@@ -54,6 +54,7 @@ describe('the list of a seller', () => {
     ['bw-085', 'towel-slide-leg-curl'],
     ['pull-025', 'band-kneeling-pulldown'],
     ['push-036', 'machine-seated-lateral-raise'],
+    ['legs-006', 'dumbbell-bulgarian-split-squat'],
   ])('%s has the film that shows our own steps: %s', (id, film) =>
     expect(first.same[id]).toBe(film),
   );
@@ -62,9 +63,11 @@ describe('the list of a seller', () => {
     '%s shows another movement than our steps and waits for a yes',
     (id) => expect(first.close[id]).toBeTruthy(),
   );
-  it.each(['push-027', 'push-028', 'bw-078', 'arms-017', 'mob-033'])(
-    '%s shows another position or tool than our steps and waits for a yes',
-    (id) => expect(first.close[id]).toBeTruthy(),
+  it.each([
+    ...['push-027', 'push-028', 'bw-078', 'arms-017', 'mob-033'],
+    ...['bw-088', 'pull-031', 'mob-004', 'mob-025', 'full-001'],
+  ])('%s shows another position or tool than our steps and waits for a yes', (id) =>
+    expect(first.close[id]).toBeTruthy(),
   );
 });
 
@@ -93,9 +96,15 @@ describe('what a run may use', () => {
     expect(wanted(first, 'house').none).toEqual(['mob-006']);
   });
 
-  it('takes ids with commas or spaces, each once, and stops at one that is not ours', () => {
+  it('takes ids with commas or spaces, each once, and names those that are not ours', () => {
     expect(idsFrom(' push-003, core-001  push-003 ')).toEqual(['push-003', 'core-001']);
-    expect(() => idsFrom('push-003, push-999')).toThrow('1 of these ids are not in our list');
+    expect(() => idsFrom('push-003, push-999 legs-998')).toThrow(
+      /^these are not in our list: push-999, legs-998$/,
+    );
+    // The log is public: a word that has not the form of an id is not said again.
+    expect(() => idsFrom('push-003, Private-Name')).toThrow(
+      /^these are not in our list: a word that is no id$/,
+    );
     expect(() => idsFrom(' , ')).toThrow('no ids were given');
   });
 });

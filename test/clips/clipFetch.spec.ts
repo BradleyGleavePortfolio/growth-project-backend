@@ -25,7 +25,7 @@ const textsBelow = (folder: string): string[] =>
     .filter((path) => path.endsWith('.mp4'))
     .map((path) => readFileSync(join(folder, path), 'utf8'))
     .sort();
-const pack = (files: Record<string, string>) =>
+const pack = (files: Record<string, Buffer | string>) =>
   readFileSync(zip(join(newFolder(), 'pack.zip'), files));
 
 const storage = new Storage();
@@ -121,6 +121,21 @@ describe('the films behind the private links', () => {
     ]);
   });
 
+  it('a look says how many ZIP files lie too deep to be opened', async () => {
+    process.env.CLIPS_SOURCE_LINKS = LINKS.join(' ');
+    const deep = pack({ 'c.zip': pack({ 'push-up.mp4': 'one' }), 'd.zip': 'x', '._e.zip': 'x' });
+    const two = pack({ 'Seller/b.zip': pack({ 'front-plank.mp4': 'two' }) });
+    links({ [direct]: pack({ 'Pack/b.zip': deep }), [LINKS[1]]: two });
+    const said: string[] = [];
+    await fetchFilms(newFolder(), ask('push-003,core-001', true), (line) => said.push(line));
+    expect(said).toContain('Films in the source: 1. Exercises asked for: 2.');
+    expect(said).toContain('ZIP files not opened: 2.');
+    links({ [direct]: two, [LINKS[1]]: two });
+    said.length = 0;
+    await fetchFilms(newFolder(), ask('push-003,core-001', true), (line) => said.push(line));
+    expect(said.join('\n')).not.toContain('not opened');
+  });
+
   it('a look names the clips that were taken out, and a named one no longer', async () => {
     process.env.CLIPS_SOURCE_LINKS = LINKS[1];
     links({ [LINKS[1]]: pack({ 'push-up.mp4': 'one', 'front-plank.mp4': 'two' }) });
@@ -204,7 +219,18 @@ describe('the films behind the private links', () => {
   it.each<[string, string, Buffer | number | 'page', string]>([
     ['a refused link', LINKS[1], 404, 'link 1 of 1: the answer was 404'],
     ['a link to a page', LINKS[1], 'page', 'link 1 of 1: it opens a page and not a file'],
-    ['a file that is no ZIP', LINKS[1], Buffer.from('no zip'), 'link 1 of 1: unzip cannot read it'],
+    [
+      'a file that is no whole ZIP',
+      LINKS[1],
+      pack({ 'push-up.mp4': 'one' }).subarray(0, 60),
+      'link 1 of 1: this is not a whole ZIP, make the share link of the folder again',
+    ],
+    [
+      'a ZIP with one in it that is not whole',
+      LINKS[1],
+      pack({ 'more.zip': pack({ 'push-up.mp4': 'one' }).subarray(0, 60) }),
+      'link 1 of 1: this is not a whole ZIP, make the share link of the folder again',
+    ],
     [
       'an open link',
       'http://files.example/two.zip',
@@ -220,23 +246,23 @@ describe('the films behind the private links', () => {
     expect(filesBelow(to)).toEqual([]);
   });
 
-  it('a failure of the network is said by its kind, never with the address', async () => {
-    process.env.CLIPS_SOURCE_LINKS = LINKS[0];
+  it('a failure of the network is said by its kind and its link, never with the address', async () => {
+    process.env.CLIPS_SOURCE_LINKS = [...LINKS].reverse().join(' ');
+    const good = pack({ 'front-plank.mp4': 'two' });
     const cause = Object.assign(new Error('getaddrinfo ENOTFOUND www.dropbox.com'), {
       code: 'ENOTFOUND',
     });
     const failed = Object.assign(new TypeError(`fetch failed ${LINKS[0]}`), { cause });
     const real = global.fetch;
-    jest
-      .spyOn(global, 'fetch')
-      .mockImplementation((input, init) =>
-        String(input).includes('dropbox') ? Promise.reject(failed) : real(input, init),
-      );
+    jest.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input).includes('dropbox')) throw failed;
+      return String(input) === LINKS[1] ? new Response(new Uint8Array(good)) : real(input, init);
+    });
     const failure = await fetchFilms(newFolder(), ask('push-003'), () => undefined).catch(
       (err: unknown) => err,
     );
     expect(reason(failure)).toBe(
-      'something did not answer as it should, start the run again, and tell the operator if it comes back (error=TypeError code=ENOTFOUND)',
+      'link 2 of 2: something did not answer as it should, start the run again, and tell the operator if it comes back (error=TypeError code=ENOTFOUND)',
     );
     expect(reason(new Error(LINKS[0]))).not.toMatch(/error=|code=|dropbox/);
   });
@@ -304,15 +330,30 @@ describe('the films in the folder "_in"', () => {
     process.env.SUPABASE_URL = SUPABASE_URL;
     for (const hides of [false, true]) {
       Object.assign(storage, { hides, isMissing: true });
-      await expect(go()).rejects.toThrow('the folder exercise-clips is not in the storage');
+      await expect(go()).rejects.toThrow(/^the folder exercise-clips is not .* the secret key of/);
       process.env.SUPABASE_SERVICE_ROLE_KEY = 'another key';
-      await expect(go()).rejects.toThrow('the storage refused the key');
+      await expect(go()).rejects.toThrow(
+        /^the storage refused the key: .* the whole secret key of/,
+      );
       process.env.SUPABASE_SERVICE_ROLE_KEY = KEY;
     }
     Object.assign(storage, { hides: false, isMissing: false, isPublic: true });
     await expect(go()).rejects.toThrow('is public, make it private first');
     storage.isPublic = false;
   });
+});
+
+it('an old key is refused with its own words, and nobody is sent to it', async () => {
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'eyJ-an-old-key';
+  const failure = await fetchFilms(newFolder(), ask('push-003', true), () => undefined).catch(
+    (err: unknown) => reason(err),
+  );
+  expect(failure).toBe(
+    'SUPABASE_SERVICE_ROLE_KEY: this is an old key, copy the secret key that starts with sb_secret_',
+  );
+  const guide = readFileSync(join(__dirname, '../../docs/exercise-clips.md'), 'utf8');
+  expect(guide).toContain('copy the secret key (it starts with `sb_secret_`)');
+  expect(guide).not.toContain('service_role');
 });
 
 it('reads its words: the house programs unless told otherwise', () => {
