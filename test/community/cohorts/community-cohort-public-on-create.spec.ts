@@ -6,6 +6,7 @@
  * already public space and POST 'public' are unchanged.
  */
 import { HttpException } from '@nestjs/common';
+import { safetyWithBlocks } from '../safety/safety-test-helpers';
 import type { User } from '@prisma/client';
 import type { CohortWithPackages } from '../../../src/community/cohorts/community-cohort-write.repository';
 import { CommunityCohortWriteService } from '../../../src/community/cohorts/community-cohort-write.service';
@@ -62,7 +63,10 @@ function setup(stored: SpaceVisibility) {
     archive: jest.fn(),
     coachPackageCount: jest.fn(async (_c: string, ids: string[]) => ids.length),
   };
-  return { repo, service: new CommunityCohortWriteService(access as never, repo as never) };
+  return {
+    repo,
+    service: new CommunityCohortWriteService(access as never, repo as never, safetyWithBlocks()),
+  };
 }
 
 async function outcome(p: Promise<unknown>): Promise<{ status: number; body: unknown }> {

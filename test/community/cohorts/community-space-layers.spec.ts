@@ -25,6 +25,7 @@ import { CommunityFeatureFlagGuard } from '../../../src/community/community-feat
 import { CommunityCohortWriteController } from '../../../src/community/cohorts/community-cohort-write.controller';
 import { CommunityCohortWriteRepository } from '../../../src/community/cohorts/community-cohort-write.repository';
 import { CommunityCohortWriteService } from '../../../src/community/cohorts/community-cohort-write.service';
+import { safetyWithBlocks } from '../safety/safety-test-helpers';
 import * as cohortDtos from '../../../src/community/cohorts/community-cohort.dto';
 
 type Row = {
@@ -180,7 +181,7 @@ function world() {
     canAccessCohort: async () => false,
   };
   const repo = new CommunityCohortWriteRepository(prisma as never);
-  const service = new CommunityCohortWriteService(access as never, repo);
+  const service = new CommunityCohortWriteService(access as never, repo, safetyWithBlocks());
   const add = (
     workspace_id: string,
     name: string,
