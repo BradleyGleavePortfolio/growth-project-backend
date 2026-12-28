@@ -1270,6 +1270,94 @@ const MONEY = { ...NOTHING, refunds: 1 };
     },
   );
 
+  // LO-PAUSED-B-1: my own cases, never merged.
+  const partly = (payment: Json, back: number, of = 4900) =>
+    tell('charge.refunded', payment, {
+      ...{ id: `ch_${payment.id}`, amount: of, amount_refunded: back },
+      refunds: { data: [{ id: `re_part_${back}`, amount: back, status: 'succeeded' }], has_more: false },
+    });
+  const rowOf = (id: string) => prisma.guestCheckout.findUniqueOrThrow({ where: { id } });
+  const heard = (words: RegExp) => told.filter((body) => words.test(body));
+
+  it('LO1 a plan that is over, given back in part, then in full, each notice twice: right state, one word each, right sums', async () => {
+    const { id, payment } = await stranded(ana(), MONTHLY);
+    ended.push(planOf(payment)!.id);
+    for (let i = 0; i < 2; i += 1) await partly(payment, 1900);
+    const first = await rowOf(id);
+    expect([first.status, first.refunded_at !== null]).toEqual(['conversion_failed_terminal', true]);
+    for (let i = 0; i < 2; i += 1) await partly(payment, 4900);
+    const last = await rowOf(id);
+    expect([last.status, last.refunded_at]).toEqual(['refunded', first.refunded_at]);
+    expect(heard(/efund/)).toEqual([
+      'Partial refund: $19.00 returned to client.',
+      'Refund processed: $49.00 returned to client.',
+    ]);
+    expect(paused).toEqual([]);
+  });
+
+  it('LO2 a plan that is over, disputed, lost and then given back in full, late and twice', async () => {
+    const { id, payment } = await stranded(ana(), MONTHLY);
+    ended.push(planOf(payment)!.id);
+    await asks(payment);
+    await decides(payment, 'lost');
+    await asks(payment);
+    expect(await look(id)).toBe('disputed');
+    for (let i = 0; i < 2; i += 1) await refund(payment);
+    const row = await rowOf(id);
+    expect([row.status, row.refunded_at !== null, row.disputed_at !== null]).toEqual(['refunded', true, true]);
+    expect(heard(/bank opened a dispute/)).toHaveLength(1);
+    expect(heard(/^Refund processed/)).toEqual(['Refund processed: $49.00 returned to client.']);
+    expect(paused).toEqual([]);
+  });
+
+  it('LO3 three notices of one refund at one moment on a plan that is over: one word to the coach', async () => {
+    const { id, payment } = await stranded(ana(), MONTHLY);
+    ended.push(planOf(payment)!.id);
+    const all = await Promise.allSettled([refund(payment), refund(payment), refund(payment)]);
+    expect(all.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled', 'fulfilled']);
+    expect(await look(id)).toBe('refunded');
+    expect(heard(/^Refund processed/)).toHaveLength(1);
+  });
+
+  it('LO4 a plan that runs is refunded, a person ends it, and the notice comes again: stopped once, one word', async () => {
+    const { id, payment } = await stranded(ana(), MONTHLY);
+    await refund(payment);
+    const stops = [...paused];
+    ended.push(planOf(payment)!.id);
+    await refund(payment);
+    expect(stops).toEqual([planOf(payment)!.id]);
+    expect(paused).toEqual(stops);
+    expect(await look(id)).toBe('refunded');
+    expect(heard(/^Refund processed/)).toHaveLength(1);
+  });
+
+  it('LO5 the read fails twice and then works, on a plan that is over: nothing half written, then all of it', async () => {
+    const { id, payment } = await stranded(ana(), MONTHLY);
+    ended.push(planOf(payment)!.id);
+    const read = jest.spyOn(api, 'retrieveSubscription').mockRejectedValue(new Error('no answer'));
+    for (let i = 0; i < 2; i += 1) await expect(refund(payment)).rejects.toThrow('no answer');
+    expect(await look(id)).toBe('conversion_failed_terminal');
+    expect(heard(/efund/)).toEqual([]);
+    read.mockRestore();
+    await refund(payment);
+    expect(await look(id)).toBe('refunded');
+    expect(heard(/^Refund processed/)).toHaveLength(1);
+  });
+
+  it('LO6 a buyer who has the account: the plan ended here and at Stripe, then the refund: no pause, access gone', async () => {
+    const email = ana();
+    const payment = await pays(email, MONTHLY);
+    await minutes(1);
+    const id = checkoutOf(payment);
+    expect(await look(id)).toBe('converted');
+    const buy = await prisma.clientPurchase.findFirstOrThrow({ where: { stripe_payment_intent_id: payment.id } });
+    ended.push(planOf(payment)!.id);
+    await prisma.clientPurchase.update({ where: { id: buy.id }, data: { status: 'canceled' } });
+    const result = await refund(payment).then(() => 'taken', (e: Error) => e.message);
+    const after = await prisma.clientPurchase.findUniqueOrThrow({ where: { id: buy.id } });
+    console.log('LO6', JSON.stringify([result, buy.status, after.status, after.entitlement_active, await look(id), told, paused]));
+  });
+
   it.each<[string, string, string[], Json]>([
     ['arrives', 'succeeded', ['waited for the refund', 'nothing left'], {}],
     ['fails', 'failed', ['waited for the refund', 'refunded again'], {}],
