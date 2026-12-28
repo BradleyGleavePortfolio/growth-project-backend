@@ -1425,6 +1425,45 @@ const ROWS: RegisteredReader[] = [
     },
     { covered: 'test/community/challenges/community-challenge-view.live.spec.ts (Postgres)' },
   ),
+  // CHALLENGE-LIFE-BE.
+  r(
+    'community/challenges/community-challenges.repository.ts',
+    'CommunityChallengesRepository.crowds',
+    ['CommunityChallengeParticipation'],
+    'shown',
+    "three numbers for the community's own coach: who joined, who finished, who may join; no person and no words",
+    {
+      block: NA_METRIC,
+      ban: 'SQL: app.community_can_access / app.community_workspace_open',
+      removed: 'n/a: a participation has no removal',
+      departed: 'SQL: the same, and left_at of the space',
+    },
+    { covered: 'test/community/challenges/community-challenges-life.live.spec.ts (Postgres)' },
+  ),
+  r(
+    'community/challenges/community-challenges.repository.ts',
+    'CommunityChallengesRepository.lapsedYes',
+    ['CommunityChallengeParticipation', 'CommunityMessage'],
+    'check',
+    'whose yes to a board is older than the day their coach took them on: the board leaves them out',
+    allNa(NA_CHECK),
+  ),
+  r(
+    'community/challenges/community-challenges.repository.ts',
+    'CommunityChallengesRepository.updateRunning',
+    ['CommunityChallengeParticipation'],
+    'check',
+    'a change of what is counted: whether anybody has joined',
+    allNa(NA_CHECK),
+  ),
+  r(
+    'community/challenges/community-challenges.repository.ts',
+    'CommunityChallengesRepository.createParticipation',
+    ['CommunityChallengeParticipation'],
+    'own',
+    "the caller's own participation, just made",
+    allNa(NA_OWN),
+  ),
   r(
     'community/challenges/community-challenges.repository.ts',
     'CommunityChallengesRepository.participationsOf',
@@ -1768,6 +1807,11 @@ const CALLERS: Record<string, string[]> = {
   'AckRepository.stampAck': ['AckService.applyTransition'],
   'CommunityChallengesRepository.clearOptIn': ['CommunityChallengesService.setLeaderboardOptIn'],
   'CommunityChallengesRepository.createKeyedComment': ['CommunityChallengesService.addComment'],
+  'CommunityChallengesRepository.createParticipation': ['CommunityChallengesService.join'],
+  'CommunityChallengesRepository.crowds': [
+    'CommunityChallengesService.getOne',
+    'CommunityChallengesService.list',
+  ],
   'CommunityChallengesRepository.findCommentById': [
     'CommunityChallengesService.addComment',
     'CommunityChallengesService.reportComment',
@@ -1775,6 +1819,7 @@ const CALLERS: Record<string, string[]> = {
   'CommunityChallengesRepository.findOptIn': [
     'CommunityChallengesService.getLeaderboard',
     'CommunityChallengesService.getOne',
+    'CommunityChallengesService.join',
     'CommunityChallengesService.updateProgress',
   ],
   'CommunityChallengesRepository.findParticipation': [
@@ -1783,6 +1828,7 @@ const CALLERS: Record<string, string[]> = {
     'CommunityChallengesService.setLeaderboardOptIn',
     'CommunityChallengesService.updateProgress',
   ],
+  'CommunityChallengesRepository.lapsedYes': ['CommunityChallengesService.getLeaderboard'],
   'CommunityChallengesRepository.listComments': ['CommunityChallengesService.listComments'],
   'CommunityChallengesRepository.listParticipationsByProgress': [
     'CommunityChallengesService.getLeaderboard',
@@ -1794,6 +1840,7 @@ const CALLERS: Record<string, string[]> = {
     'CommunityChallengesService.getLeaderboard',
     'CommunityChallengesService.getOne',
   ],
+  'CommunityChallengesRepository.updateRunning': ['CommunityChallengesService.edit'],
   'CommunityCoachInboxRepository.unansweredMessages': [
     'AiTriageService.fetchCandidates',
     'CommunityCoachInboxService.list',

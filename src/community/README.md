@@ -55,6 +55,41 @@ before. A later key of a challenge answer goes behind the same header.
   and never a row or a name.
 - `GET /me/leaderboard` (`src/leaderboard/README.md`) takes the same header.
 
+## How a challenge begins and ends (CHALLENGE-LIFE-BE)
+
+A challenge opens at `starts_at` (at once without one) and is over at `ends_at`,
+or when the coach ends it: `POST /community/challenges/:challengeId/end`, for the
+community's coach alone. A second tap answers the same. It then reads
+`status: "completed"` and stays on the list with everyone's result.
+`challenges/community-challenges.scheduler.ts` writes the end down once a minute;
+the clock counts before that (`challenges/community-challenge-life.ts`). With
+`FEATURE_COMMUNITY_CHALLENGES` off nothing changes state.
+
+Refusals a phone tells apart by `code`:
+
+- 409 `community.challenge.ended` — joining or changing one that is over; a log
+  more than 24 hours after the end (until then a session saved without signal
+  still lands). Who had joined still gets their own row from `join`.
+- 409 `community.challenge.not_started` — a log, or the end, before the first day.
+- 409 `community.challenge.unit_fixed` — another `unit` or `metric_key` once
+  somebody has joined. The goal, the title and the days stay free to change.
+- 400 `community.challenge.invalid_window` — also a last day moved into the past.
+
+A goal lowered to a total somebody has finishes them at once, with the one
+message for reaching it.
+
+With the header `x-client-challenge-view: 2` the community's coach, and nobody
+else, also reads:
+
+- `joined_count`, `finished_count` and `can_join_count` on each challenge. All
+  three leave out the coach, a co-coach, whoever left and whoever is banned.
+  Nothing says who has not joined or fell short.
+- the board of a challenge without sharing: `available: true`,
+  `opted_in: false`, only people who said yes.
+
+A yes to a board counts from the day the person's present coach took them on
+(`User.coach_joined_at`): a client who left and came back is asked again.
+
 With and without the header: `rank` is the place on the whole board and runs on
 from page to page. Equal totals stand in the order in which they were reached:
 `last_logged_at` moves when the total goes up, so saving the same or a lower
@@ -334,6 +369,10 @@ module enforces a timer.
   challenge answers with and without `x-client-challenge-view: 2`, the places
   over the pages, `sharing_count`, and the dates and notify mode of the spaces,
   on a real database (CI job `community-live-tests`).
+- `test/community/challenges/community-challenges-life.live.spec.ts` — the end,
+  the minute job, the late log, what may still change, the coach's three numbers
+  and board, and a yes that ends when a client leaves the coach, on the same
+  database.
 - `test/community/safety/community-safety-copy.spec.ts` — pins the
   owner-approved guidelines, the 24-hour commitment, the report reasons and
   the default safety contact byte for byte.
