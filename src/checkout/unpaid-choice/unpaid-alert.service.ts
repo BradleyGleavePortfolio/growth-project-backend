@@ -171,9 +171,11 @@ export class UnpaidAlertService {
     if (!claimed) return false;
     const dedupeKey = `unpaid_choice:${coach_id}:${today.toISOString().slice(0, 10)}`;
     const title = more.length ? 'Unpaid plans' : 'Unpaid plan';
-    const route = { kind, passesMuteAll: true, dedupeKey };
-    const opens = { kind, ...SCREEN };
-    await this.notifications.pushToUser(coach_id, title, NEXT, opens, undefined, route);
+    await this.notifications.pushToUser(coach_id, title, NEXT, { kind, ...SCREEN }, undefined, {
+      kind,
+      passesMuteAll: true,
+      dedupeKey,
+    });
     return true;
   }
 
