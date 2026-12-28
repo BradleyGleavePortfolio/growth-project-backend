@@ -72,7 +72,6 @@ function world(days: Row[], workouts: Row[], opts: { shares?: boolean; kims?: st
     coachAlert: table([]),
     workoutSession: table(workouts),
     clientWorkoutAssignment: table(days),
-    exerciseSet: table([]),
   };
   const audit = { write: jest.fn(async () => undefined) };
   const consent = { coachCanAccess: jest.fn(async () => opts.shares ?? true) };
@@ -140,7 +139,7 @@ describe('COACH-SEES-NOTE: the rating and the note reach the coach with the work
     const { summary } = world(FINISHED, TRAINED);
     const words = { post_rpe: 9, post_notes: 'Left knee felt tight on the last set.' };
     expect((await summary()).recent_workouts[1]).toEqual({
-      ...{ ...TRAINED[1], ...words, not_done: null },
+      ...{ ...TRAINED[1], ...words, not_done: null, swapped: null },
     });
   });
 
