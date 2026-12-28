@@ -1,5 +1,7 @@
 import { ClientContext } from '../context/client-context.types';
+import { daysForLook, todayLine } from '../context/workout-days';
 import { CoachAIPrompt } from './prompt.types';
+import { SETS_DONE_RULE } from './sets-done-rule';
 import { UNTRUSTED_TEXT_RULE, fenceUntrusted } from '../utils/untrusted-text';
 
 // Coach AI v1 — weekly client insight prompt. Lower-temperature, fixed
@@ -28,6 +30,7 @@ ABSOLUTE RULES:
 3. questions_for_coach are gentle prompts the coach might raise with the
    client next session.
 4. No emoji, no exclamation marks, no corporate wellness speak.
+5. ${SETS_DONE_RULE}
 
 OUTPUT SCHEMA (return ONLY valid JSON conforming to this shape):
 {
@@ -48,15 +51,16 @@ function stringArray(v: unknown, field: string): string[] {
 
 export const ClientInsightPrompt: CoachAIPrompt<ClientInsightInput, ClientInsightPayload> = {
   name: 'client-insight',
-  version: 'v2',
+  version: 'v3',
   system: SYSTEM,
   buildUser(ctx, input) {
     const lines: string[] = [];
     lines.push('GENERATE_CLIENT_INSIGHT');
     lines.push(`window_days: ${input.windowDays ?? 7}`);
+    lines.push(`${todayLine(ctx)} today.date is the UTC day of the food beside it.`);
     lines.push('---');
     lines.push('CLIENT_CONTEXT:');
-    lines.push(fenceUntrusted(serializeContextForPrompt(ctx), 2));
+    lines.push(fenceUntrusted(serializeContextForPrompt(ctx, input.windowDays), 2));
     return lines.join('\n');
   },
   validate(raw: unknown): ClientInsightPayload {
@@ -72,7 +76,7 @@ export const ClientInsightPrompt: CoachAIPrompt<ClientInsightInput, ClientInsigh
   },
 };
 
-function serializeContextForPrompt(ctx: ClientContext) {
+function serializeContextForPrompt(ctx: ClientContext, windowDays?: number) {
   return {
     identity: ctx.identity,
     profile: {
@@ -89,7 +93,7 @@ function serializeContextForPrompt(ctx: ClientContext) {
       first: ctx.weight_trend_90d[0] ?? null,
       last: ctx.weight_trend_90d[ctx.weight_trend_90d.length - 1] ?? null,
     },
-    recent_workout_assignments: ctx.recent_workout_assignments.slice(0, 10),
+    recent_workout_assignments: daysForLook(ctx, windowDays),
     recent_check_ins: ctx.recent_check_ins,
     coach: ctx.coach,
   };

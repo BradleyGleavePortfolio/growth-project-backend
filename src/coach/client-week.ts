@@ -1,4 +1,9 @@
-import { civilDayNumber, civilFromDayNumber, zonedParts, zonedWallTimeToUtc } from '../broadcasts/tz';
+import {
+  civilDayNumber,
+  civilFromDayNumber,
+  zonedParts,
+  zonedWallTimeToUtc,
+} from '../broadcasts/tz';
 
 const isoDay = (n: number) => new Date(n * 86_400_000).toISOString().slice(0, 10);
 
@@ -7,7 +12,8 @@ const isoDay = (n: number) => new Date(n * 86_400_000).toISOString().slice(0, 10
  * its first and current local days (YYYY-MM-DD), the instants it runs between
  * ([from, to), local midnight to local midnight, so a DST week is 167 or 169
  * hours), and the local day of any instant. HOME-BE: `todayFrom` is the
- * instant the current local day began (local midnight).
+ * instant the current local day began (local midnight). ROMAN-COUNTS-BE: the
+ * same two for the next day.
  */
 export function clientWeek(now: Date, tz: string) {
   const dayNumber = (at: Date) => {
@@ -26,6 +32,8 @@ export function clientWeek(now: Date, tz: string) {
     from: midnight(monday),
     to: midnight(monday + 7),
     todayFrom: midnight(today),
+    tomorrow: isoDay(today + 1),
+    tomorrowFrom: midnight(today + 1),
     dayOf: (at: Date) => isoDay(dayNumber(at)),
   };
 }
