@@ -158,8 +158,10 @@ that name them for the whole answer, none when no workout names a day.
 
 Roman's facts for the coach (`ClientContextWorkoutAssignment`, `src/ai/context`) carry the same comparison of each day
 in three numbers, `sets_assigned`, `sets_done` and `exercises_skipped`, all `null` when it is not known or when no
-workout names the day; never an exercise by name. Two reads of ten days at most: the newest up to the client's own
-today, and the next ones ahead (`workout-days.ts` there says which of them each text for the coach gets).
+workout names the day; never an exercise by name. Two reads: the newest ten up to the client's own today (for a look at
+14 or 30 days, two for each of its days), and the next ten ahead. `workout-days.ts` there says which of them each text for
+the coach gets, and the one line in which both texts say the client's own day. In the draft of a program the numbers may
+stand only in the coach's notes, as the client reads the summary, the names and the notes of the exercises.
 
 ## Alerts
 

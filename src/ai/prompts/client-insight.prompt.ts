@@ -1,5 +1,5 @@
 import { ClientContext } from '../context/client-context.types';
-import { daysForWeek } from '../context/workout-days';
+import { daysForLook, todayLine } from '../context/workout-days';
 import { CoachAIPrompt } from './prompt.types';
 import { SETS_DONE_RULE } from './sets-done-rule';
 import { UNTRUSTED_TEXT_RULE, fenceUntrusted } from '../utils/untrusted-text';
@@ -57,9 +57,10 @@ export const ClientInsightPrompt: CoachAIPrompt<ClientInsightInput, ClientInsigh
     const lines: string[] = [];
     lines.push('GENERATE_CLIENT_INSIGHT');
     lines.push(`window_days: ${input.windowDays ?? 7}`);
+    lines.push(`${todayLine(ctx)} today.date is the UTC day of the food beside it.`);
     lines.push('---');
     lines.push('CLIENT_CONTEXT:');
-    lines.push(fenceUntrusted(serializeContextForPrompt(ctx), 2));
+    lines.push(fenceUntrusted(serializeContextForPrompt(ctx, input.windowDays), 2));
     return lines.join('\n');
   },
   validate(raw: unknown): ClientInsightPayload {
@@ -75,7 +76,7 @@ export const ClientInsightPrompt: CoachAIPrompt<ClientInsightInput, ClientInsigh
   },
 };
 
-function serializeContextForPrompt(ctx: ClientContext) {
+function serializeContextForPrompt(ctx: ClientContext, windowDays?: number) {
   return {
     identity: ctx.identity,
     profile: {
@@ -92,7 +93,7 @@ function serializeContextForPrompt(ctx: ClientContext) {
       first: ctx.weight_trend_90d[0] ?? null,
       last: ctx.weight_trend_90d[ctx.weight_trend_90d.length - 1] ?? null,
     },
-    recent_workout_assignments: daysForWeek(ctx),
+    recent_workout_assignments: daysForLook(ctx, windowDays),
     recent_check_ins: ctx.recent_check_ins,
     coach: ctx.coach,
   };

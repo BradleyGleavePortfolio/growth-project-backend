@@ -468,6 +468,30 @@ describe('CoachAIService', () => {
     expect(f.mealPlans.createForClient).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [30, 30],
+    [undefined, 7],
+  ])(
+    'a look at a client: the days asked for (%s) reach the read and the text',
+    async (asked, days) => {
+      const f = makeFixtures();
+      f.anthropic.completeStructured.mockResolvedValue({
+        data: {
+          summary: '',
+          wins: [],
+          concerns: [],
+          suggested_actions: [],
+          questions_for_coach: [],
+        },
+        ...{ tokensIn: 1, tokensOut: 1, modelUsed: 'm', latencyMs: 1 },
+      });
+      await f.svc.generateClientInsight('coach1', { clientId: 'client1', windowDays: asked });
+      expect(f.ctxSvc.build).toHaveBeenCalledWith('client1', 'coach1', days);
+      const [{ user }] = f.anthropic.completeStructured.mock.calls[0];
+      expect(user).toContain(`window_days: ${days}\nToday is 2026-12-20 for this client`);
+    },
+  );
+
   it('reject flow flips status to REJECTED with reason', async () => {
     const f = makeFixtures();
     f.anthropic.completeStructured.mockResolvedValue({

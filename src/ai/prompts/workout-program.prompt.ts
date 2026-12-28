@@ -1,5 +1,5 @@
 import { ClientContext } from '../context/client-context.types';
-import { daysForProgram } from '../context/workout-days';
+import { daysForProgram, todayLine } from '../context/workout-days';
 import { CoachAIPrompt } from './prompt.types';
 import { SETS_DONE_RULE } from './sets-done-rule';
 import type { PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-fields';
@@ -116,6 +116,8 @@ ABSOLUTE RULES:
    profile.workout_experience is advanced or the coach asks for it by name.
    The server swaps any other.
 12. ${SETS_DONE_RULE}
+   Say them only in coach_notes, never in summary, a day's name or
+   the notes of an exercise: the client reads those.
 
 OUTPUT SCHEMA (return ONLY valid JSON conforming to this shape):
 {
@@ -200,6 +202,7 @@ export const WorkoutProgramPrompt: CoachAIPrompt<WorkoutProgramInput, WorkoutPro
     lines.push('GENERATE_WORKOUT_PROGRAM');
     lines.push(`weeks: ${input.weeks}`);
     lines.push(`days_per_week: ${input.daysPerWeek}`);
+    lines.push(todayLine(ctx));
     if (input.focus) lines.push(`focus: ${sanitizePromptInput(input.focus)}`);
     if (input.notes) lines.push(`coach_notes: ${sanitizePromptInput(input.notes)}`);
     const areas = input.injuryAreas ?? toInjuryAreas(ctx.profile?.injuries);

@@ -126,7 +126,7 @@ export interface ClientContext {
   today: ClientContextTodaySummary;
   weight_trend_90d: ClientContextWeightPoint[];
   recent_workout_assignments: ClientContextWorkoutAssignment[];
-  /** The client's own day, up to which these days lie behind (workout-days.ts). Never sent to a model. */
+  /** The client's own day, up to which these days lie behind; a text says it in one line (workout-days.ts). */
   workouts_today: string;
   food_log_totals_last_7d: ClientContextFoodLogTotals;
   recent_check_ins: ClientContextCheckIn[];

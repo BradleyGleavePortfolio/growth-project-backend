@@ -19,7 +19,7 @@ import { clientWeek } from '../../coach/client-week';
 import { dayCounts, LOGGED_WORKOUT, PLANNED_DAY, workoutsOfDay } from '../../coach/not-done';
 import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone';
 import { plannedDay, plannedFrom } from '../../workout/planned-day';
-import { DAYS_READ } from './workout-days';
+import { daysRead } from './workout-days';
 
 // Coach AI v1 — per-client context builder.
 //
@@ -89,7 +89,8 @@ export class ClientContextService {
   // `viewerId` is the coach the context is built for (ACTUAL-AUTHOR-READS-BE):
   // a message whose author is in a block with them stays out of the excerpt.
   // With none given it is the client's coach, whose thread it is.
-  async build(clientId: string, viewerId?: string): Promise<ClientContext> {
+  // `windowDays` is how many days back a look asks for: more than seven reads more planned days.
+  async build(clientId: string, viewerId?: string, windowDays?: number): Promise<ClientContext> {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const ninetyDaysAgo = new Date(today);
@@ -117,6 +118,7 @@ export class ClientContextService {
       'America/Los_Angeles';
     const week = clientWeek(new Date(), zone);
     const ahead = plannedFrom(week.tomorrow, week.tomorrowFrom);
+    const read = daysRead(windowDays);
     const { snapshot, adjustment_proposals } = PLANNED_DAY;
     const include = {
       workout_plan: true,
@@ -148,13 +150,13 @@ export class ClientContextService {
           NOT: ahead,
         },
         orderBy: { scheduled_for: 'desc' },
-        take: DAYS_READ.behind,
+        take: read.behind,
         include,
       }),
       this.prisma.clientWorkoutAssignment.findMany({
         where: { client_id: clientId, ...notClosed, ...ahead },
         orderBy: { scheduled_for: 'asc' },
-        take: DAYS_READ.ahead,
+        take: read.ahead,
         include,
       }),
       this.prisma.loggedFoodEntry.findMany({
