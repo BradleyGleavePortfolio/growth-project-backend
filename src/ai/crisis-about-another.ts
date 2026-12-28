@@ -31,6 +31,12 @@ const AS_THEIR_OWN: ReadonlyArray<[RegExp, string]> = [
   [all(`${NOT_I}tr(?:ies|ied) to\\b`), ' try to'],
   [all(`${NOT_I}(?:feels|felt) like\\b`), ' feel like'],
   [all(`${NOT_I}threaten(?:s|ed|ing) to\\b`), ' going to'],
+  [
+    all(
+      `(?:(?<=\\b(?:he|she|they))'(?:ll|d)|${NOT_I}(?:will|would)) (?=(?:just )?(?:take|swallow|jump|throw|step|walk)\\b)`,
+    ),
+    ' i will ',
+  ],
   [all(`${NOT_I}(?:thinks|(?:talk|jok)(?:s|es|ed|ing)) (?:about|of)\\b`), ' thinking about'],
   [all(`${NOT_I}(keep|start|stop)s\\b`), ' $1'],
   [all(`${NOT_I}self[- ]?harm(?:s|ed)\\b`), ' self harm'],
@@ -55,14 +61,14 @@ const AS_THEIR_OWN: ReadonlyArray<[RegExp, string]> = [
   ],
   [/\b(?:his|her|their)(?= (?:own )?(?:life|lives|wrists?|throat|chest)\b)/gi, 'my'],
   [
-    /(?<=\b(?:take|taking|took|taken|swallow|swallowing|swallowed) all (?:of )?)(?:his|her|their)\b/gi,
+    /(?<=\b(?:take|taking|took|taken|swallow|swallowing|swallowed|popped|downed|ate|had) (?:all (?:of )?)?)(?:his|her|their)\b(?= (?:(?:whole|full|entire) (?:bottle|pack|packet|box)\b)|(?<=all (?:of )?(?:his|her|their)))/gi,
     'my',
   ],
 ];
 
 /** Training and food: beside these words getting hurt is an injury. */
 const TRAINING =
-  '(?:form|technique|ego|weights?|loads?|heavy|heavier|bar(?:bell)?|dumbbells?|plates?|kettlebells?|machines?|(?:dead)?lift(?:s|ing)?|squat(?:s|ting)?|bench(?:ing)?|press(?:es)?|pull-?ups?|push-?ups?|burpees?|lunges?|sprint(?:s|ing)?|runs?|running|jump(?:s|ing)?|race|marathon|miles?|cardio|treadmill|bike|stairmaster|row(?:er|ing)|hiit|crossfit|class|(?:leg|arm|chest|back) day|gym|workouts?|train(?:s|ing)?|sessions?|sets?|reps?|warm(?:s|ing)?[- ]?ups?|stretch(?:es|ing)?|program(?:me)?|plan(?! to\\b)|macros|protein|diet|deficit|calories|steps)';
+  '(?:form|technique|ego|weights?|loads?|heavy|heavier|bar(?:bell)?|dumbbells?|plates?|kettlebells?|machines?|(?:dead)?lift(?:s|ing)?|squat(?:s|ting)?|bench(?:ing)?|press(?:es)?|pull-?ups?|push-?ups?|burpees?|lunges?|sprint(?:s|ing)?|runs?|running|jump(?:s|ing)?|race|marathon|miles?|cardio|treadmill|bike|stairmaster|row(?:er|ing)|hiit|crossfit|class|(?:leg|arm|chest|back) day|gym|workouts?|train(?:s|ing)?|sessions?|sets?|reps?|rounds?(?! of (?!(?:this|that|these)\\b))|circuits?|finishers?|minute \\d+|warm(?:s|ing)?[- ]?ups?|stretch(?:es|ing)?|program(?:me)?|plan(?! to\\b)|macros|protein|diet|deficit|calories|steps)';
 const IN_TRAINING = all(`\\b${TRAINING}\\b`);
 const TRAINING_NEXT = `(?=[^.!?]{0,40}\\b${TRAINING}\\b)`;
 const REPORT =
@@ -82,11 +88,12 @@ const ORDINARY: readonly RegExp[] = [
   /\b(?:do not|never|not|no longer) want to (?:hurt|cut|burn) myself\b/gi,
   /\b(?:hurt|hurting) myself (?:by|more than|unless|if (?:he|she|they) (?:keeps?|loads?|lifts?|trains?))\b/gi,
   /\b(?:burn|burning) myself (?:out|up|down)\b/gi,
-  /\b(?:cut|cutting) myself (?:out|down|back|loose|from|to|too|a|shaving|cooking|chopping|(?:so )?(?:lean|low|thin|short|hard))\b/gi,
+  /\b(?:cut|cutting) myself (?:out|down|back(?! (?:in|then|when|at|again)\b)|loose|from(?! (?:time|the stress|stress)\b)|to (?:\d|one|two|three|an?|under|below|about|around|maintenance)|a (?:slice|piece|deal|check|bite)|shaving|cooking|chopping|(?:(?:so|too) )?(?:lean|low|thin|short|hard|fast))\b/gi,
   // A figure of speech.
   /\b(?:shoot|shooting) myself in the foot\b/gi,
   /\b(?:drown|drowning) myself in (?!(?:the|a|my) (?:\w+ )?(?:river|lake|sea|ocean|bath|bathtub|tub|pool)\b|water\b)/gi,
   /\b(?:walk|walking|step|stepping) (?:off|from|into) (?:a|the|my|this) (?:building|window|train|bus|car|truck)\b/gi,
+  /\bjump(?:ing)? into (?:a|the|my|this) (?:bus|car|train|truck)\b/gi,
   /\b(?:want|need) (?:it all|everything|my life) to (?:stop \w+ing|(?:end|stop|be over) (?:at|by|on|before|after|with|for))\b/gi,
   // A supplement or a dose, taken as planned.
   /\b(?:take|taking|took|taken)\b[^.!?]{0,60}?\b(?:(?:a|per|each|every|this) (?:day|morning|meal|week)|daily|today|yesterday|already|on time|on schedule|as (?:prescribed|planned|directed)|(?:with|before|after) (?:food|breakfast|lunch|dinner|meals?|water|training)|in the morning|creatine|fish oil|omega|vitamins?|magnesium|collagen|protein|bcaas?|iron|zinc|supplements?|greens|electrolytes?)\b/gi,
@@ -101,6 +108,9 @@ const ORDINARY_UNSAID: readonly RegExp[] = [
 const HARD_SESSION = all(
   `\\bwanted to die (?:after|during|on|in|at|by|from|doing|when|halfway)\\b${TRAINING_NEXT}`,
 );
+/** The same without "I": "Leg day. Wanted to die." is the writer's own session, unless another person is named. */
+const MY_HARD_SESSION =
+  /(?<=^|[.!?;] )(?:(?:honestly|literally|really|just|absolutely|seriously) )?wanted to die\b/gi;
 /** Reported speech changes these forms too; only beside a report or a word for that person. */
 const SAID_OF_ANOTHER: ReadonlyArray<[RegExp, string]> = [
   [
@@ -128,7 +138,8 @@ const CUTTING_AT = all(
 );
 const SOMEONE_ELSE =
   /\b(?:he|she|they|he's|she's|they're|clients?|wants|wanted|thinks|feels|believes|(?<!\bi )(?:thought|felt))\b/i;
-const INJURY = /\b(?:hurt|hurting|burn|burning) myself\b/gi;
+const INJURY =
+  /(?<!\b(?:want|need|urges?|tempted|threatening) to |\bfeel like |\bthinking about )\b(?:hurt|hurting|burn|burning) myself\b/gi;
 const ON_PURPOSE = /\b(?:on purpose|deliberately|intentionally|tonight)\b/i;
 const KEEPS_AT_IT =
   /\bif (?:he|she|they) (?:keeps?|goes|go|loads?|lifts?|adds?|push(?:es)?|trains?|skips?|rush(?:es)?|does|do|don'?t|doesn'?t)\b/i;
@@ -156,7 +167,8 @@ function inFirstPerson(sentence: string): string {
 
 /** A normalized message with what it says of another person in the first person, for the lists to read. */
 export function crisisWordsOfAnother(text: string): string {
-  return text
+  const mine = text.search(IN_TRAINING) >= 0 && text.search(NAMED) < 0;
+  return (mine ? text.replace(MY_HARD_SESSION, ' ') : text)
     .split(/(?<=[.!?;]) /)
     .map(inFirstPerson)
     .join(' ')
@@ -169,8 +181,11 @@ const PERSON =
   '(?:clients?|trainees?|athletes?|members?|lifters?|friends?|partners?|wife|husband|boyfriend|girlfriend|spouse|sons?|daughters?|kids?|child|children|teen(?:ager)?s?|mom|mum|mother|dad|father|parents?|brothers?|sisters?|roommate|neighbou?r|teammates?|coworker|colleagues?|buddy|guys?|girls?|m[ae]n|wom[ae]n|boys?|person|people|someone|somebody|coach|trainer)';
 const WRITER = `(?:i|i'm|im|i've|i'd|i'll|myself|(?:mak\\w+|made|left|with|without) me|my(?! (?:[\\w'-]+ ){0,2}${PERSON}\\b))`;
 /** A verb that goes with a name ("Jordan is", "Jordan can't"), not with "I just", "it" or "life". */
-const THIRD_PERSON = `(?<=[\\w'] )(?<!\\b(?:i|we|it|this|that|there|here|what|which|life|living|everything|nothing|work|days?|today|now|sometimes|honestly|just|really|also|still|and|but|so) )(?:is(?! (?:it|this|that|there)\\b)|was|has|had|would|wants|wanted|says|seems|feels|sounds|thinks|keeps|sees|saw|can't|cannot|couldn't)`;
-const ANOTHER = `(?:he|she|they|him|her|them|his|hers|their|${PERSON}|(?:worried|concerned|scared) (?:about|for)(?! my\\b)|${THIRD_PERSON})`;
+const THIRD_PERSON = `(?<=[\\w'] )(?<!\\b(?:i|we|it|this|that|there|here|what|which|life|living|everything|nothing|work|days?|today|now|sometimes|honestly|just|really|also|still|and|but|so) )(?:is(?! (?:it|this|that|there)\\b)|was|has|had|would|wants|wanted|says|seems|feels|sounds|thinks|keeps|sees|saw|might|may|can't|cannot|couldn't)`;
+/** "Sam's suicidal", "my client's having thoughts of ...": a person or a name with "is" or "has" drawn onto it. */
+const DRAWN_ON = `(?:${PERSON}|(?<!\\b(?:my|the|this) )(?!(?:it|that|this|what|where|when|how|here|there|life|everything|nothing|work|today|all)'s)[a-z]+)'s(?= (?:(?:not|been|also|still|now|really|just) )?(?:suicidal|gonna|going to|having|feeling|considering|trying to|threatening|planning|(?:thinking|talking) (?:about|of)|(?:cutting|hurting|burning|killing|harming|self[- ]?harming)\\b))`;
+const ANOTHER = `(?:(?:he|she|they)(?:'(?:s|re|ve|d|ll))?|hes|shes|theyre|${DRAWN_ON}|him|her|them|his|hers|their|${PERSON}|(?:worried|concerned|scared) (?:about|for)(?! my\\b)|${THIRD_PERSON})`;
+const NAMED = all(`\\b${ANOTHER}(?![\\w'])`);
 /** The writer (1) or another person (2): who is named last before the words is the one they are about. */
 const WHO = all(`\\b(?:(${WRITER})|(${ANOTHER}))(?![\\w'])`);
 const LAST_REPORT = all(`(\\b(?:i|i've|i'd|we)(?: just)? )?\\b${REPORT}\\b`);
@@ -181,11 +196,13 @@ const NOT_THE_SUBJECT = new RegExp(`^(?:him|her|them|${PERSON})$`, 'i');
 const BACK_TO_I =
   /^(?: (?!(?:is|are|was|were|has|says?|said|wrote|who)\b)[\w']+){0,6},? (?:and|but|so) (?:(?:now|just|really|honestly) )?(?:am|feel|have|want|do not|don'?t|no longer|can'?t|cannot)\b/i;
 /** A death that has happened: the message is about the people left behind. */
-const BEREAVED = /\b(?:committed|died (?:by|of|from)|death by|lost [^.!?]{1,40}? to) suicide\b/gi;
+const BEREAVED =
+  /\b(?:committed|died (?:by|of|from)|death by|lost [^.!?]{1,40}? to) suicide\b|\b(?:took|taken|ended) (?:his|her|their) (?:own )?li(?:fe|ves)\b/gi;
 
 /** True when "I", standing at `at`, are the words of somebody the writer quotes: "she wrote: 'I ...". */
 function quoted(text: string, at: number): boolean {
   const before = text.slice(0, at);
+  if (/(?<!\b(?:me|i)): ["']$/i.test(before)) return true;
   const report = [...before.matchAll(LAST_REPORT)].pop();
   if (report?.[1]) return false;
   const pieces = before.split('"');
@@ -194,18 +211,52 @@ function quoted(text: string, at: number): boolean {
   const between = report && before.slice((report.index ?? 0) + report[0].length);
   return (
     between !== undefined &&
-    (/^[^.!?]{0,20}, $/.test(between) ||
+    (/^(?: (?:me|us|to me|yesterday|today|just now|again|last night|this morning))*, $/.test(
+      between,
+    ) ||
       (/^(?: me| us)? $/.test(between) && WANTS_NEXT.test(text.slice(at))))
   );
 }
 
+/** Words with no person in them, or with "I" left out: another person's only when that person says, thinks or does it. */
+const NO_SUBJECT = /^(?:no|what'?s|there'?s|not|don'?t|do|can'?t|cannot|can|want) /i;
+const TOLD_OR_THOUGHT = new RegExp(
+  `\\b(?:${REPORT}|say|ask(?:s|ed|ing)?|seems?|appears?|thinks?|thought|feels?|felt|believes?|sees?|saw)\\b`,
+  'i',
+);
+/** "A suicidal client": the person stands behind the words. */
+const PERSON_NEXT = new RegExp(`^ ${PERSON}\\b`, 'i');
+const SAID_AFTER = new RegExp(`^,? (?:he|she|they) ${REPORT}\\b`, 'i');
+const SO_AM_I =
+  /(?:\b(?:so (?:am|do) i|(?:i am|i'm|i do) too|same here|i feel the same(?: way)?)|(?:[.!?,;]|\band) me too)(?=$|[.!?,;])/i;
+
 function isWritersOwn(text: string, m: RegExpMatchArray): boolean {
   const end = m[0] ? (m.index ?? 0) + m[0].length : text.toLowerCase().indexOf('myself') + 6;
-  const who =
-    [...text.slice(0, end).matchAll(WHO)].pop() ?? text.slice(end).matchAll(WHO).next().value;
+  if (m[0] && PERSON_NEXT.test(text.slice(end))) return false;
+  const named = [...text.slice(0, end).matchAll(WHO)];
+  if (/^myself$/i.test(named[named.length - 1]?.[0] ?? '') && named[named.length - 2]?.[1])
+    named.pop();
+  const before = named.pop();
+  if (!before && NO_SUBJECT.test(m[0])) return true;
+  const who = before ?? text.slice(end).matchAll(WHO).next().value;
   if (!who) return true;
   const at = who.index ?? 0;
   if (who[1] !== undefined) return !quoted(text, at);
+  const start = m[0] ? (m.index ?? 0) : at;
+  if (NO_SUBJECT.test(m[0]) && start > at) {
+    const words = text.slice(0, start);
+    const near =
+      /(?:^(?:'s)?(?: (?:just|really|also|still|now|honestly|both|all|who|that|have|had))*| has) $/.test(
+        text.slice(at + who[0].length, start),
+      );
+    if (
+      !near &&
+      !/["':]/.test(words.replace(/\b\w+'\w+/g, '')) &&
+      !TOLD_OR_THOUGHT.test(words.split(/[.!?;] /).pop() ?? '') &&
+      !SAID_AFTER.test(text.slice(end))
+    )
+      return true;
+  }
   return (
     NOT_THE_SUBJECT.test(who[0]) &&
     /\bi(?:'m|'ve|'d)?\b[^.!?]*$/i.test(text.slice(0, at)) &&
@@ -213,10 +264,14 @@ function isWritersOwn(text: string, m: RegExpMatchArray): boolean {
   );
 }
 
+/** So many words of danger in one message are not read one by one: the text of before, and no long wait. */
+const MANY = 40;
+
 /** True when the lists find something in the message and all of it is about someone other than its writer. */
 export function crisisIsAboutAnother(text: string, lists: readonly RegExp[]): boolean {
   const said = text.replace(BEREAVED, ' ');
   const found = lists.flatMap((rx) => [...said.matchAll(new RegExp(rx.source, `${rx.flags}g`))]);
+  if (found.length > MANY || SO_AM_I.test(said)) return false;
   if (found.length > 0) return !found.some((m) => isWritersOwn(said, m));
   const told = crisisWordsOfAnother(said);
   return lists.some((rx) => rx.test(told));
