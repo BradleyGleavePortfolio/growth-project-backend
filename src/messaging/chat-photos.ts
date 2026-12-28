@@ -39,6 +39,7 @@ type Write = (
   db: Prisma.TransactionClient,
   more: Pick<Prisma.CoachMessageUncheckedCreateInput, 'body' | 'card'>,
 ) => Promise<CoachMessage>;
+type Still = (db: Prisma.TransactionClient) => Promise<void>;
 type StoredCard = { card_type: string; snapshot: Prisma.JsonValue } | null | undefined;
 
 const count = z.number().int().positive();
@@ -135,9 +136,9 @@ export class ChatPhotosService {
     photos: ChatPhotoInput[],
     written: string | null,
     create: Write,
-    still: (db: Prisma.TransactionClient) => Promise<void> = async () => undefined,
+    still: Still,
   ): Promise<CoachMessage> {
-    if (!(await this.unused(photos, senderId))) return this.usedBefore(photos, create);
+    if (!(await this.unused(photos, senderId))) return this.usedBefore(photos, create, still);
     const snapshot: PhotoCard = { photos: [], words: written !== null };
     // One after the other: each file is read whole.
     for (const { key, width, height } of photos) {
@@ -147,7 +148,7 @@ export class ChatPhotosService {
     const body = written ?? (photos.length === 1 ? 'Photo' : `${photos.length} photos`);
     const card = { create: { card_type: PHOTO_CARD_TYPE, snapshot } };
     const copies = snapshot.photos.map((p) => p.key);
-    if (!(await this.claim(copies))) return this.usedBefore(photos, create);
+    if (!(await this.claim(copies))) return this.usedBefore(photos, create, still);
     const made: { row?: CoachMessage } = {};
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -179,14 +180,16 @@ export class ChatPhotosService {
    * These uploads are taken, perhaps by a first try of this same message that still copies or saves. Its row is not
    * seen yet, but a second row with its message key waits for it: so the row is written once more and taken back. It
    * fails with P2002 when the first try saved the message, and that message is the answer (insertThreadMessage). Else
-   * it is key_used, as for another message with these uploads. A claim comes a moment before its row, so while a
-   * claim of the copies is that young the row is written again, after 50, 100, 200 ms and so on.
+   * `still` is asked, so a chat that closed meanwhile answers as it does to the first try; and then it is key_used, as
+   * for another message with these uploads. A claim comes a moment before its row, so while a claim of the copies is
+   * that young the row is written again, after 50, 100, 200 ms and so on.
    */
-  private async usedBefore(photos: ChatPhotoInput[], create: Write): Promise<never> {
+  private async usedBefore(photos: ChatPhotoInput[], create: Write, still: Still): Promise<never> {
     const target = { in: photos.map((p) => sentImageKey(p.key)) };
     const used = refused('key_used');
     const again = async (tx: Prisma.TransactionClient) => {
       await create(tx, { body: 'Photo' });
+      await still(tx);
       throw used;
     };
     for (let wait = 50; ; wait *= 2) {
