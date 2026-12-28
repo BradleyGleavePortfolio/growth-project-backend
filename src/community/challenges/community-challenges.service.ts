@@ -46,6 +46,7 @@ import {
   ParticipationResponseSchema,
   ParticipationView,
 } from './community-challenges.dto';
+import { assertRuns, assertTakesLog, hasStarted, refused } from './community-challenge-life';
 import {
   ChallengeListView,
   ChallengeListViewSchema,
@@ -322,10 +323,14 @@ export class CommunityChallengesService {
     const challenge = await this.readableChallenge(user, challengeId);
     await this.assertCoach(challenge.workspace_id, user);
 
+    // CHALLENGE-LIFE-BE: what is over stays as it ended, and a change does not end it: that is POST .../end.
+    const now = new Date();
+    assertRuns(challenge, now);
+
     const startsAt =
       input.starts_at !== undefined ? this.parseDate(input.starts_at) : challenge.starts_at;
     const endsAt = input.ends_at !== undefined ? this.parseDate(input.ends_at) : challenge.ends_at;
-    if (startsAt && endsAt && endsAt.getTime() <= startsAt.getTime()) {
+    if (endsAt && (endsAt <= now || (startsAt && endsAt <= startsAt))) {
       throw new BadRequestException({
         error: 'bad_request',
         code: 'community.challenge.invalid_window',
@@ -346,9 +351,41 @@ export class CommunityChallengesService {
         ? { leaderboard_enabled: input.leaderboard_enabled }
         : {}),
     };
-    const updated = await this.repo.updateChallenge(challengeId, data);
+    // What people count stays once somebody has joined, else 7 sessions turn into 7 steps.
+    const counts = { metric_key: challenge.metric_key, unit: challenge.unit };
+    const countsOther =
+      (input.metric_key ?? counts.metric_key) !== counts.metric_key ||
+      (input.unit ?? counts.unit) !== counts.unit;
+    const updated = await this.repo.updateRunning(challengeId, data, countsOther);
+    if (!updated) {
+      // Somebody has joined, or the end came first.
+      assertRuns(await this.readableChallenge(user, challengeId), now);
+      throw refused('unit_fixed');
+    }
+    // A goal lowered to a total somebody already has: they are there now, not at their next log.
+    if (input.target_value !== undefined) {
+      for (const id of await this.repo.finishReached(challengeId, now))
+        this.celebrate(id, challengeId);
+    }
     return ChallengeResponseSchema.parse({
       challenge: this.challengeView(updated),
+      participation: null,
+    });
+  }
+
+  /** CHALLENGE-LIFE-BE: the coach ends a challenge that has begun. It stays readable, with everyone's result; a second
+   *  tap answers the same. One that has not begun is taken away with archive. */
+  async end(user: User, challengeId: string): Promise<ChallengeResponse> {
+    const challenge = await this.readableChallenge(user, challengeId);
+    await this.assertCoach(challenge.workspace_id, user);
+    const now = new Date();
+    if (challenge.status !== 'completed' && !hasStarted(challenge, now)) {
+      throw refused('not_started');
+    }
+    const ended = await this.repo.endChallenge(challengeId, now);
+    if (!ended || ended.archived_at) throw new NotFoundException(NOT_FOUND);
+    return ChallengeResponseSchema.parse({
+      challenge: this.challengeView(ended),
       participation: null,
     });
   }
@@ -377,8 +414,8 @@ export class CommunityChallengesService {
     if (!workspace || !(await this.access.canAccessWorkspace(workspaceId, user))) {
       throw new NotFoundException(NOT_FOUND);
     }
-    const isCoach =
-      user.role === 'owner' || (await this.access.isWorkspaceCoach(workspaceId, user.id));
+    const coaches = await this.access.isWorkspaceCoach(workspaceId, user.id);
+    const isCoach = user.role === 'owner' || coaches;
 
     // A member sees workspace-wide challenges plus those of cohorts they are an
     // active member of; a coach/owner sees the whole workspace. We resolve the
@@ -432,15 +469,17 @@ export class CommunityChallengesService {
       });
     }
     const ids = visibleChallenges.map((c) => c.id);
-    const [card, mine, shared] = await Promise.all([
+    const [card, mine, shared, crowds] = await Promise.all([
       this.cardsOf(workspace.coach_id, visibleChallenges),
       this.repo.participationsOf(user.id, ids),
-      this.repo.optInsOf(workspaceId, user.id, ids),
+      this.repo.optInsOf(workspaceId, user.id, ids, user.coach_joined_at),
+      coaches ? this.repo.crowds(ids) : null,
     ]);
     return ChallengeListViewSchema.parse({
       challenges: visibleChallenges.map((c) => ({
         ...card(c),
         my_participation: this.mineOf(c, mine.get(c.id) ?? null, shared.has(c.id)),
+        ...crowds?.get(c.id), // CHALLENGE-LIFE-BE: the community's coach alone
       })),
       next_cursor: page.nextCursor,
     });
@@ -454,7 +493,8 @@ export class CommunityChallengesService {
     const challenge = await this.readableChallenge(user, challengeId);
     const participation = await this.repo.findParticipation(challengeId, user.id);
     const optedIn =
-      participation !== null && (await this.repo.findOptIn(challengeId, user.id)) !== null;
+      participation !== null &&
+      (await this.repo.findOptIn(challengeId, user.id, user.coach_joined_at)) !== null;
     const mine = this.mineOf(challenge, participation, optedIn);
     if (!withView) {
       return ChallengeResponseSchema.parse({
@@ -463,12 +503,18 @@ export class CommunityChallengesService {
       });
     }
     const workspace = await this.access.findWorkspace(challenge.workspace_id);
-    const [card, sharing] = await Promise.all([
+    const coaches = await this.access.isWorkspaceCoach(challenge.workspace_id, user.id);
+    const [card, sharing, crowds] = await Promise.all([
       this.cardsOf(workspace?.coach_id ?? null, [challenge]),
       this.repo.sharers(user.id, challenge),
+      coaches ? this.repo.crowds([challengeId]) : null,
     ]);
     return ChallengeViewSchema.parse({
-      challenge: { ...card(challenge), sharing_count: sharing.count },
+      challenge: {
+        ...card(challenge),
+        sharing_count: sharing.count,
+        ...crowds?.get(challengeId), // CHALLENGE-LIFE-BE: the community's coach alone
+      },
       participation: mine,
     });
   }
@@ -488,7 +534,9 @@ export class CommunityChallengesService {
     const challenge = await this.readableChallenge(user, challengeId);
     const existing = await this.repo.findParticipation(challengeId, user.id);
     // Idempotent join: a second join returns the current participation rather
-    // than erroring, so the "Join" tap is always safe to repeat.
+    // than erroring, so the "Join" tap is always safe to repeat, also after
+    // the end. Nobody new joins then (CHALLENGE-LIFE-BE).
+    if (!existing) assertRuns(challenge, new Date());
     const participation =
       existing ??
       (await this.repo.createParticipation({
@@ -500,7 +548,7 @@ export class CommunityChallengesService {
       participation: this.participationView(
         participation,
         this.toNumber(challenge.target_value),
-        false,
+        (await this.repo.findOptIn(challengeId, user.id, user.coach_joined_at)) !== null,
       ),
     });
   }
@@ -518,6 +566,8 @@ export class CommunityChallengesService {
         code: 'community.challenge.not_joined',
       });
     }
+    const now = new Date();
+    assertTakesLog(challenge, now);
 
     // Monotonic progress + idempotent completion claim (Finding 2): the
     // repository applies GREATEST(progress_value, incoming) and then, as a
@@ -532,7 +582,7 @@ export class CommunityChallengesService {
         userId: user.id,
         incoming: new Prisma.Decimal(progressValue),
         target: challenge.target_value,
-        now: new Date(),
+        now,
       });
 
     const target = this.toNumber(challenge.target_value);
@@ -569,19 +619,23 @@ export class CommunityChallengesService {
     // transaction and drain it idempotently keyed by
     // (kind, recipientId, targetType, targetId). See the PR "Declared
     // deviations" entry for the full rationale.
-    if (completionTransitioned) {
-      void this.communityPush.sendCommunityPush({
-        recipientId: user.id,
-        kind: NotificationKind.COMMUNITY_CHALLENGE_MILESTONE,
-        targetType: 'challenge',
-        targetId: challengeId,
-        deepLink: `tgp://community/challenges/${challengeId}`,
-      });
-    }
+    if (completionTransitioned) this.celebrate(user.id, challengeId);
 
-    const optedIn = (await this.repo.findOptIn(challengeId, user.id)) !== null;
+    const optedIn =
+      (await this.repo.findOptIn(challengeId, user.id, user.coach_joined_at)) !== null;
     return ParticipationResponseSchema.parse({
       participation: this.participationView(updated, target, optedIn),
+    });
+  }
+
+  /** The one message for reaching the goal, to that person alone. */
+  private celebrate(userId: string, challengeId: string): void {
+    void this.communityPush.sendCommunityPush({
+      recipientId: userId,
+      kind: NotificationKind.COMMUNITY_CHALLENGE_MILESTONE,
+      targetType: 'challenge',
+      targetId: challengeId,
+      deepLink: `tgp://community/challenges/${challengeId}`,
     });
   }
 
@@ -606,6 +660,7 @@ export class CommunityChallengesService {
         cohortId: challenge.cohort_id,
         challengeId,
         userId: user.id,
+        since: user.coach_joined_at,
       });
     } else {
       await this.repo.clearOptIn(challengeId, user.id);
@@ -635,9 +690,15 @@ export class CommunityChallengesService {
     withView = false, // CHALLENGE_VIEW_HEADER
   ): Promise<LeaderboardResponse | LeaderboardView> {
     const challenge = await this.readableChallenge(user, challengeId);
-    const selfOptedIn = (await this.repo.findOptIn(challengeId, user.id)) !== null;
+    const selfOptedIn =
+      (await this.repo.findOptIn(challengeId, user.id, user.coach_joined_at)) !== null;
+    // CHALLENGE-LIFE-BE: with the header the community's coach reads the board of those who said yes without standing
+    // on it. Everybody else shares to see it.
+    const reads =
+      selfOptedIn ||
+      (withView && (await this.access.isWorkspaceCoach(challenge.workspace_id, user.id)));
 
-    if (!challenge.leaderboard_enabled || !selfOptedIn) {
+    if (!challenge.leaderboard_enabled || !reads) {
       const closed = {
         available: false,
         opted_in: selfOptedIn,
@@ -660,7 +721,10 @@ export class CommunityChallengesService {
     // pre-load of the full opt-in id set — only the bounded limit+1 page is read.
     const page = await this.repo.listParticipationsByProgress({
       challengeId,
-      consent: { workspaceId: challenge.workspace_id },
+      consent: {
+        workspaceId: challenge.workspace_id,
+        lapsed: await this.repo.lapsedYes(challenge), // CHALLENGE-LIFE-BE: whoever left and came back is asked again
+      },
       limit: query.limit,
       cursor: query.cursor,
     });
@@ -687,7 +751,7 @@ export class CommunityChallengesService {
       progress_value: p.progress_value.toNumber(),
       is_self: p.user_id === user.id,
     }));
-    const answer = { available: true, opted_in: true, rows, next_cursor: page.nextCursor };
+    const answer = { available: true, opted_in: selfOptedIn, rows, next_cursor: page.nextCursor };
     if (!withView) return LeaderboardResponseSchema.parse(answer);
 
     const space = challenge.cohort_id;

@@ -23,12 +23,10 @@
 
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
+import { NotificationKind } from '../../notifications/notification-kind';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { AnalyticsService } from '../../analytics/analytics.service';
-import {
-  COMMUNITY_TELEMETRY_EVENTS,
-  classifyTelemetryError,
-} from '../community-events';
+import { COMMUNITY_TELEMETRY_EVENTS, classifyTelemetryError } from '../community-events';
 import {
   COMMUNITY_PUSH_BODIES,
   COMMUNITY_PUSH_DEFAULTS,
@@ -189,8 +187,7 @@ export class CommunityNotificationsService {
       // community kinds have no per-kind preference columns, so the member
       // has no per-kind push switch for an 'off' from the gate to stand for;
       // the defaults table (step 2) is the per-kind rule for this sender.
-      const muted =
-        (await this.notifications.channelGate(recipientId, kind, 'push')) === 'muted';
+      const muted = (await this.notifications.channelGate(recipientId, kind, 'push')) === 'muted';
 
       // 3) Replay guard: if a notification row with this idempotency key
       // already exists for this recipient+kind, do not double-push.
@@ -203,9 +200,7 @@ export class CommunityNotificationsService {
         select: { id: true },
       });
       if (existing) {
-        this.logger.debug(
-          `sendCommunityPush idempotent skip: ${idempotencyKey}`,
-        );
+        this.logger.debug(`sendCommunityPush idempotent skip: ${idempotencyKey}`);
         return;
       }
 
@@ -224,6 +219,10 @@ export class CommunityNotificationsService {
         kind,
         body,
         channel: 'push',
+        // CHALLENGE-LIFE-BE: the core writes one line a minute per kind; two challenges reached in one minute are two.
+        ...(kind === NotificationKind.COMMUNITY_CHALLENGE_MILESTONE
+          ? { throttle_key: targetId }
+          : {}),
         deep_link: input.deepLink,
         payload: {
           idempotency_key: idempotencyKey,
@@ -284,7 +283,11 @@ export class CommunityNotificationsService {
           dedupeKey: idempotencyKey,
           ...(input.otherUserId ? { otherUserId: input.otherUserId } : {}),
           ...(input.workspaceId || input.otherUserId
-            ? { community: { workspaceId: input.workspaceId ?? (await this.workspaceOf(targetType, targetId)) } }
+            ? {
+                community: {
+                  workspaceId: input.workspaceId ?? (await this.workspaceOf(targetType, targetId)),
+                },
+              }
             : {}),
         },
       );
@@ -301,11 +304,10 @@ export class CommunityNotificationsService {
         this.logger.warn(
           `sendCommunityPush not delivered: kind=${kind} recipient=${recipientId} code=${result.code}`,
         );
-        this.track(
-          recipientId,
-          COMMUNITY_TELEMETRY_EVENTS.pushDeliveryFailed,
-          { kind, error_code: result.code },
-        );
+        this.track(recipientId, COMMUNITY_TELEMETRY_EVENTS.pushDeliveryFailed, {
+          kind,
+          error_code: result.code,
+        });
       }
     } catch (err) {
       // Best-effort: never throw to the caller (the DB write already
@@ -317,11 +319,10 @@ export class CommunityNotificationsService {
       );
       // Telemetry carries a BOUNDED, allowlisted code — never the raw exception
       // message (PII gate): it could leak user text / emails / push tokens.
-      this.track(
-        recipientId,
-        COMMUNITY_TELEMETRY_EVENTS.pushDeliveryFailed,
-        { kind, error_code: classifyTelemetryError(err) },
-      );
+      this.track(recipientId, COMMUNITY_TELEMETRY_EVENTS.pushDeliveryFailed, {
+        kind,
+        error_code: classifyTelemetryError(err),
+      });
     }
   }
 
@@ -333,9 +334,15 @@ export class CommunityNotificationsService {
     try {
       const row =
         targetType === 'post'
-          ? await this.prisma.communityPost.findUnique({ where: { id: targetId }, select: { workspace_id: true } })
+          ? await this.prisma.communityPost.findUnique({
+              where: { id: targetId },
+              select: { workspace_id: true },
+            })
           : // community_messages' key is (id, created_at): by id alone it is findFirst.
-            await this.prisma.communityMessage.findFirst({ where: { id: targetId }, select: { workspace_id: true } });
+            await this.prisma.communityMessage.findFirst({
+              where: { id: targetId },
+              select: { workspace_id: true },
+            });
       return row?.workspace_id ?? null;
     } catch {
       return null;
@@ -343,11 +350,7 @@ export class CommunityNotificationsService {
   }
 
   /** Telemetry helper — gated on FEATURE_COMMUNITY_TELEMETRY, no user text. */
-  private track(
-    distinctId: string,
-    event: string,
-    props: Record<string, unknown>,
-  ): void {
+  private track(distinctId: string, event: string, props: Record<string, unknown>): void {
     if (!this.telemetryEnabled()) return;
     this.analytics.capture(distinctId, event, props);
   }

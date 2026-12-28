@@ -39,7 +39,8 @@ type RepoMock = {
   createChallenge: jest.Mock;
   findChallengeById: jest.Mock;
   listChallenges: jest.Mock;
-  updateChallenge: jest.Mock;
+  updateRunning: jest.Mock;
+  lapsedYes: jest.Mock;
   archiveChallenge: jest.Mock;
   findParticipation: jest.Mock;
   createParticipation: jest.Mock;
@@ -141,7 +142,8 @@ describe('CommunityChallengesService', () => {
       createChallenge: jest.fn(),
       findChallengeById: jest.fn(),
       listChallenges: jest.fn(),
-      updateChallenge: jest.fn(),
+      updateRunning: jest.fn(),
+      lapsedYes: jest.fn().mockResolvedValue([PEER_ID]),
       archiveChallenge: jest.fn(),
       findParticipation: jest.fn(),
       createParticipation: jest.fn(),
@@ -443,7 +445,7 @@ describe('CommunityChallengesService', () => {
       // returned NOR become a public cursor token (Failure #5 IDOR / #21 / #23).
       const call = repo.listParticipationsByProgress.mock.calls[0][0];
       expect(call.challengeId).toBe(CH_A);
-      expect(call.consent).toEqual({ workspaceId: WS_A });
+      expect(call.consent).toEqual({ workspaceId: WS_A, lapsed: [PEER_ID] });
     });
 
     it('a later page goes on from the place of its first row, as this caller sees the board', async () => {
