@@ -172,6 +172,7 @@ const clientContext = (clientId: string): ClientContext => ({
     { date: '2026-09-07', weight_lbs: 180 },
     { date: '2026-10-07', weight_lbs: 184.6 },
   ],
+  workouts_today: '2026-10-07',
   recent_workout_assignments: [
     {
       date: '2026-10-06',

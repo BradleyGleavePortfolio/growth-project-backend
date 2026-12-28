@@ -145,6 +145,9 @@ const DAY = 86_400_000;
     expect(await seen(A)).toEqual(left);
     await finish(A, day, did);
     expect(await seen(A)).toEqual(left);
+    // Roman is told of the finished day first, and of the next ten of the 25 ahead.
+    const ahead = Array(10).fill([null, null, null]);
+    expect(await facts(A)).toEqual([[12, 8, 1], ...ahead]);
     const gone = { archived_at: new Date(), sets: 9 };
     await prisma.workoutPlanExercise.updateMany({ where: { workout_plan_id: id }, data: gone });
     expect(await seen(A)).toEqual(left);

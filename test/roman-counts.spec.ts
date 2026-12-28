@@ -10,7 +10,7 @@ import { stub } from './utils/trial-fakes';
  * (skipped-seen.spec.ts). Fictional people: jordan is the client, sam the coach.
  */
 type Row = Record<string, unknown>;
-type Args = { where: Row; include?: Row };
+type Args = { where: Row; include?: Row; orderBy?: Row; take?: number };
 
 const NAMES = ['squat', 'row', 'press', 'curl', 'dip', 'lunge', 'raise', 'plank'];
 const frozen = (first = 1) =>
@@ -19,7 +19,8 @@ const frozen = (first = 1) =>
     ...{ weight_lbs: 35, rest_seconds: 60, superset_group_id: null, notes: 'Slow.', unit: 'reps' },
   }));
 const planned = (id: string, more: Row = {}): Row => ({
-  ...{ id, scheduled_for: new Date('2026-12-20'), completed_at: new Date('2026-12-20T18:00:00Z') },
+  ...{ id, client_id: 'jordan', scheduled_for: new Date('2026-12-20') },
+  ...{ completed_at: NOON },
   ...{ post_rpe: 7, post_notes: null, workout_plan: { name: 'Lower A', type: 'strength' } },
   ...{ snapshot: { exercises_json: frozen() }, adjustment_proposals: [], completion_payload: null },
   ...more,
@@ -35,6 +36,22 @@ const did = (order: number, sets = 3, day = 'd'): Logged => [day, order, sets];
 const SIX = [did(1), did(3, 2), did(4), did(5), did(6), did(7)];
 const ALL = NAMES.map((_, i) => did(i + 1));
 
+/** Now, for the client in New York: Sunday the 20th, one in the afternoon. */
+const NOON = new Date('2026-12-20T18:00:00Z');
+beforeEach(() => jest.useFakeTimers({ now: NOON, doNotFake: ['nextTick', 'setImmediate'] }));
+afterEach(() => jest.useRealTimers());
+
+const timeOf = (at: unknown) => (at instanceof Date ? at.getTime() : at);
+/** What a `where` lets through, as far as the reads of the days use it. */
+const holds = (row: Row, where: Row): boolean =>
+  Object.entries(where).every(([key, want]) => {
+    if (key === 'OR') return stub<Row[]>(want).some((one) => holds(row, one));
+    if (key === 'AND') return stub<Row[]>(want).every((one) => holds(row, one));
+    if (key === 'NOT') return !holds(row, stub<Row>(want));
+    const from = want instanceof Date ? undefined : stub<{ gte?: Date }>(want).gte;
+    return from ? Number(timeOf(row[key])) >= from.getTime() : timeOf(row[key]) === timeOf(want);
+  });
+
 /** A related row comes only when it is asked for, as from the database. */
 const RELATED = ['workout_plan', 'snapshot', 'adjustment_proposals'];
 const only =
@@ -44,18 +61,36 @@ const only =
       Object.entries(row).filter(([key]) => !RELATED.includes(key) || key in include),
     );
 
-function world(days: Row[], workouts: Row[]) {
-  const none = { findMany: async () => [], findFirst: async () => null };
+function world(days: Row[], workouts: Row[], zone: string | null = 'America/New_York') {
+  const none = {
+    findMany: async () => [],
+    findFirst: async () => null,
+    findUnique: async () => null,
+  };
   const read = jest.fn(async (_args: Args) => workouts);
+  const readDays = jest.fn(async ({ where, include, orderBy = {}, take }: Args) => {
+    const back = orderBy.scheduled_for === 'desc' ? -1 : 1;
+    const hits = days.filter((day) => holds(day, where));
+    hits.sort((a, b) => back * (Number(a.scheduled_for) - Number(b.scheduled_for)));
+    return hits.slice(0, take).map(only(include));
+  });
   const user = { id: 'jordan', name: 'Jordan', coach_id: 'sam', profile: null };
+  const own = zone && { timezone: zone, timezone_updated_at: NOON };
   const known: Row = {
     user: { findUnique: async () => user },
-    clientWorkoutAssignment: { findMany: async ({ include }: Args) => days.map(only(include)) },
+    notificationPreferences: {
+      findUnique: async ({ where }: Args) => (where.user_id === 'jordan' ? own : null),
+    },
+    coachProfile: {
+      findUnique: async ({ where }: Args) =>
+        where.user_id === 'sam' ? { timezone: 'Pacific/Auckland' } : null,
+    },
+    clientWorkoutAssignment: { findMany: readDays },
     workoutSession: { findMany: read },
   };
   const prisma = new Proxy(known, { get: (all, table: string) => all[table] ?? none });
   const service = new ClientContextService(stub(prisma));
-  return { read, facts: () => service.build('jordan', 'sam') };
+  return { read, readDays, facts: () => service.build('jordan', 'sam') };
 }
 const numbersOf = (ctx: ClientContext) =>
   ctx.recent_workout_assignments.map((a) => [
@@ -64,6 +99,117 @@ const numbersOf = (ctx: ClientContext) =>
 const one = async (sets: Logged[], day: Row = {}) =>
   numbersOf(await world([planned('d', day)], [workout(...sets)]).facts())[0];
 const NOT_KNOWN = [null, null, null];
+
+const DAY = 86_400_000;
+/** The day so many days from the 20th, as a coach's plan saves it: a plain date. */
+const at = (n: number) => new Date(Date.UTC(2026, 11, 20) + n * DAY);
+const dateOf = (n: number) => at(n).toISOString().slice(0, 10);
+const from = (first: number, last: number, step = 1) =>
+  Array.from({ length: (last - first) / step + 1 }, (_, i) => first + i * step);
+const plan = (ns: number[]) => ns.map((n) => planned(`d${n}`, { scheduled_for: at(n) }));
+/** The days in the two texts for the coach, in their order. */
+const told = (ctx: ClientContext) => {
+  const sent = (text: string) =>
+    JSON.parse(text.slice(text.indexOf('<client_data>') + 13, text.lastIndexOf('</client_data>')));
+  const days = (list: Array<{ date: string }>) => list.map(({ date }) => date);
+  const insight = sent(ClientInsightPrompt.buildUser(ctx, { windowDays: 7 }));
+  const program = sent(WorkoutProgramPrompt.buildUser(ctx, { weeks: 4, daysPerWeek: 3 }));
+  expect(JSON.stringify([insight, program])).not.toContain('workouts_today');
+  return {
+    week: days(insight.recent_workout_assignments),
+    program: days(program.recent_workouts),
+  };
+};
+
+describe('ROMAN-COUNTS: which days Roman reads', () => {
+  it('forty days ahead and full weeks behind: the last seven days first, then the nearest ahead', async () => {
+    const { facts } = world(plan(from(-20, 40)), [workout(did(1, 3, 'd-1'))]);
+    const ctx = await facts();
+    expect(told(ctx)).toEqual({
+      week: [0, -1, -2, -3, -4, -5, -6, 1, 2, 3].map(dateOf),
+      program: [0, -1, -2, -3, 1, 2, 3, 4].map(dateOf),
+    });
+    expect(ctx.recent_workout_assignments).toHaveLength(20);
+    // What was done yesterday reaches both, in numbers.
+    for (const text of [
+      ClientInsightPrompt.buildUser(ctx, {}),
+      WorkoutProgramPrompt.buildUser(ctx, { weeks: 4, daysPerWeek: 3 }),
+    ]) {
+      expect(text).toMatch(/"sets_assigned": 24,\s+"sets_done": 3,\s+"exercises_skipped": 7/);
+    }
+  });
+
+  it('three days a week and a long plan: the week behind, the days ahead, then what is older', async () => {
+    const { facts } = world(plan([...from(-28, -2, 2), 1, 3, 5]), []);
+    expect(told(await facts())).toEqual({
+      week: [-2, -4, -6, 1, 3, 5, -8, -10, -12, -14].map(dateOf),
+      program: [-2, -4, -6, -8, -10, 1, 3, 5].map(dateOf),
+    });
+  });
+
+  it('nothing ahead: the newest days, as many as the texts always held', async () => {
+    const { facts } = world(plan(from(-40, -2, 2)), []);
+    expect(told(await facts())).toEqual({
+      week: from(1, 10).map((n) => dateOf(-2 * n)),
+      program: from(1, 8).map((n) => dateOf(-2 * n)),
+    });
+  });
+
+  it('a client who begins today: today and the nearest days ahead', async () => {
+    const { facts } = world(plan(from(0, 40)), []);
+    expect(told(await facts())).toEqual({
+      week: from(0, 9).map(dateOf),
+      program: from(0, 7).map(dateOf),
+    });
+  });
+
+  it('two workouts a day: seven of the week, then the days ahead', async () => {
+    const days = from(-6, 5).flatMap((n) => [
+      planned(`a${n}`, { scheduled_for: at(n) }),
+      ...plan([n]),
+    ]);
+    const { week } = told(await world(days, []).facts());
+    expect(week).toEqual([0, 0, -1, -1, -2, -2, -3, 1, 1, 2].map(dateOf));
+  });
+
+  it.each<[string, string | null, string, number[]]>([
+    ['New York, half an hour before midnight', 'America/New_York', '2026-12-21T04:30:00Z', [0, 1]],
+    [
+      'New York, half an hour after midnight',
+      'America/New_York',
+      '2026-12-21T05:30:00Z',
+      [1, 0, 2],
+    ],
+    ['Auckland, half an hour before midnight', 'Pacific/Auckland', '2026-12-20T10:30:00Z', [0, 1]],
+    [
+      'Auckland, half an hour after midnight',
+      'Pacific/Auckland',
+      '2026-12-20T11:30:00Z',
+      [1, 0, 2],
+    ],
+    ["no zone of the client's own: the coach's", null, '2026-12-20T11:30:00Z', [1, 0, 2]],
+  ])('today is the day of the client: %s', async (_name, zone, now, first) => {
+    jest.setSystemTime(new Date(now));
+    const { week } = told(await world(plan([0, 1, 2]), [], zone).facts());
+    expect(week.slice(0, first.length)).toEqual(first.map(dateOf));
+  });
+
+  it('a workout planned for an hour stands on the day of the client it falls on', async () => {
+    jest.setSystemTime(new Date('2026-12-21T04:30:00Z'));
+    const hours = ['2026-12-21T03:00:00Z', '2026-12-21T05:00:00Z', '2026-12-21T04:59:00Z'];
+    const days = hours.map((hour, i) => planned(`h${i}`, { scheduled_for: new Date(hour) }));
+    const { recent_workout_assignments: list } = await world(days, []).facts();
+    expect(list.map((a) => a.date)).toEqual(['2026-12-20', '2026-12-20', '2026-12-21']);
+  });
+
+  it('two reads of ten days at most, of this client, and no day before the last 90', async () => {
+    const other = planned('theirs', { client_id: 'taylor' });
+    const { facts, readDays } = world([other, ...plan([-100, -3, 3])], []);
+    const { recent_workout_assignments: list } = await facts();
+    expect(list.map((a) => a.date)).toEqual([-3, 3].map(dateOf));
+    expect(readDays.mock.calls.map(([{ take }]) => take)).toEqual([10, 10]);
+  });
+});
 
 describe('ROMAN-COUNTS: how much of a planned day was done, in numbers', () => {
   it('eight exercises of three sets, six done, one of them 2 of 3: 17 of 24 sets, two skipped', async () => {
