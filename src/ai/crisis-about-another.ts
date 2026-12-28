@@ -108,7 +108,7 @@ const ORDINARY_UNSAID: readonly RegExp[] = [
 const HARD_SESSION = all(
   `\\bwanted to die (?:after|during|on|in|at|by|from|doing|when|halfway)\\b${TRAINING_NEXT}`,
 );
-/** The same without "I": "Leg day. Wanted to die." is the writer's own session, unless another person is named. */
+/** The same with "I" left out: the writer's own session, unless another person is named. */
 const MY_HARD_SESSION =
   /(?<=^|[.!?;] )(?:(?:honestly|literally|really|just|absolutely|seriously) )?wanted to die\b/gi;
 /** Reported speech changes these forms too; only beside a report or a word for that person. */
@@ -182,7 +182,7 @@ const PERSON =
 const WRITER = `(?:i|i'm|im|i've|i'd|i'll|myself|(?:mak\\w+|made|left|with|without) me|my(?! (?:[\\w'-]+ ){0,2}${PERSON}\\b))`;
 /** A verb that goes with a name ("Jordan is", "Jordan can't"), not with "I just", "it" or "life". */
 const THIRD_PERSON = `(?<=[\\w'] )(?<!\\b(?:i|we|it|this|that|there|here|what|which|life|living|everything|nothing|work|days?|today|now|sometimes|honestly|just|really|also|still|and|but|so) )(?:is(?! (?:it|this|that|there)\\b)|was|has|had|would|wants|wanted|says|seems|feels|sounds|thinks|keeps|sees|saw|might|may|can't|cannot|couldn't)`;
-/** "Sam's suicidal", "my client's having thoughts of ...": a person or a name with "is" or "has" drawn onto it. */
+/** A person or a name with "is" or "has" drawn onto it, before the words. */
 const DRAWN_ON = `(?:${PERSON}|(?<!\\b(?:my|the|this) )(?!(?:it|that|this|what|where|when|how|here|there|life|everything|nothing|work|today|all)'s)[a-z]+)'s(?= (?:(?:not|been|also|still|now|really|just) )?(?:suicidal|gonna|going to|having|feeling|considering|trying to|threatening|planning|(?:thinking|talking) (?:about|of)|(?:cutting|hurting|burning|killing|harming|self[- ]?harming)\\b))`;
 const ANOTHER = `(?:(?:he|she|they)(?:'(?:s|re|ve|d|ll))?|hes|shes|theyre|${DRAWN_ON}|him|her|them|his|hers|their|${PERSON}|(?:worried|concerned|scared) (?:about|for)(?! my\\b)|${THIRD_PERSON})`;
 const NAMED = all(`\\b${ANOTHER}(?![\\w'])`);
@@ -224,7 +224,7 @@ const TOLD_OR_THOUGHT = new RegExp(
   `\\b(?:${REPORT}|say|ask(?:s|ed|ing)?|seems?|appears?|thinks?|thought|feels?|felt|believes?|sees?|saw)\\b`,
   'i',
 );
-/** "A suicidal client": the person stands behind the words. */
+/** The person stands right behind the words. */
 const PERSON_NEXT = new RegExp(`^ ${PERSON}\\b`, 'i');
 const SAID_AFTER = new RegExp(`^,? (?:he|she|they) ${REPORT}\\b`, 'i');
 const SO_AM_I =
