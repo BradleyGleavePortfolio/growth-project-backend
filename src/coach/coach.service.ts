@@ -12,6 +12,7 @@ import { newestOfEachDay, WEIGH_INS_NEWEST_FIRST } from '../weight/weight-order'
 import { plannedDay } from '../workout/planned-day';
 import { COACH_CLIENT_ROW, clientArchivedAudit, setArchived } from './archive-client';
 import { clientWeek } from './client-week';
+import { againstPlan, LOGGED_WORKOUT, NOT_KNOWN, PLANNED_DAY } from './not-done';
 
 // Concrete payload shapes for the timeline/summary slices below. These
 // derive their structure from the Prisma findMany calls so adding columns
@@ -492,7 +493,7 @@ export class CoachService {
     // timeline still renders. Owners bypass the check.
     const flags = await this.loadFitnessConsents(coachId, clientId, callerRole);
 
-    const [foodRows, workouts, weights, sharedCheckIns] = await Promise.all([
+    const [foodRows, workoutRows, weights, sharedCheckIns] = await Promise.all([
       flags.food
         ? this.prisma.loggedFoodEntry.findMany({
             // Use `date` (the actual eat date the user recorded) for timeline
@@ -542,6 +543,8 @@ export class CoachService {
         : Promise.resolve<CheckInRow[]>([]),
     ]);
     const meals = this.mealPhotos ? await this.mealPhotos.withPhotos(foodRows) : foodRows;
+    const dayOf = await this.plannedDays(clientId, workoutRows);
+    const workouts = workoutRows.map((w) => ({ ...w, ...(dayOf(w)?.against ?? NOT_KNOWN) }));
     // C8-S: a check-in's weight follows Weigh-ins, not Check-ins and habits (rows and events alike).
     const checkIns = sharedCheckIns.map((c) => checkInForApp(weightIfShared(c, flags.bodyMetrics)));
 
@@ -750,6 +753,43 @@ export class CoachService {
     });
   }
 
+  /**
+   * COACH-SEES-NOTE-BE: how hard it was and what the client wrote stand on the planned day, and the sets of a workout
+   * name that day; sets of two days are no guess. SKIPPED-SEEN-BE: what was asked for and not done, or swapped, is told
+   * from every workout that names that day. Only days and workouts of this client are read, and only when the caller's
+   * sharing check let `workouts` through: one read of the days and one of the client's other workouts that name them,
+   * none when no day is named.
+   */
+  private async plannedDays(clientId: string, workouts: readonly WorkoutSessionWithExercises[]) {
+    const idOf = ({ exercises }: WorkoutSessionWithExercises) => {
+      const ids = new Set((exercises ?? []).flatMap((e) => e.plan_assignment_id ?? []));
+      return ids.size === 1 ? [...ids][0] : '';
+    };
+    const ids = [...new Set(workouts.map(idOf))].filter(Boolean);
+    const [days, others] = !ids.length
+      ? [[], []]
+      : await Promise.all([
+          this.prisma.clientWorkoutAssignment.findMany({
+            where: { id: { in: ids }, client_id: clientId },
+            select: { post_rpe: true, post_notes: true, ...PLANNED_DAY },
+          }),
+          this.prisma.workoutSession.findMany({
+            where: {
+              ...{ user_id: clientId, id: { notIn: workouts.map((w) => w.id) } },
+              exercises: { some: { plan_assignment_id: { in: ids } } },
+            },
+            select: LOGGED_WORKOUT,
+          }),
+        ]);
+    const known = new Map(
+      days.map(({ post_rpe, post_notes, ...day }) => {
+        const against = againstPlan(day, [...workouts, ...others]);
+        return [day.id, { post_rpe, post_notes, against }];
+      }),
+    );
+    return (w: WorkoutSessionWithExercises) => known.get(idOf(w));
+  }
+
   async getClientSummary(
     coachId: string,
     clientId: string,
@@ -839,24 +879,11 @@ export class CoachService {
       }
     }
 
-    // COACH-SEES-NOTE-BE: how hard it was and what the client wrote stand on the planned day, and the
-    // sets of a workout name that day; sets of two days are no guess. Only days of this client are
-    // read, and only for workouts that the sharing check above let through.
-    const dayOf = ({ exercises }: WorkoutSessionWithExercises) => {
-      const ids = new Set(exercises.flatMap((e) => e.plan_assignment_id ?? []));
-      return ids.size === 1 ? [...ids][0] : null;
-    };
-    const dayIds = recentWorkouts.flatMap((w) => dayOf(w) ?? []);
-    const days = dayIds.length
-      ? await this.prisma.clientWorkoutAssignment.findMany({
-          where: { id: { in: dayIds }, client_id: clientId },
-          select: { id: true, post_rpe: true, post_notes: true },
-        })
-      : [];
-    const workoutsWithWords = recentWorkouts.map((w) => {
-      const day = days.find((d) => d.id === dayOf(w));
+    const dayOf = await this.plannedDays(clientId, recentWorkouts);
+    const workoutsWithDay = recentWorkouts.map((w) => {
+      const day = dayOf(w);
       const post_notes = day?.post_notes?.trim() ? day.post_notes : null;
-      return { ...w, post_rpe: day?.post_rpe ?? null, post_notes };
+      return { ...w, post_rpe: day?.post_rpe ?? null, post_notes, ...(day?.against ?? NOT_KNOWN) };
     });
 
     return {
@@ -870,7 +897,7 @@ export class CoachService {
         total_fat_g: Math.round(total_fat_g),
       },
       weight_logs: weightLogs,
-      recent_workouts: workoutsWithWords,
+      recent_workouts: workoutsWithDay,
       recent_assignments: recentAssignments,
       consent: {
         workouts: flags.workouts,
