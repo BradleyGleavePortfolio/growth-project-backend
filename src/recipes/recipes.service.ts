@@ -8,6 +8,7 @@ import {
   assertNoRecipeImageUrl,
   canShareRecipes,
   hiddenForAllergens,
+  offeredRecipesWhere,
   recipeHiddenForAllergens,
   recipeNotFound,
   recipeSharingCoachOnly,
@@ -42,14 +43,14 @@ export class RecipesService {
 
   /**
    * GET /recipes: the viewer's own recipes, the ones their coach shares and the
-   * library, minus shared and library ones that declare an allergen saved on
-   * the viewer's profile. Persons' recipes come first, newest first, then the
+   * library offers, minus shared and library ones that declare an allergen saved
+   * on the viewer's profile. Persons' recipes come first, newest first, then the
    * library by its key.
    */
   async list(viewer: RecipeViewer) {
     const avoid = await loadViewerAllergens(this.prisma, viewer.id);
     const recipes = await this.prisma.recipe.findMany({
-      where: visibleRecipesWhere(viewer, avoid),
+      where: offeredRecipesWhere(viewer, avoid),
       orderBy: [
         { library_key: { sort: 'asc', nulls: 'first' } },
         { created_at: 'desc' },
