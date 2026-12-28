@@ -327,9 +327,9 @@ describe('two-way block: posts, comments, cohort messages and DMs (in-memory Pri
   });
 });
 
-// ── Stubbed surfaces: member list, leaderboard, wins feed, Today, search, voice ──
+// ── Stubbed surfaces: member list, wins feed, Today, search, voice ──
 
-describe('two-way block: member list, leaderboard, wins, Today, search and voice notes', () => {
+describe('two-way block: member list, wins, Today, search and voice notes', () => {
   let blocks: Array<[string, string]>;
   beforeEach(() => {
     blocks = [];
@@ -385,7 +385,7 @@ describe('two-way block: member list, leaderboard, wins, Today, search and voice
     );
   });
 
-  describe('workout leaderboard and community wins feed (CommunityService)', () => {
+  describe('community wins feed (CommunityService)', () => {
     function build() {
       const students = [ALICE, BOB, CAROL].map((id) => ({
         id,
@@ -428,20 +428,6 @@ describe('two-way block: member list, leaderboard, wins, Today, search and voice
       );
     }
 
-    it.each(blockEachWay)(
-      '%s: leaderboard rows hidden both ways; unblock restores',
-      async (_l, pair) => {
-        const svc = build();
-        blocks.push(pair);
-        const rows = async (id: string) =>
-          (await svc.getLeaderboard(id, 'week')).map((r) => r.user_id).sort();
-        expect(await rows(ALICE)).toEqual([ALICE, CAROL].sort());
-        expect(await rows(BOB)).toEqual([BOB, CAROL].sort());
-        blocks.length = 0;
-        expect(await rows(ALICE)).toEqual([ALICE, BOB, CAROL].sort());
-      },
-    );
-
     it.each(blockEachWay)('%s: wins hidden both ways; unblock restores', async (_l, pair) => {
       const svc = build();
       blocks.push(pair);
@@ -452,12 +438,8 @@ describe('two-way block: member list, leaderboard, wins, Today, search and voice
       expect(await wins(BOB)).toHaveLength(3);
     });
 
-    it('client privacy: other members see first names only on the leaderboard and wins', async () => {
+    it('client privacy: other members see first names only on wins', async () => {
       const svc = build();
-      const board = await svc.getLeaderboard(ALICE, 'week');
-      expect(board.map((r) => r.name).sort()).toEqual(
-        [ALICE, BOB, CAROL].map((id) => id.slice(0, 4)).sort(),
-      );
       const wins = await svc.getFeed(ALICE);
       expect(new Set(wins.map((w) => w.displayName))).toEqual(new Set(['Sam']));
     });
@@ -954,7 +936,6 @@ const FILTERED: Record<string, { file: string; method: string; entry?: string }>
   'CommunityController.getToday': { file: 'community.service.ts', method: 'getToday' },
   // COMMUNITY-NAME-BE: the community's home names its coach (first name and photo); not to somebody in a block with them.
   'CommunityController.getWorkspace': { file: 'community.service.ts', method: 'getWorkspace' },
-  'CommunityController.getLeaderboard': { file: 'community.service.ts', method: 'getLeaderboard' },
   'CommunityController.getFeed': { file: 'community.service.ts', method: 'getFeed' },
   // CHAT-PIN-BE: the space says the message pinned on top of it.
   'CommunityController.getCohort': { file: 'community.service.ts', method: 'getCohort' },
@@ -996,6 +977,16 @@ const FILTERED: Record<string, { file: string; method: string; entry?: string }>
     file: 'activity/community-activity.service.ts',
     method: 'list',
   },
+  // THREADS-BE: the threads a person is in leave out blocked authors both ways in their query (app.users_in_block) and
+  // through the shared filter (the first author and the last); the page of one thread filters as the chat's page does.
+  'CommunityThreadsController.list': {
+    file: 'threads/community-threads.service.ts',
+    method: 'list',
+  },
+  'CommunityThreadsController.replies': {
+    file: 'threads/community-threads.service.ts',
+    method: 'page',
+  },
 };
 
 const COACH_ONLY =
@@ -1023,6 +1014,7 @@ const EXEMPT: Record<string, string> = {
   'CommunitySafetyController.notices':
     "the caller's own moderation notices (fixed server copy, no other member's content)",
   'CommunityController.getMe': "the caller's own membership and flags",
+  'CommunityController.getLeaderboard': 'an empty list; the board is GET /me/leaderboard',
   'CommunityController.getCohorts': 'cohort metadata, no member content',
   // COMMUNITY-PACKAGE-REACH-BE: the workspace's own coach only; one number (how many of his clients
   // a package space would open to), never a name, id or post. A block hides content, not access.

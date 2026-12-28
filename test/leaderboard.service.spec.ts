@@ -15,6 +15,8 @@ import {
   LeaderboardService,
   LEADERBOARD_NAME_REJECTED,
 } from '../src/leaderboard/leaderboard.service';
+import { boardName } from '../src/leaderboard/board-name';
+import { boardRowKey } from '../src/leaderboard/board-row-key';
 
 async function rejection(p: Promise<unknown>): Promise<unknown> {
   try {
@@ -33,6 +35,7 @@ interface FakeUser {
   coach_id: string | null;
   show_on_leaderboard: boolean;
   leaderboard_display_name: string | null;
+  leaderboard_name_kept?: boolean;
   deleted_at: Date | null;
 }
 
@@ -79,6 +82,13 @@ function buildPrisma(users: FakeUser[], signals: FakeSignal[], safety: Safety = 
         Object.assign(u, data);
         return u;
       }),
+      updateMany: jest.fn(async ({ where, data }: any) => {
+        const hit = users.filter((u) =>
+          Object.entries(where).every(([key, value]) => ((u as any)[key] ?? false) === value),
+        );
+        for (const u of hit) Object.assign(u, data);
+        return { count: hit.length };
+      }),
     },
     userBlock: {
       findMany: jest.fn(async ({ where }: any) =>
@@ -94,6 +104,7 @@ function buildPrisma(users: FakeUser[], signals: FakeSignal[], safety: Safety = 
       ),
     },
     communityWorkspace: { findFirst: jest.fn(async () => ({ id: 'community-1' })) },
+    communityMembership: { findMany: jest.fn(async () => []) },
     communityWorkspaceBan: {
       findMany: jest.fn(async ({ where }: any) =>
         (safety.banned ?? [])
@@ -127,6 +138,9 @@ function buildPrisma(users: FakeUser[], signals: FakeSignal[], safety: Safety = 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
 const COACH_ID = 'coach-1';
+/** What `userId` says on the rows of these people: the reader's own id, else the key of the row. */
+const rowsFor = (reader: string, ids: string[]) =>
+  ids.map((id) => (id === reader ? id : boardRowKey(reader, COACH_ID, id)));
 const NOW = new Date();
 const WITHIN_30 = (daysAgo: number) => new Date(NOW.getTime() - daysAgo * 24 * 60 * 60 * 1_000);
 
@@ -339,8 +353,9 @@ describe('LeaderboardService', () => {
       ];
       const svc = new LeaderboardService(buildPrisma(allUsers, allSignals) as any);
       const { entries } = await svc.getLeaderboard(USER_PERFECT.id);
-      const ids = entries.map((e) => e.userId);
-      expect(ids).not.toContain(USER_OPTED_OUT.id);
+      expect(entries.map((e) => e.userId)).toEqual(
+        rowsFor(USER_PERFECT.id, [USER_PERFECT.id, USER_PARTIAL.id]),
+      );
     });
 
     it('never includes users from a different coach roster', async () => {
@@ -351,8 +366,9 @@ describe('LeaderboardService', () => {
       ];
       const svc = new LeaderboardService(buildPrisma(allUsers, allSignals) as any);
       const { entries } = await svc.getLeaderboard(USER_PERFECT.id);
-      const ids = entries.map((e) => e.userId);
-      expect(ids).not.toContain(USER_OTHER_COACH.id);
+      expect(entries.map((e) => e.userId)).toEqual(
+        rowsFor(USER_PERFECT.id, [USER_PERFECT.id, USER_PARTIAL.id]),
+      );
     });
 
     it('ranks higher-scoring users above lower-scoring users', async () => {
@@ -364,7 +380,7 @@ describe('LeaderboardService', () => {
       const svc = new LeaderboardService(buildPrisma(allUsers, allSignals) as any);
       const { entries } = await svc.getLeaderboard(USER_PERFECT.id);
       const perfectEntry = entries.find((e) => e.userId === USER_PERFECT.id)!;
-      const partialEntry = entries.find((e) => e.userId === USER_PARTIAL.id)!;
+      const partialEntry = entries.find((e) => !e.isRequester)!;
       expect(perfectEntry.rank).toBeLessThan(partialEntry.rank);
       expect(perfectEntry.combinedScore).toBeGreaterThan(partialEntry.combinedScore);
     });
@@ -412,6 +428,8 @@ describe('LeaderboardService', () => {
       new LeaderboardService(buildPrisma(users, logged, safety));
     const board = async (svc: LeaderboardService, id: string) =>
       (await svc.getLeaderboard(id)).entries.map((e) => [e.userId, e.rank]);
+    const ranked = (reader: string, ids: string[]) =>
+      rowsFor(reader, ids).map((key, i) => [key, i + 1]);
 
     it.each([
       ['kim blocked ann', [['kim', 'ann']]],
@@ -420,16 +438,9 @@ describe('LeaderboardService', () => {
       '%s, and bo is banned: both are gone and the ranks have no hole',
       async (_name, blocks) => {
         const svc = service(world(), signals(), { blocks, banned: ['bo'] });
-        expect(await board(svc, 'kim')).toEqual([
-          ['kim', 1],
-          ['dee', 2],
-        ]);
+        expect(await board(svc, 'kim')).toEqual(ranked('kim', ['kim', 'dee']));
         // Dee is in no block: only the banned person is missing.
-        expect(await board(svc, 'dee')).toEqual([
-          ['ann', 1],
-          ['kim', 2],
-          ['dee', 3],
-        ]);
+        expect(await board(svc, 'dee')).toEqual(ranked('dee', ['ann', 'kim', 'dee']));
       },
     );
 
@@ -476,13 +487,13 @@ describe('LeaderboardService', () => {
         sharing_count: 2,
       });
       const open = await svc.getLeaderboard('kim', true);
-      expect(open.entries.map((e) => e.userId)).toEqual(['ann', 'kim', 'dee']);
+      expect(open.entries.map((e) => e.userId)).toEqual(rowsFor('kim', ['ann', 'kim', 'dee']));
       expect(open.sharing_count).toBe(3);
 
       // Without the header: the keys the store version reads.
       const today = await svc.getLeaderboard('zoe');
       expect(Object.keys(today)).toEqual(['entries', 'selfRank', 'viewer']);
-      expect(today.entries.map((e) => e.userId)).toEqual(['kim', 'dee']);
+      expect(today.entries.map((e) => e.userId)).toEqual(rowsFor('zoe', ['kim', 'dee']));
       expect(today.entries.map((e) => Object.keys(e))[0]).toEqual([
         'rank',
         'userId',
@@ -524,11 +535,10 @@ describe('LeaderboardService', () => {
       const prisma = buildPrisma([user], []);
       const svc = new LeaderboardService(prisma as any);
       await svc.setOptIn(user.id, true, 'Amara O.');
-      expect(prisma.user.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ leaderboard_display_name: 'Amara O.' }),
-        }),
-      );
+      expect(user).toMatchObject({
+        show_on_leaderboard: true,
+        leaderboard_display_name: 'Amara O.',
+      });
     });
 
     // FWC-SAFE-128 U10: a chosen name is shown to every opted-in peer, so it
@@ -549,30 +559,43 @@ describe('LeaderboardService', () => {
           'This display name was not saved because it appears to contain abusive or explicit language. Choose another name.',
       });
       expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
     });
 
     it('opting out always works, whatever name is passed', async () => {
-      const user = { ...USER_PERFECT };
+      const user = { ...USER_PARTIAL };
       const prisma = buildPrisma([user], []);
       const svc = new LeaderboardService(prisma);
       await svc.setOptIn(user.id, false, 'go die');
-      expect(prisma.user.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: { show_on_leaderboard: false, leaderboard_display_name: null },
-        }),
-      );
+      expect(user).toEqual({
+        ...USER_PARTIAL,
+        show_on_leaderboard: false,
+        leaderboard_display_name: null,
+        leaderboard_name_kept: false,
+      });
     });
 
     it('clears displayName on opt-out regardless of passed value', async () => {
-      const user = { ...USER_PERFECT };
+      const user = { ...USER_PARTIAL };
       const prisma = buildPrisma([user], []);
       const svc = new LeaderboardService(prisma as any);
       await svc.setOptIn(user.id, false, 'ignored');
-      expect(prisma.user.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ leaderboard_display_name: null }),
-        }),
-      );
+      expect(user.leaderboard_display_name).toBeNull();
+    });
+
+    it.each([
+      ['kept from an earlier coach stays, also when it is sent again', true, 'JW'],
+      ['chosen since is cleared', false, null],
+    ])('a start without a name: one %s', async (_what, leaderboard_name_kept, name) => {
+      const user = { ...USER_PARTIAL, leaderboard_name_kept };
+      const svc = new LeaderboardService(buildPrisma([user], []));
+      for (const sent of [undefined, '', ' ']) await svc.setOptIn(user.id, true, sent);
+      expect(user).toMatchObject({ show_on_leaderboard: true, leaderboard_display_name: name });
+      // A name chosen now is the person's own again: the next one without a name clears it.
+      await svc.setOptIn(user.id, true, 'Jay');
+      expect(user.leaderboard_display_name).toBe('Jay');
+      await svc.setOptIn(user.id, true);
+      expect(user.leaderboard_display_name).toBeNull();
     });
   });
 
@@ -585,7 +608,7 @@ describe('LeaderboardService', () => {
       ];
       const svc = new LeaderboardService(buildPrisma(allUsers, allSignals) as any);
       const { entries } = await svc.getLeaderboard(USER_PERFECT.id);
-      const partialEntry = entries.find((e) => e.userId === USER_PARTIAL.id)!;
+      const partialEntry = entries.find((e) => !e.isRequester)!;
       expect(partialEntry.displayName).toBe('JW');
     });
 
@@ -603,7 +626,7 @@ describe('LeaderboardService', () => {
       expect(perfectEntry.displayName).toBe('Amara O.');
     });
 
-    it('never shows a stored display name the filter blocks; derives "{firstName} {lastInitial}." instead', async () => {
+    it('a stored display name the filter blocks reads "Member"', async () => {
       const saved = { ...USER_PARTIAL, leaderboard_display_name: 'kys' };
       const allSignals = [
         ...buildPerfectSignals(USER_PERFECT.id),
@@ -611,7 +634,21 @@ describe('LeaderboardService', () => {
       ];
       const svc = new LeaderboardService(buildPrisma([USER_PERFECT, saved], allSignals));
       const { entries } = await svc.getLeaderboard(USER_PERFECT.id);
-      expect(entries.find((e) => e.userId === saved.id)?.displayName).toBe('James W.');
+      expect(entries.find((e) => !e.isRequester)?.displayName).toBe('Member');
+    });
+
+    it.each([
+      ['  JB ', 'Jordan Blake', 'JB'],
+      [null, ' Jordan  van Blake ', 'Jordan B.'],
+      [' ', 'Jordan', 'Jordan'],
+      [null, ' ', 'Member'],
+      // What is not a name counts as none.
+      ['someone@example.test', 'Jordan Blake', 'Jordan B.'],
+      [null, 'someone@example.test', 'Member'],
+      ['someone@example.test', 'someone@example.test', 'Member'],
+      ['JB @ home', 'Jordan Blake', 'JB @ home'],
+    ])('the name of a row: chosen %p, saved %p', (leaderboard_display_name, name, shown) => {
+      expect(boardName({ name, leaderboard_display_name })).toBe(shown);
     });
   });
 });

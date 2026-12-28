@@ -47,7 +47,7 @@ const GEOIP =
   'product analytics events and screen views linked to your account ID, with an approximate location (country, region, city, postal area, time zone and the rough coordinates of that area) that PostHog, the analytics provider, works out from the IP address of the device that sends them';
 
 const FULL_NAMES =
-  'If you are in a space open to all of your coach’s clients, your coach’s other clients see your full name: on that space’s member list, next to your posts and comments there and in your coach’s main community feed, and next to your shared wins and leaderboard entry.';
+  'If you are in a space open to all of your coach’s clients, your coach’s other clients see your full name: on that space’s member list, next to your posts and comments there and in your coach’s main community feed, and next to your shared wins. On the workout leaderboard, other people see the name you chose for it, or your first name and last initial if you chose none. On a challenge’s leaderboard, they see your name the way it stands next to your posts.';
 
 const CLIENT_CAN =
   'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes.';

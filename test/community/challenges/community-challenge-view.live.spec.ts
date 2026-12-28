@@ -861,6 +861,20 @@ describeLive('challenge list, page and board as the new phone reads them (live D
       );
       expect(three.map((id) => size.get(id))).toEqual([2, 2, 3]); // coach and client; the same; and Buddy
     });
+
+    it('a coach whose role may not coach now is not counted, in the list and on the page of a space', async () => {
+      const id = await space(home, 'Counted', 'clients');
+      const counted = async () => {
+        const { cohorts } = (await get(client, '/community/cohorts')).body;
+        const listed = cohorts.find((c: { id: string }) => c.id === id)?.member_count;
+        return [listed, (await membersNow(prisma, { id, workspace_id: home })).length];
+      };
+      expect(await counted()).toEqual([3, 3]); // the coach and two clients
+      await prisma.user.update({ where: { id: coach }, data: { role: 'student' } });
+      const without = await counted();
+      await prisma.user.update({ where: { id: coach }, data: { role: 'coach' } });
+      expect(without).toEqual([2, 2]);
+    });
   });
 
   it('the list of spaces asks the access rule once for each person and space', async () => {
@@ -929,17 +943,26 @@ describeLive('challenge list, page and board as the new phone reads them (live D
     const ranks = async (who: string) => {
       const { status, body } = await get(who, '/me/leaderboard');
       expect(status).toBe(200);
-      return body.entries.map((e: { userId: string; rank: number }) => [e.userId, e.rank]);
+      return body.entries.map((e: { displayName: string; rank: number }) => [
+        e.displayName.split(' ')[0],
+        e.rank,
+      ]);
     };
-    expect(await ranks(kim)).toEqual(logged.map(([id], i) => [id, i + 1]));
+    expect(await ranks(kim)).toEqual([
+      ['Maya', 1],
+      ['Ana', 2],
+      ['Ben', 3],
+      ['Kim', 4],
+      ['Cy', 5],
+    ]);
 
     await prisma.userBlock.create({ data: { blocker_id: maya, blocked_id: kim } });
     await prisma.communityWorkspaceBan.create({ data: { workspace_id: ws, user_id: ben } });
 
     expect(await ranks(kim)).toEqual([
-      [ana, 1],
-      [kim, 2],
-      [cy, 3],
+      ['Ana', 1],
+      ['Kim', 2],
+      ['Cy', 3],
     ]);
     expect((await get(kim, '/me/leaderboard')).body).toMatchObject({
       selfRank: 2,
@@ -952,15 +975,15 @@ describeLive('challenge list, page and board as the new phone reads them (live D
     expect((await get(ola, '/me/leaderboard')).body).not.toHaveProperty('sharing_count');
     // Maya blocked Kim: gone for Maya too; Cy is in no block and misses only the banned person.
     expect(await ranks(maya)).toEqual([
-      [maya, 1],
-      [ana, 2],
-      [cy, 3],
+      ['Maya', 1],
+      ['Ana', 2],
+      ['Cy', 3],
     ]);
     expect(await ranks(cy)).toEqual([
-      [maya, 1],
-      [ana, 2],
-      [kim, 3],
-      [cy, 4],
+      ['Maya', 1],
+      ['Ana', 2],
+      ['Kim', 3],
+      ['Cy', 4],
     ]);
   });
 });

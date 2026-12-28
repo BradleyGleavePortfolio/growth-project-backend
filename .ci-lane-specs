@@ -1,0 +1,16 @@
+test/community/challenges/community-challenges.service.spec.ts
+test/community/challenges/community-challenges-cross-surface.spec.ts
+test/community/challenges/community-challenges-controller-guards.spec.ts
+test/community/safety/community-kitchen-words.spec.ts
+test/community/safety/community-text-ways-in.spec.ts
+test/community/notifications/community-two-finishes.spec.ts
+test/trust-pages.spec.ts
+test/community/access/ls-1185-removal-btest.spec.ts
+test/community/access/member-content-access.spec.ts
+test/community/access/fr-1185r4-held-args.spec.ts
+test/community/access/fr-1185r5-held-writes.spec.ts
+test/community/access/ls-1185-gap-btest.spec.ts
+test/lo-1186r2-b2-renewal-offer.spec.ts
+test/ls-1186r2-main-renewal-contract.spec.ts
+test/ls-1186r2-independent-contract.spec.ts
+test/lo-1195r2-b1-hold-notice-registered.spec.ts

@@ -96,9 +96,10 @@ too. Null means that the session stands alone.
   may read (`20270413000000_moved_client_session_rows`).
 - `POST /scheduling/sessions/:id/cancel` with `following: true` (coach
   accounts only) cancels this session and every session of the same mark,
-  coach and client that starts later and still holds time. All or none, in
-  one transaction under the coach's lock. The client gets one notice, and
-  each session its audit row. A session that stands alone: 400.
+  coach and client that starts later and still holds time; others that have
+  started stay. All or none, in one transaction under the coach's lock.
+  The client gets one notice that says how many were cancelled, and each
+  session its audit row. A session that stands alone: 400.
 
 ## Before a coach books a client
 
@@ -123,7 +124,10 @@ one session or of a row, before anything is booked. It writes nothing.
 
 `POST /scheduling/coach/bookings { id, client_id, session_type_id, starts }`
 books exactly these starts (1 to 52) and answers 201 with `count`,
-`last_start_at` and the first `session`. Coach accounts only.
+`last_start_at` and the first `session`. `count` and `last_start_at` are of the
+sessions that hold time or took place, not of cancelled ones: when the same id
+comes again after three of eight were cancelled, `count` is 5. Coach accounts
+only.
 
 - All or none, in one transaction under the coach's lock. A start that is
   taken: 409 `SLOT_TAKEN`, and `starts` names the taken ones.
@@ -161,6 +165,20 @@ gave (`NotificationPreferences`, only with `timezone_updated_at`), else
   `INVALID_BOOKING_OPTIONS`.
 - A change moves the opening hours with their wall clock. No session, no row of
   sessions and no offered time moves: those are points in time.
+
+## The open times a client is offered
+
+`GET /scheduling/coaches/:coachId/open-slots` counts the times from the
+start of each free piece: the start of the hours, the end of a break or of
+time off, or the end of a session with its gap. The minute of asking only
+takes away what is over; it never moves a time. Nothing is rounded.
+
+- Hours that touch or overlap are one piece.
+- A time belongs to the range it starts in: at or after `from`, before `to`.
+- A piece that runs over the coach's midnight is counted anew there. A
+  session may still run over midnight.
+
+A booking does not have to be one of these times, only an open one.
 
 ## The coach's own calendar
 

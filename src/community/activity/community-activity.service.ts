@@ -3,7 +3,8 @@
  *
  * GET /community/me/activity lists, newest first and paged, what happened to the person in the spaces they read now:
  * - reply: a reply in a thread they started, replied in (after their own first reply) or follow (a thread row in
- *   community_thread_prefs with state 'followed', after its since); never in a thread they muted or left;
+ *   community_thread_prefs with state 'followed', after its since); never in a thread they muted or left
+ *   (threads/community-thread-rule.ts, the rule GET /community/me/threads shares);
  * - announcement: the community coach's first message in an Announcements space (never the coach's own);
  * - mention: a message that names them (community_message_mentions, COMMUNITY-MENTIONS-BE), while
  *   FEATURE_COMMUNITY_MENTIONS is on; off, the Mentions filter is empty and the page says `mentions: false`. A thread
@@ -17,8 +18,10 @@
  * shared block filter (CommunitySafetyService.filterBlocked) as every member read does.
  * A row is unread while it is newer than the person's Activity marker for that community (community_activity_reads,
  * POST /community/me/activity/read) and newer than their read line in its space (community_space_reads), so reading
- * the space chat also reads its Activity rows. The badge (unread_count) counts unread rows of every kind, leaves out
- * a space on Mute all (owner #168-16 MUTE-BADGE, as the Community tab badge does) and stops at 99.
+ * the space chat also reads its Activity rows; a reply also while it is newer than their line in its thread
+ * (community_thread_reads, THREADS-BE), and one that stands in its thread only is not read by reading the space. The
+ * badge (unread_count) counts unread rows of every kind, leaves out a space on Mute all (owner #168-16 MUTE-BADGE, as
+ * the Community tab badge does) and stops at 99.
  */
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type User } from '@prisma/client';
@@ -28,6 +31,12 @@ import { mentionsOn } from '../messages/community-message-mentions';
 import { memberName } from '../member-display-name';
 import { CommunitySafetyService } from '../safety/community-safety.service';
 import { UNREAD_CAP } from '../space-reads/community-space-reads.service';
+import {
+  authorShown,
+  myThreadsCte,
+  SPACE_MUTED,
+  spacesCte,
+} from '../threads/community-thread-rule';
 import {
   type ActivityFilter,
   type ActivityItem,
@@ -44,10 +53,13 @@ import {
   parseActivityInput,
 } from './community-activity.dto';
 
-const WORKSPACE_NOT_FOUND = { error: 'not_found', code: 'community.workspace.not_found' } as const;
+export const WORKSPACE_NOT_FOUND = {
+  error: 'not_found',
+  code: 'community.workspace.not_found',
+} as const;
 
 /** A space the person reads now (app.community_activity_open's rule, per space), and whether they left it. */
-interface ActivitySpace {
+export interface ActivitySpace {
   id: string;
   workspace_id: string;
   left: boolean;
@@ -109,13 +121,10 @@ export function activityCtes(
   filter: ActivityFilter,
 ): Prisma.Sql {
   return Prisma.sql`
-    WITH "sp" AS MATERIALIZED (
-      SELECT c."id", c."workspace_id", c."name", c."kind", w."coach_id"
-      FROM "community_cohorts" c JOIN "community_workspaces" w ON w."id" = c."workspace_id"
-      WHERE c."id" = ANY(${spaceIds}::uuid[]) AND c."kind" IN ('chat', 'announcement')),
+    WITH ${spacesCte(spaceIds)}, ${myThreadsCte(userId)},
     "msg" AS (
       SELECT m."id", m."created_at", m."cohort_id", m."sender_id", m."kind"::text AS "message_kind", m."title",
-             m."body", m."voice_duration_ms", m."parent_message_id"
+             m."body", m."voice_duration_ms", m."parent_message_id", m."in_space"
       FROM "sp" JOIN "community_messages" m ON m."cohort_id" = "sp"."id"
       WHERE m."scope" = 'cohort' AND m."plan_context_type" IS NULL AND m."deleted_at" IS NULL
         AND m."kind" IN ('text', 'voice', 'image') AND m."sender_id" <> ${userId}),
@@ -126,46 +135,31 @@ export function activityCtes(
       WHERE ${filter}::text IN ('all', 'mentions') AND ${mentionsOn()}::boolean),
     "rep" AS (
       SELECT m.*, 'reply'::text AS "kind", 1 AS "rank"
-      FROM "msg" m
-      JOIN "sp" ON "sp"."id" = m."cohort_id"
-      JOIN "community_messages" t ON t."id" = m."parent_message_id" AND t."cohort_id" = m."cohort_id"
-      LEFT JOIN "community_thread_prefs" tp ON tp."user_id" = ${userId} AND tp."thread_message_id" = m."parent_message_id"
-      WHERE ${filter}::text IN ('all', 'replies')
-        AND t."scope" = 'cohort' AND t."plan_context_type" IS NULL AND t."deleted_at" IS NULL
-        AND (t."sender_id" = ${userId}
-             OR (NOT app.users_in_block(${userId}, t."sender_id")
-                 AND app.community_author_stays("sp"."workspace_id", "sp"."id", t."sender_id")
-                 AND app.community_author_unbanned("sp"."workspace_id", t."sender_id")))
-        AND (tp."state" IS NULL OR (tp."state" = 'followed' AND m."created_at" > tp."since"))
-        AND (t."sender_id" = ${userId} OR tp."state" = 'followed' OR EXISTS (
-              SELECT 1 FROM "community_messages" o
-              WHERE o."cohort_id" = m."cohort_id" AND o."parent_message_id" = m."parent_message_id"
-                AND o."sender_id" = ${userId} AND o."scope" = 'cohort' AND o."plan_context_type" IS NULL
-                AND o."created_at" < m."created_at"))),
+      FROM "msg" m JOIN "thr" ON "thr"."id" = m."parent_message_id" AND "thr"."cohort_id" = m."cohort_id"
+      WHERE ${filter}::text IN ('all', 'replies') AND m."created_at" > "thr"."counts_from"),
     "ann" AS (
       SELECT m.*, 'announcement'::text AS "kind", 2 AS "rank"
       FROM "msg" m JOIN "sp" ON "sp"."id" = m."cohort_id"
       WHERE ${filter}::text = 'all' AND "sp"."kind" = 'announcement' AND m."parent_message_id" IS NULL
         AND m."sender_id" = "sp"."coach_id"),
-    "src" AS (SELECT * FROM "men" UNION ALL SELECT * FROM "rep" UNION ALL SELECT * FROM "ann"),
+    -- MATERIALIZED: the author's checks run on these rows, never once for each pair of a message and a thread.
+    "src" AS MATERIALIZED (SELECT * FROM "men" UNION ALL SELECT * FROM "rep" UNION ALL SELECT * FROM "ann"),
     "one" AS (
       SELECT DISTINCT ON (s."id") s.*
       FROM "src" s JOIN "sp" ON "sp"."id" = s."cohort_id"
-      WHERE NOT app.users_in_block(${userId}, s."sender_id")
-        AND app.community_author_stays("sp"."workspace_id", "sp"."id", s."sender_id")
-        AND app.community_author_unbanned("sp"."workspace_id", s."sender_id")
+      WHERE ${authorShown(userId, Prisma.sql`s`)}
       ORDER BY s."id", s."rank")`;
 }
 
-/** Unread: newer than the person's Activity marker for the community and than their read line in the space. */
+/** Unread: newer than the person's Activity marker for the community, than their line in its thread (THREADS-BE) and
+ *  than their read line in the space, which does not read a reply that stands in its thread only. */
 const UNREAD = Prisma.sql`(o."created_at" > COALESCE(ar."last_read_at", '-infinity'::timestamptz)
-  AND o."created_at" > COALESCE(r."last_read_at", '-infinity'::timestamptz))`;
-/** A space on Mute all now: chosen, or a silence running (notifySettingOf's effective mode, in SQL). */
-const MUTED = Prisma.sql`(COALESCE(r."notify_mode", CASE WHEN "sp"."kind" = 'announcement' THEN 'all' ELSE 'mute_low' END) = 'mute_all'
-  OR COALESCE(r."silenced_until", '-infinity'::timestamptz) > now())`;
+  AND o."created_at" > COALESCE(tr."last_read_at", '-infinity'::timestamptz)
+  AND (NOT o."in_space" OR o."created_at" > COALESCE(r."last_read_at", '-infinity'::timestamptz)))`;
 const READ_STATE = Prisma.sql`
   JOIN "sp" ON "sp"."id" = o."cohort_id"
   LEFT JOIN "community_space_reads" r ON r."cohort_id" = o."cohort_id" AND r."user_id" = ar_user."id"
+  LEFT JOIN "community_thread_reads" tr ON tr."user_id" = ar_user."id" AND tr."thread_message_id" = o."parent_message_id"
   LEFT JOIN "community_activity_reads" ar ON ar."user_id" = ar_user."id" AND ar."workspace_id" = "sp"."workspace_id"`;
 
 async function activityRows(
@@ -203,9 +197,48 @@ async function activityUnread(
     SELECT count(*)::int AS "n" FROM (
       SELECT 1 FROM "one" o CROSS JOIN (SELECT ${userId}::text AS "id") ar_user
       ${READ_STATE}
-      WHERE ${UNREAD} AND NOT ${MUTED}
+      WHERE ${UNREAD} AND NOT ${SPACE_MUTED}
       LIMIT ${UNREAD_CAP}) t`;
   return row?.n ?? 0;
+}
+
+/** A person in a space, as a row of the feed or of the list of threads names them. */
+export type ActorIn = Pick<ActivityRow, 'actor_id' | 'space_id' | 'workspace_id' | 'coach_id'>;
+
+/** People as the chat names them (#C6-NAMES-EVERYWHERE: a full name in a space open to all of a coach's clients, a
+ *  first name elsewhere), the coach marked, asked once for all of `seen`. */
+export async function activityActors(
+  prisma: PrismaService,
+  viewerId: string,
+  seen: readonly ActorIn[],
+): Promise<(a: ActorIn) => ActivityItem['actor']> {
+  const people = seen.length
+    ? await prisma.user.findMany({
+        where: { id: { in: [...new Set(seen.map((r) => r.actor_id))] } },
+        select: { id: true, name: true, profile: { select: { avatar_url: true } } },
+      })
+    : [];
+  const byId = new Map(people.map((p) => [p.id, p]));
+  const workspaces = [...new Set(seen.map((r) => r.workspace_id))];
+  const full = new Map(
+    await Promise.all(
+      workspaces.map(async (w) => {
+        const named = seen
+          .filter((r) => r.workspace_id === w)
+          .map((r) => [r.space_id, r.actor_id] as const);
+        return [w, await fullNamesFor(prisma, viewerId, w, named)] as const;
+      }),
+    ),
+  );
+  return (r) => ({
+    id: r.actor_id,
+    name: memberName(
+      byId.get(r.actor_id)?.name,
+      full.get(r.workspace_id)?.(r.space_id, r.actor_id) ?? false,
+    ),
+    is_coach: r.actor_id === r.coach_id,
+    avatar_url: byId.get(r.actor_id)?.profile?.avatar_url ?? null,
+  });
 }
 
 @Injectable()
@@ -288,26 +321,9 @@ export class CommunityActivityService {
     return spaces;
   }
 
-  /** Rows as the phone reads them: names as the chat shows them (#C6-NAMES-EVERYWHERE: a full name in a space open
-   *  to all of a coach's clients, a first name elsewhere), the coach marked, the excerpt cut. */
+  /** Rows as the phone reads them: the author named and marked, the excerpt cut. */
   private async itemsOf(viewerId: string, rows: ActivityRow[]): Promise<ActivityItem[]> {
-    if (rows.length === 0) return [];
-    const people = await this.prisma.user.findMany({
-      where: { id: { in: [...new Set(rows.map((r) => r.actor_id))] } },
-      select: { id: true, name: true, profile: { select: { avatar_url: true } } },
-    });
-    const byId = new Map(people.map((p) => [p.id, p]));
-    const workspaces = [...new Set(rows.map((r) => r.workspace_id))];
-    const full = new Map(
-      await Promise.all(
-        workspaces.map(async (w) => {
-          const named = rows
-            .filter((r) => r.workspace_id === w)
-            .map((r) => [r.space_id, r.actor_id] as const);
-          return [w, await fullNamesFor(this.prisma, viewerId, w, named)] as const;
-        }),
-      ),
-    );
+    const actor = await activityActors(this.prisma, viewerId, rows);
     return rows.map((r) => ({
       id: r.id,
       kind: r.kind,
@@ -322,15 +338,7 @@ export class CommunityActivityService {
         voice_duration_ms: r.message_kind === 'voice' ? r.voice_duration_ms : null,
       },
       thread_message_id: r.thread_message_id,
-      actor: {
-        id: r.actor_id,
-        name: memberName(
-          byId.get(r.actor_id)?.name,
-          full.get(r.workspace_id)?.(r.space_id, r.actor_id) ?? false,
-        ),
-        is_coach: r.actor_id === r.coach_id,
-        avatar_url: byId.get(r.actor_id)?.profile?.avatar_url ?? null,
-      },
+      actor: actor(r),
     }));
   }
 }

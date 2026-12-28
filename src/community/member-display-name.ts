@@ -7,7 +7,7 @@ import { realNameOrEmpty } from '../common/person-name';
  * moderation queue, coach inbox). One exception (#C6-MEMBER-NAMES,
  * #C6-NAMES-EVERYWHERE): people in a space open to all of a coach's clients
  * (FULL_NAME_VISIBILITY) see each other's full names on its roster, its posts
- * and comments, and the coach's Hall, wins and leaderboard (fullNamesFor).
+ * and comments, and the coach's Hall and wins (fullNamesFor).
  *
  * Returns the first whitespace-separated token of the stored name, or
  * "Member" when no name is stored.

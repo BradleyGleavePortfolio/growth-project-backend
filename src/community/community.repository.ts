@@ -186,6 +186,8 @@ export class CommunityRepository {
                 JOIN "community_memberships" m ON m."workspace_id" = s."workspace_id")
         SELECT p."c"::text AS "c", count(*)::int AS "n" FROM p
         WHERE app.community_can_access(p."c", p."u", false)
+          AND NOT EXISTS (SELECT 1 FROM s JOIN "User" u ON u."id" = s."coach_id"
+            WHERE s."id" = p."c" AND u."id" = p."u" AND u."role" NOT IN ('coach', 'owner'))
           AND NOT EXISTS (SELECT 1 FROM "community_space_reads" r
             WHERE r."cohort_id" = p."c" AND r."user_id" = p."u" AND r."left_at" IS NOT NULL)
           AND NOT EXISTS (SELECT 1 FROM s JOIN "User" u ON u."id" = s."coach_id"
