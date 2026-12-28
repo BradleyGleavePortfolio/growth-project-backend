@@ -43,6 +43,8 @@ export interface NewCohortMessage {
   // CHAT-PIN-BE: the coach's title, and whether the message goes on top of its space in the same transaction.
   title?: string | null;
   pin?: boolean;
+  // THREADS-BE: false for a reply that stands in its thread alone; left out, it stands in the space's chat as well.
+  inSpace?: false;
 }
 
 /** SC-BE3: a new photo message (caption in `body`) and its photo. */
@@ -62,6 +64,7 @@ const cohortMessageData = (
   sender_id: params.senderId,
   body: params.body,
   ...(params.title ? { title: params.title } : {}),
+  ...(params.inSpace === false ? { in_space: false } : {}),
   visibility: 'active',
   parent_message_id: params.parent?.id ?? null,
   parent_message_at: params.parent?.at ?? null,
@@ -414,6 +417,8 @@ export class CommunityMessagesRepository {
     cohortId: string;
     before: Date | null;
     limit: number;
+    // THREADS-BE: only first messages and the replies that also stand in the space.
+    channel?: boolean;
   }): Promise<CommunityMessage[]> {
     return this.prisma.communityMessage.findMany({
       where: {
@@ -423,10 +428,41 @@ export class CommunityMessagesRepository {
         // An author's own delete and older removals stay gone.
         OR: [{ deleted_at: null }, { removed_by_user_id: { not: null } }],
         plan_context_type: null,
+        ...(params.channel ? { in_space: true } : {}),
         ...(params.before ? { created_at: { lt: params.before } } : {}),
       },
       orderBy: { created_at: 'desc' },
       take: params.limit,
+    });
+  }
+
+  /**
+   * THREADS-BE: a page of a thread's replies, oldest first, after `after` (the stored time in microseconds and the id,
+   * so two replies of one instant never skip or repeat): the rows the chat's own list keeps, a coach's removal
+   * included. The caller filters them for its reader.
+   */
+  async listReplies(
+    cohortId: string,
+    firstId: string,
+    after: { us: string; id: string } | null,
+    limit: number,
+  ): Promise<Array<CommunityMessage & { us: string }>> {
+    const page = await this.prisma.$queryRaw<{ id: string; us: string }[]>`
+      SELECT m."id"::text AS "id", ((extract(epoch FROM m."created_at") * 1000000)::bigint)::text AS "us"
+      FROM "community_messages" m
+      WHERE m."parent_message_id" = ${firstId}::uuid AND m."cohort_id" = ${cohortId}::uuid AND m."scope" = 'cohort'
+        AND m."plan_context_type" IS NULL AND (m."deleted_at" IS NULL OR m."removed_by_user_id" IS NOT NULL)
+        AND (${after?.us ?? null}::bigint IS NULL OR
+          ((extract(epoch FROM m."created_at") * 1000000)::bigint, m."id") > (${after?.us ?? null}::bigint, ${after?.id ?? null}::uuid))
+      ORDER BY m."created_at", m."id" LIMIT ${limit}`;
+    if (page.length === 0) return [];
+    const rows = await this.prisma.communityMessage.findMany({
+      where: { id: { in: page.map((r) => r.id) } },
+    });
+    const byId = new Map(rows.map((m) => [m.id, m]));
+    return page.flatMap(({ id, us }) => {
+      const m = byId.get(id);
+      return m ? [{ ...m, us }] : [];
     });
   }
 

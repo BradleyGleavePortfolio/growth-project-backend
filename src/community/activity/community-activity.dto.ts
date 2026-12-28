@@ -18,10 +18,12 @@ export const ACTIVITY_PAGE_MAX = 50;
 /** How much of a message a row shows: the reply quote's length (community-messages.service.ts QUOTE_CHARS). */
 export const EXCERPT_CHARS = 120;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** An id as a query or body names it. */
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** next_before: the last row's time in microseconds since the epoch (the stored precision, so two rows written in
  *  one millisecond never skip or repeat across pages) and its id, the tie-break. */
-const CURSOR = /^(\d{1,17}):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+export const CURSOR =
+  /^(\d{1,17}):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 export const ActivityQuerySchema = z
   .object({
@@ -46,6 +48,16 @@ export function parseActivityInput<S extends z.ZodTypeAny>(schema: S, raw: unkno
   return parsed.data;
 }
 
+/** A person as a row names them: the name as the chat shows it to this reader. */
+export const ActorSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    is_coach: z.boolean(),
+    avatar_url: z.string().nullable(),
+  })
+  .strict();
+
 export const ActivityItemSchema = z
   .object({
     id: z.string(), // the message id
@@ -65,14 +77,7 @@ export const ActivityItemSchema = z
       .strict(),
     /** The thread's first message for a reply (the phone opens that thread); null for a first message. */
     thread_message_id: z.string().nullable(),
-    actor: z
-      .object({
-        id: z.string(),
-        name: z.string(),
-        is_coach: z.boolean(),
-        avatar_url: z.string().nullable(),
-      })
-      .strict(),
+    actor: ActorSchema,
   })
   .strict();
 export type ActivityItem = z.infer<typeof ActivityItemSchema>;
