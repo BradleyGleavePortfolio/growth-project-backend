@@ -1,0 +1,496 @@
+/**
+ * LEADERBOARD-PRIVATE-BE: the board's answers carry the chosen name, and sharing starts off with a new coach. Through
+ * the real routes, on a real database with every migration in it.
+ *
+ * GATE: COMMUNITY_TEST_DATABASE_URL, set by the CI job community-live-tests. Unset: skipped with a logged reason.
+ */
+import 'reflect-metadata';
+import { randomUUID } from 'crypto';
+import {
+  CanActivate,
+  ExecutionContext,
+  INestApplication,
+  UnauthorizedException,
+  ValidationPipe,
+} from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { Prisma } from '@prisma/client';
+import { executeErasureManifest } from '../../../src/account-deletion/account-deletion.manifest';
+import { JwtAuthGuard } from '../../../src/auth/auth.guard';
+import { RolesGuard } from '../../../src/auth/roles.guard';
+import { ClientEntitlementGuard } from '../../../src/common/guards/client-entitlement.guard';
+import { CommunityAccessService } from '../../../src/community/community-access.service';
+import { CommunityController } from '../../../src/community/community.controller';
+import { CommunityRepository } from '../../../src/community/community.repository';
+import { CommunityService } from '../../../src/community/community.service';
+import { CommunityRealtimeService } from '../../../src/community/realtime/community-realtime.service';
+import { CommunitySafetyController } from '../../../src/community/safety/community-safety.controller';
+import { CommunitySafetyService } from '../../../src/community/safety/community-safety.service';
+import { attachPaidJoinTx } from '../../../src/invite-codes/join-package';
+import { LeaderboardController } from '../../../src/leaderboard/leaderboard.controller';
+import { LeaderboardService } from '../../../src/leaderboard/leaderboard.service';
+import { PrismaService } from '../../../src/prisma.service';
+import { SubCoachesService } from '../../../src/sub-coaches/sub-coaches.service';
+import { liveDbUrl } from '../_support/community-db';
+import { insertLiveUsers } from '../_support/community-live-seed';
+import { stub } from '../safety/crisis-text-world';
+
+const describeLive = liveDbUrl() ? describe : describe.skip;
+
+if (!liveDbUrl()) {
+  // eslint-disable-next-line no-console
+  console.warn('[leaderboard-chosen-name] COMMUNITY_TEST_DATABASE_URL not set: skipped.');
+}
+
+const H_USER = 'x-test-user-id';
+const VIEW = { 'x-client-challenge-view': '2' };
+
+interface Entry {
+  rank: number;
+  userId: string;
+  displayName: string;
+  isRequester: boolean;
+}
+
+describeLive(
+  'the board: chosen names, one key for each row, private with a new coach (live DB)',
+  () => {
+    let app: INestApplication;
+    let prisma: PrismaService;
+    let baseUrl: string;
+
+    // Sam and Lee coach; Pat is on Sam's team. Jordan shares as "JB", Kim and Ana without a chosen name, Ola not.
+    const [sam, lee, pat] = Array.from({ length: 3 }, () => randomUUID());
+    const [kim, jordan, ana, ola, zoe, nobody] = Array.from({ length: 6 }, () => randomUUID());
+    const clients = [kim, jordan, ana, ola, zoe, nobody];
+    const people = [sam, lee, pat, ...clients];
+    let ws: string;
+    let everyone: string;
+
+    class HeaderAuthGuard implements CanActivate {
+      async canActivate(ctx: ExecutionContext): Promise<boolean> {
+        const req = ctx.switchToHttp().getRequest();
+        const user = await prisma.user.findUnique({ where: { id: req.headers[H_USER] ?? '' } });
+        if (!user) throw new UnauthorizedException();
+        req.user = user;
+        return true;
+      }
+    }
+
+    beforeAll(async () => {
+      process.env.DATABASE_URL = liveDbUrl() ?? '';
+      process.env.FEATURE_COMMUNITY_API = 'true';
+      delete process.env.FEATURE_COMMUNITY_API_ALLOWLIST;
+      delete process.env.LEADERBOARD_ENABLED;
+
+      prisma = new PrismaService();
+      await prisma.$connect();
+      const moduleRef = await Test.createTestingModule({
+        controllers: [CommunityController, CommunitySafetyController, LeaderboardController],
+        providers: [
+          CommunityService,
+          CommunityRepository,
+          CommunityAccessService,
+          CommunitySafetyService,
+          LeaderboardService,
+          RolesGuard,
+          { provide: PrismaService, useValue: prisma },
+          { provide: CommunityRealtimeService, useValue: { broadcastCommunityEvent: jest.fn() } },
+        ],
+      })
+        .overrideGuard(JwtAuthGuard)
+        .useValue({ canActivate: () => true })
+        .overrideGuard(ClientEntitlementGuard)
+        .useValue({ canActivate: () => true })
+        .compile();
+      app = moduleRef.createNestApplication();
+      app.useGlobalGuards(new HeaderAuthGuard());
+      app.useGlobalPipes(
+        new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+      );
+      await app.listen(0, '127.0.0.1');
+      baseUrl = await app.getUrl();
+    });
+
+    // Every case starts with the same people.
+    beforeEach(async () => {
+      await insertLiveUsers(prisma, [
+        [sam, 'coach', 'Sam Harlow', null],
+        [lee, 'coach', 'Lee Varga', null],
+        [pat, 'coach', 'Pat Quill', sam],
+        [kim, 'student', 'Kim Ostrom', sam],
+        [jordan, 'student', 'Jordan Blake', sam],
+        [ana, 'student', 'Ana Prieto', sam],
+        [ola, 'student', 'Ola Brandt', sam],
+        [zoe, 'student', 'Zoe Lindqvist', lee],
+        [nobody, 'student', 'Nico Reyes', null],
+      ]);
+      await prisma.teamSubCoachAssignment.create({
+        data: { head_coach_id: sam, sub_coach_id: pat },
+      });
+      await share(jordan, 'JB');
+      for (const id of [kim, ana, zoe]) await share(id);
+      ws = (
+        await prisma.communityWorkspace.create({
+          data: { coach_id: sam, name: 'WS', slug: `ws-${randomUUID().slice(0, 8)}` },
+        })
+      ).id;
+      everyone = (
+        await prisma.communityCohort.create({
+          data: { workspace_id: ws, name: 'Everyone', visibility: 'clients', status: 'active' },
+        })
+      ).id;
+    });
+
+    afterEach(async () => {
+      await prisma.communityWorkspace.deleteMany({ where: { coach_id: { in: people } } });
+      await prisma.teamAuditEvent.deleteMany({ where: { head_coach_id: { in: people } } });
+      await prisma.teamSubCoachAssignment.deleteMany({ where: { head_coach_id: { in: people } } });
+      await prisma.user.deleteMany({ where: { id: { in: clients } } });
+      await prisma.user.deleteMany({ where: { id: pat } });
+      await prisma.user.deleteMany({ where: { id: { in: people } } });
+    });
+
+    afterAll(async () => {
+      await app.close();
+      await prisma.$disconnect();
+    });
+
+    async function call(
+      who: string,
+      method: 'GET' | 'POST' | 'DELETE',
+      path: string,
+      sent?: object,
+      headers = {},
+    ) {
+      const res = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers: { [H_USER]: who, 'content-type': 'application/json', ...headers },
+        body: sent ? JSON.stringify(sent) : undefined,
+      });
+      const text = await res.text();
+      return { status: res.status, text, body: JSON.parse(text) };
+    }
+
+    async function share(who: string, displayName?: string) {
+      const res = await call(who, 'POST', '/me/leaderboard/opt-in', { enabled: true, displayName });
+      expect(res.status).toBe(200);
+    }
+
+    async function board(who: string, headers = {}) {
+      const res = await call(who, 'GET', '/me/leaderboard', undefined, headers);
+      expect(res.status).toBe(200);
+      return { ...res, entries: res.body.entries as Entry[] };
+    }
+
+    const names = async (who: string) =>
+      (await board(who)).entries.map((e) => e.displayName).sort();
+    const keyOf = async (who: string, name: string) =>
+      (await board(who)).entries.find((e) => e.displayName === name)?.userId ?? '';
+    const sharing = async (who: string) => {
+      const { show_on_leaderboard, leaderboard_display_name } = await prisma.user.findUniqueOrThrow(
+        {
+          where: { id: who },
+        },
+      );
+      return [show_on_leaderboard, leaderboard_display_name];
+    };
+    const setCoach = (
+      who: string,
+      coach_id: string | null,
+      db: Prisma.TransactionClient = prisma,
+    ) => db.user.update({ where: { id: who }, data: { coach_id } });
+
+    // ── 1. The older route ──────────────────────────────────────────────────────────────────────────────────────────
+
+    it.each([
+      ['a client who shares', kim],
+      ['a client who does not', ola],
+      ['a client without a coach', nobody],
+    ])('GET /community/leaderboard answers an empty list: %s', async (_who, id) => {
+      for (const path of ['/community/leaderboard', '/community/leaderboard?period=month']) {
+        expect(await call(id, 'GET', path)).toMatchObject({ status: 200, body: [] });
+      }
+    });
+
+    // ── 2. The rows ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+    it.each([
+      ['as the version in the store asks', {}],
+      ['as the new page asks', VIEW],
+    ])('the board carries the chosen name and the shape of today, %s', async (_as, headers) => {
+      const mine = await board(kim, headers);
+
+      expect(mine.entries.map((e) => e.displayName).sort()).toEqual(['Ana P.', 'JB', 'Kim O.']);
+      for (const e of mine.entries) {
+        expect(Object.keys(e).sort()).toEqual(
+          ['combinedScore', 'displayName', 'isRequester', 'rank', 'userId', 'weekDelta'].sort(),
+        );
+        // The phone keys its rows by this field: a text, never empty, each row its own.
+        expect(typeof e.userId === 'string' && e.userId.length > 0).toBe(true);
+      }
+      expect(new Set(mine.entries.map((e) => e.userId)).size).toBe(3);
+      expect(mine.entries.filter((e) => e.isRequester).map((e) => e.userId)).toEqual([kim]);
+      expect(mine.body).toMatchObject({ selfRank: 1, viewer: { is_opted_in: true, rank: 1 } });
+      for (const other of [jordan, ana, ola, sam, 'Jordan', 'Blake', 'Prieto']) {
+        expect(mine.text).not.toContain(other);
+      }
+    });
+
+    it('a row keeps its key from read to read, and each reader has keys of their own', async () => {
+      const [first, again, forAna] = [
+        await keyOf(kim, 'JB'),
+        await keyOf(kim, 'JB'),
+        await keyOf(ana, 'JB'),
+      ];
+      expect(first).toBe(again);
+      expect(forAna).not.toBe(first);
+      expect([first, forAna]).not.toContain(jordan);
+    });
+
+    // ── 3. Block from a row ─────────────────────────────────────────────────────────────────────────────────────────
+
+    describe('POST /community/blocks with the key of a row', () => {
+      const block = (who: string, user_id: string) =>
+        call(who, 'POST', '/community/blocks', { user_id });
+      const blocks = () =>
+        prisma.userBlock.findMany({
+          where: { blocker_id: { in: people } },
+          select: { blocker_id: true, blocked_id: true },
+        });
+
+      it('places the block, answers with that key, and both are gone from the board of the other', async () => {
+        const key = await keyOf(kim, 'JB');
+
+        const res = await block(kim, key);
+
+        expect(res).toMatchObject({ status: 200, body: { blocked_user_id: key, blocked: true } });
+        expect(await blocks()).toEqual([{ blocker_id: kim, blocked_id: jordan }]);
+        expect(await names(kim)).toEqual(['Ana P.', 'Kim O.']);
+        expect(await names(jordan)).toEqual(['Ana P.', 'JB']);
+        expect((await block(kim, key)).status).toBe(200); // sent again after a lost answer
+        expect(await blocks()).toHaveLength(1);
+      });
+
+      it('a key that is not of this board answers as an unknown id does', async () => {
+        const unknown = await block(kim, randomUUID());
+        expect(unknown).toMatchObject({ status: 404 });
+        const [forAna, forZoe] = [await keyOf(ana, 'JB'), await keyOf(kim, 'JB')];
+        expect((await block(kim, forAna)).text).toBe(unknown.text); // made for another reader
+        await setCoach(kim, lee);
+        expect((await block(kim, forZoe)).text).toBe(unknown.text); // of the board of an earlier coach
+        expect((await block(nobody, forAna)).text).toBe(unknown.text);
+        expect(await blocks()).toEqual([]);
+      });
+
+      it('a user id works as before', async () => {
+        expect(await block(kim, ana)).toMatchObject({
+          status: 200,
+          body: { blocked_user_id: ana, blocked: true },
+        });
+        expect(await blocks()).toEqual([{ blocker_id: kim, blocked_id: ana }]);
+      });
+    });
+
+    // ── 4. Who is on the board, and who reads it ────────────────────────────────────────────────────────────────────
+
+    describe('rights', () => {
+      it('an archived client is on no board and in no count, reads the own row alone, and is back when active', async () => {
+        await prisma.user.update({ where: { id: jordan }, data: { archived_at: new Date() } });
+
+        expect(await names(kim)).toEqual(['Ana P.', 'Kim O.']);
+        expect((await board(kim, VIEW)).body.sharing_count).toBe(2);
+        expect(await names(jordan)).toEqual(['JB']);
+        expect((await board(jordan, VIEW)).body.sharing_count).toBe(1);
+
+        await prisma.user.update({ where: { id: jordan }, data: { archived_at: null } });
+        expect(await names(kim)).toEqual(['Ana P.', 'JB', 'Kim O.']);
+        expect(await names(jordan)).toEqual(['Ana P.', 'JB', 'Kim O.']);
+      });
+
+      it.each(['banned from', 'removed from'])(
+        'a client %s the community reads the own row alone and is on nobody else’s board',
+        async (how) => {
+          const place = { workspace_id: ws, user_id: jordan };
+          if (how === 'banned from') await prisma.communityWorkspaceBan.create({ data: place });
+          else {
+            await prisma.communityMembership.create({
+              data: { ...place, cohort_id: everyone, role: 'student', status: 'removed' },
+            });
+          }
+          expect(await names(jordan)).toEqual(['JB']);
+          expect((await board(jordan, VIEW)).body).toMatchObject({ selfRank: 1, sharing_count: 1 });
+          expect(await names(kim)).toEqual(['Ana P.', 'Kim O.']);
+        },
+      );
+
+      it('a block, either way, takes both off the board of the other', async () => {
+        await prisma.userBlock.create({ data: { blocker_id: jordan, blocked_id: kim } });
+        expect(await names(kim)).toEqual(['Ana P.', 'Kim O.']);
+        expect(await names(jordan)).toEqual(['Ana P.', 'JB']);
+        expect(await names(ana)).toEqual(['Ana P.', 'JB', 'Kim O.']);
+      });
+
+      it('a client without a coach, and a coach, read an empty board', async () => {
+        await share(nobody, 'Nic');
+        for (const who of [nobody, sam]) {
+          expect((await board(who, VIEW)).body).toMatchObject({
+            entries: [],
+            selfRank: null,
+            sharing_count: 0,
+          });
+        }
+      });
+
+      it('who does not share gets the number, and no row', async () => {
+        expect((await board(ola, VIEW)).body).toMatchObject({ entries: [], sharing_count: 3 });
+      });
+    });
+
+    // ── 5. A new coach ──────────────────────────────────────────────────────────────────────────────────────────────
+
+    describe('sharing starts off with a new coach, and the chosen name is kept', () => {
+      const isOffAndKept = async () => {
+        expect(await sharing(jordan)).toEqual([false, 'JB']);
+        expect((await board(jordan)).body.viewer).toMatchObject({ is_opted_in: false, rank: null });
+      };
+
+      it('given to another coach of the team', async () => {
+        const team = new SubCoachesService(
+          prisma,
+          stub({ refreshCounters: async () => undefined }),
+          stub({}),
+          stub({}),
+        );
+        await team.reassignClient(sam, pat, { clientId: jordan });
+        await isOffAndKept();
+        expect(await names(kim)).toEqual(['Ana P.', 'Kim O.']);
+      });
+
+      it('all clients of a coach moved at once', async () => {
+        await prisma.user.updateMany({
+          where: { id: { in: [jordan, kim, ola] } },
+          data: { coach_id: lee },
+        });
+        await isOffAndKept();
+        expect(await names(zoe)).toEqual(['Zoe L.']);
+        expect(await sharing(kim)).toEqual([false, null]);
+      });
+
+      it('left, and joined another coach', async () => {
+        await setCoach(jordan, null);
+        await isOffAndKept();
+        expect(await prisma.$transaction((tx) => attachPaidJoinTx(tx, jordan, lee))).toBe(true);
+        await isOffAndKept();
+        expect(await names(zoe)).toEqual(['Zoe L.']);
+      });
+
+      it('left, and later came back to the same coach', async () => {
+        await setCoach(jordan, null);
+        await setCoach(jordan, sam);
+        await isOffAndKept();
+      });
+
+      it('shared while without a coach, then joined one', async () => {
+        await share(nobody, 'Nic');
+        expect(await prisma.$transaction((tx) => attachPaidJoinTx(tx, nobody, lee))).toBe(true);
+        expect(await sharing(nobody)).toEqual([false, 'Nic']);
+      });
+
+      it('the coach closed the account', async () => {
+        await prisma.$transaction((tx) =>
+          executeErasureManifest(tx, {
+            userId: sam,
+            email: `community-live-${sam}@example.test`,
+            tombstoneEmail: `gone-${sam}@example.test`,
+            now: new Date(),
+          }),
+        );
+        expect(
+          (await prisma.user.findUniqueOrThrow({ where: { id: jordan } })).coach_id,
+        ).toBeNull();
+        await isOffAndKept();
+      });
+
+      it('the row of the coach is gone', async () => {
+        await prisma.user.delete({ where: { id: lee } });
+        expect(await sharing(zoe)).toEqual([false, null]);
+      });
+
+      it('shares again under the kept name; a new name takes its place; a cleared one gives the usual', async () => {
+        await setCoach(jordan, lee);
+        await share(jordan);
+        expect(await names(zoe)).toEqual(['JB', 'Zoe L.']);
+        await share(jordan, 'Jay');
+        expect(await names(zoe)).toEqual(['Jay', 'Zoe L.']);
+        await share(jordan);
+        expect(await names(zoe)).toEqual(['Jordan B.', 'Zoe L.']);
+      });
+
+      it('a stop by the client clears the name, as before', async () => {
+        await call(jordan, 'POST', '/me/leaderboard/opt-in', { enabled: false });
+        expect(await sharing(jordan)).toEqual([false, null]);
+      });
+    });
+
+    // ── 6. The database's own rule ──────────────────────────────────────────────────────────────────────────────────
+
+    describe('the rule on the coach field', () => {
+      it('does nothing when the same coach is written again, or another field', async () => {
+        await setCoach(jordan, sam);
+        await prisma.user.updateMany({ where: { coach_id: sam }, data: { coach_id: sam } });
+        await prisma.user.update({ where: { id: jordan }, data: { name: 'Jordan Blake II' } });
+        expect(await sharing(jordan)).toEqual([true, 'JB']);
+      });
+
+      it('left for nobody and back to the same coach in one step: nothing changes', async () => {
+        await prisma.$transaction(async (tx) => {
+          await setCoach(jordan, null, tx);
+          await setCoach(ola, null, tx); // did not share, and does not after
+          await setCoach(jordan, sam, tx);
+          await setCoach(ola, sam, tx);
+        });
+        expect([await sharing(jordan), await sharing(ola)]).toEqual([
+          [true, 'JB'],
+          [false, null],
+        ]);
+        // The step is over: the next one starts anew, on the same connection too.
+        await setCoach(jordan, null);
+        await setCoach(jordan, sam);
+        expect(await sharing(jordan)).toEqual([false, 'JB']);
+      });
+
+      it('left for nobody and to another coach in one step: off', async () => {
+        await prisma.$transaction(async (tx) => {
+          await setCoach(jordan, null, tx);
+          await setCoach(jordan, lee, tx);
+        });
+        expect(await sharing(jordan)).toEqual([false, 'JB']);
+      });
+
+      it('left and came back in one step that was taken back: as it was', async () => {
+        await expect(
+          prisma.$transaction(async (tx) => {
+            await setCoach(jordan, null, tx);
+            throw new Error('taken back');
+          }),
+        ).rejects.toThrow('taken back');
+        expect(await sharing(jordan)).toEqual([true, 'JB']);
+      });
+
+      it('never fails the write: words of any kind in its setting, and a new switch in the same write', async () => {
+        await prisma.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT set_config('app.board_sharer_left', '{"%_][>', true)`;
+          await setCoach(jordan, lee, tx);
+        });
+        expect(await sharing(jordan)).toEqual([false, 'JB']);
+        const { coach_id } = await prisma.user.update({
+          where: { id: jordan },
+          data: { coach_id: sam, show_on_leaderboard: true },
+        });
+        expect(coach_id).toBe(sam);
+        expect(await sharing(jordan)).toEqual([false, 'JB']);
+      });
+    });
+  },
+);

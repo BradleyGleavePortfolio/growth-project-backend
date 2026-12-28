@@ -486,6 +486,7 @@ jobs:
           test/broadcasts/broadcasts-dispatch.live.spec.ts
           test/community/challenges/community-challenges-progress.live.spec.ts
           test/community/challenges/community-challenge-view.live.spec.ts
+          test/community/rls/leaderboard-chosen-name.live.spec.ts
           test/coach-dashboard-food.live.spec.ts
           --runInBand --testTimeout=60000
         env:
