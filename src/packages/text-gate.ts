@@ -240,9 +240,9 @@ async function newerSends(
 
 /**
  * The take of a text that repeats, and with it, in one transaction, its next row: the words and settings as they are
- * now, on the next date whose hour is ahead. One row makes one next row, however often it is taken. The piece and the
- * purchase are locked first, in this order, as a change and a refund write them before the rows: what a refund cancels
- * is never written again after it.
+ * now, on the next date whose hour is ahead. One row makes one next row, however often it is taken. The two people, the
+ * piece and the purchase are locked first, in this order, as a deletion of an account, a change and a refund write them
+ * before the rows: what they cancel is never written again after them.
  */
 export function takeWithNext(
   prisma: PrismaService,
@@ -252,6 +252,15 @@ export function takeWithNext(
   take: (tx: Prisma.TransactionClient) => Promise<ScheduledDrop | null>,
 ): Promise<ScheduledDrop | null> {
   return prisma.$transaction(async (tx) => {
+    // While an account is being deleted this does not wait for it: the next tick looks again.
+    const [bothHere] = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT p."id"
+      FROM "ClientPurchase" p
+      JOIN "User" client ON client."id" = p."client_user_id" AND client."deleted_at" IS NULL
+      JOIN "User" coach ON coach."id" = p."coach_user_id" AND coach."deleted_at" IS NULL
+      WHERE p."id" = ${client_purchase_id}
+      FOR KEY SHARE OF client, coach SKIP LOCKED`;
+    if (!bothHere) return null;
     const [piece] = await tx.$queryRaw<
       Array<CoachPackageContent & { purchase_status: string; entitlement_active: boolean }>
     >`

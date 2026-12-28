@@ -255,6 +255,13 @@ describe('when there is no next one', () => {
     expect([w.state('piece-1'), w.chat]).toEqual([['pending'], []]);
   });
 
+  it('8: an account is being deleted in the second of the take: it is not taken, and no next one is written', async () => {
+    const w = await joined({ ...daily, at: '07:00' });
+    w.hooks.leaving = () => true;
+    await w.tick(on(NY, '01-05 07:00'));
+    expect([w.state('piece-1'), w.chat]).toEqual([['pending'], []]);
+  });
+
   it('7: the money goes back in the second of the take: it is canceled, and no next one is written', async () => {
     const w = await joined({ ...daily, at: '07:00' });
     w.hooks.locked = () =>

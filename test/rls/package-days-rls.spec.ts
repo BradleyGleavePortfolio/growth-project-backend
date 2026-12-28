@@ -902,6 +902,50 @@ class Phones extends PushDeliveryService {
                 ),
       });
 
+    const sell = async (coach: string, words: string, cadence_payload: object) => {
+      const data = { coach_id: coach, name: 'Week 1', amount_cents: 4900 };
+      const { id: pkg } = await prisma.coachPackage.create({ data });
+      const piece = await contents.attach(coach, coach, pkg, {
+        ...{ asset_type: 'auto_message', asset_id: 'message', display_caption: words },
+        ...{ cadence_kind: day, cadence_payload },
+      });
+      return { pkg, piece };
+    };
+    /** `many` clients under way, each with one row that waits for `at` of day `n`. */
+    const underWay = async (
+      coach: string,
+      { pkg, piece }: Awaited<ReturnType<typeof sell>>,
+      many: number,
+      n: number,
+      at: string,
+    ) => {
+      const ids = Array.from({ length: many }, () => randomUUID());
+      await prisma.user.createMany({
+        data: ids.map((id) => ({
+          ...{ id, supabase_id: id, email: `days-${id}@example.com`, name: 'Client' },
+          ...{ role: 'student' as const, coach_id: coach },
+        })),
+      });
+      await prisma.clientPurchase.createMany({
+        data: ids.map((id) => ({
+          ...{ id, client_user_id: id, coach_user_id: coach, package_id: pkg },
+          ...{ amount_cents: 4900, status: 'paid' as const, entitlement_active: true },
+          ...{ stripe_checkout_session_id: `cs_${id}`, idempotency_key: `idem-${id}` },
+          created_at: on(1, '23:00'),
+        })),
+      });
+      const plan = { day1: localDate(on(1, '23:00'), NY), on: localDate(on(n, at), NY) };
+      await prisma.scheduledDrop.createMany({
+        data: ids.map((id) => ({
+          ...{ client_purchase_id: id, content_id: piece.id, asset_type: 'auto_message' },
+          ...{ asset_id: 'message', cadence_kind: day, display_caption: piece.display_caption },
+          cadence_payload: { ...(piece.cadence_payload as object), plan },
+          fire_at: on(n, at),
+        })),
+      });
+      return ids;
+    };
+
     // STEP 6, THE ACCEPTANCE TABLE, printed before it compares.
     it('45 days: Maya joins on Monday at 23:00 in New York', async () => {
       const pkg = await newPackage();
@@ -1241,6 +1285,56 @@ class Phones extends PushDeliveryService {
       expect(await chain(sale)).toEqual(['day 2 7:00 delivered', 'day 3 7:00 canceled']);
     });
 
+    it.each(['client', 'coach'] as const)(
+      '8: the account of the %s is deleted in the second of the take: no row is left that waits',
+      async (whose) => {
+        const lee = await person('Lee', NY, null);
+        const sold = await sell(lee, 'From Lee.', daily);
+        const [first, second] = await underWay(lee, sold, 2, 2, '07:00');
+        /** What the deletion of an account does to these rows, under the lock that it takes first. */
+        const erase = (id: string, meanwhile = async () => {}) =>
+          prisma.$transaction(
+            async (tx) => {
+              await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${id} FOR UPDATE`;
+              await meanwhile();
+              await tx.user.update({ where: { id }, data: { deleted_at: new Date() } });
+              await tx.scheduledDrop.updateMany({
+                where: {
+                  client_purchase:
+                    whose === 'client' ? { client_user_id: id } : { coach_user_id: id },
+                  status: { in: ['pending', 'dispatching'] },
+                },
+                data: { status: 'canceled' },
+              });
+            },
+            { timeout: 20_000 },
+          );
+        const states = async (sale: string) => (await rowsOf(sale)).map((row) => row.status);
+        if (whose === 'client') {
+          // It has the account already: the text is left alone, and nobody waits for the deletion.
+          await erase(first, () => tick(on(2, '07:00')));
+          expect([await states(first), await chat(first)]).toEqual([['canceled'], []]);
+          expect(await states(second)).toEqual(['delivered', 'pending']);
+        }
+        // It begins when the next row is written and the take has not closed yet.
+        let erased: Promise<unknown> | undefined;
+        const slow = new DripDispatcherCron(
+          through(async () => {
+            erased ??= erase(whose === 'client' ? second : lee);
+            await new Promise((resolve) => setTimeout(resolve, 300));
+          }),
+          registry,
+          notifications,
+        );
+        const n = whose === 'client' ? 3 : 2;
+        await tick(on(n, '07:00'), slow);
+        await erased;
+        const rows = [...(await states(first)), ...(await states(second))];
+        expect(rows).toContain('canceled');
+        expect(rows).not.toContain('pending');
+      },
+    );
+
     it('5: when the next row cannot be written, the take is undone too, and made again a minute later', async () => {
       const pkg = await newPackage();
       await text(pkg, 'Morning.', daily);
@@ -1271,53 +1365,10 @@ class Phones extends PushDeliveryService {
 
     it("attack i: 260 rows woken at once: another coach's due texts leave in the same minute", async () => {
       const lee = await person('Lee', NY, null);
-      const sell = async (coach: string, words: string, cadence_payload: object) => {
-        const data = { coach_id: coach, name: 'Week 1', amount_cents: 4900 };
-        const { id: pkg } = await prisma.coachPackage.create({ data });
-        const piece = await contents.attach(coach, coach, pkg, {
-          ...{ asset_type: 'auto_message', asset_id: 'message', display_caption: words },
-          ...{ cadence_kind: day, cadence_payload },
-        });
-        return { pkg, piece };
-      };
       const [big, small] = [
         await sell(kim, 'Morning.', daily),
         await sell(lee, 'From Lee.', { offset_days: 1, at: '12:00' }),
       ];
-      /** `many` clients under way, each with one row that waits for `at` of day `n`. */
-      const underWay = async (
-        coach: string,
-        { pkg, piece }: typeof big,
-        many: number,
-        n: number,
-        at: string,
-      ) => {
-        const ids = Array.from({ length: many }, () => randomUUID());
-        await prisma.user.createMany({
-          data: ids.map((id) => ({
-            ...{ id, supabase_id: id, email: `days-${id}@example.com`, name: 'Client' },
-            ...{ role: 'student' as const, coach_id: coach },
-          })),
-        });
-        await prisma.clientPurchase.createMany({
-          data: ids.map((id) => ({
-            ...{ id, client_user_id: id, coach_user_id: coach, package_id: pkg },
-            ...{ amount_cents: 4900, status: 'paid' as const, entitlement_active: true },
-            ...{ stripe_checkout_session_id: `cs_${id}`, idempotency_key: `idem-${id}` },
-            created_at: on(1, '23:00'),
-          })),
-        });
-        const plan = { day1: localDate(on(1, '23:00'), NY), on: localDate(on(n, at), NY) };
-        await prisma.scheduledDrop.createMany({
-          data: ids.map((id) => ({
-            ...{ client_purchase_id: id, content_id: piece.id, asset_type: 'auto_message' },
-            ...{ asset_id: 'message', cadence_kind: day, display_caption: piece.display_caption },
-            cadence_payload: { ...(piece.cadence_payload as object), plan },
-            fire_at: on(n, at),
-          })),
-        });
-        return ids;
-      };
       const kims = await underWay(kim, big, 260, 3, '07:00');
       const lees = await underWay(lee, small, 5, 2, '12:00');
       await change(big.pkg, big.piece.id, { ...daily, at: '06:30' });
