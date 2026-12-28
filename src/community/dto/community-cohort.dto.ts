@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CommunityMemberRoleSchema, CommunityNotifyLevelSchema } from './community-me.dto';
+import { SpacePinSchema } from './community-space-pin.dto';
 import { POSTING_POLICIES, SPACE_KINDS, SPACE_VISIBILITIES } from '../cohorts/community-cohort.dto';
 import type { NotifyMode } from '../space-reads/community-space-reads.service';
 
@@ -101,6 +102,7 @@ export const CommunityCohortResponseSchema = z
     description: SpacePurposeSchema,
     package_ids: z.array(z.string()).nullable(), // C6-ACCESS: the coach's view only; null to a member
     member_count: z.number().int().nonnegative(),
+    pinned: SpacePinSchema.nullable(), // CHAT-PIN-BE: as on the first page of the space's messages
     created_at: z.string().datetime(),
     ...SpaceStandingSchema.shape,
     my_membership: z
