@@ -39,7 +39,9 @@ const statements = (file: string) =>
     .filter((s) => s && !/^(BEGIN|COMMIT)$/i.test(s));
 
 (DB_URL ? describe : describe.skip)('sessions of a row that repeats, live', () => {
-  const prisma = new PrismaService({ datasources: { db: { url: DB_URL } } });
+  // Two presses wait while a third connection holds the calendar and a fourth looks on.
+  const url = DB_URL.replace('connection_limit=1', 'connection_limit=12');
+  const prisma = new PrismaService({ datasources: { db: { url } } });
   const [sam, jordan] = [randomUUID(), randomUUID()];
 
   beforeAll(async () => {
