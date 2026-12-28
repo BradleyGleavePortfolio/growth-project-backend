@@ -57,7 +57,8 @@ function makeFixtures() {
           if (d.id !== where.id) return;
           if (where.coachId !== undefined && d.coachId !== where.coachId) return;
           if (where.status !== undefined && d.status !== where.status) return;
-          if (where.approvedAsId !== undefined && (d.approvedAsId ?? null) !== where.approvedAsId) return;
+          if (where.approvedAsId !== undefined && (d.approvedAsId ?? null) !== where.approvedAsId)
+            return;
           drafts[i] = { ...d, ...data };
           count += 1;
         });
@@ -129,6 +130,7 @@ function makeFixtures() {
     },
     weight_trend_90d: [],
     recent_workout_assignments: [],
+    workouts_today: '2026-12-20',
     food_log_totals_last_7d: {
       days_logged: 0,
       avg_calories: 0,
@@ -255,7 +257,13 @@ describe('CoachAIService', () => {
             type: 'strength',
             duration_estimate_minutes: 60,
             exercises: [
-              { exercise_external_id: 'bench', name: 'Bench', order: 1, sets: 4, reps_or_duration_seconds: 8 },
+              {
+                exercise_external_id: 'bench',
+                name: 'Bench',
+                order: 1,
+                sets: 4,
+                reps_or_duration_seconds: 8,
+              },
             ],
           },
         ],
@@ -280,7 +288,15 @@ describe('CoachAIService', () => {
 
   // B-AIASSIGN-125: "Approve & assign" must put the days on the client's calendar.
   async function threeDayDraft(f: ReturnType<typeof makeFixtures>) {
-    const ex = [{ exercise_external_id: 'bench', name: 'Bench', order: 1, sets: 4, reps_or_duration_seconds: 8 }];
+    const ex = [
+      {
+        exercise_external_id: 'bench',
+        name: 'Bench',
+        order: 1,
+        sets: 4,
+        reps_or_duration_seconds: 8,
+      },
+    ];
     f.anthropic.completeStructured.mockResolvedValue({
       data: {
         summary: 'Strength block',
@@ -322,7 +338,8 @@ describe('CoachAIService', () => {
     expect(approved.assigned_count).toBe(3);
     expect(f.prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(f.workouts.writePlanAssignmentsInTx).toHaveBeenCalledTimes(1);
-    const [tx, coachId, clientId, plans, startIso] = f.workouts.writePlanAssignmentsInTx.mock.calls[0];
+    const [tx, coachId, clientId, plans, startIso] =
+      f.workouts.writePlanAssignmentsInTx.mock.calls[0];
     expect(tx).toBe(f.prisma);
     expect(coachId).toBe('coach1');
     expect(clientId).toBe('client1');
@@ -397,7 +414,14 @@ describe('CoachAIService', () => {
               {
                 slot: 'breakfast',
                 items: [
-                  { name: 'Oats', serving: '1 cup', calories: 300, protein_g: 10, carbs_g: 50, fat_g: 5 },
+                  {
+                    name: 'Oats',
+                    serving: '1 cup',
+                    calories: 300,
+                    protein_g: 10,
+                    carbs_g: 50,
+                    fat_g: 5,
+                  },
                 ],
               },
             ],
@@ -477,11 +501,18 @@ describe('CoachAIService', () => {
         client1: { id: 'client1', role: 'student', coach_id: 'head1', deleted_at: null },
       };
       const seat = { id: 'seat1', head_coach_id: 'head1', sub_coach_id: 'sub1', archived_at: null };
-      const delegation = { id: 'sca1', head_coach_id: 'head1', sub_coach_id: 'sub1', client_id: 'client1', unassigned_at: null };
+      const delegation = {
+        id: 'sca1',
+        head_coach_id: 'head1',
+        sub_coach_id: 'sub1',
+        client_id: 'client1',
+        unassigned_at: null,
+      };
       const matches = (row: Record<string, unknown>, where: Record<string, any>) =>
         Object.entries(where).every(([k, v]) => (v?.in ? v.in.includes(row[k]) : row[k] === v));
       f.prisma.user.findUnique = async ({ where }: any) => users[where.id] ?? null;
-      f.prisma.user.findMany = async ({ where }: any) => Object.values(users).filter((u) => matches(u, where));
+      f.prisma.user.findMany = async ({ where }: any) =>
+        Object.values(users).filter((u) => matches(u, where));
       f.prisma.user.update = async ({ where, data }: any) => Object.assign(users[where.id], data);
       f.prisma.teamSubCoachAssignment = {
         findFirst: async ({ where }: any) => (matches(seat, where) ? seat : null),
@@ -490,21 +521,51 @@ describe('CoachAIService', () => {
       f.prisma.teamAuditEvent = { create: async () => ({ id: 'audit1' }) };
       // A team move deletes the drafts other coaches hold (owner decision 17).
       f.prisma.aIDraft.deleteMany = async ({ where }: any) => {
-        const gone = f.drafts.filter((d) => where.clientId.in.includes(d.clientId) && d.coachId !== where.coachId.not && d.status !== where.status.not);
+        const gone = f.drafts.filter(
+          (d) =>
+            where.clientId.in.includes(d.clientId) &&
+            d.coachId !== where.coachId.not &&
+            d.status !== where.status.not,
+        );
         gone.forEach((d) => f.drafts.splice(f.drafts.indexOf(d), 1));
         return { count: gone.length };
       };
-      for (const model of ['aiActionDraft', 'messageDraft', 'churnIntervention']) f.prisma[model] = { deleteMany: async () => ({ count: 0 }) };
+      for (const model of ['aiActionDraft', 'messageDraft', 'churnIntervention'])
+        f.prisma[model] = { deleteMany: async () => ({ count: 0 }) };
       f.prisma.subCoachAssignment = {
         findFirst: async ({ where }: any) => (matches(delegation, where) ? delegation : null),
         findMany: async ({ where }: any) => [delegation].filter((d) => matches(d, where)),
       };
       const scope = new SubCoachScopeService(f.prisma);
       const workouts = new WorkoutBuilderService(f.prisma, undefined, scope);
-      const svc = new CoachAIService(f.prisma, f.state, f.anthropic, f.ctxSvc, f.mealPlans, workouts);
+      const svc = new CoachAIService(
+        f.prisma,
+        f.state,
+        f.anthropic,
+        f.ctxSvc,
+        f.mealPlans,
+        workouts,
+      );
       const draft = (id: string, coachId: string) =>
-        f.drafts.push({ id, coachId, clientId: 'client1', type: 'INSIGHT', status: 'DRAFT', generatedPayload: { summary: '' }, createdAt: new Date() });
-      return { svc, scope, users, delegation, drafts: f.drafts, draft, prisma: f.prisma, anthropic: f.anthropic };
+        f.drafts.push({
+          id,
+          coachId,
+          clientId: 'client1',
+          type: 'INSIGHT',
+          status: 'DRAFT',
+          generatedPayload: { summary: '' },
+          createdAt: new Date(),
+        });
+      return {
+        svc,
+        scope,
+        users,
+        delegation,
+        drafts: f.drafts,
+        draft,
+        prisma: f.prisma,
+        anthropic: f.anthropic,
+      };
     }
 
     it('a valid current delegation still works for the sub-coach, as does the head coach', async () => {
@@ -514,7 +575,9 @@ describe('CoachAIService', () => {
       expect((await w.svc.listDrafts('sub1')).map((d) => d.id)).toEqual(['sub-a', 'sub-b']);
       expect((await w.svc.listDrafts('head1')).map((d) => d.id)).toEqual(['head-a']);
       expect((await w.svc.getDraft('sub1', 'sub-a')).id).toBe('sub-a');
-      expect((await w.svc.editDraft('sub1', 'sub-a', { summary: 'edited' })).generatedPayload).toEqual({ summary: 'edited' });
+      expect(
+        (await w.svc.editDraft('sub1', 'sub-a', { summary: 'edited' })).generatedPayload,
+      ).toEqual({ summary: 'edited' });
       expect((await w.svc.approveDraft('sub1', 'sub-a')).status).toBe('APPROVED');
       expect((await w.svc.rejectDraft('sub1', 'sub-b', 'no')).status).toBe('REJECTED');
     });
@@ -524,7 +587,10 @@ describe('CoachAIService', () => {
       w.draft('sub-a', 'sub1');
       w.draft('head-a', 'head1');
       w.users.client1.coach_id = 'head2';
-      for (const [coachId, id] of [['sub1', 'sub-a'], ['head1', 'head-a']]) {
+      for (const [coachId, id] of [
+        ['sub1', 'sub-a'],
+        ['head1', 'head-a'],
+      ]) {
         expect(await w.svc.listDrafts(coachId)).toEqual([]);
         for (const call of [
           () => w.svc.getDraft(coachId, id),
@@ -535,14 +601,20 @@ describe('CoachAIService', () => {
           await expect(call()).rejects.toThrow('Draft not found');
         }
       }
-      expect(w.drafts.map((d) => [d.status, d.generatedPayload])).toEqual([['DRAFT', { summary: '' }], ['DRAFT', { summary: '' }]]);
+      expect(w.drafts.map((d) => [d.status, d.generatedPayload])).toEqual([
+        ['DRAFT', { summary: '' }],
+        ['DRAFT', { summary: '' }],
+      ]);
     });
 
     it('a team move that makes the sub-coach the direct coach keeps the client in their scope and drafts', async () => {
       const w = world();
       w.draft('sub-a', 'sub1');
       w.draft('head-a', 'head1');
-      const team = new SubCoachesService(w.prisma, fakeOf<TeamService>({ refreshCounters: async () => undefined }));
+      const team = new SubCoachesService(
+        w.prisma,
+        fakeOf<TeamService>({ refreshCounters: async () => undefined }),
+      );
       await team.reassignClient('head1', 'sub1', { clientId: 'client1' });
       expect(w.users.client1.coach_id).toBe('sub1');
       expect(await w.scope.getAuthorizedClientIds('sub1')).toEqual(['client1']);
@@ -554,18 +626,41 @@ describe('CoachAIService', () => {
     });
 
     it.each([
-      ['the head coach, after the client moved to head2', 'head1', (w: ReturnType<typeof world>) => { w.users.client1.coach_id = 'head2'; }],
-      ['the sub-coach, after the delegation closed', 'sub1', (w: ReturnType<typeof world>) => { Object.assign(w.delegation, { unassigned_at: new Date() }); }],
-    ])('a draft that finishes after the move is not saved for %s (owner decision 17)', async (_label, coachId, move) => {
-      const w = world();
-      w.anthropic.completeStructured.mockImplementation(async () => {
-        move(w);
-        return { data: { summary: 'Steady week' }, tokensIn: 1, tokensOut: 1, modelUsed: 'm', latencyMs: 1 };
-      });
-      await expect(w.svc.generateClientInsight(coachId, { clientId: 'client1' })).rejects.toThrow('Client not found');
-      expect(w.anthropic.completeStructured).toHaveBeenCalledTimes(1);
-      expect(w.prisma.$queryRaw).toHaveBeenCalledTimes(1);
-      expect(w.drafts).toEqual([]);
-    });
+      [
+        'the head coach, after the client moved to head2',
+        'head1',
+        (w: ReturnType<typeof world>) => {
+          w.users.client1.coach_id = 'head2';
+        },
+      ],
+      [
+        'the sub-coach, after the delegation closed',
+        'sub1',
+        (w: ReturnType<typeof world>) => {
+          Object.assign(w.delegation, { unassigned_at: new Date() });
+        },
+      ],
+    ])(
+      'a draft that finishes after the move is not saved for %s (owner decision 17)',
+      async (_label, coachId, move) => {
+        const w = world();
+        w.anthropic.completeStructured.mockImplementation(async () => {
+          move(w);
+          return {
+            data: { summary: 'Steady week' },
+            tokensIn: 1,
+            tokensOut: 1,
+            modelUsed: 'm',
+            latencyMs: 1,
+          };
+        });
+        await expect(w.svc.generateClientInsight(coachId, { clientId: 'client1' })).rejects.toThrow(
+          'Client not found',
+        );
+        expect(w.anthropic.completeStructured).toHaveBeenCalledTimes(1);
+        expect(w.prisma.$queryRaw).toHaveBeenCalledTimes(1);
+        expect(w.drafts).toEqual([]);
+      },
+    );
   });
 });
