@@ -34,6 +34,7 @@ const MOVED_TO_SECRETS_ENV = [
   'fly-env-truth',
   'house-seed',
   'name-cleanup',
+  'clips-load',
 ].map((f) => ({
   file: `.github/workflows/${f}.yml`,
   present: [/production-secrets/, /ALM-D11\s+op\s+1/],
