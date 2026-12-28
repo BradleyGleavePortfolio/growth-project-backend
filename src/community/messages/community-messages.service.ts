@@ -57,6 +57,13 @@ import { assertCaptionAllowed, assertPhotoAllowed } from '../images/community-ph
 import { IDEMPOTENCY_KEY_REUSED, keyedMessageId } from './message-idempotency';
 import { type MentionAsk, type MessageMention, mentionsOn } from './community-message-mentions';
 import { messageExtras } from './community-message-extras';
+import {
+  type CoachExtras,
+  coachExtras,
+  pinAuthor,
+  pinPlace,
+  pinView,
+} from './community-space-pin.service';
 
 /** SC-BE3: a photo message as the send route takes it. */
 export interface ImageSend {
@@ -79,6 +86,10 @@ const NOT_FOUND = {
 
 /** SC-BE1: how much of the answered message a reply quotes. */
 const QUOTE_CHARS = 120;
+
+/** CHAT-PIN-BE: what the photo check reads of a titled photo: the title above its caption. */
+const titled = (title: string | null | undefined, caption: string): string =>
+  title ? `${title}\n${caption}` : caption;
 
 /** SC-BE1: a quote of a message the viewer may no longer see says only that. */
 const GONE = {
@@ -177,6 +188,7 @@ export class CommunityMessagesService {
       id: m.id,
       cohort_id: m.cohort_id,
       sender_user_id: m.sender_id,
+      title: (!m.deleted_at && m.title) || null, // CHAT-PIN-BE
       body: m.deleted_at ? null : m.body,
       kind: m.kind,
       created_at: m.created_at.toISOString(),
@@ -215,6 +227,7 @@ export class CommunityMessagesService {
       id: m.id,
       cohort_id: m.cohort_id,
       sender_user_id: m.sender_id,
+      title: null,
       body: null,
       kind: m.kind,
       created_at: m.created_at.toISOString(),
@@ -283,6 +296,7 @@ export class CommunityMessagesService {
     keyedId: string | null,
     screen: CrisisScreen,
     mentions: MentionAsk | undefined,
+    extras: { title: string | null; pin: boolean } | null,
   ): Promise<{ row: CommunityMessage; replayed: boolean }> {
     if (!communityImagesEnabled()) throw IMAGE_REJECTED('community.image.disabled');
     if (!isPublishableImageKey(image.key, user.id, cohort.id))
@@ -310,8 +324,14 @@ export class CommunityMessagesService {
     if (this.egress) {
       const egress = this.egress;
       await this.safety.crisisOnPhotoRefusal(screen, () =>
-        assertPhotoAllowed(egress, images, image.key, user.id, size, body, () =>
-          this.alertOfPhoto(screen),
+        assertPhotoAllowed(
+          egress,
+          images,
+          image.key,
+          user.id,
+          size,
+          titled(extras?.title, body),
+          () => this.alertOfPhoto(screen),
         ),
       );
     }
@@ -323,6 +343,7 @@ export class CommunityMessagesService {
       planContext,
       parent,
       mentions,
+      ...extras,
       image: { key: image.key, width: image.width, height: image.height, sizeBytes: size },
       publish: () => images.publish(image.key),
     };
@@ -574,6 +595,7 @@ export class CommunityMessagesService {
     highAlert?: boolean,
     idempotencyKey?: string | null,
     mentioned?: MentionAsk['places'],
+    asked?: CoachExtras,
   ): Promise<CommunityMessageResponse & { high_alert_reach?: number; crisis_flag?: true }> {
     const cohort = await this.access.findCohort(cohortId);
     // Treat a missing cohort and an unauthorised cohort identically (404).
@@ -583,9 +605,13 @@ export class CommunityMessagesService {
     // C6-B1: a section takes no messages; a coach-only space only the coach's.
     // SC-BE1: there a member may still reply to the coach's thread.
     if (!parentId || cohort.kind === 'section') await this.access.assertCanPost(cohort, user);
+    // CHAT-PIN-BE: a title and a pin are the space's coach's, on a first message; null when neither is asked for.
+    const extras = await coachExtras(this.access, cohort, user.id, !!parentId, asked);
+    const title = extras?.title ?? null;
     const parent = await this.replyParent(user, cohort, parentId);
-    // Apple 1.2: objectionable-content filter before anything is written; #200-S1: and the crisis check.
-    const screen = this.safety.screenText(user.id, [cohort.workspace_id, cohort.id], [body]);
+    // Apple 1.2: objectionable-content filter before anything is written; #200-S1: and the crisis check. The title
+    // is words like the body's.
+    const screen = this.safety.screenText(user.id, [cohort.workspace_id, cohort.id], [title, body]);
     // v2-1: validate + authorize any attached plan-context tag BEFORE the write
     // (flag-off drops it; malformed → 422; missing entity → 422; foreign → 403).
     const planContext = await this.resolveIncomingPlanContext(user, planContextRaw);
@@ -604,7 +630,7 @@ export class CommunityMessagesService {
     const keyedId = idempotencyKey ? keyedMessageId(user.id, cohort.id, idempotencyKey) : null;
     const sentBefore = keyedId ? await this.repo.findById(keyedId) : null;
     if (sentBefore)
-      return this.replay(sentBefore, user, cohort, body, parent, image, alert, screen);
+      return this.replay(sentBefore, user, cohort, title, body, parent, image, alert, screen);
     if (alert && alert.used_today >= alert.limit) {
       throw new HttpException(
         { code: 'community.high_alert.limit', limit: alert.limit },
@@ -625,6 +651,7 @@ export class CommunityMessagesService {
       planContext,
       parent,
       mentions,
+      ...extras,
     };
     const { row: created, replayed } = image
       ? await this.createImage(
@@ -637,11 +664,13 @@ export class CommunityMessagesService {
           keyedId,
           screen,
           mentions,
+          extras,
         )
       : keyedId
         ? await this.repo.createKeyedCohortMessage(keyedId, data)
         : { row: await this.repo.createCohortMessage(data), replayed: false };
-    if (replayed) return this.replay(created, user, cohort, body, parent, image, alert, screen);
+    if (replayed)
+      return this.replay(created, user, cohort, title, body, parent, image, alert, screen);
     // #200-S1 / FIX-1232R1 C1: the alert goes right after the write, before any later step that can throw.
     this.safety.alertOfText(screen);
     if (alert) await this.spacePush?.markHighAlert(created.id);
@@ -687,12 +716,14 @@ export class CommunityMessagesService {
     return { ...sent, ...(alert ? { high_alert_reach: alert.reach } : {}), ...crisisField(screen) };
   }
 
-  /** FX-IDEM: the answer to a resend; its first message if it is that message (author, space, kind, words, thread
-   * and, for a photo, the same upload), else 409 idempotency_key_reused. */
+  /** FX-IDEM: the answer to a resend; its first message if it is that message (author, space, kind, title, words,
+   * thread and, for a photo, the same upload), else 409 idempotency_key_reused. CHAT-PIN-BE: a resend pins nothing (the
+   * first write did, and the coach may have pinned another message since). A deleted message keeps no title. */
   private async replay(
     row: CommunityMessage,
     user: User,
     cohort: CommunityCohort,
+    title: string | null,
     body: string,
     parent: { id: string; at: Date } | null,
     image: ImageSend | undefined,
@@ -705,6 +736,7 @@ export class CommunityMessagesService {
       row.sender_id === user.id &&
       row.cohort_id === cohort.id &&
       row.kind === (image ? 'image' : 'text') &&
+      (!!row.deleted_at || (row.title ?? null) === title) &&
       row.body === body &&
       row.parent_message_id === (parent?.id ?? null) &&
       photo;
@@ -778,28 +810,31 @@ export class CommunityMessagesService {
       throw new NotFoundException(NOT_FOUND);
     }
     const limit = this.parsePage(query.limit);
-    const rows = await this.repo.listCohortMessages({
-      cohortId: cohort.id,
-      before: this.parseBefore(query.before),
-      limit,
-    });
+    const before = this.parseBefore(query.before);
+    const rows = await this.repo.listCohortMessages({ cohortId: cohort.id, before, limit });
     const next = rows.length === limit ? rows[rows.length - 1].created_at.toISOString() : null;
     // Block filter AFTER the cursor is computed from the unfiltered page, so
     // pagination stays stable and a hidden row never becomes the cursor.
     const visible = await this.safety.filterBlocked(user.id, rows, (m) => m.sender_id, placeOf);
-    const [voice, chat, images, mentions, extras] = await Promise.all([
+    const [voice, chat, images, mentions, extras, pin] = await Promise.all([
       this.voiceOf(user, visible),
       this.chatOf(user, cohort, visible),
       this.imagesOf(visible),
       this.mentionsOf(user, cohort, visible),
       messageExtras(this.repo, this.safety, user.id, cohort, visible),
+      before ? null : this.repo.pinOf(cohort.id),
     ]);
+    // CHAT-PIN-BE: the space's pin, with the first page only and filtered by its author as the rows are.
+    const [pinned] = pin
+      ? await this.safety.filterBlocked(user.id, [pin], pinAuthor, pinPlace)
+      : [];
     return MessageRowListSchema.parse({
       messages: visible.map((m) => ({
         ...this.view(m, voice, chat, images, mentions),
         ...extras(m),
       })),
       next_before: next,
+      ...(before ? {} : { pinned: pinView(pinned) }),
     });
   }
 
@@ -844,6 +879,7 @@ export class CommunityMessagesService {
     messageId: string,
     body: string,
     mentioned?: MentionAsk['places'],
+    askedTitle?: string | null,
   ): Promise<CommunityMessageResponse & { crisis_flag?: true }> {
     const m = await this.repo.findById(messageId);
     // See getOne: any non-null plan_context_type row is a sub-surface row and
@@ -869,10 +905,16 @@ export class CommunityMessagesService {
         code: 'community.message.not_author',
       });
     }
-    const screen = this.safety.screenText(user.id, [cohort.workspace_id, cohort.id], [body], {
-      asStored: [body],
-      before: [m.body],
-    });
+    // CHAT-PIN-BE: the title goes with the words: one sent is the coach's (and never on a reply), null takes it off,
+    // none leaves the stored one.
+    await coachExtras(this.access, cohort, user.id, !!m.parent_message_id, { title: askedTitle });
+    const title = askedTitle === undefined ? m.title : askedTitle;
+    const screen = this.safety.screenText(
+      user.id,
+      [cohort.workspace_id, cohort.id],
+      [askedTitle, body],
+      { asStored: [title, body], before: [m.title, m.body] },
+    );
     if (Date.now() - m.created_at.getTime() > EDIT_WINDOW_MS) {
       throw new ForbiddenException({
         error: 'forbidden',
@@ -885,12 +927,12 @@ export class CommunityMessagesService {
     if (m.kind === 'image' && this.egress) {
       const egress = this.egress;
       await this.safety.crisisOnPhotoRefusal(screen, () =>
-        assertCaptionAllowed(egress, body, () => this.alertOfPhoto(screen)),
+        assertCaptionAllowed(egress, titled(askedTitle, body), () => this.alertOfPhoto(screen)),
       );
     }
     // COMMUNITY-MENTIONS-BE (R1): the new body's places; no field (an older build) or the switch off: places [].
     const ask = mentionsOn() && mentioned ? await this.mentionAsk(user, cohort, mentioned) : null;
-    const updated = await this.repo.updateBody(m, body, cohort.id, ask);
+    const updated = await this.repo.updateBody(m, body, cohort.id, ask, askedTitle);
     // #200-S1 / FIX-1232R1 C1: the alert goes right after the write, before any later step that can throw.
     this.safety.alertOfText(screen);
     void this.realtime.broadcastCommunityEvent(
