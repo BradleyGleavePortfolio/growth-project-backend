@@ -13,6 +13,7 @@ import { OPEN_TO_COACHLESS_CLIENT_KEY } from '../../common/decorators/open-to-co
 import { isDunningV2Enabled } from './dunning-v2.feature';
 import { LOCKED_DUNNING_CODE } from './dunning-v2.cadence';
 import { effectiveLock } from './dunning-effective-access';
+import { refundKeepsFile } from './unpaid-plan-pieces';
 import { VoicePolicyService } from '../../roman/voice/voice-policy.service';
 
 /**
@@ -79,12 +80,18 @@ import { VoicePolicyService } from '../../roman/voice/voice-policy.service';
  *     the dispute pause, coach services and Roman stay as they are). Matched
  *     by the route's metadata, not its path, so an unmarked route is never
  *     opened by accident.
+ *   - One delivered file (REFUND-KEEPS-FILES-BE, owner #162-2, #203-D132):
+ *     exactly GET /v1/client/media/:id/signed-url (ClientMediaController), and
+ *     only for a file that a purchase of this client refunded in full had
+ *     delivered (refundKeepsFile). Any other file, the client's own of an
+ *     unpaid or disputed plan too, gets the same 403 as an unknown one.
  *
  * Posture: this guard is a HARD no-op while FEATURE_DUNNING_V2 is OFF — it
  * returns `true` immediately and reads no state, so v1 deployments are
  * completely unaffected. It also fails OPEN on any lookup error (never lock a
  * user out because of an infra hiccup) — the only path that locks is an
- * explicit `locked_out_at` row.
+ * explicit `locked_out_at` row. The question about one file is the other way
+ * round: when it fails, the request fails with it and no file opens.
  */
 
 /** First-segment heads (post-/api prefix) always reachable while locked. */
@@ -184,6 +191,12 @@ const COACH_THREAD_OPERATIONS: ReadonlyArray<readonly [method: string, path: str
 const BLOCK_ONE_USER = /^users\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/block$/;
 
 /**
+ * REFUND-KEEPS-FILES-BE: `client/media/:id/signed-url` (ClientMediaController), GET only, the whole normalized path as
+ * BLOCK_ONE_USER is. Whether it opens is asked of the file (refundKeepsFile).
+ */
+const ONE_FILE = /^client\/media\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/signed-url$/;
+
+/**
  * The locked client's own phone (C-PF-2, PF-3-BE): registering this phone's
  * push token and clearing it at sign-out (`PATCH users/me/push-token`, token
  * null), the same route the age gate lets through (@AllowBeforeAgeConfirmed,
@@ -276,6 +289,10 @@ export class DunningLockoutGuard implements CanActivate {
     }
 
     if (!locked) return true;
+
+    // Not caught: a question about a file that fails must never open it.
+    const file = req.method?.toUpperCase() === 'GET' && ONE_FILE.exec(path)?.[1];
+    if (file && (await refundKeepsFile(this.prisma, userId, file))) return true;
 
     // The short `message` is the stable 403 reason and is preserved verbatim
     // (flag-independent). The Day-10 lockout SCREEN copy + avatar crop the
