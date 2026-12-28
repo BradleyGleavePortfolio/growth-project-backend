@@ -1157,6 +1157,21 @@ const ROWS: RegisteredReader[] = [
   ),
   r(
     'community/messages/community-messages.repository.ts',
+    'CommunityMessagesRepository.channelIds',
+    ['CommunityMessage'],
+    'shown',
+    'which rows a page of view=channel holds: ids only; listCohortMessages reads the rows by them',
+    {
+      block: `CommunityMessagesService.list: ${PLACE}`,
+      ban: PLACE_BAN,
+      removed:
+        "deleted_at null, or a coach's removal of a message that stood in the space (its placeholder, as in the chat)",
+      departed: PLACE_GONE,
+    },
+    { covered: THREADS },
+  ),
+  r(
+    'community/messages/community-messages.repository.ts',
     'CommunityMessagesRepository.listReplies',
     ['CommunityMessage'],
     'shown',
@@ -1845,6 +1860,7 @@ const CALLERS: Record<string, string[]> = {
     'CommunityMessagesService.imagesOf',
     'CommunityMessagesService.replay',
   ],
+  'CommunityMessagesRepository.channelIds': ['CommunityMessagesRepository.listCohortMessages'],
   'CommunityMessagesRepository.listCohortMessages': ['CommunityMessagesService.list'],
   'CommunityMessagesRepository.listReplies': ['CommunityThreadsService.page'],
   'CommunityMessagesRepository.listComments': ['CommunityPostsService.listComments'],

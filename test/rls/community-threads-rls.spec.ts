@@ -14,6 +14,7 @@ import { CommunityMessagesService } from '../../src/community/messages/community
 import type { CommunityNotificationsService } from '../../src/community/notifications/community-notifications.service';
 import type { PlanContextService } from '../../src/community/plan-context/plan-context.service';
 import type { CommunityRealtimeService } from '../../src/community/realtime/community-realtime.service';
+import { CommunityPublicInvitesService } from '../../src/community/public-spaces/community-public-invites.service';
 import { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
 import { CommunitySpacePushService } from '../../src/community/space-push/community-space-push.service';
 import {
@@ -138,6 +139,8 @@ const BAD = { status: 400, response: { code: 'community.threads.invalid_query' }
   const shown = async (k: Key, m: string) => (await page(k, m)).replies.map((r) => r.id);
   const mark = (k: Key, m: string, upTo: string) =>
     routes.markRead(req(k), m, { message_id: upTo });
+  const timeOf = async (m: string) =>
+    (await prisma.communityMessage.findFirstOrThrow({ where: { id: m } })).created_at.toISOString();
   const lines = () => prisma.communityThreadRead.count();
   const number = async (k: Key, s: Space = 'all') =>
     (await spaceUnreadCounts(db, id[k], [space[s]])).get(space[s]);
@@ -364,6 +367,34 @@ const BAD = { status: 400, response: { code: 'community.threads.invalid_query' }
     expect(await row('K', ask)).toMatchObject({ new_count: 1 });
   });
 
+  it('who comes back by a link after the coach removed them has nothing new from the time away', async () => {
+    const link = new CommunityPublicInvitesService(db, access, quiet);
+    const token = randomUUID().replace(/-/g, '').slice(0, 22);
+    const seat = { cohort_id: space.two, user_id: id.K };
+    const open = (visibility: 'public' | 'members') =>
+      prisma.communityCohort.update({ where: { id: space.two }, data: { visibility } });
+    const ask = await say('K', 'Before I go', { at: 'two' });
+    const first = await say('M', 'Bye', { to: ask });
+    await mark('K', ask, first);
+    await open('public');
+    await prisma.communitySpaceInvite.create({ data: { cohort_id: space.two, token } });
+    try {
+      await prisma.communityMembership.updateMany({ where: seat, data: { status: 'removed' } });
+      await say('M', 'While you are away', { to: ask });
+      await say('M', 'In the thread only', { to: ask, alone: true });
+      expect(await link.join(user('K'), token)).toMatchObject({ joined_now: true });
+      expect(await number('K', 'two')).toBe(0);
+      expect(await row('K', ask)).toMatchObject({ reply_count: 3, new_count: 0 });
+      expect(await list('K')).toMatchObject({ new_threads: 0 });
+      await say('M', 'Welcome back', { to: ask, when: new Date(Date.now() + 1000) });
+      expect(await row('K', ask)).toMatchObject({ new_count: 1 });
+    } finally {
+      await prisma.communityMembership.updateMany({ where: seat, data: { status: 'active' } });
+      await prisma.communitySpaceInvite.deleteMany({ where: { cohort_id: space.two } });
+      await open('members');
+    }
+  });
+
   it.each(RULES)(
     'someone %s: their replies are not counted, not listed and not the last; their own thread keeps the rest',
     async (_who, hide, undo) => {
@@ -520,11 +551,7 @@ const BAD = { status: 400, response: { code: 'community.threads.invalid_query' }
     const two = await say('B', 'two', { to: ask });
     const other = await say('K', 'Another');
     const elsewhere = await say('M', 'elsewhere', { to: other });
-    const time = async (m: string) =>
-      (
-        await prisma.communityMessage.findFirstOrThrow({ where: { id: m } })
-      ).created_at.toISOString();
-    const line = { thread_message_id: ask, last_read_at: await time(two) };
+    const line = { thread_message_id: ask, last_read_at: await timeOf(two) };
     expect(await mark('K', one, two)).toEqual(line); // a reply's id names its thread
     expect(await mark('K', ask, one)).toEqual(line);
     expect(await mark('K', ask, ask)).toEqual(line);
@@ -551,6 +578,66 @@ const BAD = { status: 400, response: { code: 'community.threads.invalid_query' }
     expect(await row('K', ask)).toMatchObject({ new_count: 1 });
     await mark('K', ask, fresh);
     expect(await row('K', ask)).toMatchObject({ new_count: 0 });
+  });
+
+  it('the first line in a thread never stands behind what the line of the space covered', async () => {
+    const ask = await say('K', 'An old thread');
+    const [one, two, three] = [
+      await say('M', 'one', { to: ask }),
+      await say('B', 'two', { to: ask }),
+      await say('M', 'three', { to: ask }),
+    ];
+    await reads.markRead(user('K'), space.all, two);
+    expect(await row('K', ask)).toMatchObject({ new_count: 1, first_new_id: three });
+    expect(await mark('K', ask, one)).toEqual({
+      thread_message_id: ask,
+      last_read_at: await timeOf(two),
+    });
+    expect(await row('K', ask)).toMatchObject({ new_count: 1, first_new_id: three });
+    // Nobody else's line is read for it: Ben has read nothing in the space, so his goes to the message alone.
+    expect(await mark('B', ask, one)).toMatchObject({ last_read_at: await timeOf(one) });
+    // A line that is there moves only by a mark in the thread.
+    await reads.markRead(user('K'), space.all, three);
+    await mark('K', ask, one);
+    expect(await row('K', ask)).toMatchObject({ new_count: 1, first_new_id: three });
+  });
+
+  it('it stops before an unread reply that was sent to the thread alone, and only before one that counts for the reader', async () => {
+    const ask = await say('K', 'Where do we meet?');
+    const one = await say('M', 'one', { to: ask });
+    const early = await say('M', 'For Kim', { to: ask, alone: true });
+    const two = await say('M', 'two', { to: ask });
+    const bens = await say('B', 'Ben answers', { to: ask });
+    const mine = await say('K', 'My own words', { to: ask, alone: true });
+    const hals = await say('H', 'From Hal', { to: ask, alone: true });
+    const last = await say('M', 'last', { to: ask });
+    const fresh = { last_read_at: await timeOf(last) };
+    for (const k of ['K', 'B', 'M', 'J'] as const) await reads.markRead(user(k), space.all, last);
+    const block = { blocker_id: id.K, blocked_id: id.H };
+    await prisma.userBlock.create({ data: block });
+    try {
+      // Kim asked, so Maya's first reply for the thread alone is unread: the line stops before it.
+      await mark('K', ask, one);
+      expect(await row('K', ask)).toMatchObject({ first_new_id: early });
+      // Past it, Kim's own words and those of a person Kim blocked stop nothing.
+      await prisma.communityThreadRead.deleteMany({});
+      expect(await mark('K', ask, two)).toMatchObject(fresh);
+      expect(await row('K', ask)).toMatchObject({ new_count: 0, first_new_id: null });
+    } finally {
+      await prisma.userBlock.deleteMany({ where: block });
+    }
+    // Ben is in the thread since Ben's answer: what stood there before never counted, Hal's reply after it does.
+    await mark('B', ask, one);
+    expect(await row('B', ask)).toMatchObject({ first_new_id: mine });
+    await prisma.communityThreadRead.deleteMany({});
+    await mark('B', ask, hals);
+    expect(await row('B', ask)).toMatchObject({ new_count: 0 });
+    // In a muted thread nothing is new, and what stands there never counts once it is followed again.
+    await prisma.communityThreadRead.deleteMany({});
+    await quiet.setThread(user('B'), space.all, ask, 'muted');
+    expect(await mark('B', ask, one)).toMatchObject(fresh);
+    // Jordan takes no part: nothing counts there.
+    expect(await mark('J', ask, bens)).toMatchObject(fresh);
   });
 
   // ── "Also send to Everyone" ─────────────────────────────────────────────
@@ -584,6 +671,68 @@ const BAD = { status: 400, response: { code: 'community.threads.invalid_query' }
     expect(await channel()).toContain(both.id);
     expect(await row('K', ask)).toMatchObject({ new_count: 1, reply_count: 2 });
   });
+
+  const channel = async (k: Key, q: { before?: string; limit?: string } = {}) =>
+    chat.list(user(k), space.all, { view: 'channel', ...q });
+  const inChannel = async (k: Key) => (await channel(k)).messages.map((m) => m.id);
+
+  it.each([
+    ['its author deletes', 'K', false],
+    ['the coach removes', 'C', true],
+  ] as const)(
+    'when %s the first message, a reply sent to the thread alone stands in the channel, or no page would lead to it',
+    async (_who, by, placeholder) => {
+      const before = await say('B', 'Good morning');
+      const ask = await say('K', 'Where do we meet?');
+      const gate = await say('M', 'At the gate', { to: ask, alone: true });
+      const door = await say('B', 'At the door', { to: ask, alone: true });
+      const both = await say('M', 'At nine', { to: ask });
+      const other = await say('K', 'Another thread');
+      await say('M', 'Stays there', { to: other, alone: true });
+      expect(await inChannel('B')).toEqual([other, both, ask, before]);
+      await chat.remove(user(by), ask);
+      expect((await list('M')).threads.map((t) => t.thread_message_id)).toEqual([other]);
+      const now = [other, both, door, gate, ...(placeholder ? [ask] : []), before];
+      expect(await inChannel('B')).toEqual(now);
+      expect((await channel('B')).messages[3]).toMatchObject({
+        id: gate,
+        body: 'At the gate',
+        also_to_space: false,
+        parent: { id: ask, gone: true },
+      });
+      // A page of one walks them all once.
+      const walked: string[] = [];
+      let from: string | null = null;
+      do {
+        const got = await channel('B', { limit: '1', ...(from ? { before: from } : {}) });
+        walked.push(...got.messages.map((m) => m.id));
+        from = got.next_before;
+      } while (from);
+      expect(walked).toEqual(now);
+      // One that is itself deleted or removed leaves nothing behind.
+      await chat.remove(user('M'), gate);
+      await chat.remove(user('C'), door);
+      expect(await inChannel('B')).toEqual(now.filter((m) => m !== gate && m !== door));
+    },
+  );
+
+  it.each(RULES)(
+    'the same while the first message is by someone %s, for as long as that is so',
+    async (_who, hide, undo) => {
+      const hals = await say('H', 'Who has a towel?');
+      const mine = await say('M', 'I do', { to: hals, alone: true });
+      const theirs = await say('H', 'Thank you', { to: hals, alone: true });
+      expect(await inChannel('K')).toEqual([hals]);
+      await hide();
+      try {
+        expect(await inChannel('K')).toEqual([mine]);
+      } finally {
+        await undo();
+      }
+      expect(await inChannel('K')).toEqual([hals]);
+      expect(await shown('K', hals)).toEqual([mine, theirs]);
+    },
+  );
 
   it('a send without the field is what it was: in every view and in the number of the space, and no new key', async () => {
     const ask = await say('K', 'As today');
@@ -765,7 +914,8 @@ const BAD = { status: 400, response: { code: 'community.threads.invalid_query' }
       expect(got.threads).toHaveLength(limit);
       expect(got.new_threads).toBe(200);
       for (const t of got.threads) expect(t).toMatchObject({ reply_count: 10, new_count: 7 });
-      return statements.length;
+      // The client also asks `SELECT 1` by itself, every 15 seconds, to see that its connection stands.
+      return statements.filter((s) => s !== 'SELECT 1').length;
     };
     await sent(5); // the connection's own first statements
     const five = await sent(5);
