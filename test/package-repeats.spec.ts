@@ -158,7 +158,7 @@ describe('the next one', () => {
     const dispatch = jest
       .spyOn(stub<{ dispatch(): Promise<string> }>(w.cron), 'dispatch')
       .mockRejectedValueOnce(new Error('killed'));
-    await expect(w.tick(on(NY, '01-05 07:00'))).rejects.toThrow('killed');
+    await w.tick(on(NY, '01-05 07:00'));
     expect(w.state('piece-1')).toEqual(['dispatching', 'pending']);
     dispatch.mockRestore();
     for (const minute of ['07:16', '07:32', '07:48']) await w.tick(on(NY, `01-05 ${minute}`));
@@ -177,7 +177,7 @@ describe('the next one', () => {
     const failed = jest
       .spyOn(stub<{ handleDispatchFailure(): Promise<string> }>(w.cron), 'handleDispatchFailure')
       .mockRejectedValueOnce(new Error('killed'));
-    await expect(w.tick(on(NY, '01-05 07:00'))).rejects.toThrow('killed');
+    await w.tick(on(NY, '01-05 07:00'));
     table.updateMany = update;
     failed.mockRestore();
     for (const minute of ['07:16', '07:32']) await w.tick(on(NY, `01-05 ${minute}`));
@@ -682,6 +682,7 @@ describe('a client the coach has archived', () => {
     const w = await joined({ ...daily, at: '07:00' });
     w.piece({ offset_days: 6, at: '12:00' });
     await w.buy('ben', JOIN);
+    await w.until(on(NY, '01-05 12:00'));
     w.archived.ben = on(NY, '01-05 12:00');
     await w.until(on(NY, '01-15 12:00'));
     expect(w.read('ben', NY)).toEqual(['01-05 10:00 piece-1', '01-10 15:00 piece-2']);
@@ -697,6 +698,7 @@ describe('a client the coach has archived', () => {
 
   it('the days they are away count: after 5 times it is over', async () => {
     const w = await joined({ ...daily, at: '07:00', ends: { times: 5 } });
+    await w.until(on(NY, '01-06 12:00'));
     w.archived.maya = on(NY, '01-06 12:00');
     await w.until(on(NY, '01-08 12:00'));
     w.archived.maya = null;
@@ -953,9 +955,6 @@ describe('20: settings of a wrong form', () => {
     ['a date that does not exist', date({ repeat, ends: { date: '2027-02-30' } })],
     ['two ends', day({ repeat, ends: { times: 5, offset_days: 9 } })],
     ['paused: false', day({ paused: false })],
-    ['Day 367', { offset_days: 366 }],
-    ['a date after 2100', { release_at: '2101-01-02T12:00:00.000Z' }],
-    ['a date before 2000', { release_at: '1999-12-30T12:00:00.000Z' }],
     ['until a date after 2100', date({ repeat, ends: { date: '2101-01-01' } })],
   ])('20: refused on attach and on patch: %s', async (_name, payload) => {
     for (const answer of await both(payload))
@@ -963,22 +962,25 @@ describe('20: settings of a wrong form', () => {
   });
 
   it.each<[string, Row, string]>([
-    ['a day', { offset_days: 366 }, 'Pick a day from 1 to 366.'],
-    ['a date', { release_at: '2101-01-02T12:00:00.000Z' }, 'Pick a date from 2000 to 2100.'],
-    [
-      'an end before the first day',
-      day({ repeat, ends: { offset_days: 1 } }),
-      'The last day must not be before the first one.',
-    ],
-    [
-      'an end before the first date',
-      date({ repeat, ends: { date: '2027-01-31' } }),
-      'The last day must not be before the first one.',
-    ],
-  ])('20: refused in words a coach can read: %s', async (_name, payload, sentence) => {
+    ['Day 367', { offset_days: 366 }, 'Pick a day from 1 to 366.'],
+    ['a date after 2100', { release_at: '2101-01-02T12:00Z' }, 'Pick a date from 2000 to 2100.'],
+    ['a date before 2000', { release_at: '1999-12-30T12:00Z' }, 'Pick a date from 2000 to 2100.'],
+  ])('20: refused in words, for every piece: %s', async (_name, payload, sentence) => {
+    const refused = [
+      [400, 'CONTENT_INVALID', sentence],
+      [400, 'CADENCE_INVALID', sentence],
+    ];
+    expect(await both(payload)).toEqual(refused);
+    expect(await both(payload, 'workout_plan')).toEqual(refused);
+  });
+
+  it.each<[string, Row]>([
+    ['day', day({ repeat, ends: { offset_days: 1 } })],
+    ['date', date({ repeat, ends: { date: '2027-01-31' } })],
+  ])('20: an end before the first %s is refused in words', async (_name, payload) => {
+    const sentence = 'The last day must not be before the first one.';
     const refused = [400, 'CADENCE_INVALID', sentence];
     expect(await both(payload)).toEqual([refused, refused]);
-    if (!payload.repeat) expect(await both(payload, 'workout_plan')).toEqual([refused, refused]);
   });
 
   it('20: the day picked for the paper plane has the bounds of a date', () => {

@@ -14,6 +14,7 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import {
   CADENCE_PAYLOAD_SCHEMAS,
   CreateContentSchema,
+  ENDS_FIRST,
   PatchContentSchema,
   PushToExistingSchema,
   PushToExistingResponseSchema,
@@ -999,7 +1000,7 @@ export class PackageContentsService {
     if (ends.date >= localDate(new Date(release_at), zone)) return;
     throw new BadRequestException({
       error: 'CADENCE_INVALID',
-      message: 'the last day must not be before the first one',
+      message: ENDS_FIRST,
     });
   }
 

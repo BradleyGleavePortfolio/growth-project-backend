@@ -1087,7 +1087,7 @@ class Phones extends PushDeliveryService {
           if (sent) await real(row, now);
           throw new Error('killed');
         });
-        await expect(tick(on(2, '07:00'))).rejects.toThrow('killed');
+        await tick(on(2, '07:00'));
         dies.mockRestore();
         await settled();
         if (sent) {

@@ -131,28 +131,35 @@ export class DripDispatcherCron {
     let claimed = 0;
     let reclaimed = 0;
     for (const candidate of candidates) {
-      const priorStatus = candidate.status === 'dispatching' ? 'dispatching' : 'pending';
-      // PACKAGE-DAYS-BE: a text whose hour has not come where the client is now is not taken, nor is one that the
-      // coach has moved (PACKAGE-REPEATS-BE). One that was taken before has had this look.
-      const look =
-        priorStatus === 'pending' ? await lookAtText(this.prisma, candidate, now) : 'once';
-      if (look === 'waits') continue;
-      const claim =
-        look === 'once'
-          ? await this.claim(candidate.id, priorStatus, now)
-          : await this.claimRepeat(candidate, look, now);
-      if (!claim) continue; // lost the race to another worker (or no longer eligible)
-      claimed += 1;
-      if (priorStatus === 'dispatching') {
-        reclaimed += 1;
-        this.logger.warn(
-          `drip-dispatcher reclaiming stranded drop=${claim.id} (worker crash recovery); prior locked_at was stale`,
-        );
+      try {
+        const priorStatus = candidate.status === 'dispatching' ? 'dispatching' : 'pending';
+        // PACKAGE-DAYS-BE: a text whose hour has not come where the client is now is not taken, nor is one that the
+        // coach has moved (PACKAGE-REPEATS-BE). One that was taken before has had this look.
+        const look =
+          priorStatus === 'pending' ? await lookAtText(this.prisma, candidate, now) : 'once';
+        if (look === 'waits') continue;
+        const claim =
+          look === 'once'
+            ? await this.claim(candidate.id, priorStatus, now)
+            : await this.claimRepeat(candidate, look, now);
+        if (!claim) continue; // lost the race to another worker (or no longer eligible)
+        claimed += 1;
+        if (priorStatus === 'dispatching') {
+          reclaimed += 1;
+          this.logger.warn(
+            `drip-dispatcher reclaiming stranded drop=${claim.id} (worker crash recovery); prior locked_at was stale`,
+          );
+        }
+        const outcome = await this.dispatch(claim, now);
+        if (outcome === 'delivered') delivered += 1;
+        else if (outcome === 'retried') retried += 1;
+        else if (outcome === 'failed_permanently') failedPermanently += 1;
+      } catch (err) {
+        // One row that fails does not stop the others of this minute. Not taken, it is looked at again in the
+        // next one; taken, it is taken back like that of a crashed worker.
+        const kind = err instanceof Error ? err.name : 'unknown';
+        this.logger.error(`drip-dispatcher: drop=${candidate.id} passed over this minute: ${kind}`);
       }
-      const outcome = await this.dispatch(claim, now);
-      if (outcome === 'delivered') delivered += 1;
-      else if (outcome === 'retried') retried += 1;
-      else if (outcome === 'failed_permanently') failedPermanently += 1;
     }
     if (reclaimed > 0) {
       this.logger.log(`drip-dispatcher reclaimed ${reclaimed} stranded dispatching drop(s)`);
