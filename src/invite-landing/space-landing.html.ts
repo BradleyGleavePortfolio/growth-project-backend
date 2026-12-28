@@ -9,8 +9,9 @@ import {
 /**
  * COMMUNITY-PUBLIC-PREVIEW-BE: the page a public space link opens in a browser (GET /s/:token), drawn to S2_p2_web
  * (planning/MOCKUP3/C6CHAT-S-V2, picked): the deep space header (Public space, member count, name, the coach card),
- * the description, the store button first on each phone, then Open in TGP, the free-to-join line, and the coach's
- * newest post with its reply count. It carries only what the JSON preview carries (no member's name or words).
+ * the description, the store button first on each phone, then Open in TGP, the free-to-join line, and one post of the
+ * coach with its reply count: the pinned one, marked "Pinned" (PIN-PUBLIC-BE), or else the newest. It carries only what
+ * the JSON preview carries (no member's name or words).
  * Inline CSS and SVG only: the route's CSP allows nothing else but https images.
  */
 export type SpaceLandingLinks = {
@@ -62,7 +63,7 @@ export function renderSpaceLanding(view: PublicSpacePreview, links: SpaceLanding
     <article class="post">
       ${avatar(coach, 'av small')}
       <div>
-        <p class="who"><b>${escapeHtml(coach.first_name)}</b> <span class="tag">Coach</span></p>
+        <p class="who"><b>${escapeHtml(coach.first_name)}</b> <span class="tag">Coach</span>${post.pinned ? ' <span class="when">Pinned</span>' : ''}</p>
         ${post.title ? `<p class="title">${escapeHtml(post.title)}</p>` : ''}
         <p class="text">${escapeHtml(post.text)}</p>
         ${post.reply_count > 0 ? `<p class="locked">${LOCK}${escapeHtml(plural(post.reply_count, '1 reply. Join to read it.', '{n} replies. Join to read them.'))}</p>` : ''}
@@ -139,6 +140,7 @@ function document(title: string, nonce: string, body: string): string {
   .post { display: flex; gap: 10px; align-items: flex-start; }
   .who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 15px; }
   .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 12px; background: #1C3023; color: #D4B96B; font-size: 11px; font-weight: 600; }
+  .when { font-size: 12px; color: #5A5A56; }
   .title { font-weight: 700; font-size: 15px; margin-top: 2px; }
   .text { font-size: 15px; margin-top: 2px; white-space: pre-line; overflow-wrap: anywhere; }
   .locked { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; color: #5A5A56; }
