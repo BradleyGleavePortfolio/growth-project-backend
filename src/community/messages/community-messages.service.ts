@@ -831,8 +831,8 @@ export class CommunityMessagesService {
     }
     const limit = this.parsePage(query.limit);
     const before = this.parseBefore(query.before);
-    // THREADS-BE: `channel` leaves out the replies that stand in their thread alone.
-    const channel = query.view === 'channel' ? { channel: true } : {};
+    // THREADS-BE: `channel` leaves out the replies that stand in their thread alone, while its first message shows.
+    const channel = query.view === 'channel' ? { channelFor: user.id } : {};
     const rows = await this.repo.listCohortMessages({
       cohortId: cohort.id,
       before,

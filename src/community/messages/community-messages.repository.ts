@@ -6,6 +6,7 @@ import type { PlanContextTag } from '../plan-context/plan-context.dto';
 import { bannedAmong } from '../community-ban';
 import { authorsWhoLeft, fullNamesFor, rowsWithSpaceAccess } from '../community-space-access';
 import { clientsAmong, isPublicRowOfMyClient } from '../community-public-row';
+import { authorShown, spacesCte } from '../threads/community-thread-rule';
 import { bytesToPeaks } from '../voice/community-voice.dto';
 import { storeRemovalNotice } from '../safety/community-moderation-notices';
 import { imageErasureTargets, sentImageKey } from '../images/community-image-store';
@@ -417,23 +418,62 @@ export class CommunityMessagesRepository {
     cohortId: string;
     before: Date | null;
     limit: number;
-    // THREADS-BE: only first messages and the replies that also stand in the space.
-    channel?: boolean;
+    // THREADS-BE: the reader of `view=channel`: without the replies that stand in their thread alone, as long as the
+    // thread's first message shows. When it is deleted, removed or by someone this reader may not see, the thread is on
+    // no list of theirs, so its live replies stand here, or no page would lead to them.
+    channelFor?: string;
   }): Promise<CommunityMessage[]> {
+    const channel =
+      params.channelFor === undefined ? null : await this.channelIds(params, params.channelFor);
     return this.prisma.communityMessage.findMany({
       where: {
+        ...(channel ? { id: { in: channel } } : {}),
         cohort_id: params.cohortId,
         scope: 'cohort',
         // REMOVED-BY-BE: live rows, plus a coach's removal (a placeholder).
         // An author's own delete and older removals stay gone.
         OR: [{ deleted_at: null }, { removed_by_user_id: { not: null } }],
         plan_context_type: null,
-        ...(params.channel ? { in_space: true } : {}),
         ...(params.before ? { created_at: { lt: params.before } } : {}),
       },
       orderBy: { created_at: 'desc' },
       take: params.limit,
     });
+  }
+
+  /**
+   * THREADS-BE: which rows a page of `view=channel` holds: the page without the replies that stand in their thread
+   * alone ("space"), and in its stretch of time the live ones of those whose first message does not show this reader
+   * ("alone"). Each such thread is looked up once and each author asked once, however many replies the page passes.
+   */
+  private async channelIds(
+    { cohortId, before, limit }: { cohortId: string; before: Date | null; limit: number },
+    reader: string,
+  ): Promise<string[]> {
+    const chat = Prisma.sql`m."cohort_id" = ${cohortId}::uuid AND m."scope" = 'cohort' AND m."plan_context_type" IS NULL
+      AND m."created_at" < COALESCE(${before}::timestamptz, 'infinity')`;
+    const page = await this.prisma.$queryRaw<{ id: string }[]>`
+      WITH ${spacesCte([cohortId])},
+      "space" AS MATERIALIZED (
+        SELECT m."id", m."created_at" FROM "community_messages" m
+        WHERE ${chat} AND m."in_space" AND (m."deleted_at" IS NULL OR m."removed_by_user_id" IS NOT NULL)
+        ORDER BY m."created_at" DESC LIMIT ${limit}),
+      "alone" AS MATERIALIZED (
+        SELECT m."id", m."created_at", m."parent_message_id" AS "first" FROM "community_messages" m
+        WHERE ${chat} AND NOT m."in_space" AND m."deleted_at" IS NULL AND m."created_at" >= (
+          SELECT CASE WHEN count(*) < ${limit} THEN '-infinity' ELSE min("created_at") END FROM "space")),
+      "firsts" AS MATERIALIZED (
+        SELECT f."id", f."sender_id" FROM (SELECT DISTINCT "first" FROM "alone") a
+        JOIN "community_messages" f ON f."id" = a."first" AND f."deleted_at" IS NULL),
+      "who" AS MATERIALIZED (
+        SELECT a."sender_id" FROM (SELECT DISTINCT "sender_id" FROM "firsts") a CROSS JOIN "sp"
+        WHERE a."sender_id" = ${reader} OR ${authorShown(reader, Prisma.sql`a`)})
+      SELECT "id"::text AS "id" FROM (
+        SELECT "id", "created_at" FROM "space"
+        UNION ALL SELECT "id", "created_at" FROM "alone" WHERE "first" NOT IN (
+          SELECT "firsts"."id" FROM "firsts" JOIN "who" ON "who"."sender_id" = "firsts"."sender_id")) rows
+      ORDER BY "created_at" DESC, "id" DESC LIMIT ${limit}`;
+    return page.map((r) => r.id);
   }
 
   /**

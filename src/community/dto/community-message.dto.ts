@@ -169,7 +169,8 @@ export class ListMessagesQueryDto {
   @MaxLength(8)
   limit?: string;
 
-  // THREADS-BE: `channel` answers first messages and the replies that were also sent to the space; left out, every reply.
+  // THREADS-BE: `channel` answers first messages and the replies that were also sent to the space, and one that was not
+  // when its thread's first message no longer shows; left out, every reply.
   @IsOptional()
   @IsIn(['channel'])
   view?: 'channel';
@@ -285,7 +286,7 @@ export const CommunityMessageSchema = z
     reactions: z.array(CommunityReactionSummarySchema).optional(),
     reply_count: z.number().int().nonnegative().optional(),
     last_reply_at: z.string().datetime().nullable().optional(),
-    // THREADS-BE: false on a reply that stands in its thread alone (never in `view=channel`); absent on every other row.
+    // THREADS-BE: false on a reply that was sent to its thread alone; absent on every other row.
     also_to_space: z.boolean().optional(),
   })
   .strict();

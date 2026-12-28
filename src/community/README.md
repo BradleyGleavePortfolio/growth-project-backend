@@ -216,13 +216,17 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
   line in the thread (`community_thread_reads`, migration 20270502015400), never
   back; Activity counts those replies as read too. A reply is new when it is
   later than that line, and with no line yet when it is later than the person's
-  line in the space. Joining a space again moves the lines of its threads to that
+  line in the space; so the first line in a thread goes on to the newest reply
+  the line in the space covers, before the first unread one that was sent to the
+  thread alone. Joining a space again, also by a link after the coach's removal, moves the lines of its threads to that
   moment, as it moves the space's.
 - "Also send to Everyone": a reply (text, photo, voice note) takes
   `also_to_space`, only with `parent_message_id` (400). False keeps it in its
   thread (`community_messages.in_space`): the row says `also_to_space: false`,
-  `GET .../messages?view=channel` leaves it out, the space's unread number does
-  not count it, reading the space does not read it, and it rings the person
+  `GET .../messages?view=channel` leaves it out while the thread's first message
+  shows (once that is deleted, removed or hidden from the reader, the reply
+  stands there, or no page would lead to it), the space's unread number does not
+  count it, reading the space does not read it, and it rings the person
   replied to and the people it names, not the space. Left out, a reply is what it
   was: in the chat, in every number. Without `view` the page holds every reply.
 - The quote on a reply (`parent`) holds the `title` of the message it answers.
