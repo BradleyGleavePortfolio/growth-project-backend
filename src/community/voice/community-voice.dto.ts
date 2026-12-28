@@ -2,6 +2,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNumber,
@@ -163,6 +164,11 @@ export class CreateVoiceNoteDto {
   @IsOptional()
   @IsUUID('4')
   parent_message_id?: string;
+
+  // THREADS-BE: as on a text reply (CreateMessageDto): only with parent_message_id; false keeps it in its thread.
+  @IsOptional()
+  @IsBoolean()
+  also_to_space?: boolean;
 }
 
 /** Query DTO for the list read — clamps the page size server-side. */
