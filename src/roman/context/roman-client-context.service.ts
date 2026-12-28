@@ -94,6 +94,7 @@ import {
   openWorkoutsWhere,
 } from '../../checkout/dunning-v2/unpaid-plan-pieces';
 import { unitOf, type PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-fields';
+import { WEIGH_INS_OLDEST_FIRST } from '../../weight/weight-order';
 
 export const ROMAN_CONTEXT_MEMO_TTL_MS = 15_000;
 /** C-651-4: hard bound on memoised bundles held in process memory. */
@@ -681,7 +682,7 @@ export class RomanClientContextService {
       (queries++,
       this.prisma.weightLog.findMany({
         where: { user_id: userId, date: { gte: dateOnly(d30) } },
-        orderBy: { date: 'asc' },
+        orderBy: WEIGH_INS_OLDEST_FIRST,
         select: { date: true, weight_lbs: true },
       })),
       (queries++,

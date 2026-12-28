@@ -8,6 +8,7 @@ import { CommunityCohortWriteRepository } from '../../src/community/cohorts/comm
 import { CommunityCohortWriteService } from '../../src/community/cohorts/community-cohort-write.service';
 import type { PrismaService } from '../../src/prisma.service';
 import { stub } from '../utils/trial-fakes';
+import { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 
 const DB_URL = liveTestDatabaseUrl();
@@ -25,7 +26,11 @@ type Space = 'cli2' | 'pub';
     const prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
     const db = stub<PrismaService>(prisma);
     const access = new CommunityAccessService(db);
-    const spaces = new CommunityCohortWriteService(access, new CommunityCohortWriteRepository(db));
+    const spaces = new CommunityCohortWriteService(
+      access,
+      new CommunityCohortWriteRepository(db),
+      new CommunitySafetyService(db),
+    );
     const run = randomUUID().slice(0, 8);
     const ids = <K extends string>(list: readonly K[]) =>
       Object.fromEntries(list.map((k) => [k, randomUUID()])) as Record<K, string>;

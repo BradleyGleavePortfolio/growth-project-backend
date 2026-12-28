@@ -13,7 +13,7 @@ import { CommunityCohortWriteService } from '../../src/community/cohorts/communi
 import { CommunityAccessService } from '../../src/community/community-access.service';
 import { CommunityRepository } from '../../src/community/community.repository';
 import { CommunityService } from '../../src/community/community.service';
-import type { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
+import { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
 import type { PrismaService } from '../../src/prisma.service';
 import { stub } from '../utils/trial-fakes';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -48,7 +48,11 @@ const REFUSED = '23514'; // check_violation, raised by app.community_space_layou
     const access = new CommunityAccessService(db);
     const foundation = new CommunityRepository(db);
     const community = new CommunityService(db, foundation, stub<CommunitySafetyService>({}));
-    const cohorts = new CommunityCohortWriteService(access, new CommunityCohortWriteRepository(db));
+    const cohorts = new CommunityCohortWriteService(
+      access,
+      new CommunityCohortWriteRepository(db),
+      new CommunitySafetyService(db),
+    );
     const layouts = cohorts as unknown as Layouts;
     const uuids = <K extends string>(keys: readonly K[]) =>
       Object.fromEntries(keys.map((k) => [k, randomUUID()])) as Record<K, string>;

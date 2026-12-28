@@ -255,6 +255,7 @@ export function world(opts: WorldOptions = {}) {
     markCohortClientMessagesReplied: async () => undefined,
     listCohortPushRecipients: async () => [{ user_id: MEMBER, notify_level: 'all' }],
     listCohortMessages: async () => [...messages.values()],
+    pinOf: async () => null, // CHAT-PIN-BE: nothing on top of the space
     chatExtras: async () => ({
       parents: [],
       people: new Map(),
@@ -262,6 +263,9 @@ export function world(opts: WorldOptions = {}) {
       fullName: () => false,
     }),
     voiceNotesFor: async () => new Map(),
+    // CHAT-REACTIONS-READ-BE: nobody reacted or replied here.
+    reactionsFor: async () => [],
+    repliesTo: async () => [],
     isPublicRowOfMyClient: async () => false,
   };
   const egress = {};
