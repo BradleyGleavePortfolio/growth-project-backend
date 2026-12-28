@@ -130,6 +130,7 @@ describe('the films behind the private links', () => {
     await fetchFilms(newFolder(), ask('push-003,core-001', true), (line) => said.push(line));
     expect(said).toContain('Films in the source: 1. Exercises asked for: 2.');
     expect(said).toContain('ZIP files not opened: 2.');
+    jest.restoreAllMocks();
     links({ [direct]: two, [LINKS[1]]: two });
     said.length = 0;
     await fetchFilms(newFolder(), ask('push-003,core-001', true), (line) => said.push(line));

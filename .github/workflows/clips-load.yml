@@ -92,10 +92,10 @@ jobs:
           case "${WHICH}" in house|same|all|ids) ;; *) stop "which must be house, same, all or ids" ;; esac
           only="${WHICH}"
           if [ "${WHICH}" = ids ] || [ "${DO}" = remove ]; then
-            ids='^[a-z]+-[0-9]{3}([ ,]+[a-z]+-[0-9]{3})*$'
+            ids='^[ ,]*([a-z]+-[0-9]{3}([ ,]+[a-z]+-[0-9]{3})*)[ ,]*$'
             [[ "${IDS}" =~ ${ids} ]] || stop "ids must be ids such as push-003, core-001"
-            only="${IDS}"
-          elif [ -n "${IDS}" ]; then
+            only="${BASH_REMATCH[1]}"
+          elif [ -n "${IDS//[ ,]/}" ]; then
             stop "ids were given, but which is ${WHICH} and not ids"
           fi
           echo "only=${only}" >> "${GITHUB_OUTPUT}"

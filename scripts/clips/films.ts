@@ -77,12 +77,15 @@ const filesIn = (folder: string): string[] =>
     return item.isDirectory() ? filesIn(path) : item.isFile() ? [path] : [];
   });
 
+export const NOT_WHOLE = 'this is not a whole ZIP';
+
 /** Every film in `folder`, also in a ZIP and in a ZIP inside that ZIP. `work` holds what is opened for it. */
-export async function filmsIn(folder: string, work: string, limits = LIMITS): Promise<Film[]> {
+export async function filmsIn(folder: string, work: string, limits = LIMITS, tooDeep = () => {}) {
   const films: Film[] = [];
   let seen = 0;
   const open = async (zip: string, label: string, depth: number): Promise<void> => {
-    const names = (await run('unzip', ['-Z1', zip])).toString('utf8').split('\n').filter(Boolean);
+    const list = await run('unzip', ['-Z1', zip], undefined, NOT_WHOLE);
+    const names = list.toString('utf8').split('\n').filter(Boolean);
     for (const name of names)
       await add(`${label}/${name}`, depth, name, (to, most) => unpack(zip, name, to, most));
   };
@@ -98,7 +101,9 @@ export async function filmsIn(folder: string, work: string, limits = LIMITS): Pr
     // A ZIP made on Windows may part its folders with "\\".
     const plain = label.replace(/\\/g, '/');
     if (isFilm(name)) films.push({ label: plain, save: (to) => save(to, limits.film) });
-    if (!isZip(name) || depth > 2) return;
+    if (!isZip(name)) return;
+    // Not opened: a ZIP in a ZIP in a ZIP.
+    if (depth > 2) return tooDeep();
     const inner = join(work, `opened-${seen}.zip`);
     await save(inner, limits.zip);
     await open(inner, label, depth + 1);

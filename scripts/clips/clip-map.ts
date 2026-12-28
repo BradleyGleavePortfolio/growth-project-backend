@@ -28,12 +28,14 @@ export const OUR_NAMES = new Map(EXERCISE_LIST.map((row) => [row.id, row.name]))
 /** An exercise as every line of the log names it. */
 export const ours = (id: string) => `${id}  ${OUR_NAMES.get(id) ?? ''}`.trim();
 
-/** "push-003, pull-001" as ids. A word that is no id of our list stops the run. */
+/** "push-003, pull-001" as ids. A word that is no id of our list stops the run; the public log names only ids. */
 export function idsFrom(text: string): string[] {
   const ids = [...new Set(text.split(/[\s,]+/).filter(Boolean))];
-  const strange = ids.filter((id) => !OUR_NAMES.has(id)).length;
+  const strange = ids
+    .filter((id) => !OUR_NAMES.has(id))
+    .map((id) => (/^[a-z]+-\d{3}$/.test(id) ? id : 'a word that is no id'));
   if (ids.length === 0) throw new Stop('no ids were given');
-  if (strange > 0) throw new Stop(`${strange} of these ids are not in our list`);
+  if (strange.length > 0) throw new Stop(`these are not in our list: ${strange.join(', ')}`);
   return ids;
 }
 

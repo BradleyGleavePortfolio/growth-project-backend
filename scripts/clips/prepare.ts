@@ -31,7 +31,8 @@ async function convert(from: string, to: string): Promise<void> {
     // Not -fpsmax: it adds pictures at the end, and a loop would stop there for a moment.
     ...['-vf', `fps='min(30,source_fps)',${SIZE}`],
     ...['-c:v', 'libx264', '-profile:v', 'main', '-pix_fmt', 'yuv420p', '-crf', '25'],
-    ...['-maxrate', `${rate}k`, '-bufsize', `${rate * 2}k`],
+    // One thread: with more, a film that reaches the limit gives other bytes each time, and upload.ts goes by them.
+    ...['-threads', '1', '-maxrate', `${rate}k`, '-bufsize', `${rate * 2}k`],
     ...['-fflags', '+bitexact', '-flags:v', '+bitexact', '-movflags', '+faststart', '-f', 'mp4'],
     resolve(to),
   ]);

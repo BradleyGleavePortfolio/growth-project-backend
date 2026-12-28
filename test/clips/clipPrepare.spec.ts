@@ -141,7 +141,7 @@ withFilms('making the clips', () => {
     }
   });
 
-  it('a film gives the same clip on a machine with one core and with several', async () => {
+  it('a film gives the same clip each time, on one core and on several, also a busy one that reaches the limit', async () => {
     const from = newFolder();
     film(join(from, 'push-up.mp4'), ['-vf', 'noise=alls=20:allf=t'], '1920x1080', 2);
     const pid = `${process.pid}`;

@@ -10,12 +10,14 @@ link never goes into this repository, an issue, a log or a chat.
 
 1. **The key, once.** On GitHub open this repository, Settings, Environments, `production-secrets`. Is
    `SUPABASE_SERVICE_ROLE_KEY` in the list of its secrets? Then go on with step 2. If not: in Supabase open the project,
-   Project Settings, API Keys, and copy the whole key named `service_role`. Back on GitHub press "Add environment
-   secret", name `SUPABASE_SERVICE_ROLE_KEY`, paste the key as its value, "Add secret". The key opens the whole project: it
-   goes nowhere else.
+   Project Settings, API Keys, and copy the secret key (it starts with `sb_secret_`). Back on GitHub press "Add
+   environment secret", name `SUPABASE_SERVICE_ROLE_KEY`, paste the key as its value, "Add secret". The key opens the
+   whole project: it goes nowhere else.
 2. **The films.** Put the seller's ZIP, or a folder with the films, into a Dropbox and make a share link of it. If the seller
-   gives a choice, take only the wide 1920x1080 films without a logo. Save the link in the same place as the key, as the
-   secret `CLIPS_SOURCE_LINKS`. More links: one a line.
+   gives a choice, take only the wide 1920x1080 films without a logo, and give no folder a person's name: folder names
+   can show in the public log. Then, on the same page as the key, press "Add environment secret", name
+   `CLIPS_SOURCE_LINKS`, paste the link as its value, "Add secret". More links: one a line. If `CLIPS_SOURCE_LINKS` is in
+   the list already, press the pencil beside it, paste the new value and save: it takes the place of the whole old one.
    Without a Dropbox: leave that secret out and put the films into a folder `_in` inside the bucket (Supabase, Storage,
    `exercise-clips`). Folders in it are fine. Unzip a large ZIP first: Supabase refuses a file above the project's limit.
 3. **Look.** Actions, "Clips Load (operator)", "Run workflow", branch `main`, `do` = look, `which` = same, and the green button
@@ -23,7 +25,8 @@ link never goes into this repository, an issue, a log or a chat.
 4. **Approve.** Every run waits for the owner. Open the new run, after about a minute press "Review deployments", tick
    `production-secrets`, "Approve and deploy". When it is done, its page shows the summary: each exercise that has a film,
    with the film's name beside it, those without one, the close ones that wait for a yes, and the names that fit no
-   exercise. When the key or the folder is missing, the run is red and its last line says which one.
+   exercise. "ZIP files not opened": a ZIP lies too deep in others, unzip them once and share the folder again. When the
+   key or the folder is missing, the run is red and its last line says which one.
 5. **Load the first ones.** The same as steps 3 and 4 with `do` = load and `which` = house: the exercises of the house
    programs. The summary says how many were loaded and names each one that was left out, with the reason.
 6. **Look at the sheets.** In Supabase, Storage, `exercise-clips`, folder `_check`, the newest `run-...`: three small stills

@@ -24,8 +24,8 @@ import {
   type Wanted,
   wanted,
 } from './clip-map';
-import { type Film, filmsIn, isFilm, isZip, LIMITS, placeFor, write } from './films';
-import { main, say, Stop } from './run';
+import { type Film, filmsIn, isFilm, isZip, LIMITS, NOT_WHOLE, placeFor, write } from './films';
+import { main, reason, say, Stop } from './run';
 import { BUCKET, type Bucket, openBucket, TAKEN_OUT } from './storage';
 
 /** What the words behind a command ask for: `--only` and `--look`. */
@@ -90,7 +90,7 @@ export async function fetchFilms(
   type Kept = { label: string; place: string; sum: string };
   const got = new Map<string, Hit<Kept>>();
   const strange: string[] = [];
-  let [files, places, bytes] = [0, 0, 0];
+  let [files, places, bytes, shut] = [0, 0, 0, 0];
   const drop = (some: Kept[]) => some.forEach(({ place }) => rmSync(place, { force: true }));
   const take = async (films: Film[]) => {
     const { hits, strange: others } = match(films, ask.rows, ask.seller);
@@ -121,7 +121,7 @@ export async function fetchFilms(
   const takeZip = async (link: string) => {
     try {
       await download(link, join(work, 'bought.zip'), limits.zip);
-      const films = await filmsIn(work, join(work, '.opened'), limits);
+      const films = await filmsIn(work, join(work, '.opened'), limits, () => void (shut += 1));
       await take(films.map((film) => ({ ...film, label: film.label.replace('bought.zip/', '') })));
     } finally {
       rmSync(work, { recursive: true, force: true });
@@ -132,8 +132,9 @@ export async function fetchFilms(
     try {
       await takeZip(directLink(line));
     } catch (err) {
-      if (!(err instanceof Stop)) throw err;
-      throw new Stop(`link ${i + 1} of ${links.length}: ${err.message}`);
+      const why = reason(err);
+      const cure = why === NOT_WHOLE ? ', make the share link of the folder again' : '';
+      throw new Stop(`link ${i + 1} of ${links.length}: ${why}${cure}`);
     }
   }
   if (bucket && links.length === 0) {
@@ -189,6 +190,7 @@ export async function fetchFilms(
   }
   drop([...got.values()].flatMap((hit) => hit.files));
   list('Films that fit no name of the list', strange.sort().slice(0, 1000));
+  if (shut > 0) print(`ZIP files not opened: ${shut}.`);
   if (closed) throw closed;
   print(`The folder ${BUCKET} is there and private, and the key opens it.`);
 }

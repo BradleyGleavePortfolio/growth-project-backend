@@ -33,14 +33,17 @@ export async function main(work: (args: string[]) => Promise<void>): Promise<voi
 export const env = { PATH: process.env.PATH ?? '', LC_ALL: 'C.UTF-8' };
 
 /** Starts a program with its arguments as they are: no shell reads them. */
-export function run(program: string, args: readonly string[], cwd?: string): Promise<Buffer> {
+export function run(
+  program: string,
+  args: readonly string[],
+  cwd?: string,
+  unread = `${program} cannot read it`,
+): Promise<Buffer> {
   const how = { cwd, env, encoding: 'buffer', maxBuffer: 2 ** 28, timeout: 600_000 } as const;
   return new Promise((done, fail) => {
     execFile(program, args, how, (err, out) => {
       if (!err) return done(out);
-      return fail(
-        new Stop(`${program} ${err.code === 'ENOENT' ? 'is not installed' : 'cannot read it'}`),
-      );
+      return fail(new Stop(err.code === 'ENOENT' ? `${program} is not installed` : unread));
     });
   });
 }

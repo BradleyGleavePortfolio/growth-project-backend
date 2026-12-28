@@ -31,10 +31,10 @@ function whyNot(err: { status?: number; statusCode?: string }): string {
     return 'the storage did not answer: the address in SUPABASE_URL is not the one of this project, or the project is paused';
   }
   if (status === 404) {
-    return `the folder ${BUCKET} is not in the storage: the server release that makes it is not live yet, or the key is not the service_role key of this project`;
+    return `the folder ${BUCKET} is not in the storage: the server release that makes it is not live yet, or the key is not the secret key of this project`;
   }
   if (status === 400 || status === 401 || status === 403) {
-    return 'the storage refused the key: SUPABASE_SERVICE_ROLE_KEY is not the whole service_role key of this project';
+    return 'the storage refused the key: SUPABASE_SERVICE_ROLE_KEY is not the whole secret key of this project';
   }
   return `the storage of the clips: ${reason(err)}`;
 }
@@ -48,6 +48,11 @@ export async function openBucket(evenPublic = false): Promise<Bucket> {
   if (!key) {
     throw new Stop(
       'the secret SUPABASE_SERVICE_ROLE_KEY is empty, docs/exercise-clips.md says where the key is found',
+    );
+  }
+  if (key.startsWith('eyJ')) {
+    throw new Stop(
+      'SUPABASE_SERVICE_ROLE_KEY: this is an old key, copy the secret key that starts with sb_secret_',
     );
   }
   const { storage } = new SupabaseService().getClient();
