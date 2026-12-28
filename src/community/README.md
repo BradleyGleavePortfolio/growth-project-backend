@@ -69,7 +69,8 @@ where each lives. Code: `src/community/safety/` and
 - Rejection: HTTP **422** `{ error: 'content_rejected', code:
 'community.content.rejected', message }`. Nothing is written. The app shows
   the message and keeps the draft.
-- Also on member wins (`POST /community/wins`, title and description).
+- Also on member wins (`POST /community/wins`, title and description) and on the
+  title of a message.
 - Also on the names a coach gives (COMMUNITY-GUARDS-BE): a space's name and
   description, a challenge's title, description, unit and metric key, on
   create and on edit (the community's name: above). A coach's own text alerts

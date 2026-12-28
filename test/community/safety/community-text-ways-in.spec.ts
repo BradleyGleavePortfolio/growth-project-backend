@@ -44,6 +44,8 @@ type Dto = new () => object;
 const FIELDS: Array<[string, Dto, string, object]> = [
   ['a message or a reply', CreateMessageDto, 'body', {}],
   ['a message edit', EditMessageDto, 'body', {}],
+  ["a message's title", CreateMessageDto, 'title', { body: 'ok' }],
+  ["a message's new title", EditMessageDto, 'title', { body: 'ok' }],
   ['a post title', CreatePostDto, 'title', { body: 'ok' }],
   ['a post', CreatePostDto, 'body', { title: 'ok' }],
   ['a post title edit', EditPostDto, 'title', {}],
