@@ -299,8 +299,8 @@ function world(
           join_code: joinCode,
         });
   /** The checkout gate itself, for this client and this code. */
-  const gate = (p: Pick<CoachPackage, 'id' | 'coach_id'>, joinCode: string | undefined) =>
-    paidJoinAllowed(prisma, { email: `${CLIENT}-email` }, p, joinCode);
+  const gate = async (p: Pick<CoachPackage, 'id' | 'coach_id'>, joinCode: string | undefined) =>
+    !!(await paidJoinAllowed(prisma, { email: `${CLIENT}-email` }, p, joinCode));
   const offers = jest.spyOn(trials, 'offersForClient');
   return { prisma, stripe, piStripe, join, checkout, gate, offers, trials, subscriptions, grants };
 }
