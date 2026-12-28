@@ -90,6 +90,7 @@ const COUNT_LIVE =
   'test/rls/count-deleted-be-rls.spec.ts (live: 2, then 1 under the rule, then 2 when undone)';
 const MESSAGE_EXTRAS =
   'test/community/messages/community-message-extras.spec.ts, and live in test/rls/community-message-extras-rls.spec.ts';
+const THREADS = 'test/rls/community-threads-rls.spec.ts (each rule in turn; SQL needs Postgres)';
 const AUTHOR_LIVE =
   'test/ls-1197-blocked-senders.spec.ts (the author of each message, not only the thread client)';
 const COUNTED_DELETED =
@@ -1124,6 +1125,59 @@ const ROWS: RegisteredReader[] = [
     },
     { covered: 'test/rls/community-activity-rls.spec.ts (SQL needs Postgres)' },
   ),
+  // THREADS-BE: the threads a person is in (Activity and the list of threads start from it), the list, and the page.
+  r(
+    'community/threads/community-thread-rule.ts',
+    'myThreadsCte',
+    ['CommunityMessage'],
+    'shown',
+    'the first message of each thread the person is in, for Activity and the list of threads',
+    {
+      block: 'SQL: app.users_in_block either way on the first message (authorShown)',
+      ban: 'SQL: app.community_author_unbanned on the first message (authorShown)',
+      removed: 'SQL: deleted_at IS NULL on the first message',
+      departed: 'SQL: app.community_author_stays on the first message (authorShown)',
+    },
+    { covered: THREADS },
+  ),
+  r(
+    'community/threads/community-threads.service.ts',
+    'threadRows',
+    ['CommunityMessage'],
+    'shown',
+    "a thread's first words, its author, how many replies it has, who wrote the last and when, and how many are new",
+    {
+      block:
+        'SQL: authorShown on each reply author, once for each space; then filterBlocked on the page for both authors',
+      ban: 'SQL: authorShown (app.community_author_unbanned); the reader by app.community_can_access (activitySpaces)',
+      removed: 'SQL: deleted_at IS NULL on the replies and on the first message',
+      departed: 'SQL: authorShown (app.community_author_stays)',
+    },
+    { covered: THREADS },
+  ),
+  r(
+    'community/messages/community-messages.repository.ts',
+    'CommunityMessagesRepository.listReplies',
+    ['CommunityMessage'],
+    'shown',
+    'the replies of one thread, in the rows of the chat',
+    {
+      block: `CommunityThreadsService.page: ${PLACE}`,
+      ban: PLACE_BAN,
+      removed:
+        "deleted_at null, or a coach's removal, which the row shows as a placeholder without words, as in the chat",
+      departed: PLACE_GONE,
+    },
+    { covered: THREADS },
+  ),
+  r(
+    'community/threads/community-threads.service.ts',
+    'CommunityThreadsService.markRead',
+    ['CommunityMessage'],
+    'check',
+    "the time of the message a person read a thread up to (assertVisibleTo first); the answer is the person's own line",
+    allNa(NA_CHECK),
+  ),
   r(
     'community/ack/ack.repository.ts',
     'AckRepository.findById',
@@ -1784,19 +1838,25 @@ const CALLERS: Record<string, string[]> = {
     'CommunityModerationService.resolveReportTarget',
     'CommunityPostsService.addComment',
     'CommunityReactionsService.resolveTarget',
+    'CommunityThreadsService.markRead',
+    'CommunityThreadsService.threadOf',
   ],
   'CommunityMessagesRepository.imagesFor': [
     'CommunityMessagesService.imagesOf',
     'CommunityMessagesService.replay',
   ],
   'CommunityMessagesRepository.listCohortMessages': ['CommunityMessagesService.list'],
+  'CommunityMessagesRepository.listReplies': ['CommunityThreadsService.page'],
   'CommunityMessagesRepository.listComments': ['CommunityPostsService.listComments'],
   'CommunityMessagesRepository.reactionsFor': ['messageExtras'],
   'CommunityMessagesRepository.removeByCoach': [
     'CommunityMessagesService.remove',
     'CommunityModerationService.hideTarget',
   ],
-  'CommunityMessagesRepository.repliesTo': ['messageExtras'],
+  'CommunityMessagesRepository.repliesTo': [
+    'CommunityThreadsService.countReplies',
+    'messageExtras',
+  ],
   'CommunityMessagesRepository.softDeleteImage': ['CommunityMessagesService.removeImage'],
   'CommunityMessagesRepository.voiceNotesFor': ['CommunityMessagesService.voiceOf'],
   'CommunityModerationRepository.findById': [
