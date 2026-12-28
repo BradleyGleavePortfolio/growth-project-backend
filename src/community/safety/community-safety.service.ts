@@ -24,6 +24,7 @@ import { winModerationWorkspaceId } from '../community-wins.policy';
 import { type RowPlace, rowsByAuthorsWhoStay } from '../community-space-access';
 import { type CommunitySafetyType, leadersOf } from '../space-safety-alerts';
 import { clientsAmong } from '../community-public-row';
+import { personOfBoardRow } from '../../leaderboard/board-row-key';
 import {
   COMMUNITY_MODERATION_NOTICE_KIND,
   type ModerationNoticeView,
@@ -490,21 +491,28 @@ export class CommunitySafetyService {
    * target, the relation of app.community_dm_former_client (20270502011600
    * migration.sql:71-72), read here as not clientOf (community-public-row.ts),
    * so the block closes the DM thread they kept with that coach both ways.
+   *
+   * `askedId` is a user id, or the caller's own key of a row of the board
+   * (LEADERBOARD-PRIVATE-BE); the answer names the one that was sent.
    */
   async block(
     viewer: { id: string },
-    targetUserId: string,
+    askedId: string,
   ): Promise<{ blocked_user_id: string; blocked: true }> {
-    if (viewer.id === targetUserId) {
+    if (viewer.id === askedId) {
       throw new BadRequestException(BLOCK_SELF);
     }
-    const target = await this.prisma.user.findUnique({
-      where: { id: targetUserId },
-      select: { id: true, deleted_at: true },
-    });
+    const byId = (id: string) =>
+      this.prisma.user.findUnique({ where: { id }, select: { id: true, deleted_at: true } });
+    let target = await byId(askedId);
+    if (!target) {
+      const personId = await personOfBoardRow(this.prisma, viewer.id, askedId);
+      target = personId ? await byId(personId) : null;
+    }
     if (!target || target.deleted_at) {
       throw new NotFoundException(BLOCK_NOT_FOUND);
     }
+    const targetUserId = target.id;
     if (
       !(await this.sharesWorkspace(viewer.id, targetUserId)) &&
       !(await this.sharesWinsCircle(viewer.id, targetUserId))
@@ -534,7 +542,7 @@ export class CommunitySafetyService {
       update: {},
       create: { blocker_id: viewer.id, blocked_id: targetUserId },
     });
-    return { blocked_user_id: targetUserId, blocked: true };
+    return { blocked_user_id: askedId, blocked: true };
   }
 
   async unblock(

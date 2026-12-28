@@ -275,10 +275,12 @@ describeLive(
       it('a key that is not of this board answers as an unknown id does', async () => {
         const unknown = await block(kim, randomUUID());
         expect(unknown).toMatchObject({ status: 404 });
-        const [forAna, forZoe] = [await keyOf(ana, 'JB'), await keyOf(kim, 'JB')];
+        const [forAna, atSam] = [await keyOf(ana, 'JB'), await keyOf(kim, 'JB')];
         expect((await block(kim, forAna)).text).toBe(unknown.text); // made for another reader
         await setCoach(kim, lee);
-        expect((await block(kim, forZoe)).text).toBe(unknown.text); // of the board of an earlier coach
+        expect((await block(kim, atSam)).text).toBe(unknown.text); // of the board of an earlier coach
+        await setCoach(jordan, lee); // both have the same new coach: the key is of the other board
+        expect((await block(kim, atSam)).text).toBe(unknown.text);
         expect((await block(nobody, forAna)).text).toBe(unknown.text);
         expect(await blocks()).toEqual([]);
       });
