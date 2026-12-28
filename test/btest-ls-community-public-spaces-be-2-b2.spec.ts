@@ -79,7 +79,7 @@ function world() {
     memberships: KEYS.map((k) => ({ user_id: `person-${k}`, status: 'active', role: 'student' })),
   };
   const joins = BY_LINK.map((k) => ({ cohort_id: SPACE, user_id: `person-${k}` }));
-  // One space copy per poster, written to the space's coach (as alertCoachOfPhotoSafety writes them).
+  // One space copy per poster, written to the space's coach (as CommunitySafetyService.alertLeaders writes them).
   const alerts = KEYS.map((k, i) => ({
     id: `alert-${k}`,
     coach_id: A,

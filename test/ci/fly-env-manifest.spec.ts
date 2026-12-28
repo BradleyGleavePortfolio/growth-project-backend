@@ -62,6 +62,8 @@ const ROMAN_SWITCHES = [
 /**
  * Launch switches (SWITCH-LIST-BE): managed at production's value today, which
  * is absent. FEATURE_COACH_ACCOUNT_HOLD reads absent as on; the other seven as off.
+ * FEATURE_ROMAN_CRISIS_ALERT has no reader any more (ROMAN-QUIET-BE); its line, gate,
+ * rule and runbook row go together with the live name, after that release.
  */
 const HOLD = 'FEATURE_COACH_ACCOUNT_HOLD';
 const LAUNCH_SWITCHES = [
@@ -297,8 +299,6 @@ describe('emergency kill per flag (B-637-2): defaults-on switches are killed by 
       FEATURE_CONTRACTS_ENABLED: contracts.isContractsEnabled,
       FEATURE_CONTRACTS_DOCUSIGN_PROVIDER: contracts.isDocuSignProviderEnabled,
       FEATURE_CONTRACTS_NATIVE_CANVAS: contracts.isNativeCanvasProviderEnabled,
-      FEATURE_ROMAN_CRISIS_ALERT: require('../../src/roman/roman.feature')
-        .isRomanCrisisAlertEnabled,
     };
     const { isCoachAccountHoldEnabled } =
       require('../../src/checkout/dunning-v2/coach-account-hold') as {

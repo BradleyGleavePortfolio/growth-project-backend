@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { JwksVerifierService } from '../../auth/jwks.service';
 import { PrismaService } from '../../prisma.service';
-import { membersNow } from '../community-space-access';
+import { mayCoach, membersNow } from '../community-space-access';
 import { memberFirstName } from '../member-display-name';
 import { INVITE_TOKEN_REGEX } from './community-public-invites.service';
 
@@ -71,12 +71,13 @@ export class CommunityPublicPreviewService {
         AND c."visibility" = 'public' AND c."status" = 'active' AND c."archived_at" IS NULL AND c."kind" <> 'section'
         AND w."archived_at" IS NULL`;
     if (!space) return null;
-    const [members, coach, rows, viewer] = await Promise.all([
+    const [members, coach, rows, viewer, pin] = await Promise.all([
       membersNow(this.prisma, space),
       this.prisma.user.findUniqueOrThrow({
         where: { id: space.coach_id },
         select: {
           name: true,
+          role: true,
           profile: { select: { avatar_url: true } },
           coach_profile: { select: { business_name: true, headline: true } },
         },
@@ -96,9 +97,15 @@ export class CommunityPublicPreviewService {
         },
         orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
         take: PREVIEW_POSTS + 1,
-        select: { id: true, body: true, created_at: true },
+        select: { id: true, title: true, body: true, created_at: true },
       }),
       this.viewer(authorization),
+      // CHAT-PIN-BE: which message is on top, compared with the coach's posts alone: a member's pinned message is not
+      // read, and nothing here says that one is pinned.
+      this.prisma.communitySpacePin.findUnique({
+        where: { cohort_id: space.id },
+        select: { message_id: true },
+      }),
     ]);
     const shown = rows.slice(0, PREVIEW_POSTS);
     const counts = await this.counts(
@@ -123,18 +130,17 @@ export class CommunityPublicPreviewService {
       },
       posts: kept.map((r) => ({
         id: r.id,
-        // The space chat has no title and no pin; the drawn shape keeps both (null, false).
-        title: null,
+        title: r.title,
         text: r.text,
         created_at: r.created_at.toISOString(),
-        pinned: false,
+        pinned: r.id === pin?.message_id,
         reply_count: counts.replies.get(r.id) ?? 0,
         reactions: counts.reactions.get(r.id) ?? {},
       })),
       has_older: rows.length > PREVIEW_POSTS,
       viewer: viewer && {
         is_member: members.includes(viewer.id),
-        is_coach: viewer.id === space.coach_id,
+        is_coach: viewer.id === space.coach_id && mayCoach(coach.role),
         first_name: memberFirstName(viewer.name),
       },
     };

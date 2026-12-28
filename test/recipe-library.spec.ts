@@ -204,7 +204,11 @@ describe('points 8 and 9: the list and what leaves the API', () => {
     expect(titles(await w.recipes.list(w.ana))).toEqual(['Ana newer', 'Sam older', ...ALL]);
     expect(w.db.recipeReads).toHaveLength(1);
     expect(w.db.recipeReads[0]).toMatchObject({
-      orderBy: [{ library_key: { sort: 'asc', nulls: 'first' } }, { created_at: 'desc' }],
+      orderBy: [
+        { library_key: { sort: 'asc', nulls: 'first' } },
+        { created_at: 'desc' },
+        { id: 'asc' },
+      ],
       take: 200,
     });
   });

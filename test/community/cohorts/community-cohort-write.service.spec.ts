@@ -21,6 +21,7 @@ import type {
   SpaceAccessInput,
 } from '../../../src/community/cohorts/community-cohort-write.repository';
 import { CommunityCohortWriteService } from '../../../src/community/cohorts/community-cohort-write.service';
+import { safetyWithBlocks } from '../safety/safety-test-helpers';
 import { UpdateCohortDto } from '../../../src/community/cohorts/community-cohort.dto';
 import type {
   CreateCohortDto,
@@ -108,7 +109,7 @@ describe('CommunityCohortWriteService', () => {
         async (_coach: string, ids: string[]) => ids.filter((i) => i.startsWith('own')).length,
       ),
     };
-    service = new CommunityCohortWriteService(access as never, repo as never);
+    service = new CommunityCohortWriteService(access as never, repo as never, safetyWithBlocks());
   });
 
   describe('create', () => {

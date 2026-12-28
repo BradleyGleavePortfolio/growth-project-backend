@@ -25,7 +25,7 @@ import { PrismaService } from '../../prisma.service';
 import { AdminPtmService } from '../../admin/ptm/admin-ptm.service';
 import {
   CoachAlertsService,
-  ROMAN_SAFETY_ALERT_TYPES,
+  SAFETY_ALERT_TYPES,
   currentCoachAlerts,
 } from '../coach-alerts.service';
 import { SubCoachScopeService } from '../../sub-coach/sub-coach-scope.service';
@@ -36,6 +36,7 @@ import { type CoachHomeDay, checkInsToday, loadHomeDay } from './coach-home-day'
 import { inBlockWith } from '../../messaging/block-pair';
 import { countedClients, countedMessagesFor } from '../../common/count-rule';
 import {
+  COMMUNITY_SAFETY_TYPES,
   spaceAlertCopies,
   spaceCopyOf,
   withSpaceCopies,
@@ -110,10 +111,8 @@ export type ActionQueueAlertType =
   | 'high_churn_risk'
   | 'build_week_gate'
   | 'bloodwork_review'
-  | 'roman_urgent_reply'
-  | 'roman_eating_disorder_reply'
-  | 'roman_crisis_reply'
-  | 'community_photo_safety';
+  | 'community_photo_safety'
+  | 'community_text_safety';
 
 export interface ActionQueueItem {
   alert_id: string;
@@ -123,36 +122,22 @@ export interface ActionQueueItem {
   message: string;
   created_at: string;
   dismissed_at: string | null;
-  /**
-   * Roman safety alerts only (owner 22a, 57w): the client's message that
-   * prompted the reply, in full, and when they sent it. Null once the client
-   * deleted that chat, and always null on a crisis alert (ROMAN-CRISIS-ALERT).
-   */
-  quote?: string | null;
-  sent_at?: string | null;
-  /** FR-1152R3 B1: a public space's copy of a photo safety alert: that space. */
+  /** On a safety alert, always null: the keys stay for the app versions that read them (ROMAN-QUIET-BE). */
+  quote?: null;
+  sent_at?: null;
+  /** FR-1152R3 B1: a leader's copy of a community safety alert in a space: that space. Absent for the Hall and a win. */
   space_id?: string;
 }
 
-/**
- * Owner 57w / 57x: line 1 of the Roman safety alert card, built when the
- * client's current coach reads the queue (the stored row names no one).
- */
+/** Line 1 of a safety alert card, built when its reader opens the queue (the stored row names no one). */
 const SAFETY_CARD_LINE: Partial<Record<string, (name: string) => string>> = {
-  roman_urgent_reply: (name) =>
-    `Urgent: Roman sent ${name} a medical safety reply. Check in with them →`,
-  roman_eating_disorder_reply: (name) =>
-    `Roman sent ${name} an eating-disorder safety reply. Check in with them →`,
-  // ROMAN-CRISIS-ALERT, approved word for word: the first name only.
-  roman_crisis_reply: (name) =>
-    `Roman sent ${name.trim().split(/\s+/)[0] || name} a crisis safety reply. Please check in with them today.`,
   // FR-1152 (#172-5): the first name only; never the photo, caption or why.
   community_photo_safety: (name) =>
     `Our safety check stopped a space chat photo from ${name.trim().split(/\s+/)[0] || name}. Please check in with them today.`,
+  // #DYN-E66: the first name only; never the text or why.
+  community_text_safety: (name) =>
+    `Something ${name.trim().split(/\s+/)[0] || name} wrote in the community set off the safety check. Please check in with them today.`,
 };
-
-/** Safety alerts that carry no quote: nothing the client wrote is shown. */
-const NO_QUOTE_SAFETY_TYPES: readonly string[] = ['roman_crisis_reply', 'community_photo_safety'];
 
 export interface ActionQueueResponse {
   items: ActionQueueItem[];
@@ -180,14 +165,10 @@ function mapAlertType(backendType: string): ActionQueueAlertType {
       return 'weight_not_logged';
     case 'bloodwork_review':
       return 'bloodwork_review';
-    case 'roman_urgent_reply':
-      return 'roman_urgent_reply';
-    case 'roman_eating_disorder_reply':
-      return 'roman_eating_disorder_reply';
-    case 'roman_crisis_reply':
-      return 'roman_crisis_reply';
     case 'community_photo_safety':
       return 'community_photo_safety';
+    case 'community_text_safety':
+      return 'community_text_safety';
     default:
       // Unknown backend alert types are bucketed as high_churn_risk so
       // the mobile client still renders a row, but log a warning so we
@@ -233,7 +214,7 @@ function visibleAlertsWhere(
 ): Prisma.CoachAlertWhereInput {
   return {
     OR: [
-      { alert_type: { in: [...ROMAN_SAFETY_ALERT_TYPES] }, client_id: { in: authorizedIds } },
+      { alert_type: { in: [...SAFETY_ALERT_TYPES] }, client_id: { in: authorizedIds } },
       { alert_type: { in: CHECK_IN_ALERT_TYPES }, client_id: { in: shared.habits } },
       { alert_type: { in: RISK_ALERT_TYPES }, client_id: { in: shared.allFour } },
       {
@@ -245,20 +226,21 @@ function visibleAlertsWhere(
 }
 
 /**
- * Owner 4 and B-R1F: a Roman safety alert, and the client's message on its
- * card, is for the client's current coach only. The caller must be the
+ * Owner 4: a safety alert is for the client's current coach only. The caller must be the
  * client's coach of record: an assistant on the team, or a coach the client
  * has left, never sees, counts or dismisses it. Other alert types keep the
- * team rule.
+ * team rule. A community alert is written to each person told, so a caller has
+ * only their own: a sub-coach's queue also reads the head coach's rows
+ * (alertCoachIds), and one dismissal must not end the other's.
  */
 function safetyAlertsForCurrentCoach(callerId: string): Prisma.CoachAlertWhereInput {
   return {
     AND: [
       {
-        OR: [
-          { alert_type: { notIn: [...ROMAN_SAFETY_ALERT_TYPES] } },
-          currentCoachAlerts(callerId),
-        ],
+        OR: [{ alert_type: { notIn: [...SAFETY_ALERT_TYPES] } }, currentCoachAlerts(callerId)],
+      },
+      {
+        OR: [{ alert_type: { notIn: [...COMMUNITY_SAFETY_TYPES] } }, { coach_id: callerId }],
       },
     ],
   };
@@ -275,7 +257,7 @@ function alertCoachIds(callerId: string, ownerCoachId: string): string | { in: s
   return ownerCoachId === callerId ? callerId : { in: [ownerCoachId, callerId] };
 }
 
-/** One action queue row; a Roman safety alert gets its card line and quote. */
+/** One action queue row; a safety alert gets its card line. */
 function queueItem(
   alert: {
     id: string;
@@ -287,7 +269,6 @@ function queueItem(
     payload?: Prisma.JsonValue;
     client?: { name: string | null } | null;
   },
-  quote: { content: string; created_at: Date } | undefined,
   byLink: (space: string | null, person: string) => boolean,
 ): ActionQueueItem {
   const spaceId = spaceCopyOf(alert);
@@ -304,9 +285,7 @@ function queueItem(
     message: line ? line(clientName) : alert.message,
     created_at: alert.created_at.toISOString(),
     dismissed_at: alert.acknowledged_at?.toISOString() ?? null,
-    ...(line
-      ? { quote: quote?.content ?? null, sent_at: quote?.created_at.toISOString() ?? null }
-      : {}),
+    ...(line ? { quote: null, sent_at: null } : {}),
     ...(spaceId ? { space_id: spaceId } : {}),
   };
 }
@@ -451,7 +430,7 @@ export class CommandCenterService {
     // coach sees their full roster; a sub-coach sees only their assigned
     // clients. `ownerCoachId` is the head coach id under which CoachAlert /
     // CoachMessage rows are stored (sub-coaches share the head's threads).
-    // FR-1152R3 B1 (owner rule D): plus the public-space photo safety copies.
+    // FR-1152R3 B1 (owner rule D): plus their copies as a leader in the community.
     const [scope, spaceCopies] = await Promise.all([
       this.resolveScope(coachId),
       spaceAlertCopies(this.prisma, coachId),
@@ -1009,8 +988,8 @@ export class CommandCenterService {
     // SC-2: alerts are scoped to the SubCoachScope-resolved client set. A
     // sub-coach only sees alerts for the clients assigned to them (client_id
     // IN assigned), under the head coach's id or their own (alertCoachIds).
-    // A head coach with no clients sees nothing but their public-space photo
-    // safety copies (FR-1152R3 B1, owner rule D).
+    // A head coach with no clients sees nothing but their copies as a leader
+    // in the community (FR-1152R3 B1, owner rule D).
     const [scope, spaceCopies] = await Promise.all([
       this.resolveScope(coachId),
       spaceAlertCopies(this.prisma, coachId),
@@ -1051,26 +1030,22 @@ export class CommandCenterService {
         where: baseWhere,
       }),
     ]);
-    const [quotes, byLink] = await Promise.all([
-      this.safetyQuotes(alerts),
-      onlyByLink(
-        this.prisma,
-        coachId,
-        alerts.map((a) => [spaceCopyOf(a) ?? null, a.client_id] as const),
-      ),
-    ]);
-    const items = alerts.map((alert) => queueItem(alert, quotes.get(alert.id), byLink));
+    const byLink = await onlyByLink(
+      this.prisma,
+      coachId,
+      alerts.map((a) => [spaceCopyOf(a) ?? null, a.client_id] as const),
+    );
+    const items = alerts.map((alert) => queueItem(alert, byLink));
     return { items, total_pending: totalPending };
   }
 
   // ── /action-queue/:alertId ───────────────────────────────────────────
   /**
-   * Owner 57d: one Roman safety alert by id, for the tap of its push or inbox
+   * Owner 57d: one safety alert by id, for the tap of its push or inbox
    * row. The same fields as its queue row, and the same rule: only the
-   * client's coach of record reads it (or, for a public space's photo safety
-   * copy, its reader while they lead that space: FR-1152R3 B1). Another
-   * coach, an assistant, a former coach, another alert type or a deleted
-   * message is the same 404. A crisis alert has no message to quote.
+   * client's coach of record reads it (or, for a leader's copy of a community
+   * alert, its reader while they lead that place: FR-1152R3 B1). Another
+   * coach, an assistant, a former coach or another alert type is the same 404.
    */
   async getSafetyAlert(alertId: string, coachId: string): Promise<ActionQueueItem> {
     const [{ authorizedIds, ownerCoachId }, spaceCopies] = await Promise.all([
@@ -1080,7 +1055,7 @@ export class CommandCenterService {
     const alert = await this.prisma.coachAlert.findFirst({
       where: {
         id: alertId,
-        alert_type: { in: [...ROMAN_SAFETY_ALERT_TYPES] },
+        alert_type: { in: [...SAFETY_ALERT_TYPES] },
         ...withSpaceCopies(
           {
             coach_id: alertCoachIds(coachId, ownerCoachId),
@@ -1092,46 +1067,11 @@ export class CommandCenterService {
       },
       include: { client: { select: { name: true } } },
     });
-    const quote = alert ? (await this.safetyQuotes([alert])).get(alert.id) : undefined;
-    if (!alert || (!quote && !NO_QUOTE_SAFETY_TYPES.includes(alert.alert_type))) {
-      throw new NotFoundException('Alert not found');
-    }
+    if (!alert) throw new NotFoundException('Alert not found');
     const byLink = await onlyByLink(this.prisma, coachId, [
       [spaceCopyOf(alert) ?? null, alert.client_id],
     ]);
-    return queueItem(alert, quote, byLink);
-  }
-
-  /**
-   * The client's own message behind each Roman safety alert in the page, by
-   * alert id: only that one message, only while its chat exists (a chat the
-   * client deleted is erased, and so is the quote). Never for a crisis alert.
-   */
-  private async safetyQuotes(
-    alerts: Array<{ id: string; client_id: string; alert_type: string; payload: Prisma.JsonValue }>,
-  ): Promise<Map<string, { content: string; created_at: Date }>> {
-    const refs = new Map<string, Array<{ alertId: string; clientId: string }>>();
-    for (const a of alerts) {
-      const p = a.payload as { roman_message_id?: unknown } | null;
-      if (NO_QUOTE_SAFETY_TYPES.includes(a.alert_type) || !SAFETY_CARD_LINE[a.alert_type]) continue;
-      if (typeof p?.roman_message_id !== 'string') continue;
-      refs.set(p.roman_message_id, [
-        ...(refs.get(p.roman_message_id) ?? []),
-        { alertId: a.id, clientId: a.client_id },
-      ]);
-    }
-    const out = new Map<string, { content: string; created_at: Date }>();
-    if (refs.size === 0) return out;
-    const rows = await this.prisma.romanMessage.findMany({
-      where: { id: { in: [...refs.keys()] }, role: 'user', session: { deleted_at: null } },
-      select: { id: true, user_id: true, content: true, created_at: true },
-    });
-    for (const row of rows) {
-      for (const ref of refs.get(row.id) ?? []) {
-        if (ref.clientId === row.user_id) out.set(ref.alertId, row);
-      }
-    }
-    return out;
+    return queueItem(alert, byLink);
   }
 
   // ── /action-queue/:alertId/dismiss ───────────────────────────────────

@@ -21,11 +21,12 @@ import {
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { z } from 'zod';
+import { withoutHiddenInWords } from '../safety/community-content-filter';
 
 // Trim incoming strings before validation so a whitespace-only name fails the
 // MinLength(2) check rather than slipping through as "non-empty".
 const trim = ({ value }: { value: unknown }): unknown =>
-  typeof value === 'string' ? value.trim() : value;
+  typeof value === 'string' ? withoutHiddenInWords(value.trim()) : value;
 
 // Cohort lifecycle states a coach may set via the API (Prisma enum
 // CommunityCohortStatus): PATCH moves draft↔active. C6-BVIS: DELETE is the one
