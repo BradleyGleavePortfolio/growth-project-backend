@@ -93,6 +93,8 @@ export function world() {
     read: () => undefined as unknown,
     send: (_to: string) => undefined as unknown,
     locked: () => undefined as unknown,
+    /** The account of the client or of the coach is being deleted. */
+    leaving: () => false,
     zone: (_whose: string) => undefined as unknown,
   };
   const db: Row = {
@@ -159,8 +161,9 @@ export function world() {
       update: async () => ({}),
     },
     $executeRaw: async () => 1,
-    // The one raw read of the dispatcher: the piece and the status of the purchase, both locked.
-    $queryRaw: async (_sql: unknown, content_id: string, purchase_id: string) => {
+    // The two raw reads of the dispatcher: the client and the coach, then the piece and the status of the purchase.
+    $queryRaw: async (sql: readonly string[], content_id: string, purchase_id: string) => {
+      if (sql.join('').includes('"User"')) return hooks.leaving() ? [] : [{ id: content_id }];
       hooks.locked();
       const piece = pieces.find((p) => p.id === content_id);
       const sale = purchases.find((p) => p.id === purchase_id);
