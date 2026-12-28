@@ -22,6 +22,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { HttpException, Logger } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
 import { Prisma } from '@prisma/client';
 import { SessionReminderJob } from '../src/scheduling/jobs/reminder.job';
 import { AuditService } from '../src/audit/audit.service';
@@ -38,6 +40,8 @@ import { SchedulingProviderRegistry } from '../src/scheduling/providers/scheduli
 import { StubCalendarAdapter } from '../src/scheduling/providers/stub-calendar.adapter';
 import { StubVideoAdapter } from '../src/scheduling/providers/stub-video.adapter';
 import { ZoomVideoAdapter } from '../src/scheduling/providers/zoom-video.adapter';
+import { CreateSessionTypeDto, UpdateSessionTypeDto } from '../src/scheduling/dto/scheduling.dto';
+import { SchedulingController } from '../src/scheduling/scheduling.controller';
 import { SchedulingService } from '../src/scheduling/scheduling.service';
 import type { ActorContext } from '../src/scheduling/scheduling.types';
 import { SchedulingFakeDb, asPrisma } from './utils/scheduling-fake-db';
@@ -562,6 +566,76 @@ describe('booking validation matrix (request)', () => {
     expect(backwards.message).toMatch(
       /^Open times could not be listed: .*at most 14 days apart\.$/,
     );
+  });
+
+  const TUESDAY = { from: '2026-10-06T00:00:00.000Z', to: '2026-10-07T07:00:00.000Z' };
+  const LENGTH =
+    'That appointment length cannot be booked (it must be 1 to 480 minutes). Pick an appointment type from your coach to see its open times.';
+
+  it.each([0, -30, 0.5, 30.5, 481, 1e9, Number.NaN, Number.POSITIVE_INFINITY])(
+    'an appointment length of %p minutes is refused in the words of today',
+    async (duration_minutes) => {
+      const { svc } = harness();
+      const ask = svc.getOpenSlots(CLIENT, 'coach-1', { ...TUESDAY, duration_minutes });
+      expect(await failure(ask)).toEqual({ status: 400, code: 'INVALID_TIME', message: LENGTH });
+    },
+  );
+
+  it('pin: 1 and 480 minutes are the ends of what may be asked', async () => {
+    const { svc } = harness();
+    const ask = async (duration_minutes: number) =>
+      (await svc.getOpenSlots(CLIENT, 'coach-1', { ...TUESDAY, duration_minutes })).slots.length;
+    expect([await ask(1), await ask(480)]).toEqual([480, 1]);
+  });
+
+  it('the route reads the length as a number: a word, nothing and a part of a minute are refused', async () => {
+    const { svc } = harness();
+    const route = new SchedulingController(svc);
+    const req = { user: { id: 'client-1', role: 'student', coach_id: 'coach-1' } };
+    const ask = (length: string) =>
+      route.getOpenSlots(req as never, 'coach-1', TUESDAY.from, TUESDAY.to, length);
+    for (const length of ['thirty', '', '30.5'])
+      expect((await failure(ask(length))).message).toBe(LENGTH);
+    expect((await ask('30')).slots).toHaveLength(16);
+  });
+
+  it('a saved type whose length is not a whole number from 1 to 480 is refused, in the list and in a booking', async () => {
+    const { svc, db } = harness();
+    const odd = { coach_id: 'coach-1', name: 'Odd', auto_approve: true };
+    db.addSessionType({ ...odd, id: 'st-part', duration_minutes: 22.5 });
+    db.addSessionType({ ...odd, id: 'st-none', duration_minutes: 0 });
+    db.addSessionType({ ...odd, id: 'st-long', duration_minutes: 481 });
+    for (const session_type_id of ['st-part', 'st-none', 'st-long'])
+      expect(
+        await failure(svc.getOpenSlots(CLIENT, 'coach-1', { ...TUESDAY, session_type_id })),
+      ).toEqual({ status: 400, code: 'INVALID_TIME', message: LENGTH });
+    const booking = request(CLIENT, 'st-long', TUE_1000, '2026-10-07T01:01:00.000Z');
+    expect((await failure(svc.requestSession(CLIENT, booking))).message).toBe(LENGTH);
+  });
+
+  it('pin: a coach moves a session to a whole number of minutes only', async () => {
+    const { svc } = harness();
+    const { id } = await svc.requestSession(CLIENT, request(CLIENT, 'st-open', TUE_1000, TUE_1030));
+    const move = (end_at: string) =>
+      svc.rescheduleSession(COACH, id, { start_at: TUE_1100, end_at });
+    expect(await failure(move('2026-10-06T18:30:30.000Z'))).toEqual({
+      ...{ status: 400, code: 'INVALID_TIME' },
+      message: 'Session times must fall on a whole minute. Pick one of the times shown.',
+    });
+    expect((await move('2026-10-06T18:31:00.000Z')).end_at).toEqual(
+      new Date('2026-10-06T18:31:00.000Z'),
+    );
+  });
+
+  it('the length a coach saves is a whole number from 5 to 480, or left out of a change', () => {
+    const wrong = (Dto: new () => object, duration_minutes: unknown) =>
+      validateSync(plainToInstance(Dto, { name: 'Call', duration_minutes })).length > 0;
+    for (const Dto of [CreateSessionTypeDto, UpdateSessionTypeDto]) {
+      for (const n of [4, 0, -5, 30.5, 481, Number.NaN, '30', null])
+        expect(wrong(Dto, n)).toBe(true);
+      for (const n of [5, 30, 480]) expect(wrong(Dto, n)).toBe(false);
+    }
+    expect(wrong(UpdateSessionTypeDto, undefined)).toBe(false);
   });
 });
 
