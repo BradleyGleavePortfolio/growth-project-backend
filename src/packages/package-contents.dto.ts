@@ -68,7 +68,14 @@ const repeat = z
   .optional();
 const times = z.object({ times: z.number().int().min(1).max(200) }).strict();
 const lastDay = z.object({ offset_days: z.number().int().min(0).max(730) }).strict();
-const lastDate = z.object({ date: z.iso.date() }).strict();
+const YEARS = 'Pick a date from 2000 to 2100.';
+const inYears = (date: string) => {
+  const year = new Date(date).getUTCFullYear();
+  return year >= 2000 && year <= 2100;
+};
+const lastDate = z.object({ date: z.iso.date().refine(inYears, YEARS) }).strict();
+/** The last day must not be before the first one, by day here and by date in the service. */
+export const ENDS_FIRST = 'The last day must not be before the first one.';
 const onlyWithRepeat = (p: { repeat?: unknown; ends?: unknown }) => !p.ends || !!p.repeat;
 const endsAlone = { path: ['ends'], message: 'ends goes with repeat' };
 
@@ -76,8 +83,8 @@ const RelativeToPurchasePayload = z
   .object({
     // Days of the client: 0 is Day 1, the calendar day of the purchase where the
     // client is. A text goes out at its hour of that day, any other piece at 0:00,
-    // and nothing earlier than the purchase; integer ≥ 0.
-    offset_days: z.number().int().min(0),
+    // and nothing earlier than the purchase; integer ≥ 0. Day 366 is the last one the phone offers.
+    offset_days: z.number().int().min(0).max(365, 'Pick a day from 1 to 366.'),
     at: hour,
     repeat,
     ends: z.union([times, lastDay]).optional(),
@@ -88,7 +95,7 @@ const RelativeToPurchasePayload = z
   .refine(onlyWithRepeat, endsAlone)
   .refine((p) => !p.ends || !('offset_days' in p.ends) || p.ends.offset_days >= p.offset_days, {
     path: ['ends'],
-    message: 'the last day must not be before the first one',
+    message: ENDS_FIRST,
   });
 
 const FixedCalendarPayload = z
@@ -98,7 +105,8 @@ const FixedCalendarPayload = z
     // immediate. We only validate the SHAPE here.
     release_at: z
       .string()
-      .refine((v) => !Number.isNaN(Date.parse(v)), 'release_at must be an ISO 8601 datetime'),
+      .refine((v) => !Number.isNaN(Date.parse(v)), 'release_at must be an ISO 8601 datetime')
+      .refine(inYears, YEARS),
     // A text goes out at this hour of that calendar day where the client is; one whose day is over at the
     // purchase is not planned.
     at: hour,
@@ -267,7 +275,8 @@ export const PushRequestSchema = z
     cohort_purchase_ids: z.array(z.string().min(1)).optional(),
     fire_at: z
       .string()
-      .refine((v) => !Number.isNaN(Date.parse(v)), 'fire_at must be an ISO 8601 datetime'),
+      .refine((v) => !Number.isNaN(Date.parse(v)), 'fire_at must be an ISO 8601 datetime')
+      .refine(inYears, YEARS),
     mode: z.enum(PUSH_MODES),
     notify: z.boolean().optional().default(true),
   })

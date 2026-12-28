@@ -317,11 +317,19 @@ export async function textToSend(
   const skipped = (failure_reason: string): TextStop => ({ status: 'skipped', failure_reason });
   const piece = await prisma.coachPackageContent.findUnique({
     where: { id: row.content_id },
-    select: { removed_at: true, display_title: true, display_caption: true, cadence_payload: true },
+    select: {
+      ...{ removed_at: true, display_title: true, display_caption: true },
+      ...{ cadence_kind: true, cadence_payload: true },
+    },
   });
   if (piece?.removed_at) return { status: 'canceled', failure_reason: 'the coach removed it' };
   if (purchase.status === 'disputed') return skipped('the payment is in dispute');
   if (isPaused((piece ?? row).cadence_payload)) return skipped('the coach has paused it');
+  // What a client has bought still comes while the coach has archived them (#1448), but a text that repeats stops
+  // until they are back: its next row is there and waits, and what fell due meanwhile is not made up.
+  const plan = planOf(row.cadence_payload);
+  if (plan && goesOn(piece ?? row, plan) && (await isArchived(prisma, purchase.client_user_id)))
+    return skipped('the client is archived');
   if (isLate(row, now)) return skipped('more than 12 hours late');
   if (
     isCheckIn(row) &&
@@ -332,6 +340,11 @@ export async function textToSend(
   // A piece whose row is gone from the table: the client's own copy goes out.
   if (!piece) return row;
   return { ...row, display_title: piece.display_title, display_caption: piece.display_caption };
+}
+
+async function isArchived(prisma: PrismaService, id: string): Promise<boolean> {
+  const client = await prisma.user.findUnique({ where: { id }, select: { archived_at: true } });
+  return !!client?.archived_at;
 }
 
 /** A check-in is kept by the client's own date, at midnight UTC. */
