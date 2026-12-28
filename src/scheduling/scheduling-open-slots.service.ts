@@ -13,6 +13,7 @@ import {
   MAX_RANGE_DAYS as OPEN_SLOTS_MAX_RANGE_DAYS,
   computeOpenSlots,
   intervalBookability,
+  isSessionLength,
   validateRange,
   type AvailabilityOverride,
   type AvailabilityWindow,
@@ -145,7 +146,11 @@ export class SchedulingOpenSlotsService {
     this._openSlotsCache.clear();
   }
 
-  /** Resolve an active type owned by this coach, or throw 400 SESSION_TYPE_UNAVAILABLE. */
+  /**
+   * Resolve an active type owned by this coach, or throw 400
+   * SESSION_TYPE_UNAVAILABLE. One saved with a length that no session can have
+   * is refused in the words for a length.
+   */
   async resolveBookableType(
     coachId: string,
     sessionTypeId: string,
@@ -160,6 +165,7 @@ export class SchedulingOpenSlotsService {
         ),
       );
     }
+    assertSessionLength(type.duration_minutes);
     return type;
   }
 
@@ -192,14 +198,7 @@ export class SchedulingOpenSlotsService {
       sessionType = await this.resolveBookableType(coachId, args.session_type_id);
     }
     const duration = sessionType ? sessionType.duration_minutes : (args.duration_minutes ?? 60);
-    if (!Number.isFinite(duration) || duration <= 0 || duration > 8 * 60) {
-      throw new BadRequestException(
-        schedulingError(
-          SchedulingErrorCode.INVALID_TIME,
-          'That appointment length cannot be booked (it must be 1 to 480 minutes). Pick an appointment type from your coach to see its open times.',
-        ),
-      );
-    }
+    assertSessionLength(duration);
 
     const cacheKey = `${coachId}|${fromDate.toISOString()}|${toDate.toISOString()}|${duration}|${sessionType?.id ?? '-'}`;
     const cached = this._openSlotsCache.get(cacheKey);
@@ -406,6 +405,16 @@ export class SchedulingOpenSlotsService {
       options,
     };
   }
+}
+
+function assertSessionLength(minutes: number): void {
+  if (isSessionLength(minutes)) return;
+  throw new BadRequestException(
+    schedulingError(
+      SchedulingErrorCode.INVALID_TIME,
+      'That appointment length cannot be booked (it must be 1 to 480 minutes). Pick an appointment type from your coach to see its open times.',
+    ),
+  );
 }
 
 // Slots earlier than now + the coach's minimum notice or later than the
