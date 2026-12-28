@@ -287,6 +287,9 @@ model User {
   coach_packages               CoachPackage[]                 @relation("CoachPackageCoach")
   purchases_as_client          ClientPurchase[]               @relation("ClientPurchaseClient")
   purchases_as_coach           ClientPurchase[]               @relation("ClientPurchaseCoach")
+  // UNPAID-CHOICE-BE: what a coach chose for a client whose plan stayed unpaid.
+  unpaid_choices_as_client     UnpaidPlanChoice[]             @relation("UnpaidPlanChoiceClient")
+  unpaid_choices_as_coach      UnpaidPlanChoice[]             @relation("UnpaidPlanChoiceCoach")
   // Roman P4 (Option C) — at most ONE row per coach (CoachFirstPaymentNotification
   // has coachId @unique), recording the coach's first-ever client payment so the
   // first-payment celebration fires exactly once, forever.
@@ -4679,6 +4682,7 @@ model ClientPurchase {
   // journal of the client's own billing operations (1A pay, 2A cancel).
   billing_lease          ClientBillingLease?
   billing_operations     ClientBillingOperation[]
+  unpaid_choices         UnpaidPlanChoice[]
   dispute_obligations    DunningDisputeObligation[]
   reminders              PaymentReminder[]
   refunds                ChargeRefund[]
@@ -5399,6 +5403,29 @@ model DunningState {
   @@index([status])
   @@index([status, cancel_scheduled_at])
   @@index([status, next_attempt_at])
+}
+
+/// UNPAID-CHOICE-BE (owner #203-E233): the coach's choice for a client whose plan stayed unpaid past day 10, one row
+/// per plan and cycle (cycle_entered_at = DunningState.entered_at, so a later failure asks again). Who waits for a
+/// choice is worked out at reading. done_at null: a Remove that is not finished; the hourly billing job goes on with
+/// it. Server only; the rows go with the account of the client and of the coach.
+model UnpaidPlanChoice {
+  id               String         @id @default(uuid())
+  purchase_id      String
+  purchase         ClientPurchase @relation(fields: [purchase_id], references: [id], onDelete: Cascade)
+  cycle_entered_at DateTime
+  coach_id         String
+  coach            User           @relation("UnpaidPlanChoiceCoach", fields: [coach_id], references: [id], onDelete: Cascade)
+  client_id        String
+  client           User           @relation("UnpaidPlanChoiceClient", fields: [client_id], references: [id], onDelete: Cascade)
+  choice           String // remove | keep
+  chosen_at        DateTime
+  chosen_by        String
+  done_at          DateTime?
+
+  @@unique([purchase_id, cycle_entered_at])
+  @@index([coach_id, client_id])
+  @@index([client_id])
 }
 
 /// S-DUNNING-R3 (B-628-9) — per-purchase billing-action lease with a
@@ -7633,6 +7660,7 @@ model CommunityCohort {
   reads       CommunitySpaceRead[]
   thread_prefs CommunityThreadPref[]
   departures   CommunitySpaceDeparture[]
+  pin          CommunitySpacePin?
 
   @@unique([workspace_id, name])
   // Cohort list ordered for a workspace (coach + client surfaces).
@@ -7722,6 +7750,7 @@ model CommunityMessage {
   recipient_user_id    String?
   sender_id            String
   kind                 CommunityMessageKind  @default(text)
+  title                String?               @db.VarChar(160) // CHAT-PIN-BE: a coach's message in a space may have one
   body                 String?               @db.VarChar(4000)
   voice_url            String?               @db.Text
   voice_duration_ms    Int?                  @db.Integer
@@ -9535,6 +9564,20 @@ model CommunityMessageMention {
   @@index([user_id])
   @@index([author_id])
   @@map("community_message_mentions")
+}
+
+/// CHAT-PIN-BE (20270502015300): the message a coach pinned on top of a space, at most one (the space is the key).
+/// message_id and message_created_at are the message's key; no relation to it, as CommunityMessageMention. Written only
+/// by the server; the row goes with its message (trigger community_pin_follows_message).
+model CommunitySpacePin {
+  cohort_id          String          @id @db.Uuid
+  cohort             CommunityCohort @relation(fields: [cohort_id], references: [id], onDelete: Cascade)
+  message_id         String          @db.Uuid
+  message_created_at DateTime        @db.Timestamptz(6)
+  pinned_by_id       String
+  pinned_at          DateTime        @default(now()) @db.Timestamptz(6)
+
+  @@map("community_space_pins")
 }
 
 /// MEAL-PHOTO-BE (20270502011300): the photo a client keeps with one food entry. The object is the `.sent.jpg`

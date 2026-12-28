@@ -4,11 +4,9 @@
  *
  *   GET    /me/ai-consent        -> ClientAiConsentStatus (state + copy text + sha256)
  *          ?variant=coach_free   -> the coach-free copies (a client with no coach, owner 62)
- *          ?variant=safety_exception -> the coached client-ai-v6 / v7 copies (owner 57c)
- *          ?variant=crisis_alert -> client-ai-v8 / v9 (v6 / v7 + the crisis sentence) while
- *                                   FEATURE_ROMAN_CRISIS_ALERT is on, v6 / v7 while it is off
- *          ?variant=health_notes -> as crisis_alert, but every copy names the Health-page
- *                                   notes (owner #162-6): memory client-ai-v10 / v11, base v12 / v13
+ *          ?variant=health_notes -> client-ai-v14 / v15, the copies that name the Health-page
+ *                                   notes (owner #162-6)
+ *          any other value (safety_exception and crisis_alert of older apps too) -> client-ai-v4 / v5
  *   POST   /me/ai-consent/roman  {version, copy_sha256?, platform?, app_version?, locale?}
  *                                -> grant (idempotent); 409 CONSENT_VERSION_MISMATCH; a client
  *                                   with no coach is recorded the same way (W-CONSENT)
@@ -82,7 +80,7 @@ export class AiConsentLedgerGuard implements CanActivate {
 
 /**
  * ?variant= as the copies the app shows, read the same way on GET, POST and DELETE, so every
- * response offers them (owner 57c, CONSENTV7, CRISIS-APP-COPY). Any other value (or none) reads the
+ * response offers them (CONSENTV7). Any other value (or none) reads the
  * copies a plain GET offers, as before. A client with a coach never reads a coach-free grant as live
  * (owner 62).
  */
@@ -91,8 +89,6 @@ function askOf(req: AuthedRequest, variant: unknown): ClientAiConsentAsk {
   return {
     hasCoach,
     coachFree: variant === 'coach_free',
-    safetyException: variant === 'safety_exception',
-    crisisAlert: variant === 'crisis_alert' || variant === 'health_notes',
     healthNotes: variant === 'health_notes',
   };
 }

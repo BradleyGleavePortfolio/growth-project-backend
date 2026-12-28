@@ -45,7 +45,6 @@ import {
 import { RomanBackgroundSpendService } from './background/roman-background-spend';
 import { RomanNotesWriter } from './memory/roman-notes.writer';
 import { RomanNotesScheduler } from './memory/roman-notes.scheduler';
-import { CoachModule } from '../coach/coach.module';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { RomanContextInvalidationInterceptor } from './context/roman-context-invalidation';
 import { CopilotTurnService } from '../copilot/copilot-turn';
@@ -53,8 +52,6 @@ import { RomanHealthController } from './health/roman-health.controller';
 import { RomanModelHealthService } from './health/roman-model-health.service';
 
 @Module({
-  // CoachAlertsService: the coach alert after an urgent-symptoms reply.
-  imports: [CoachModule],
   // RomanChatsController (list + delete own chats) is not behind the chat
   // feature flag: deleting your chats never depends on Roman being on.
   // RomanContextController: GET /roman/context/me, the client's own view of
