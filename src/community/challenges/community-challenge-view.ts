@@ -21,7 +21,8 @@ export const showsChallengeView = (header: string | undefined): boolean => heade
 
 /** A challenge as its card and its page show it. `space` is null for one of the whole community. */
 const ChallengeCardSchema = ChallengeSchema.extend({
-  created_by: z.object({ first_name: z.string(), is_coach: z.boolean() }).strict(),
+  // first_name: null when none is saved (savedNameOrNull), so a page can say it in words of its own.
+  created_by: z.object({ first_name: z.string().nullable(), is_coach: z.boolean() }).strict(),
   space: z.object({ id: z.guid(), name: z.string() }).strict().nullable(),
 });
 
@@ -55,9 +56,13 @@ export type ChallengePageView = z.infer<typeof ChallengeViewSchema>;
 export const LeaderboardViewSchema = LeaderboardResponseSchema.extend({
   // Also when `available` is false: the number is all that a person who does not share is told.
   sharing_count: SharingCountSchema,
-  // The name and photo by the space chat's rule: a first name, in full where every client of the coach is.
+  // The name and photo by the space chat's rule: a first name, in full where every client of the coach is; null when
+  // none is saved.
   rows: z.array(
-    LeaderboardRowSchema.extend({ name: z.string(), avatar_url: z.string().nullable() }),
+    LeaderboardRowSchema.extend({
+      name: z.string().nullable(),
+      avatar_url: z.string().nullable(),
+    }),
   ),
 });
 export type LeaderboardView = z.infer<typeof LeaderboardViewSchema>;

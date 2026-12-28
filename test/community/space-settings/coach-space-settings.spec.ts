@@ -381,6 +381,7 @@ describe('COACH-SPACE-SETTINGS-BE 2: Replies in threads, per space', () => {
     const writes = new CommunityCohortWriteService(
       stub<Deps[0]>(access),
       new CommunityCohortWriteRepository(stub(prisma)),
+      safetyWithBlocks(),
     );
     const res = await writes.update(
       coach,

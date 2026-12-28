@@ -40,19 +40,28 @@ before. A later key of a challenge answer goes behind the same header.
 
 - `GET /community/workspaces/:workspaceId/challenges` — each challenge gains
   `my_participation` (the `participation` of one challenge, or null when the
-  caller has not joined), `created_by { first_name, is_coach }` and
-  `space { id, name }` (null for a challenge of the whole community). The number
-  of reads is the same for any number of challenges.
+  caller has not joined), `created_by { first_name, is_coach }` (`first_name`
+  null when none is saved) and `space { id, name }` (null for a challenge of the
+  whole community). The number of reads is the same for any number of challenges.
 - `GET /community/challenges/:challengeId` — `challenge` gains `created_by`,
   `space` and `sharing_count`.
 - `GET /community/challenges/:challengeId/leaderboard` — the answer gains
   `sharing_count`, also when `available` is false, and each row `name` and
   `avatar_url`, by the rule of the space's chat (`fullNamesFor`: a first name,
-  the full name in a space open to all of the coach's clients).
+  the full name in a space open to all of the coach's clients; null when no name
+  is saved).
 - `sharing_count` is how many people share their progress, of those the caller
-  may see: nobody in a block with the caller, nobody banned, nobody who left. It
-  is the length of the board. A person who does not share is told this number
-  and never a row or a name.
+  may see: nobody in a block with the caller, and only who takes part now. It is
+  the length of the board. A person who does not share is told this number and
+  never a row or a name.
+- Who takes part now is one rule, `challenges/community-challenge-people.ts`,
+  with and without the header: whoever may enter the challenge's space and has
+  not left it. Off the board and not counted are people who left the space, whom
+  the coach took out of it, whose package for it ended, who are banned, who have
+  another coach now (but in a public space), and closed accounts. An archived
+  space keeps the people it had. Whoever joined can always stop sharing
+  (`PUT .../leaderboard-opt-in` with `opted_in: false`), also when the space is
+  closed to them.
 - `GET /me/leaderboard` (`src/leaderboard/README.md`) takes the same header.
 
 ## How a challenge begins and ends (CHALLENGE-LIFE-BE)
@@ -82,23 +91,37 @@ With the header `x-client-challenge-view: 2` the community's coach, and nobody
 else, also reads:
 
 - `joined_count`, `finished_count` and `can_join_count` on each challenge. All
-  three leave out the coach, a co-coach, whoever left and whoever is banned.
+  three leave out the coach and a co-coach and count who takes part now or may
+  (`challenges/community-challenge-people.ts`), the same people as the board.
   Nothing says who has not joined or fell short.
 - the board of a challenge without sharing: `available: true`,
   `opted_in: false`, only people who said yes.
 
-A yes to a board counts from the day the person's present coach took them on
-(`User.coach_joined_at`): a client who left and came back is asked again.
+A client who left this community's coach and came back is asked again: their yes
+to a board counts from the day the coach took them on (`User.coach_joined_at`).
+For who has another coach now, a yes stays as it was.
 
 With and without the header: `rank` is the place on the whole board and runs on
 from page to page. Equal totals stand in the order in which they were reached:
-`last_logged_at` moves when the total goes up, so saving the same or a lower
-number again moves nobody.
+`last_logged_at` moves when the total goes up (it is kept with two decimals), so
+saving the same or a lower number again moves nobody.
 
 `GET /community/cohorts` and `GET /community/cohorts/:cohortId` say, without a
 header, when a space runs (`starts_at`, `ends_at`, null when not set) and how
 loud it is for the caller now: `notify_mode` is `all`, `mute_low` or `mute_all`,
 the `effective_mode` of `GET /community/cohorts/:cohortId/notifications`.
+
+## The events list (EVENTS-PAGE-BE)
+
+`GET /community/workspaces/:workspaceId/events?limit&before&cohort_id&state`:
+the events still to come and those that began less than two hours ago, the
+earliest first, then the past ones, the newest first (by `starts_at` alone,
+whatever `ends_at` says). `next_before` is the place the next page begins at,
+null on the last page; send it back unread as `before`. It keeps the moment that
+parted the two on the first page, so an event that begins while somebody scrolls
+comes once. A page can be shorter than `limit`, or empty,
+because of a block or a client who left: only `next_before: null` is the end. A
+`before` this list never gave is `400 community.event.invalid_before`.
 
 ## Safety (Apple App Review 1.2, user-generated content)
 
@@ -139,7 +162,25 @@ where each lives. Code: `src/community/safety/` and
 - Rejection: HTTP **422** `{ error: 'content_rejected', code:
 'community.content.rejected', message }`. Nothing is written. The app shows
   the message and keeps the draft.
-- Also on member wins (`POST /community/wins`, title and description).
+- Also on member wins (`POST /community/wins`, title and description) and on the
+  title of a message.
+- Also on the names a coach gives (COMMUNITY-GUARDS-BE): a space's name and
+  description, a challenge's title, description, unit and metric key, on
+  create and on edit (the community's name: above). A coach's own text alerts
+  nobody.
+- The text is matched as a person sees it: a form that Unicode equates with a
+  letter (full width, circled, bold; NFKC) counts as that letter, and
+  characters without a width count as nothing. Ordinary words of a kitchen, a
+  gym and a body must pass: `test/community/safety/ordinary-words.ts`; a new
+  term is held against it.
+- An event's title, description and recap and a lesson's title and body, which
+  only a coach writes, are not part of this yet: neither checked nor cleaned.
+- Each of the texts above is stored without the characters without a width
+  inside its words (`withoutHiddenInWords`, in the DTO, before the length is
+  checked); all else stays as typed. They stay where they mean
+  something: in an emoji made of several, and beside the letters of any script
+  but Latin, Greek and Cyrillic (Arabic, Persian and the Indian scripts need
+  them). The places of a message's mentions move with the text.
 - Limits: a word list is not a classifier. Misses are handled by Report ->
   queue -> hide/warn/ban below. **Voice notes cannot be content-filtered**:
   they are audio and TGP does not transcribe them, so no automated check runs
@@ -349,6 +390,22 @@ same-day contact pointing the member to 911 or 988; if the moderator will be
 unreachable for more than 24 hours, new community posts are paused or a backup
 moderator is named first. This is an operator responsibility; nothing in this
 module enforces a timer.
+
+### Who the coach of a community is
+
+The person whose id the community carries (`community_workspaces.coach_id`)
+AND whose role may coach today: `COACH_ROLES` (coach, owner), read from the
+database at every request. One answer for every route:
+`CommunityAccessService.isWorkspaceCoach`; the same condition stands in the
+queries that list spaces or people (`community-space-access.ts`, activity,
+mentions, the DM thread kept with a former client) and beside the few places
+that hold both rows already (`mayCoach`). A person without such a role is
+answered as somebody from outside, with the codes that route already has. The
+community, its spaces and all that was written stay, clients go on reading and
+writing there, and when the role is given back everything is as before. Who
+wrote a row, and who is reported, is the id alone (`byId`): a thread the coach
+began keeps taking replies. The platform owner and team members have rules of
+their own (`user.role === 'owner'`, a membership row), which do not change.
 
 ### Tests
 

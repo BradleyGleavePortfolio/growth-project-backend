@@ -15,7 +15,7 @@ import type {
 } from '@prisma/client';
 import { CommunityAccessService } from '../community-access.service';
 import { placeOf } from '../community-space-access';
-import { memberFirstName, memberName } from '../member-display-name';
+import { savedNameOrNull } from '../member-display-name';
 import { CommunityRealtimeService } from '../realtime/community-realtime.service';
 import { CommunityNotificationsService } from '../notifications/community-notifications.service';
 import { COMMUNITY_BROADCAST_EVENTS } from '../community-events';
@@ -72,6 +72,11 @@ const NOT_FOUND = {
   error: 'not_found',
   code: 'community.challenge.not_found',
 } as const;
+
+/** CHALLENGE-LIFE-BE: from which day a person's yes to a board counts, in the community of `coachId`: a client who left
+ *  that coach and came back is asked again. No day for anybody else, also not for who has another coach now. */
+const yesFrom = (user: User, coachId: string | undefined): Date | null =>
+  user.coach_id === coachId ? user.coach_joined_at : null;
 
 const VALID_STATUSES: readonly CommunityChallengeStatus[] = [
   'draft',
@@ -155,7 +160,7 @@ export class CommunityChallengesService {
     return (c: CommunityChallenge) => ({
       ...this.challengeView(c),
       created_by: {
-        first_name: memberFirstName(people.get(c.created_by_id)),
+        first_name: savedNameOrNull(people.get(c.created_by_id), false),
         is_coach: c.created_by_id === coachId,
       },
       space: c.cohort_id ? { id: c.cohort_id, name: spaces.get(c.cohort_id) ?? '' } : null,
@@ -209,6 +214,17 @@ export class CommunityChallengesService {
       error: 'forbidden',
       code: 'community.challenge.not_coach',
     });
+  }
+
+  /** CHALLENGE-LIFE-BE: the caller's own yes to the board of a challenge, as it stands now. */
+  private async shares(user: User, challenge: CommunityChallenge): Promise<boolean> {
+    const since = await this.yesSince(user, challenge);
+    return (await this.repo.findOptIn(challenge.id, user.id, since)) !== null;
+  }
+
+  private async yesSince(user: User, challenge: CommunityChallenge): Promise<Date | null> {
+    if (!user.coach_joined_at) return null;
+    return yesFrom(user, (await this.access.findWorkspace(challenge.workspace_id))?.coach_id);
   }
 
   /**
@@ -285,6 +301,9 @@ export class CommunityChallengesService {
       });
     }
 
+    // COMMUNITY-GUARDS-BE: the word check every member text passes (422). A coach's own text alerts nobody.
+    const words = [input.title, input.description, input.metric_key, input.unit];
+    this.safety.screenText(user.id, [workspaceId, cohortId], words);
     const created = await this.repo.createChallenge({
       workspaceId,
       cohortId,
@@ -337,6 +356,8 @@ export class CommunityChallengesService {
       });
     }
 
+    const words = [input.title, input.description, input.metric_key, input.unit];
+    this.safety.screenText(user.id, placeOf(challenge), words);
     const data: Prisma.CommunityChallengeUpdateInput = {
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.description !== undefined ? { description: input.description } : {}),
@@ -472,7 +493,7 @@ export class CommunityChallengesService {
     const [card, mine, shared, crowds] = await Promise.all([
       this.cardsOf(workspace.coach_id, visibleChallenges),
       this.repo.participationsOf(user.id, ids),
-      this.repo.optInsOf(workspaceId, user.id, ids, user.coach_joined_at),
+      this.repo.optInsOf(workspaceId, user.id, ids, yesFrom(user, workspace.coach_id)),
       coaches ? this.repo.crowds(ids) : null,
     ]);
     return ChallengeListViewSchema.parse({
@@ -492,9 +513,7 @@ export class CommunityChallengesService {
   ): Promise<ChallengeResponse | ChallengePageView> {
     const challenge = await this.readableChallenge(user, challengeId);
     const participation = await this.repo.findParticipation(challengeId, user.id);
-    const optedIn =
-      participation !== null &&
-      (await this.repo.findOptIn(challengeId, user.id, user.coach_joined_at)) !== null;
+    const optedIn = participation !== null && (await this.shares(user, challenge));
     const mine = this.mineOf(challenge, participation, optedIn);
     if (!withView) {
       return ChallengeResponseSchema.parse({
@@ -548,7 +567,7 @@ export class CommunityChallengesService {
       participation: this.participationView(
         participation,
         this.toNumber(challenge.target_value),
-        (await this.repo.findOptIn(challengeId, user.id, user.coach_joined_at)) !== null,
+        await this.shares(user, challenge),
       ),
     });
   }
@@ -621,8 +640,7 @@ export class CommunityChallengesService {
     // deviations" entry for the full rationale.
     if (completionTransitioned) this.celebrate(user.id, challengeId);
 
-    const optedIn =
-      (await this.repo.findOptIn(challengeId, user.id, user.coach_joined_at)) !== null;
+    const optedIn = await this.shares(user, challenge);
     return ParticipationResponseSchema.parse({
       participation: this.participationView(updated, target, optedIn),
     });
@@ -646,8 +664,13 @@ export class CommunityChallengesService {
     challengeId: string,
     optedIn: boolean,
   ): Promise<ParticipationResponse> {
-    const challenge = await this.readableChallenge(user, challengeId);
     const participation = await this.repo.findParticipation(challengeId, user.id);
+    // CHALLENGE-LIST-BE: whoever joined can always stop sharing, also when the space is closed to them now.
+    const challenge =
+      participation && !optedIn
+        ? await this.repo.findChallengeById(challengeId)
+        : await this.readableChallenge(user, challengeId);
+    if (!challenge) throw new NotFoundException(NOT_FOUND);
     if (!participation) {
       throw new ForbiddenException({
         error: 'forbidden',
@@ -660,7 +683,7 @@ export class CommunityChallengesService {
         cohortId: challenge.cohort_id,
         challengeId,
         userId: user.id,
-        since: user.coach_joined_at,
+        since: await this.yesSince(user, challenge),
       });
     } else {
       await this.repo.clearOptIn(challengeId, user.id);
@@ -690,8 +713,7 @@ export class CommunityChallengesService {
     withView = false, // CHALLENGE_VIEW_HEADER
   ): Promise<LeaderboardResponse | LeaderboardView> {
     const challenge = await this.readableChallenge(user, challengeId);
-    const selfOptedIn =
-      (await this.repo.findOptIn(challengeId, user.id, user.coach_joined_at)) !== null;
+    const selfOptedIn = await this.shares(user, challenge);
     // CHALLENGE-LIFE-BE: with the header the community's coach reads the board of those who said yes without standing
     // on it. Everybody else shares to see it.
     const reads =
@@ -732,12 +754,18 @@ export class CommunityChallengesService {
     // (cursor stays on the unfiltered page, as on every other list).
     // #168-4: and a participant banned from this community.
     // FX-1141 (Sol B3): the challenge's own space, so a person who left it drops too.
-    const visibleItems = await this.safety.filterBlocked(
+    const unblocked = await this.safety.filterBlocked(
       user.id,
       page.items,
       (p) => p.user_id,
       () => [challenge.workspace_id, challenge.cohort_id],
     );
+    // CHALLENGE-LIST-BE: and only who takes part now, the caller included (takesPart).
+    const part = await this.repo.takingPart(
+      challenge,
+      unblocked.map((p) => p.user_id),
+    );
+    const visibleItems = unblocked.filter((p) => part.has(p.user_id));
     // CHALLENGE-LIST-BE: a rank is the place on the whole board the caller sees, so a later page goes on where the
     // last one ended: the place of its first row, then one by one. (No place: that row left the board just now.)
     const { count, place } = await this.repo.sharers(
@@ -768,7 +796,7 @@ export class CommunityChallengesService {
       sharing_count: count,
       rows: rows.map((r) => ({
         ...r,
-        name: memberName(people.get(r.user_id)?.name, full(space, r.user_id)),
+        name: savedNameOrNull(people.get(r.user_id)?.name, full(space, r.user_id)),
         avatar_url: people.get(r.user_id)?.profile?.avatar_url ?? null,
       })),
     });

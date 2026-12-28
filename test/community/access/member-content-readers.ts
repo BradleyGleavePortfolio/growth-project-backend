@@ -1403,7 +1403,7 @@ const ROWS: RegisteredReader[] = [
       block: 'CommunityChallengesService.getLeaderboard: filterBlocked with [workspace, space]',
       ban: 'same (app.community_author_unbanned)',
       removed: 'deleted_at null (the participation and the opt-in sentinel)',
-      departed: 'same (app.community_author_stays)',
+      departed: 'same (app.community_author_stays), then CommunityChallengesRepository.takingPart',
     },
     {
       covered:
@@ -1419,9 +1419,10 @@ const ROWS: RegisteredReader[] = [
     'how many people share their progress on a challenge, and the place of one row; no person and no words',
     {
       block: 'SQL: app.users_in_block, either way',
-      ban: 'SQL: app.community_author_unbanned',
+      ban: 'SQL: takesPart (app.community_author_unbanned)',
       removed: "SQL: deleted_at IS NULL on each participant's own opt-in sentinel",
-      departed: 'SQL: app.community_author_stays with the challenge\u2019s space',
+      departed:
+        'SQL: takesPart (app.community_author_stays, and who left the space, was taken out of it or closed the account)',
     },
     { covered: 'test/community/challenges/community-challenge-view.live.spec.ts (Postgres)' },
   ),
@@ -1434,9 +1435,10 @@ const ROWS: RegisteredReader[] = [
     "three numbers for the community's own coach: who joined, who finished, who may join; no person and no words",
     {
       block: NA_METRIC,
-      ban: 'SQL: app.community_can_access / app.community_workspace_open',
+      ban: 'SQL: takesPart (app.community_author_unbanned)',
       removed: 'n/a: a participation has no removal',
-      departed: 'SQL: the same, and left_at of the space',
+      departed:
+        'SQL: takesPart (who left the space or the coach, was taken out of it or closed the account)',
     },
     { covered: 'test/community/challenges/community-challenges-life.live.spec.ts (Postgres)' },
   ),
@@ -1445,7 +1447,7 @@ const ROWS: RegisteredReader[] = [
     'CommunityChallengesRepository.lapsedYes',
     ['CommunityChallengeParticipation', 'CommunityMessage'],
     'check',
-    'whose yes to a board is older than the day their coach took them on: the board leaves them out',
+    'whose yes to a board is older than the day its coach took them back on: the board leaves them out',
     allNa(NA_CHECK),
   ),
   r(
@@ -1816,12 +1818,7 @@ const CALLERS: Record<string, string[]> = {
     'CommunityChallengesService.addComment',
     'CommunityChallengesService.reportComment',
   ],
-  'CommunityChallengesRepository.findOptIn': [
-    'CommunityChallengesService.getLeaderboard',
-    'CommunityChallengesService.getOne',
-    'CommunityChallengesService.join',
-    'CommunityChallengesService.updateProgress',
-  ],
+  'CommunityChallengesRepository.findOptIn': ['CommunityChallengesService.shares'],
   'CommunityChallengesRepository.findParticipation': [
     'CommunityChallengesService.getOne',
     'CommunityChallengesService.join',
