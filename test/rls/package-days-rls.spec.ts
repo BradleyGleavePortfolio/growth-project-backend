@@ -946,6 +946,19 @@ class Phones extends PushDeliveryService {
       return ids;
     };
 
+    it('LS 1479 r1: Maya is archived on day 3: a text that repeats without an end does not go on', async () => {
+      const pkg = await newPackage();
+      await text(pkg, 'How was today?', daily, true);
+      const maya = await person('Maya Lopez', NY);
+      await buy(maya, pkg);
+      for (const n of [2, 3]) await tick(on(n, '07:00'));
+      const archived_at = on(3, '12:00');
+      await prisma.user.update({ where: { id: maya }, data: { archived_at } });
+      const before = (await chat(maya)).length;
+      for (let n = 4; n <= 30; n += 1) await tick(on(n, '07:00'));
+      expect((await chat(maya)).length).toBe(before);
+    });
+
     // STEP 6, THE ACCEPTANCE TABLE, printed before it compares.
     it('45 days: Maya joins on Monday at 23:00 in New York', async () => {
       const pkg = await newPackage();
