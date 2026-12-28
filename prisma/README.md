@@ -6,35 +6,35 @@ deploy` runs at boot and on CI; no out-of-band SQL.
 
 ## Layout
 
-| Path | Contents |
-|---|---|
-| `schema.prisma` | The full data model (36 models, 5 enums) |
-| `migrations/` | Forward-only migration history; one folder per migration |
-| `seed-recipes.ts` | Seed for the recipe library (idempotent insert-or-skip) |
+| Path              | Contents                                                 |
+| ----------------- | -------------------------------------------------------- |
+| `schema.prisma`   | The full data model (36 models, 5 enums)                 |
+| `migrations/`     | Forward-only migration history; one folder per migration |
+| `seed-recipes.ts` | Seed for the recipe library (idempotent insert-or-skip)  |
 
 ## Migration policy
 
 - **Forward-only.** Every migration has a `migration.sql` file. There
   are no `down` migrations; rollback is a new forward migration.
 - **Apply at boot.** `node dist/main.js` is preceded by `prisma
-  migrate deploy` in the deploy pipeline. CI also runs `prisma
-  generate`.
+migrate deploy` in the deploy pipeline. CI also runs `prisma
+generate`.
 - **No raw SQL out of band.** A schema drift caught by `prisma migrate
-  status` against staging or production is a production incident.
+status` against staging or production is a production incident.
 
 ## Migration index
 
-| Folder | What it does |
-|---|---|
-| `00000000000000_baseline` | Initial schema as of the migration cutover — supersedes the legacy handwritten `migrations/001_create_water_logs.sql`. |
-| `20260423190000_add_indexes_and_orphan_fks` | Hot-path covering indexes (logged_food_entry, workout_session) and the missing FKs that allowed orphans. |
-| `20260424000000_add_invite_codes` | Legacy multi-row `InviteCode` table — `expires_at` + `max_uses` semantics. |
-| `20260424120000_add_coach_messages` | `CoachMessage` table with the composite index `(coach_id, client_id, created_at)` that powers paginated thread reads. |
-| `20260424180000_add_coach_nudges` | Coach-authored nudges. |
-| `20260424200000_add_meal_plans_and_extend_checkins` | `MealPlan` rows and an extension to `CheckIn` for weekly intake. |
-| `20260425030000_add_community_win_and_coach_guideline` | `CommunityWin` plus the per-pair `CoachGuideline` (composite unique on coach + client). |
-| `20260427000000_add_owner_role_and_coach_profile` | Phase 1A platform pivot — adds the `owner` enum value and the `CoachProfile` table that carries the default invite link, branding, and `stripe_customer_id`. |
-| `20260427000100_add_saas_billing_and_drafts` | `CoachSubscription`, `Invoice`, `PaymentFailure`, `StripeProcessedEvent`, and `MessageDraft` (one draft per coach × client). |
+| Folder                                                 | What it does                                                                                                                                                 |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `00000000000000_baseline`                              | Initial schema as of the migration cutover — supersedes the legacy handwritten `migrations/001_create_water_logs.sql`.                                       |
+| `20260423190000_add_indexes_and_orphan_fks`            | Hot-path covering indexes (logged_food_entry, workout_session) and the missing FKs that allowed orphans.                                                     |
+| `20260424000000_add_invite_codes`                      | Legacy multi-row `InviteCode` table — `expires_at` + `max_uses` semantics.                                                                                   |
+| `20260424120000_add_coach_messages`                    | `CoachMessage` table with the composite index `(coach_id, client_id, created_at)` that powers paginated thread reads.                                        |
+| `20260424180000_add_coach_nudges`                      | Coach-authored nudges.                                                                                                                                       |
+| `20260424200000_add_meal_plans_and_extend_checkins`    | `MealPlan` rows and an extension to `CheckIn` for weekly intake.                                                                                             |
+| `20260425030000_add_community_win_and_coach_guideline` | `CommunityWin` plus the per-pair `CoachGuideline` (composite unique on coach + client).                                                                      |
+| `20260427000000_add_owner_role_and_coach_profile`      | Phase 1A platform pivot — adds the `owner` enum value and the `CoachProfile` table that carries the default invite link, branding, and `stripe_customer_id`. |
+| `20260427000100_add_saas_billing_and_drafts`           | `CoachSubscription`, `Invoice`, `PaymentFailure`, `StripeProcessedEvent`, and `MessageDraft` (one draft per coach × client).                                 |
 
 ## Schema highlights
 
@@ -73,8 +73,8 @@ been `Restrict` so a misuse blocks the migration.
 
 ## Environment variables
 
-| Var | Purpose |
-|---|---|
+| Var            | Purpose                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------- |
 | `DATABASE_URL` | Postgres connection string used by both `prisma generate` and the runtime client. Required. |
 
 ## Seed
@@ -83,13 +83,17 @@ been `Restrict` so a misuse blocks the migration.
 Idempotent — re-running skips rows that already exist by canonical
 name + slug.
 
+The recipes of the app itself, which every client can read, are not part of
+this seed: they lie in `data/library-recipes.json` and
+`scripts/recipes/load.ts` puts them in (see `scripts/README.md`).
+
 ## Operational notes
 
 - Adding a new migration: `npx prisma migrate dev --name <name>` from
   a local Postgres. Commit both the new folder and the regenerated
   `schema.prisma`.
 - Promoting to staging / production: deploy applies `prisma migrate
-  deploy` automatically. Do not run `migrate dev` against a shared
+deploy` automatically. Do not run `migrate dev` against a shared
   database — it will reset.
 - Schema drift between code and database surfaces as a runtime error
   the first time a query references the missing column. To check
