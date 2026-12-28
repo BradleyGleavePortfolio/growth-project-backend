@@ -25,6 +25,7 @@ import { MealPlanAssetResolver } from '../../src/packages/asset-resolvers/meal-p
 import { ResolverSubCoachScope } from '../../src/packages/asset-resolvers/sub-coach-scope.helper';
 import { WorkoutAssetResolver } from '../../src/packages/asset-resolvers/workout.resolver';
 import { DripDispatcherCron } from '../../src/packages/drip-dispatcher.cron';
+import { localDate } from '../../src/packages/drip-fire-at';
 import { DripTriggerService } from '../../src/packages/drip-trigger.service';
 import { PackageContentsService } from '../../src/packages/package-contents.service';
 import { PackagePushService } from '../../src/packages/package-push.service';
@@ -1100,7 +1101,7 @@ class Phones extends PushDeliveryService {
       ]);
     });
 
-    it('4, 9: a row written before both changes, without a plan, is not woken', async () => {
+    it('4, 9 pin: a row written before both changes, without a plan, is not woken', async () => {
       const pkg = await newPackage();
       const piece = await text(pkg, 'a', { offset_days: 3 });
       const maya = await person('Maya Lopez', NY);
@@ -1238,6 +1239,110 @@ class Phones extends PushDeliveryService {
       await tick(on(2, '07:00'), slow);
       await decided;
       expect(await chain(sale)).toEqual(['day 2 7:00 delivered', 'day 3 7:00 canceled']);
+    });
+
+    it('5: when the next row cannot be written, the take is undone too, and made again a minute later', async () => {
+      const pkg = await newPackage();
+      await text(pkg, 'Morning.', daily);
+      const maya = await person('Maya Lopez', NY);
+      const sale = await buy(maya, pkg);
+      const as = (tx: Prisma.TransactionClient) => {
+        const rows = new Proxy(tx.scheduledDrop, {
+          get: (t, k) =>
+            k === 'createMany' ? () => tx.$queryRawUnsafe('SELECT 1 / 0') : Reflect.get(t, k),
+        });
+        return new Proxy(tx, {
+          get: (t, k) => (k === 'scheduledDrop' ? rows : Reflect.get(t, k)),
+        });
+      };
+      const broken = new DripDispatcherCron(
+        through(async () => null, as),
+        registry,
+        notifications,
+      );
+      await tick(on(2, '07:00'), broken);
+      expect([await chat(maya), await chain(sale)]).toEqual([[], ['day 2 7:00 pending']]);
+      await tick(on(2, '07:01'));
+      expect([await chat(maya), await chain(sale)]).toEqual([
+        ['Morning.'],
+        ['day 2 7:00 delivered', 'day 3 7:00 pending'],
+      ]);
+    });
+
+    it("attack i: 260 rows woken at once: another coach's due texts leave in the same minute", async () => {
+      const lee = await person('Lee', NY, null);
+      const sell = async (coach: string, words: string, cadence_payload: object) => {
+        const data = { coach_id: coach, name: 'Week 1', amount_cents: 4900 };
+        const { id: pkg } = await prisma.coachPackage.create({ data });
+        const piece = await contents.attach(coach, coach, pkg, {
+          ...{ asset_type: 'auto_message', asset_id: 'message', display_caption: words },
+          ...{ cadence_kind: day, cadence_payload },
+        });
+        return { pkg, piece };
+      };
+      const [big, small] = [
+        await sell(kim, 'Morning.', daily),
+        await sell(lee, 'From Lee.', { offset_days: 1, at: '12:00' }),
+      ];
+      /** `many` clients under way, each with one row that waits for `at` of day `n`. */
+      const underWay = async (
+        coach: string,
+        { pkg, piece }: typeof big,
+        many: number,
+        n: number,
+        at: string,
+      ) => {
+        const ids = Array.from({ length: many }, () => randomUUID());
+        await prisma.user.createMany({
+          data: ids.map((id) => ({
+            ...{ id, supabase_id: id, email: `days-${id}@example.com`, name: 'Client' },
+            ...{ role: 'student' as const, coach_id: coach },
+          })),
+        });
+        await prisma.clientPurchase.createMany({
+          data: ids.map((id) => ({
+            ...{ id, client_user_id: id, coach_user_id: coach, package_id: pkg },
+            ...{ amount_cents: 4900, status: 'paid' as const, entitlement_active: true },
+            ...{ stripe_checkout_session_id: `cs_${id}`, idempotency_key: `idem-${id}` },
+            created_at: on(1, '23:00'),
+          })),
+        });
+        const plan = { day1: localDate(on(1, '23:00'), NY), on: localDate(on(n, at), NY) };
+        await prisma.scheduledDrop.createMany({
+          data: ids.map((id) => ({
+            ...{ client_purchase_id: id, content_id: piece.id, asset_type: 'auto_message' },
+            ...{ asset_id: 'message', cadence_kind: day, display_caption: piece.display_caption },
+            cadence_payload: { ...(piece.cadence_payload as object), plan },
+            fire_at: on(n, at),
+          })),
+        });
+        return ids;
+      };
+      const kims = await underWay(kim, big, 260, 3, '07:00');
+      const lees = await underWay(lee, small, 5, 2, '12:00');
+      await change(big.pkg, big.piece.id, { ...daily, at: '06:30' });
+      const left = (ids: string[]) =>
+        prisma.scheduledDrop.count({
+          where: {
+            ...{ client_purchase_id: { in: ids }, status: 'pending' },
+            fire_at: { lte: on(2, '12:00') },
+          },
+        });
+      const minutes: number[][] = [];
+      for (let i = 0; i < 10 && (await left(kims)) + (await left(lees)) > 0; i += 1) {
+        await tick(on(2, '12:00'));
+        minutes.push([await left(lees), await left(kims)]);
+      }
+      process.stdout.write(`ATTACK I, left of Lee's 5 and Kim's 260: ${JSON.stringify(minutes)}\n`);
+      expect(minutes[0][0]).toBe(0);
+      expect(minutes.length).toBeLessThanOrEqual(3);
+      expect(await chat(lees[0])).toEqual(['From Lee.']);
+      const rows = await prisma.scheduledDrop.findMany({
+        where: { client_purchase_id: { in: kims } },
+      });
+      expect(new Set(rows.map((r) => `${r.status} ${reads(r.fire_at!)}`))).toEqual(
+        new Set(['pending day 3 6:30']),
+      );
     });
 
     it('13, check 6: the paper plane on a repeat, by two presses at once: each client has one, on the next date', async () => {

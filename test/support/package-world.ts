@@ -133,9 +133,10 @@ export function world() {
       findFirst: one(rows),
       findUnique: one(rows),
       ...{ update: set, updateMany: set },
-      createMany: async ({ data }: { data: Row[] }) => {
+      createMany: async ({ data, skipDuplicates }: { data: Row[]; skipDuplicates?: boolean }) => {
         const key = (r: Row) => `${r.client_purchase_id} ${r.content_id} ${r.push_seq ?? 0}`;
         const fresh = data.filter((d) => !rows.some((r) => key(r) === key(d)));
+        if (!skipDuplicates && fresh.length < data.length) throw new Error('the key is taken');
         for (const d of fresh)
           rows.push({
             ...{ id: `row-${rows.length + 1}`, push_seq: 0, attempt_count: 0, locked_at: null },
@@ -163,7 +164,9 @@ export function world() {
       hooks.locked();
       const piece = pieces.find((p) => p.id === content_id);
       const sale = purchases.find((p) => p.id === purchase_id);
-      return piece && sale ? [{ ...piece, purchase_status: sale.status }] : [];
+      if (!piece || !sale) return [];
+      const { status: purchase_status, entitlement_active } = sale;
+      return [{ ...piece, purchase_status, entitlement_active }];
     },
     $transaction: async (run: (tx: unknown) => Promise<unknown>) => {
       events.push('begin');
