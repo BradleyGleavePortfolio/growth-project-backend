@@ -13,8 +13,9 @@
  * folded (0->o, 1->i, 3->e, 4->a, 5->s, 7->t, @->a, $->s), repeated letters
  * collapsed, separators between single letters removed ("f.u.c.k"), and every
  * term matched on word boundaries so ordinary words that merely contain a
- * term are not blocked. COMMUNITY-GUARDS-BE: a text is matched as a person
- * sees it (readings), and stored withoutHiddenInWords.
+ * term are not blocked (test/community/safety/ordinary-words.ts holds a list
+ * that must pass). COMMUNITY-GUARDS-BE: a text is matched as a person sees it
+ * (readings), and stored withoutHiddenInWords.
  *
  * The term list is stored ROT13-encoded so this source file does not carry
  * slurs in plain text; decodeTerm() reverses it at module load.
@@ -115,8 +116,9 @@ const HIDDEN_RUN = new RegExp(`(?:${HIDDEN})+`, 'gu');
 const HIDDEN_OR_MARK = new RegExp(`${HIDDEN}|\\p{M}`, 'gu');
 const BLANK = /[\u115f\u1160\u2800\u3164\uffa0]/g;
 
-/** A text as a person reads it: look-alike forms as one (NFKC), nothing without a width, no marks on letters. A
- * hidden run may also stand where a reader sees two words, so it is read as a space too, and the text as typed. */
+/** A text as a person reads it: a form Unicode equates with a letter is that letter (NFKC), nothing without a width,
+ * no marks on letters. A hidden run may also stand where a reader sees two words, so it is read as a space too, and
+ * the text as typed. */
 function readings(text: string): string[] {
   const seen = text.normalize('NFKC').replace(BLANK, ' ');
   const forms = [text, seen.replace(HIDDEN_OR_MARK, ''), seen.replace(HIDDEN_RUN, ' ')];
@@ -128,20 +130,35 @@ function readings(text: string): string[] {
 const PLAIN = String.raw`[\u0300-\u034e\u0350-\u036f\p{sc=Latin}\p{sc=Greek}\p{sc=Cyrillic}0-9]`;
 const HIDDEN_IN_WORD = new RegExp(`(?<=${PLAIN})(?:${HIDDEN})+(?=${PLAIN})`, 'gu');
 
-/** The text a person wrote without the hidden characters inside its words; everything else stays as typed. Every
- * community text field's DTO asks this before its length is checked. */
-export function withoutHiddenInWords(text: string): string {
-  return text.replace(HIDDEN_IN_WORD, '');
-}
-
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-const TERMS = ENCODED_TERMS.map((t) => normaliseForFilter(rot13(t)));
-const TERM_RES = TERMS.map(
-  (t) => new RegExp(`(?:^|[^a-z])${escapeRe(t)}(?:s|es|ed|ing)?(?=$|[^a-z])`),
-);
+/** This word takes the ending s alone: with es, ed or ing it is an everyday word of the kitchen. */
+const PLURAL_ONLY = 'fcvp';
+/** Written as one word this phrase is also a name, so it counts as two words only. */
+const NAME_AS_ONE_WORD = 'tb qvr';
+
+/** A term on word boundaries, with its endings; a phrase counts with and without its spaces. */
+function termRe(encoded: string): RegExp {
+  const term = escapeRe(normaliseForFilter(rot13(encoded)));
+  const words = encoded === NAME_AS_ONE_WORD ? term : term.replace(/ /g, ' ?');
+  const endings = encoded === PLURAL_ONLY ? 's' : 's|es|ed|ing';
+  return new RegExp(`(?:^|[^a-z])${words}(?:${endings})?(?=$|[^a-z])`);
+}
+const TERM_RES = ENCODED_TERMS.map(termRe);
+const TWO_WORDS = termRe(NAME_AS_ONE_WORD);
+
+/** A text with its words joined where a hidden character stood inside them; places in a text are counted on it. */
+export const joinedWords = (text: string): string => text.replace(HIDDEN_IN_WORD, '');
+
+/** The text a person wrote without the hidden characters inside its words; everything else stays as typed. The DTO
+ * of every text that is checked asks this before the length is checked. Where a hidden character parts the two words
+ * of that one phrase they stay two words, and the check reads them so. */
+export function withoutHiddenInWords(text: string): string {
+  const parted = text.replace(HIDDEN_IN_WORD, ' ');
+  return parted !== text && TWO_WORDS.test(normaliseForFilter(parted)) ? parted : joinedWords(text);
+}
 
 export interface ContentFilterResult {
   allowed: boolean;
@@ -165,4 +182,4 @@ export function checkCommunityText(
 }
 
 /** Number of terms in the list (tests assert the list is loaded). */
-export const COMMUNITY_FILTER_TERM_COUNT = TERMS.length;
+export const COMMUNITY_FILTER_TERM_COUNT = TERM_RES.length;

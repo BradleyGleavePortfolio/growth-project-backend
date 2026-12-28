@@ -74,11 +74,16 @@ where each lives. Code: `src/community/safety/` and
   description, a challenge's title, description, unit and metric key, on
   create and on edit (the community's name: above). A coach's own text alerts
   nobody.
-- The text is matched as a person sees it: look-alike forms of a letter count
-  as that letter (Unicode NFKC) and characters without a width count as
-  nothing. Every community text field is stored without the characters without
-  a width inside its words (`withoutHiddenInWords`, in the DTO, before the
-  length is checked); all else stays as typed. They stay where they mean
+- The text is matched as a person sees it: a form that Unicode equates with a
+  letter (full width, circled, bold; NFKC) counts as that letter, and
+  characters without a width count as nothing. Ordinary words of a kitchen, a
+  gym and a body must pass: `test/community/safety/ordinary-words.ts`; a new
+  term is held against it.
+- An event's title, description and recap and a lesson's title and body, which
+  only a coach writes, are not part of this yet: neither checked nor cleaned.
+- Each of the texts above is stored without the characters without a width
+  inside its words (`withoutHiddenInWords`, in the DTO, before the length is
+  checked); all else stays as typed. They stay where they mean
   something: in an emoji made of several, and beside the letters of any script
   but Latin, Greek and Cyrillic (Arabic, Persian and the Indian scripts need
   them). The places of a message's mentions move with the text.

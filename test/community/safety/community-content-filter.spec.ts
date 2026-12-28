@@ -4,6 +4,7 @@ import {
   normaliseForFilter,
   withoutHiddenInWords,
 } from '../../../src/community/safety/community-content-filter';
+import { ORDINARY } from './ordinary-words';
 
 describe('community objectionable-content filter (Apple 1.2)', () => {
   it('loads the term list', () => {
@@ -33,6 +34,32 @@ describe('community objectionable-content filter (Apple 1.2)', () => {
   ])('blocks objectionable text: %s', (text) => {
     expect(checkCommunityText(text).allowed).toBe(false);
   });
+
+  it.each(ORDINARY)('allows an ordinary word of a kitchen, a gym or a body: %s', (text) => {
+    for (const typed of [text, text.toUpperCase(), `${text}.`, `(${text})`, `#${text}`])
+      expect(checkCommunityText(typed)).toEqual({ allowed: true, matches: 0 });
+  });
+
+  it('the word beside the kitchen words, and its plural, stay refused', () => {
+    // As the filter's own list keeps it: turned by 13 letters.
+    const plain = (word: string) =>
+      word.replace(/[a-z]/g, (c) => String.fromCharCode(((c.charCodeAt(0) - 84) % 26) + 97));
+    for (const word of ['fcvp', 'fcvpf'])
+      expect(checkCommunityText(plain(word)).allowed).toBe(false);
+  });
+
+  it.each(['kill yourself', 'hang yourself', 'i will kill you', "i'll kill you", 'fuck off'])(
+    'a listed phrase is the same phrase without its spaces: %s',
+    (phrase) => {
+      for (const typed of [phrase, phrase.replace(/ /g, ''), phrase.replace(/ /g, '-')]) {
+        expect(checkCommunityText(`well ${typed}, then`).allowed).toBe(false);
+        expect(checkCommunityText(typed.toUpperCase()).allowed).toBe(false);
+      }
+      // Inside a longer word it is that word.
+      const joined = phrase.replace(/ /g, '');
+      expect(checkCommunityText(`s${joined}`, `${joined}r`).allowed).toBe(true);
+    },
+  );
 
   it('checks every field and ignores empty ones', () => {
     expect(checkCommunityText('fine title', null, undefined, 'kys').allowed).toBe(false);

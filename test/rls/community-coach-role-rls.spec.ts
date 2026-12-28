@@ -18,6 +18,7 @@ import { CommunityCohortWriteRepository } from '../../src/community/cohorts/comm
 import { CommunityCohortWriteService } from '../../src/community/cohorts/community-cohort-write.service';
 import { CommunityDmsRepository } from '../../src/community/dms/community-dms.repository';
 import { CommunityDmsService } from '../../src/community/dms/community-dms.service';
+import { CommunityLeaveMuteService } from '../../src/community/leave-mute/community-leave-mute.service';
 import { CommunityMessagesRepository } from '../../src/community/messages/community-messages.repository';
 import { CommunityMessagesService } from '../../src/community/messages/community-messages.service';
 import { mentionable, mentionsFor } from '../../src/community/messages/community-message-mentions';
@@ -26,10 +27,14 @@ import { CommunityModerationService } from '../../src/community/moderation/commu
 import { CommunityPostsRepository } from '../../src/community/posts/community-posts.repository';
 import { CommunityPostsService } from '../../src/community/posts/community-posts.service';
 import { CommunityReactionsRepository } from '../../src/community/reactions/community-reactions.repository';
+import { CommunityPublicInvitesService } from '../../src/community/public-spaces/community-public-invites.service';
 import { CommunityPublicPreviewService } from '../../src/community/public-spaces/community-public-preview.service';
 import { CommunityRealtimeService } from '../../src/community/realtime/community-realtime.service';
 import { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
 import { CommunitySpacePushService } from '../../src/community/space-push/community-space-push.service';
+import { CommunityVoiceRepository } from '../../src/community/voice/community-voice.repository';
+import { CommunityVoiceService } from '../../src/community/voice/community-voice.service';
+import { mintVoiceKey } from '../../src/community/voice/voice-storage-key';
 import type { PrismaService } from '../../src/prisma.service';
 import { insertLiveUsers } from '../community/_support/community-live-seed';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -55,6 +60,8 @@ const PEOPLE = {
 type Key = keyof typeof PEOPLE;
 const KEYS = Object.keys(PEOPLE) as Key[];
 
+/** What another coach hears here because that community is their own. */
+const THEIRS = "reads the reports on a client's message in another community";
 const QUESTIONS = [
   'has the community on the first page',
   'opens the community',
@@ -65,6 +72,7 @@ const QUESTIONS = [
   'writes where only the coach writes',
   'reads the open space',
   'answers the coach in the open space',
+  'answers the coach there by voice',
   "reads the client's message there by its id",
   'reads the Hall',
   'writes in the Hall',
@@ -73,6 +81,8 @@ const QUESTIONS = [
   'writes in the direct chat',
   'reads the activity',
   'reads the reports',
+  "reports a client's win",
+  THEIRS,
   'changes a space',
   'names the community',
   'makes a challenge',
@@ -113,9 +123,10 @@ type Row = Array<number | string>;
       noPush,
       safety,
     );
+    const reports = new CommunityModerationRepository(db);
     const moderation = new CommunityModerationService(
       access,
-      new CommunityModerationRepository(db),
+      reports,
       messages,
       new CommunityPostsRepository(db),
       silent,
@@ -138,10 +149,30 @@ type Row = Array<number | string>;
       safety,
     );
     const push = new CommunitySpacePushService(db, stub({}), silent);
+    const voice = new CommunityVoiceService(
+      access,
+      new CommunityVoiceRepository(db),
+      stub({
+        bucket: () => 'voice-notes',
+        ttlSeconds: () => 600,
+        statObject: async () => ({ state: 'present', size: 1000, contentType: 'audio/mp4' }),
+        createSignedDownload: async () => 'https://voice.test/note',
+      }),
+      silent,
+      stub({ capture: () => undefined }),
+      safety,
+    );
+    const invites = new CommunityPublicInvitesService(
+      db,
+      access,
+      new CommunityLeaveMuteService(db, access, safety, silent),
+    );
 
     const run = randomUUID().slice(0, 8);
     const id = Object.fromEntries(KEYS.map((k) => [k, randomUUID()])) as Record<Key, string>;
     const WS = randomUUID();
+    /** The community of another coach, with an open space the client writes in too. */
+    const ELSEWHERE = { ws: randomUUID(), open: randomUUID() };
     const space = {
       every: randomUUID(),
       news: randomUUID(),
@@ -149,7 +180,7 @@ type Row = Array<number | string>;
       inner: randomUUID(),
     };
     const token = randomUUID().replace(/-/g, '').slice(0, 22);
-    const word = { open: '', client: '', named: '' };
+    const word = { open: '', client: '', named: '', win: '' };
     const nameOf = new Map<string, string>(KEYS.map((k) => [id[k], k]));
 
     /** The person as the sign-in guard hands them on: read from the database at every request. */
@@ -189,6 +220,15 @@ type Row = Array<number | string>;
         'reads the open space': () => chat.list(u, space.open, {}),
         'answers the coach in the open space': () =>
           chat.send(u, space.open, 'Thanks', undefined, word.open),
+        'answers the coach there by voice': () =>
+          voice.create(u, WS, {
+            storage_key: mintVoiceKey(u.id, 'm4a'),
+            cohort_id: space.open,
+            parent_message_id: word.open,
+            duration_ms: 4000,
+            bytes: 1000,
+            mime_type: 'audio/mp4',
+          }),
         "reads the client's message there by its id": () => chat.getOne(u, word.client),
         'reads the Hall': () => posts.list(u, WS, {}),
         'writes in the Hall': () => posts.create(u, WS, { title: 'Hello', body: 'Hello all' }),
@@ -201,6 +241,9 @@ type Row = Array<number | string>;
         'writes in the direct chat': () => dms.send(u, WS, other, 'A question'),
         'reads the activity': () => activity.list(u, { workspace_id: WS }),
         'reads the reports': () => moderation.listQueue(u, WS, stub({})),
+        "reports a client's win": () => moderation.report(u, 'win', word.win, 'other', undefined),
+        [THEIRS]: async () =>
+          `${(await moderation.listQueue(u, ELSEWHERE.ws, stub({}))).items.length} there`,
         'changes a space': () => spaces.update(u, space.inner, { capacity: 20 }),
         'names the community': () => community.renameWorkspace(u, WS, 'Community'),
         'makes a challenge': () => challenges.create(u, WS, { title: 'Steps' }),
@@ -221,15 +264,15 @@ type Row = Array<number | string>;
     // One line for each kind of person, in the order of QUESTIONS: the answers of before this rule.
     // prettier-ignore
     const TODAY: Record<Key, Row> = {
-    coach: ['yes', 200, ALL, 200, 200, 200, 200, 200, 200, 200, 200, 200, 'client leftClient movedClient', 200, 200, 200, 200, 200, 200, 200, 200],
-    anotherCoach: ['no', 403, 'none', 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 403, 404, 403, 404, 403],
-    platformOwner: ['no', 200, ALL, 200, 200, 200, 200, 200, 200, 200, 200, 200, 404, 404, 404, 404, 200, 200, 403, 200, 403],
-    teamMember: ['no', 200, 'none', 200, 200, 200, 404, 404, 404, 404, 200, 200, 'none', 404, 404, 200, 403, 403, 403, 403, 403],
-    client: ['yes', 200, 'Everyone News Open', 200, 200, 200, 403, 200, 200, 200, 200, 200, 'coach', 200, 200, 200, 403, 404, 403, 403, 403],
-    movedClient: ['no', 403, 'none', 404, 404, 404, 404, 404, 404, 404, 404, 404, 'coach', 200, 200, 404, 403, 404, 403, 404, 403],
-    bannedClient: ['no', 403, 'none', 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 403, 404, 403, 404, 403],
-    linkPerson: ['no', 403, 'Open', 404, 404, 404, 404, 200, 200, 200, 404, 404, 404, 404, 404, 200, 403, 404, 403, 404, 403],
-    leftClient: ['yes', 200, 'none', 200, 200, 200, 403, 404, 404, 404, 200, 200, 'coach', 200, 200, 200, 403, 404, 403, 403, 403],
+    coach: ['yes', 200, ALL, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 'client leftClient movedClient', 200, 200, 200, 200, 200, '1 there', 200, 200, 200, 200],
+    anotherCoach: ['no', 403, 'none', 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 403, 404, '1 there', 404, 403, 404, 403],
+    platformOwner: ['no', 200, ALL, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 404, 404, 404, 404, 200, 200, '1 there', 200, 403, 200, 403],
+    teamMember: ['no', 200, 'none', 200, 200, 200, 404, 404, 404, 404, 404, 200, 200, 'none', 404, 404, 200, 403, 404, 403, 403, 403, 403, 403],
+    client: ['yes', 200, 'Everyone News Open', 200, 200, 200, 403, 200, 200, 200, 200, 200, 200, 'coach', 200, 200, 200, 403, 200, 403, 404, 403, 403, 403],
+    movedClient: ['no', 403, 'none', 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 'coach', 200, 200, 404, 403, 404, 403, 404, 403, 404, 403],
+    bannedClient: ['no', 403, 'none', 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 404, 403, 200, 403, 404, 403, 404, 403],
+    linkPerson: ['no', 403, 'Open', 404, 404, 404, 404, 200, 200, 200, 200, 404, 404, 404, 404, 404, 200, 403, 404, 403, 404, 403, 404, 403],
+    leftClient: ['yes', 200, 'none', 200, 200, 200, 403, 404, 404, 404, 404, 200, 200, 'coach', 200, 200, 200, 403, 200, 403, 404, 403, 403, 403],
   };
     const direct = [
       'reads the direct chats',
@@ -246,6 +289,7 @@ type Row = Array<number | string>;
     beforeAll(async () => {
       process.env.FEATURE_COMMUNITY_API = 'true';
       process.env.FEATURE_COMMUNITY_MENTIONS = 'true';
+      process.env.VOICE_KEY_SIGNING_SECRET ||= 'community-coach-role-rls';
       await insertLiveUsers(
         prisma,
         KEYS.map((k) => {
@@ -321,6 +365,45 @@ type Row = Array<number | string>;
       );
       word.named = hello.message.id;
       await prisma.communitySpaceInvite.create({ data: { cohort_id: space.open, token } });
+      word.win = (
+        await prisma.communityWin.create({
+          data: { user_id: id.client, coach_id: id.coach, title: 'First 5k', description: 'Done' },
+        })
+      ).id;
+      await prisma.communityWorkspace.create({
+        data: {
+          id: ELSEWHERE.ws,
+          coach_id: id.anotherCoach,
+          name: 'Elsewhere',
+          slug: `role-${run}-2`,
+        },
+      });
+      await prisma.communityCohort.create({
+        data: {
+          id: ELSEWHERE.open,
+          workspace_id: ELSEWHERE.ws,
+          name: 'Open',
+          status: 'active',
+          visibility: 'public',
+        },
+      });
+      await prisma.communityMembership.create({
+        data: {
+          workspace_id: ELSEWHERE.ws,
+          cohort_id: ELSEWHERE.open,
+          user_id: id.client,
+          role: 'student',
+          status: 'active',
+        },
+      });
+      const there = await chat.send(await person('client'), ELSEWHERE.open, 'Hello');
+      await moderation.report(
+        await person('anotherCoach'),
+        'message',
+        there.message.id,
+        'other',
+        undefined,
+      );
       // Each direct chat was there before: the moved client's from when that person was still a client here.
       await prisma.user.update({ where: { id: id.movedClient }, data: { coach_id: id.coach } });
       for (const k of ['client', 'movedClient', 'leftClient'] as const)
@@ -367,6 +450,15 @@ type Row = Array<number | string>;
         'a ping for the space': await calls({ workspaceId: WS, cohortId: space.every }),
         'a ping for the coach': await calls({ coachOf: WS }),
         'a name typed with @': KEYS.filter((k) => named.some((p) => p.id === id[k])),
+        'the reports on a client in other communities': (
+          await reports.listForRuleDReader({
+            viewerId: id.coach,
+            workspaceId: null,
+            status: null,
+            limit: 10,
+            newestFirst: true,
+          })
+        ).length,
         'the names under a message':
           (await mentionsFor(db, id.client, WS, [word.named])).get(word.named)?.length ?? 0,
       };
@@ -379,6 +471,7 @@ type Row = Array<number | string>;
         'a ping for the space': ['coach', 'teamMember', 'client', 'leftClient'],
         'a ping for the coach': ['coach'],
         'a name typed with @': ['coach', 'teamMember'],
+        'the reports on a client in other communities': 1,
         'the names under a message': 1,
       });
     }, 60_000);
@@ -388,10 +481,10 @@ type Row = Array<number | string>;
 
       it('that person is answered as another coach is, and nobody else loses anything but the direct chat', async () => {
         const now = await table();
-        expect(now.coach).toEqual(TODAY.anotherCoach);
+        const outside = TODAY.anotherCoach.map((said, i) => (QUESTIONS[i] === THEIRS ? 403 : said));
         expect(now).toEqual({
           ...TODAY,
-          coach: TODAY.anotherCoach,
+          coach: outside,
           client: noDirectChat(TODAY.client, 'none'),
           leftClient: noDirectChat(TODAY.leftClient, 'none'),
           movedClient: noDirectChat(TODAY.movedClient, 404),
@@ -404,7 +497,25 @@ type Row = Array<number | string>;
           'a ping for the space': ['teamMember', 'client', 'leftClient'],
           'a ping for the coach': [],
           'a name typed with @': ['teamMember'],
+          'the reports on a client in other communities': 0,
           'the names under a message': 0,
+        });
+      });
+
+      it('the link of the open space there answers that person as a link that opens nothing, and nothing is written', async () => {
+        await expect(invites.join(await person('coach'), token)).rejects.toMatchObject({
+          status: 404,
+          response: { code: 'community.space.invite_not_found' },
+        });
+        const where = { cohort_id: space.open, user_id: id.coach };
+        expect([
+          await prisma.communityMembership.count({ where }),
+          await prisma.communitySpaceInviteJoin.count({ where }),
+        ]).toEqual([0, 0]);
+        // Whoever came in by it before stays in, and the link goes on for them.
+        expect(await invites.join(await person('linkPerson'), token)).toMatchObject({
+          cohort_id: space.open,
+          joined_now: false,
         });
       });
 

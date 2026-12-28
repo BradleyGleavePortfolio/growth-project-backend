@@ -4,6 +4,7 @@
  * a new one belongs here. Reports and moderation notes are not among them: a report quotes what it reports.
  */
 import 'reflect-metadata';
+import { ValidationPipe } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import type { User } from '@prisma/client';
@@ -28,6 +29,8 @@ import {
 import { CommunityCohortWriteService } from '../../../src/community/cohorts/community-cohort-write.service';
 import { CommunityChallengesService } from '../../../src/community/challenges/community-challenges.service';
 import { keptPlaces } from '../../../src/community/messages/community-message-mentions';
+import { checkCommunityText } from '../../../src/community/safety/community-content-filter';
+import { ORDINARY } from './ordinary-words';
 import { asSent, CHALLENGE, eachPath, MEMBER, poster, SPACE, world, WS } from './crisis-text-world';
 
 const stub = <T>(v: unknown): T => v as T;
@@ -79,6 +82,37 @@ describe('the text as it is stored', () => {
   });
 });
 
+/** The request as the server takes it: the validation of `main.ts`, then what the DTO holds. */
+const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true });
+const taken = async (dto: Dto, field: string, base: object, text: string): Promise<string> => {
+  const made = await pipe.transform({ ...base, [field]: text }, { type: 'body', metatype: dto });
+  return made[field];
+};
+
+describe('the word check after the real validation of a request', () => {
+  it.each(FIELDS)('%s: every ordinary word passes, as typed', async (_name, dto, field, base) => {
+    const refused: string[] = [];
+    // A challenge's unit is a short field: it is asked the words that fit.
+    for (const text of ORDINARY.filter((t) => field !== 'unit' || t.length <= 20)) {
+      const stored = await taken(dto, field, base, text);
+      expect(stored).toBe(text);
+      if (!checkCommunityText(stored).allowed) refused.push(text);
+    }
+    expect(refused).toEqual([]);
+  });
+
+  // Written as a reader sees two words; what stands between them has no width.
+  it.each(FIELDS)('%s: a listed phrase is refused', async (_name, dto, field, base) => {
+    const passed: string[] = [];
+    for (const phrase of ['kill yourself', 'hang yourself', 'go die', 'fuck off'])
+      for (const between of [' ', '\u200b', '\u00ad', ' \u200b', '\u200b ', '\u2060\u200b']) {
+        const stored = await taken(dto, field, base, phrase.replace(' ', between));
+        if (checkCommunityText(stored).allowed) passed.push(JSON.stringify([phrase, between]));
+      }
+    expect(passed).toEqual([]);
+  });
+});
+
 const refusedWith = async (write: Promise<unknown>) => {
   const { status, body } = asSent(
     await write.then(
@@ -94,6 +128,14 @@ describe('the word check on every way in', () => {
     const w = world();
     const before = path.stored(w);
     await refusedWith(path.write(w, HIDDEN_WORD));
+    expect(path.stored(w)).toBe(before);
+  });
+
+  it.each(eachPath)('%s: a listed phrase sent as a request is refused too', async (_id, path) => {
+    const w = world();
+    const before = path.stored(w);
+    for (const phrase of ['kill\u200byourself', 'go\u00addie'])
+      await refusedWith(path.write(w, await taken(CreateMessageDto, 'body', {}, phrase)));
     expect(path.stored(w)).toBe(before);
   });
 

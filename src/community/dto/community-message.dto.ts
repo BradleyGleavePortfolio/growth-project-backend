@@ -17,7 +17,7 @@ import {
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { z } from 'zod';
-import { withoutHiddenInWords } from '../safety/community-content-filter';
+import { joinedWords, withoutHiddenInWords } from '../safety/community-content-filter';
 import { PlanContextTagSchema } from '../plan-context/plan-context.dto';
 import { CommunityReactionSummarySchema } from './community-reaction.dto';
 
@@ -30,7 +30,7 @@ type Place = { start: number; length: number };
 /** COMMUNITY-GUARDS-BE: the places move with the hidden characters `trim` takes out of the body before and inside them. */
 const placesInTrimmed = ({ value, obj }: { value: unknown; obj: { body?: unknown } }): unknown => {
   const typed = typeof obj.body === 'string' ? obj.body.trim() : '';
-  const at = (n: number) => withoutHiddenInWords(typed.slice(0, n)).length;
+  const at = (n: number) => joinedWords(typed.slice(0, n)).length;
   // More than 20 are refused below, unread.
   if (!Array.isArray(value) || value.length > 20 || at(typed.length) === typed.length) return value;
   for (const p of value as Place[]) {

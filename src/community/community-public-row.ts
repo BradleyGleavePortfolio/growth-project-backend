@@ -36,6 +36,12 @@ export async function unbannedSpaces(
 /** The author side: the reading coach's current client. */
 export const clientOf = (viewerId: string) => ({ coach_id: viewerId, role: 'student' as const });
 
+/** The same, while the reading coach's own role may coach. */
+export const clientOfCoach = (viewerId: string) => ({
+  ...clientOf(viewerId),
+  coach: { role: { in: COACH_ROLES } },
+});
+
 /** True when `authorId`'s row in the space reaches `viewerId` as the poster's own coach, whose role may coach now. */
 export async function isPublicRowOfMyClient(
   db: RowDb,
@@ -49,9 +55,7 @@ export async function isPublicRowOfMyClient(
       where: { id: cohortId, ...PUBLIC_SPACE },
       select: { id: true, workspace_id: true },
     }),
-    db.user.count({
-      where: { id: authorId, ...clientOf(viewerId), coach: { role: { in: COACH_ROLES } } },
-    }),
+    db.user.count({ where: { id: authorId, ...clientOfCoach(viewerId) } }),
   ]);
   return !!space && client > 0 && (await unbannedSpaces(db, viewerId, [space])).length > 0;
 }
