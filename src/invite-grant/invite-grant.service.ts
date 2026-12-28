@@ -490,13 +490,12 @@ export class InviteGrantService implements OnModuleInit {
     const idempotencyKey = grantIdempotencyKey(pkg.id, input.clientUserId);
     const now = new Date();
     const sessionId = `grant_${randomUUID()}`;
-    // INSERT ... ON CONFLICT DO NOTHING on the UNIQUE idempotency_key: of two
-    // concurrent attaches / claims one writes the row, the other waits for it
-    // and writes nothing. Neither sees P2002 (which would abort an enclosing
-    // interactive transaction); both then read the one row that stands. An
-    // upsert with an empty update is a read and an insert, and can see it.
-    await db.clientPurchase.createMany({
-      data: {
+    // Native ON CONFLICT on the UNIQUE idempotency_key: two concurrent
+    // attaches / claims cannot both insert, and the loser never sees P2002
+    // (which would abort an enclosing interactive transaction — Opus A2b).
+    const row = await db.clientPurchase.upsert({
+      where: { idempotency_key: idempotencyKey },
+      create: {
         client_user_id: input.clientUserId,
         coach_user_id: input.coachUserId,
         package_id: pkg.id,
@@ -516,10 +515,7 @@ export class InviteGrantService implements OnModuleInit {
           ...(active ? { granted_at: now.toISOString() } : { pending_since: now.toISOString() }),
         } as Prisma.InputJsonValue,
       },
-      skipDuplicates: true,
-    });
-    const row = await db.clientPurchase.findUniqueOrThrow({
-      where: { idempotency_key: idempotencyKey },
+      update: {},
       select: {
         id: true,
         status: true,
