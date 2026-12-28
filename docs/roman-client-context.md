@@ -89,6 +89,10 @@ an open community safety alert, food limits, workouts, food, weight, check-ins a
   checked. A body weight may be off by half a pound, or by the rounding that is said ("about").
 - A daily number of calories under the client's floor never goes out as advice, in any spelling
   (`guardrails/roman-post-check.ts`). What the client logged, and a warning about it, may.
+  The floor is the one the app holds at saving (`macros.service.ts`): 1,200 or 1,500 kcal, and
+  maintenance for a client who is held there for health or age. That client's coach gets no advice to
+  eat less either, by the rule of the client's own chat. The one yes or no and the profile fields for
+  it are read for this check alone: nothing of them stands in the block or goes to the AI service.
 - The stored reply holds `{ "about": clientId }` in `RomanMessage.copilot`. A later turn about
   another client does not send it, the coach's data export leaves its text out, and the client's
   account deletion blanks it.
