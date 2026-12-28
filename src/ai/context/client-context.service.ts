@@ -14,6 +14,7 @@ import { notInBlockWith } from '../../messaging/block-pair';
 import { authorReadableBy } from '../../common/count-rule';
 import { sorenessForModel } from '../../check-ins/soreness';
 import { WEIGH_INS_OLDEST_FIRST } from '../../weight/weight-order';
+import { dayCounts, LOGGED_WORKOUT, PLANNED_DAY, workoutsOfDay } from '../../coach/not-done';
 
 // Coach AI v1 — per-client context builder.
 //
@@ -104,6 +105,7 @@ export class ClientContextService {
     // UNPAID-PLAN-CLOSES-BE: no open workout of a plan closed for want of payment.
     const notClosed = openWorkoutsWhere(await closedPieces(this.prisma, clientId));
 
+    const { snapshot, adjustment_proposals } = PLANNED_DAY;
     const [
       macroTarget,
       weightLogs,
@@ -126,7 +128,7 @@ export class ClientContextService {
         where: { client_id: clientId, scheduled_for: { gte: ninetyDaysAgo }, ...notClosed },
         orderBy: { scheduled_for: 'desc' },
         take: 20,
-        include: { workout_plan: true },
+        include: { workout_plan: true, snapshot, adjustment_proposals },
       }),
       this.prisma.loggedFoodEntry.findMany({
         where: { user_id: clientId, date: { gte: sevenDaysAgo, lt: today } },
@@ -162,6 +164,17 @@ export class ClientContextService {
         ? this.prisma.user.findUnique({ where: { id: user.coach_id } })
         : Promise.resolve(null),
     ]);
+
+    // ROMAN-COUNTS-BE: every workout of this client that names one of these days.
+    const ids = assignments.map((a) => a.id);
+    const naming = workoutsOfDay(
+      !ids.length
+        ? []
+        : await this.prisma.workoutSession.findMany({
+            where: { user_id: clientId, exercises: { some: { plan_assignment_id: { in: ids } } } },
+            select: LOGGED_WORKOUT,
+          }),
+    );
 
     const excerpt = lastCoachMessage?.body
       ? sanitizePromptInput(clampStr(lastCoachMessage.body, 240) ?? '') || null
@@ -258,6 +271,7 @@ export class ClientContextService {
           : null,
         plan_name: a.workout_plan?.name ?? 'Unknown plan',
         plan_type: a.workout_plan?.type ?? 'strength',
+        ...dayCounts(a, naming(a.id)),
       })),
       food_log_totals_last_7d: foodLogTotals,
       recent_check_ins: checkIns.map<ClientContextCheckIn>((c) => ({

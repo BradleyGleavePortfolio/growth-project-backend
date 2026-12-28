@@ -6,6 +6,7 @@
  * Runs in the rls-live-tests job. Gate: TEST_DATABASE_URL. No URL: skip, except under CI=true.
  */
 import { randomUUID } from 'crypto';
+import { ClientContextService } from '../../src/ai/context/client-context.service';
 import { CoachService } from '../../src/coach/coach.service';
 import { ConsentService } from '../../src/consent/consent.service';
 import { PrismaService } from '../../src/prisma.service';
@@ -121,6 +122,12 @@ const DAY = 86_400_000;
     return summary;
   };
 
+  /** ROMAN-COUNTS-BE: what Roman is told of each day for the coach: sets asked for, sets done, exercises skipped. */
+  const facts = async (client: string) =>
+    (await new ClientContextService(prisma).build(client, K)).recent_workout_assignments.map(
+      (a) => [a.sets_assigned, a.sets_done, a.exercises_skipped],
+    );
+
   beforeAll(() => Promise.all([K, O].map((id) => person(null, id))));
   afterAll(() => prisma.$disconnect());
 
@@ -166,6 +173,7 @@ const DAY = 86_400_000;
     expect(await seen(A)).toEqual([null]);
     await finish(A, day, did, older);
     expect(await seen(A)).toEqual([left]);
+    expect(await facts(A)).toEqual([older ? [null, null, null] : [12, 9, 1]]);
   });
 
   it('the coach changed the day while the client trained the one before: told as it was trained', async () => {
@@ -205,6 +213,8 @@ const DAY = 86_400_000;
         },
       },
     });
+    // Nobody trained it yet: not known, and not "0 of 11".
+    expect(await facts(A)).toEqual([[null, null, null]]);
     await log(A, day, [
       { order: 1, done: 3 },
       { order: 2, done: 2 },
@@ -217,6 +227,8 @@ const DAY = 86_400_000;
     expect(put.count).toBe(1);
     expect(await seen(A)).toEqual([['4 plank 0/3']]);
     expect(await seen(B)).toEqual([null]);
+    expect(await facts(A)).toEqual([[11, 8, 1]]);
+    expect(await facts(B)).toEqual([]);
     for (const read of [
       await coach.getClientSummary(O, A, undefined, 'coach'),
       await coach.getClientTimeline(O, A, 90, 'coach'),

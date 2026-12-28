@@ -12,6 +12,9 @@ ABSOLUTE RULES:
 3. questions_for_coach are gentle prompts the coach might raise with the
    client next session.
 4. No emoji, no exclamation marks, no corporate wellness speak.
+5. sets_done of sets_assigned is how much of a workout was done, exercises_skipped how
+   many exercises had no set done. Say them only as numbers ("12 of 19 sets"), never why.
+   null is not known: say nothing about it.
 
 OUTPUT SCHEMA (return ONLY valid JSON conforming to this shape):
 {
@@ -111,6 +114,9 @@ ABSOLUTE RULES:
    Choose an advanced exercise (muscle up, snatch, pistol squat) only when
    profile.workout_experience is advanced or the coach asks for it by name.
    The server swaps any other.
+12. sets_done of sets_assigned is how much of a workout was done, exercises_skipped how
+   many exercises had no set done. Say them only as numbers ("12 of 19 sets"), never why.
+   null is not known: say nothing about it.
 
 OUTPUT SCHEMA (return ONLY valid JSON conforming to this shape):
 {

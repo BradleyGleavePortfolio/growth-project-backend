@@ -72,17 +72,17 @@ function fixtureCtx(): ClientContext {
 }
 
 describe('Prompt versions are pinned', () => {
-  it('workout-program v7 (R7: client text fenced as data; TIMED-SETS-BE: each row says reps or seconds; PLAN-IDS-BE: the full name with its tool; AI-LONG-ANSWER-BE: JSON on one line, short notes)', () => {
+  it('workout-program v8 (ROMAN-COUNTS-BE: sets done of sets asked, never why; R7: client text fenced as data; TIMED-SETS-BE: each row says reps or seconds; PLAN-IDS-BE: the full name with its tool; AI-LONG-ANSWER-BE: JSON on one line, short notes)', () => {
     expect(WorkoutProgramPrompt.name).toBe('workout-program');
-    expect(WorkoutProgramPrompt.version).toBe('v7');
+    expect(WorkoutProgramPrompt.version).toBe('v8');
   });
   it('meal-plan v2 (R7)', () => {
     expect(MealPlanPrompt.name).toBe('meal-plan');
     expect(MealPlanPrompt.version).toBe('v2');
   });
-  it('client-insight v2 (R7)', () => {
+  it('client-insight v3 (R7; ROMAN-COUNTS-BE: sets done of sets asked, never why)', () => {
     expect(ClientInsightPrompt.name).toBe('client-insight');
-    expect(ClientInsightPrompt.version).toBe('v2');
+    expect(ClientInsightPrompt.version).toBe('v3');
   });
 });
 
