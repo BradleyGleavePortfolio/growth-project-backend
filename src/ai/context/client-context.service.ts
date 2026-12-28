@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { closedPieces, openWorkoutsWhere } from '../../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../../prisma.service';
 import { sanitizePromptInput } from '../utils/sanitize-prompt-input';
@@ -14,7 +15,11 @@ import { notInBlockWith } from '../../messaging/block-pair';
 import { authorReadableBy } from '../../common/count-rule';
 import { sorenessForModel } from '../../check-ins/soreness';
 import { WEIGH_INS_OLDEST_FIRST } from '../../weight/weight-order';
+import { clientWeek } from '../../coach/client-week';
 import { dayCounts, LOGGED_WORKOUT, PLANNED_DAY, workoutsOfDay } from '../../coach/not-done';
+import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone';
+import { plannedDay, plannedFrom } from '../../workout/planned-day';
+import { DAYS_READ } from './workout-days';
 
 // Coach AI v1 — per-client context builder.
 //
@@ -105,11 +110,24 @@ export class ClientContextService {
     // UNPAID-PLAN-CLOSES-BE: no open workout of a plan closed for want of payment.
     const notClosed = openWorkoutsWhere(await closedPieces(this.prisma, clientId));
 
+    // The client's own day, as in the week the coach sees: their zone, else the reader's.
+    const zone =
+      (await resolveRecipientTimeZone(this.prisma, clientId)) ??
+      (await resolveRecipientTimeZone(this.prisma, viewerId ?? user.coach_id ?? clientId)) ??
+      'America/Los_Angeles';
+    const week = clientWeek(new Date(), zone);
+    const ahead = plannedFrom(week.tomorrow, week.tomorrowFrom);
     const { snapshot, adjustment_proposals } = PLANNED_DAY;
+    const include = {
+      workout_plan: true,
+      snapshot,
+      adjustment_proposals,
+    } satisfies Prisma.ClientWorkoutAssignmentInclude;
     const [
       macroTarget,
       weightLogs,
-      assignments,
+      daysBehind,
+      daysAhead,
       foodEntries7d,
       foodEntriesToday,
       checkIns,
@@ -125,10 +143,19 @@ export class ClientContextService {
         orderBy: WEIGH_INS_OLDEST_FIRST,
       }),
       this.prisma.clientWorkoutAssignment.findMany({
-        where: { client_id: clientId, scheduled_for: { gte: ninetyDaysAgo }, ...notClosed },
+        where: {
+          ...{ client_id: clientId, scheduled_for: { gte: ninetyDaysAgo }, ...notClosed },
+          NOT: ahead,
+        },
         orderBy: { scheduled_for: 'desc' },
-        take: 20,
-        include: { workout_plan: true, snapshot, adjustment_proposals },
+        take: DAYS_READ.behind,
+        include,
+      }),
+      this.prisma.clientWorkoutAssignment.findMany({
+        where: { client_id: clientId, ...notClosed, ...ahead },
+        orderBy: { scheduled_for: 'asc' },
+        take: DAYS_READ.ahead,
+        include,
       }),
       this.prisma.loggedFoodEntry.findMany({
         where: { user_id: clientId, date: { gte: sevenDaysAgo, lt: today } },
@@ -166,6 +193,7 @@ export class ClientContextService {
     ]);
 
     // ROMAN-COUNTS-BE: every workout of this client that names one of these days.
+    const assignments = [...daysBehind, ...daysAhead];
     const ids = assignments.map((a) => a.id);
     const naming = workoutsOfDay(
       !ids.length
@@ -263,7 +291,7 @@ export class ClientContextService {
         weight_lbs: w.weight_lbs,
       })),
       recent_workout_assignments: assignments.map<ClientContextWorkoutAssignment>((a) => ({
-        date: isoDate(a.scheduled_for),
+        date: plannedDay(a.scheduled_for, week.dayOf),
         completed_at: a.completed_at ? a.completed_at.toISOString() : null,
         post_rpe: a.post_rpe,
         post_notes: a.post_notes
@@ -273,6 +301,7 @@ export class ClientContextService {
         plan_type: a.workout_plan?.type ?? 'strength',
         ...dayCounts(a, naming(a.id)),
       })),
+      workouts_today: week.today,
       food_log_totals_last_7d: foodLogTotals,
       recent_check_ins: checkIns.map<ClientContextCheckIn>((c) => ({
         date: isoDate(c.date),
@@ -406,6 +435,7 @@ export class ClientContextService {
       },
       weight_trend_90d: [],
       recent_workout_assignments: [],
+      workouts_today: date,
       food_log_totals_last_7d: {
         days_logged: 0,
         avg_calories: 0,

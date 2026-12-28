@@ -1,4 +1,5 @@
 import { ClientContext } from '../context/client-context.types';
+import { daysForWeek } from '../context/workout-days';
 import { CoachAIPrompt } from './prompt.types';
 import { SETS_DONE_RULE } from './sets-done-rule';
 import { UNTRUSTED_TEXT_RULE, fenceUntrusted } from '../utils/untrusted-text';
@@ -91,7 +92,7 @@ function serializeContextForPrompt(ctx: ClientContext) {
       first: ctx.weight_trend_90d[0] ?? null,
       last: ctx.weight_trend_90d[ctx.weight_trend_90d.length - 1] ?? null,
     },
-    recent_workout_assignments: ctx.recent_workout_assignments.slice(0, 10),
+    recent_workout_assignments: daysForWeek(ctx),
     recent_check_ins: ctx.recent_check_ins,
     coach: ctx.coach,
   };

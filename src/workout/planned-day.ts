@@ -32,8 +32,13 @@ export function plannedWithin<T extends { scheduled_for: Date }>(
     .map(({ row }) => row);
 }
 
-/** A client's open workouts from today on: any moment from their own midnight, and today as a plain date (00:00 UTC). */
+/** Planned for `day` or later: any moment from the client's own midnight on, and the day as a plain date (00:00 UTC). */
+export const plannedFrom = (day: string, dayFrom: Date) => ({
+  OR: [{ scheduled_for: { gte: dayFrom } }, { scheduled_for: new Date(day) }],
+});
+
+/** A client's open workouts from today on. */
 export const openFromToday = (clientId: string, today: string, todayFrom: Date) => ({
   ...{ client_id: clientId, completed_at: null, skipped_at: null },
-  OR: [{ scheduled_for: { gte: todayFrom } }, { scheduled_for: new Date(today) }],
+  ...plannedFrom(today, todayFrom),
 });

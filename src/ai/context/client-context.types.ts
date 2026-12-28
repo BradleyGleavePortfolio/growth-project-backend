@@ -14,7 +14,8 @@
 //   * profile.workout_days_per_week / dietary_pattern /
 //     dietary_restrictions / meals_per_day (already in UserProfile —
 //     just newly threaded through here)
-//   * recent_workout_assignments (last 90 days of ClientWorkoutAssignment
+//   * recent_workout_assignments (the newest days up to the client's own today,
+//     at most 90 days back, and the next ones ahead, ClientWorkoutAssignment
 //     with post_rpe / completed_at — what the coach prescribed AND
 //     what the client actually did)
 //   * macro_target (the coach-prescribed MacroTarget row)
@@ -83,7 +84,7 @@ export interface ClientContextWeightPoint {
 
 /** With its counts: how much of the day was done, in numbers only (ROMAN-COUNTS-BE). */
 export interface ClientContextWorkoutAssignment extends DayCounts {
-  date: string; // scheduled_for ISO date
+  date: string; // the client's own day it is planned for (plannedDay)
   completed_at: string | null;
   post_rpe: number | null;
   post_notes: string | null;
@@ -125,6 +126,8 @@ export interface ClientContext {
   today: ClientContextTodaySummary;
   weight_trend_90d: ClientContextWeightPoint[];
   recent_workout_assignments: ClientContextWorkoutAssignment[];
+  /** The client's own day, up to which these days lie behind (workout-days.ts). Never sent to a model. */
+  workouts_today: string;
   food_log_totals_last_7d: ClientContextFoodLogTotals;
   recent_check_ins: ClientContextCheckIn[];
   coach: ClientContextCoach;

@@ -1,0 +1,8 @@
+test/rls/ai-long-program-approve-rls.spec.ts
+test/rls/check-in-kept-rls.spec.ts
+test/rls/draft-write-recheck-rls.spec.ts
+test/rls/goal-moves-rls.spec.ts
+test/rls/package-days-rls.spec.ts
+test/rls/signup-keeps-coach-rls.spec.ts
+test/rls/skipped-seen-rls.spec.ts
+test/rls/weight-day-order-rls.spec.ts
