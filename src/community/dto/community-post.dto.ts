@@ -1,13 +1,14 @@
 import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { z } from 'zod';
+import { withoutHiddenInWords } from '../safety/community-content-filter';
 import { CommunityReactionSummarySchema } from './community-reaction.dto';
 
 const trim = ({ value }: { value: unknown }): unknown =>
-  typeof value === 'string' ? value.trim() : value;
+  typeof value === 'string' ? withoutHiddenInWords(value.trim()) : value;
 
 const trimOptional = ({ value }: { value: unknown }): unknown =>
-  typeof value === 'string' ? value.trim() : value;
+  typeof value === 'string' ? withoutHiddenInWords(value.trim()) : value;
 
 /** POST /community/workspaces/:workspaceId/posts — create a Lab post. */
 export class CreatePostDto {
@@ -87,9 +88,7 @@ export const CommunityPostSchema = z
 
 export type CommunityPostView = z.infer<typeof CommunityPostSchema>;
 
-export const CommunityPostResponseSchema = z
-  .object({ post: CommunityPostSchema })
-  .strict();
+export const CommunityPostResponseSchema = z.object({ post: CommunityPostSchema }).strict();
 export type CommunityPostResponse = z.infer<typeof CommunityPostResponseSchema>;
 
 export const CommunityPostListResponseSchema = z
@@ -98,9 +97,7 @@ export const CommunityPostListResponseSchema = z
     next_before: z.string().nullable(),
   })
   .strict();
-export type CommunityPostListResponse = z.infer<
-  typeof CommunityPostListResponseSchema
->;
+export type CommunityPostListResponse = z.infer<typeof CommunityPostListResponseSchema>;
 
 export const CommunityCommentSchema = z
   .object({
@@ -119,13 +116,9 @@ export type CommunityCommentView = z.infer<typeof CommunityCommentSchema>;
 export const CommunityCommentResponseSchema = z
   .object({ comment: CommunityCommentSchema })
   .strict();
-export type CommunityCommentResponse = z.infer<
-  typeof CommunityCommentResponseSchema
->;
+export type CommunityCommentResponse = z.infer<typeof CommunityCommentResponseSchema>;
 
 export const CommunityCommentListResponseSchema = z
   .object({ comments: z.array(CommunityCommentSchema) })
   .strict();
-export type CommunityCommentListResponse = z.infer<
-  typeof CommunityCommentListResponseSchema
->;
+export type CommunityCommentListResponse = z.infer<typeof CommunityCommentListResponseSchema>;

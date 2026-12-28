@@ -16,7 +16,10 @@ import { PrismaService } from '../../src/prisma.service';
 import { JwtAuthGuard } from '../../src/auth/auth.guard';
 import { RolesGuard } from '../../src/auth/roles.guard';
 import { AiConsentService } from '../../src/ai-consent/ai-consent.service';
-import { CLIENT_AI_CONSENT_READER, type ClientAiConsentReader } from '../../src/ai-consent/ai-consent.reader';
+import {
+  CLIENT_AI_CONSENT_READER,
+  type ClientAiConsentReader,
+} from '../../src/ai-consent/ai-consent.reader';
 import { AiConsentModule } from '../../src/ai-consent/ai-consent.module';
 import {
   CLIENT_AI_CONSENT_BOX_LABEL,
@@ -299,13 +302,11 @@ describe('AiConsentService (R2a ledger)', () => {
         };
         const realFindFirst = fake.aiProcessingConsentEvent.findFirst;
         let reads = 0;
-        jest
-          .spyOn(fake.aiProcessingConsentEvent, 'findFirst')
-          .mockImplementation(async (args) => {
-            reads += 1;
-            if (reads === 2) throw new Error(CANARY);
-            return realFindFirst(args);
-          });
+        jest.spyOn(fake.aiProcessingConsentEvent, 'findFirst').mockImplementation(async (args) => {
+          reads += 1;
+          if (reads === 2) throw new Error(CANARY);
+          return realFindFirst(args);
+        });
         const run = op === 'grant' ? service.grant('u_a', grantDto) : service.withdraw('u_a');
         await expect(run).rejects.toMatchObject(unavailable);
         expect(reads).toBe(2);
@@ -345,7 +346,10 @@ describe('AiConsentService (R2a ledger)', () => {
         [1, 'grant'],
         [2, 'withdraw'],
       ]);
-      expect(fake.rows[1]).toMatchObject({ consent_version: 'client-ai-v4', copy_sha256: COPY_SHA });
+      expect(fake.rows[1]).toMatchObject({
+        consent_version: 'client-ai-v4',
+        copy_sha256: COPY_SHA,
+      });
     });
 
     it('is idempotent: no history -> nothing written, 200 status', async () => {
@@ -364,7 +368,11 @@ describe('AiConsentService (R2a ledger)', () => {
     it('withdraws a stale-copy grant too', async () => {
       fake.plant({ user_id: 'u_a', seq: 1, action: 'grant', consent_version: 'client-ai-v2' });
       await service.withdraw('u_a');
-      expect(fake.rows[1]).toMatchObject({ seq: 2, action: 'withdraw', consent_version: 'client-ai-v2' });
+      expect(fake.rows[1]).toMatchObject({
+        seq: 2,
+        action: 'withdraw',
+        consent_version: 'client-ai-v2',
+      });
     });
   });
 
@@ -405,7 +413,9 @@ describe('AiConsentService (R2a ledger)', () => {
       "Roman, the assistant in this app, is powered by Anthropic, a third-party AI provider. If you allow it, your information is sent to Anthropic so Roman can answer your questions and your coach can use AI drafts about your training. Only your own data is used, never another client's, and never your coach's private notes. Your conversations with Roman are private from your coach, kept for 180 days, and you can delete them at any time.";
 
     it('the pinned v3 sha256 is the superseded 180-day text (proves which grants go stale)', () => {
-      const v3 = createHash('sha256').update(`${V3_PARAGRAPH}\n\n${CONTRACT_BOX_2_LABEL}`, 'utf8').digest('hex');
+      const v3 = createHash('sha256')
+        .update(`${V3_PARAGRAPH}\n\n${CONTRACT_BOX_2_LABEL}`, 'utf8')
+        .digest('hex');
       expect(v3).toBe(V3_COPY_SHA);
       expect(CLIENT_AI_CONSENT_COPY_SHA256).not.toBe(V3_COPY_SHA);
     });
@@ -439,7 +449,10 @@ describe('AiConsentService (R2a ledger)', () => {
       expect(await reader.clientsWithAiConsent(['u_a'])).toEqual(new Set());
       // The v3 row itself is never rewritten.
       expect(fake.rows).toHaveLength(1);
-      expect(fake.rows[0]).toMatchObject({ consent_version: 'client-ai-v3', copy_sha256: V3_COPY_SHA });
+      expect(fake.rows[0]).toMatchObject({
+        consent_version: 'client-ai-v3',
+        copy_sha256: V3_COPY_SHA,
+      });
       expect(fake.calls.update + fake.calls.delete + fake.calls.upsert).toBe(0);
     });
 
@@ -482,7 +495,11 @@ describe('AiConsentService (R2a ledger)', () => {
       });
       const g = await service.grant('u_a', { version: 'client-ai-v4', copy_sha256: COPY_SHA });
       expect(g).toMatchObject({ granted: true, state: 'granted', version: 'client-ai-v4' });
-      expect(fake.rows[2]).toMatchObject({ seq: 3, consent_version: 'client-ai-v4', copy_sha256: COPY_SHA });
+      expect(fake.rows[2]).toMatchObject({
+        seq: 3,
+        consent_version: 'client-ai-v4',
+        copy_sha256: COPY_SHA,
+      });
       expect(await reader.hasClientAiConsent('u_a')).toBe(true);
     });
 

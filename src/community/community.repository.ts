@@ -158,6 +158,28 @@ export class CommunityRepository {
     });
   }
 
+  /** COMMUNITY-NAME-BE: a community's coach, with the business name they may take over as its name. */
+  async findWorkspaceCoach(coachId: string) {
+    return this.prisma.user.findUnique({
+      where: { id: coachId },
+      select: {
+        id: true,
+        name: true,
+        profile: { select: { avatar_url: true } },
+        coach_profile: { select: { business_name: true } },
+      },
+    });
+  }
+
+  /** COMMUNITY-NAME-BE: the name alone; the slug stays, so no link breaks. False: archived, nothing written. */
+  async renameWorkspace(workspaceId: string, name: string): Promise<boolean> {
+    const { count } = await this.prisma.communityWorkspace.updateMany({
+      where: { id: workspaceId, archived_at: null },
+      data: { name },
+    });
+    return count > 0;
+  }
+
   /** True when the rule lets the caller into a space of the workspace that is not public. */
   async userHasMembershipInWorkspace(workspaceId: string, userId: string): Promise<boolean> {
     const spaces = await this.prisma.communityCohort.findMany({
@@ -255,7 +277,8 @@ export class CommunityRepository {
         where: {
           ...inSpace,
           workspace_id: workspaceId,
-          state: 'scheduled',
+          // Until its start: the minute job moves an event on to `tomorrow` 24 hours before it.
+          state: { in: ['scheduled', 'tomorrow'] },
           starts_at: { gte: now },
           canceled_at: null,
         },

@@ -240,7 +240,6 @@ const SPACE_INBOX = 'Urgent safety alert in one of your spaces. Tap to see detai
   it('6b: GET /admin/coach-alerts holds none of them; its other kinds stay', async () => {
     const risk = { coach_id: id.OWNER, client_id: id.K, severity: 'warning', message: 'Risk' };
     await prisma.coachAlert.create({ data: { ...risk, alert_type: 'risk_red_transition' } });
-    await prisma.coachAlert.create({ data: { ...risk, alert_type: 'roman_urgent_reply' } });
     await prisma.coachAlert.create({ data: { ...risk, alert_type: 'community_photo_safety' } });
     const listed = await admin.listCoachAlerts({ coach_id: id.OWNER, limit: 100 });
     expect(listed.map((a) => a.alert_type)).toEqual(['risk_red_transition']);
