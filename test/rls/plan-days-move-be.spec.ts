@@ -409,8 +409,9 @@ const list = (d: any, over: any = {}): any[] =>
               id,
               on,
             ]);
-            const noon = new Date(`${on}T12:00:00Z`);
-            const strip = await coaches.getClientWeek(K, A, 'coach', {}, noon);
+            // The saved moment of that day lies in it for this client: noon UTC is the next day in Auckland.
+            const then = new Date(`${on}${at}:00:00Z`);
+            const strip = await coaches.getClientWeek(K, A, 'coach', {}, then);
             expect(strip.assignments.map((d) => [d.id, d.day])).toContainEqual([id, on]);
           }
           from = to;
@@ -694,15 +695,18 @@ const list = (d: any, over: any = {}): any[] =>
 
     it('a move costs as many queries for 24 days as for one', async () => {
       const counts: number[][] = [];
+      // The log tells of a query a moment after its answer.
+      const quiet = () => new Promise((next) => setTimeout(next, 200));
       for (const more of [0, 23]) {
         const A = await person(K);
         const [id, ...rest] = await planned(
           A,
           Array.from({ length: 24 }, (_, i) => i),
         );
+        await quiet();
         queries = 0;
         const { moved } = await shift(A, id, 0, 7, rest.slice(0, more));
-        await new Promise((next) => setTimeout(next, 200));
+        await quiet();
         counts.push([moved.length, queries]);
       }
       const [[one, n], many] = counts;
@@ -769,6 +773,11 @@ const list = (d: any, over: any = {}): any[] =>
       });
       expect([gate, (await untouched(A, late)).status]).toEqual([gate, 403]);
     }
+    // While a day is being added the client cannot be moved to another coach: that waits until the day stands.
+    await toCoach(K, A);
+    const giving = () => add(A, { workout_plan_id: plans[K], day: day(6) });
+    const [wait, given] = await heldFirst(giving, async () => toCoach(O, A));
+    expect([wait, given.status]).toEqual([true, 201]);
   });
 
   it('one audit row for each, in its transaction: ids and counts, no date, no word of the coach, no exercise', async () => {
@@ -1047,6 +1056,9 @@ const list = (d: any, over: any = {}): any[] =>
       const { head_revision_id } = await builder.getPlan(K, workout_plan_id);
       const other = await add(B, { ...body, revision: head_revision_id }, as);
       expect([other.status, other.day.id === one.day.id]).toEqual([201, false]);
+      const theirs = { workout_plan_id: (await saved(DAY, {}, S)).workout_plan_id, day: day(1) };
+      const third = await add(A, theirs, { ...as, who: S });
+      expect([third.status, third.day.id === one.day.id]).toEqual([201, false]);
       // A first try that failed gives the key free.
       const next = { key: randomUUID() };
       const now = { workout_plan_id, day: day(3) };
