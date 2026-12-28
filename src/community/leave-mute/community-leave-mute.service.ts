@@ -21,7 +21,13 @@ import { fullNamesFor, placeOf } from '../community-space-access';
 import { memberName } from '../member-display-name';
 import { CommunityRealtimeService } from '../realtime/community-realtime.service';
 import { CommunitySafetyService } from '../safety/community-safety.service';
-import type { LeftMembers, SpaceLeave, ThreadState, ThreadStates } from './community-leave-mute.dto';
+import { myThreadsCte, spacesCte } from '../threads/community-thread-rule';
+import type {
+  LeftMembers,
+  SpaceLeave,
+  ThreadState,
+  ThreadStates,
+} from './community-leave-mute.dto';
 
 const COHORT_NOT_FOUND = { error: 'not_found', code: 'community.cohort.not_found' } as const;
 const MESSAGE_NOT_FOUND = { error: 'not_found', code: 'community.message.not_found' } as const;
@@ -34,7 +40,11 @@ export type ThreadStateName = (typeof THREAD_STATES)[number];
 export const FOLLOWED = 'followed';
 
 /** When the person left each of these spaces (only the spaces they left). One round trip. */
-export async function leftSpaces(prisma: PrismaService, userId: string, cohortIds: string[]): Promise<Map<string, Date>> {
+export async function leftSpaces(
+  prisma: PrismaService,
+  userId: string,
+  cohortIds: string[],
+): Promise<Map<string, Date>> {
   if (cohortIds.length === 0) return new Map();
   const rows = await prisma.communitySpaceRead.findMany({
     where: { user_id: userId, cohort_id: { in: cohortIds }, left_at: { not: null } },
@@ -55,7 +65,8 @@ export class CommunityLeaveMuteService {
   /** The space when the person may read it now (the b#1137 rule; 404 otherwise). */
   private async readable(user: User, cohortId: string): Promise<CommunityCohort> {
     const cohort = await this.access.findCohort(cohortId);
-    if (!cohort || !(await this.access.canAccessCohort(cohort, user))) throw new NotFoundException(COHORT_NOT_FOUND);
+    if (!cohort || !(await this.access.canAccessCohort(cohort, user)))
+      throw new NotFoundException(COHORT_NOT_FOUND);
     return cohort;
   }
 
@@ -78,7 +89,10 @@ export class CommunityLeaveMuteService {
    *  (only that one) pings the space. */
   async leave(user: User, cohortId: string): Promise<SpaceLeave> {
     const cohort = await this.readable(user, cohortId);
-    if (cohort.kind !== 'chat' || (await this.access.isWorkspaceCoach(cohort.workspace_id, user.id))) {
+    if (
+      cohort.kind !== 'chat' ||
+      (await this.access.isWorkspaceCoach(cohort.workspace_id, user.id))
+    ) {
       throw new ConflictException(CANNOT_LEAVE);
     }
     const marked = await this.prisma.$queryRaw<{ left_at: Date }[]>`
@@ -91,8 +105,9 @@ export class CommunityLeaveMuteService {
         SELECT ${cohortId}::uuid, ${user.id}, s."left_at" FROM s)
       SELECT "left_at" FROM s`;
     if (marked[0]) this.tell(cohort, user.id, 'left');
-    const prior = marked[0]
-      ?? (await this.prisma.communitySpaceRead.findUnique({
+    const prior =
+      marked[0] ??
+      (await this.prisma.communitySpaceRead.findUnique({
         where: { user_id_cohort_id: { user_id: user.id, cohort_id: cohortId } },
         select: { left_at: true },
       }));
@@ -116,7 +131,19 @@ export class CommunityLeaveMuteService {
     });
     const now = new Date();
     const at = newest && newest.created_at > now ? newest.created_at : now;
-    const line = { left_at: null, last_read_at: at, ...(newest ? { last_read_message_id: newest.id } : {}) };
+    // THREADS-BE: so do their lines in this space's threads, or the replies of the time away would turn new: whoever
+    // ended that time, the person or the coach (a person the coach removed comes back by a link).
+    await this.prisma.$executeRaw`
+      WITH ${spacesCte([cohortId])}, ${myThreadsCte(user.id)}
+      INSERT INTO "community_thread_reads" ("user_id", "thread_message_id", "cohort_id", "last_read_at")
+      SELECT ${user.id}, "thr"."id", "thr"."cohort_id", ${at}::timestamptz FROM "thr"
+      ON CONFLICT ("user_id", "thread_message_id") DO UPDATE
+        SET "last_read_at" = GREATEST("community_thread_reads"."last_read_at", EXCLUDED."last_read_at")`;
+    const line = {
+      left_at: null,
+      last_read_at: at,
+      ...(newest ? { last_read_message_id: newest.id } : {}),
+    };
     await this.prisma.communitySpaceRead.upsert({
       where: { user_id_cohort_id: { user_id: user.id, cohort_id: cohortId } },
       create: { user_id: user.id, cohort_id: cohortId, ...line },
@@ -141,8 +168,18 @@ export class CommunityLeaveMuteService {
     });
     const rows = newest.reverse();
     const place = placeOf({ workspace_id: cohort.workspace_id, cohort_id: cohort.id });
-    const shown = await this.safety.filterBlocked(user.id, rows, (r) => r.user_id, () => place);
-    const full = await fullNamesFor(this.prisma, user.id, cohort.workspace_id, shown.map((r) => [cohort.id, r.user_id] as const));
+    const shown = await this.safety.filterBlocked(
+      user.id,
+      rows,
+      (r) => r.user_id,
+      () => place,
+    );
+    const full = await fullNamesFor(
+      this.prisma,
+      user.id,
+      cohort.workspace_id,
+      shown.map((r) => [cohort.id, r.user_id] as const),
+    );
     return {
       cohort_id: cohortId,
       left: shown.map((r) => ({
@@ -164,32 +201,54 @@ export class CommunityLeaveMuteService {
     });
     return {
       cohort_id: cohortId,
-      threads: rows.map((r) => ({ thread_message_id: r.thread_message_id, state: r.state as ThreadStateName, since: r.since.toISOString() })),
+      threads: rows.map((r) => ({
+        thread_message_id: r.thread_message_id,
+        state: r.state as ThreadStateName,
+        since: r.since.toISOString(),
+      })),
     };
   }
 
   /** PUT .../threads/:messageId/mute | leave (D2b): the thread of a chat message of this space the caller can
    *  see (a reply id resolves to its first message); one state per thread, the newest wins. A thread followed
    *  again starts a new mute or leave at now. */
-  async setThread(user: User, cohortId: string, messageId: string, state: ThreadStateName): Promise<ThreadState> {
+  async setThread(
+    user: User,
+    cohortId: string,
+    messageId: string,
+    state: ThreadStateName,
+  ): Promise<ThreadState> {
     await this.readable(user, cohortId);
     const root = await this.threadRoot(user, cohortId, messageId);
     const key = { user_id_thread_message_id: { user_id: user.id, thread_message_id: root } };
-    const prior = await this.prisma.communityThreadPref.findUnique({ where: key, select: { state: true } });
+    const prior = await this.prisma.communityThreadPref.findUnique({
+      where: key,
+      select: { state: true },
+    });
     const row = await this.prisma.communityThreadPref.upsert({
       where: key,
       create: { user_id: user.id, cohort_id: cohortId, thread_message_id: root, state },
-      update: state === 'left' || prior?.state === FOLLOWED ? { state, since: new Date() } : { state },
+      update:
+        state === 'left' || prior?.state === FOLLOWED ? { state, since: new Date() } : { state },
       select: { thread_message_id: true, state: true, since: true },
     });
-    return { thread_message_id: row.thread_message_id, state: row.state as ThreadStateName, since: row.since.toISOString() };
+    return {
+      thread_message_id: row.thread_message_id,
+      state: row.state as ThreadStateName,
+      since: row.since.toISOString(),
+    };
   }
 
   /** DELETE .../threads/:messageId/mute | leave: unmute, or follow again; only that state is undone (204).
    *  FR-1168 (LS-1168 B2): the caller's own row also undoes by the first-message id GET .../threads gave them
    *  when that message is gone or no longer shows (scoped to them, this space and that state, so a stranger's
    *  id still answers 404); any other id resolves as for setThread. */
-  async clearThread(user: User, cohortId: string, messageId: string, state: ThreadStateName): Promise<void> {
+  async clearThread(
+    user: User,
+    cohortId: string,
+    messageId: string,
+    state: ThreadStateName,
+  ): Promise<void> {
     await this.readable(user, cohortId);
     const own = { user_id: user.id, cohort_id: cohortId, state };
     if (await this.followAgain({ ...own, thread_message_id: messageId })) return;
@@ -200,11 +259,24 @@ export class CommunityLeaveMuteService {
   /** FR-1168 (LS-1168 B1, owner R2): the row stays as 'followed' with since = now (or the thread's newest reply,
    *  when its clock runs ahead), so the replies that came while muted or left never come back as unread and
    *  every later reply counts. The whole-space read line does not move. True when the caller had that row. */
-  private async followAgain(where: { user_id: string; cohort_id: string; state: ThreadStateName; thread_message_id: string }): Promise<boolean> {
-    const row = await this.prisma.communityThreadPref.findFirst({ where, select: { thread_message_id: true } });
+  private async followAgain(where: {
+    user_id: string;
+    cohort_id: string;
+    state: ThreadStateName;
+    thread_message_id: string;
+  }): Promise<boolean> {
+    const row = await this.prisma.communityThreadPref.findFirst({
+      where,
+      select: { thread_message_id: true },
+    });
     if (!row) return false;
     const newest = await this.prisma.communityMessage.findFirst({
-      where: { cohort_id: where.cohort_id, scope: 'cohort', plan_context_type: null, parent_message_id: where.thread_message_id },
+      where: {
+        cohort_id: where.cohort_id,
+        scope: 'cohort',
+        plan_context_type: null,
+        parent_message_id: where.thread_message_id,
+      },
       orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
       select: { created_at: true },
     });
@@ -220,7 +292,13 @@ export class CommunityLeaveMuteService {
     const chat = { cohort_id: cohortId, scope: 'cohort', plan_context_type: null } as const;
     const m = await this.prisma.communityMessage.findFirst({
       where: { id: messageId, ...chat, deleted_at: null },
-      select: { id: true, workspace_id: true, cohort_id: true, sender_id: true, parent_message_id: true },
+      select: {
+        id: true,
+        workspace_id: true,
+        cohort_id: true,
+        sender_id: true,
+        parent_message_id: true,
+      },
     });
     if (!m) throw new NotFoundException(MESSAGE_NOT_FOUND);
     await this.safety.assertVisibleTo(user.id, m.sender_id, MESSAGE_NOT_FOUND, placeOf(m));
