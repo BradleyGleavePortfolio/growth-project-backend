@@ -163,6 +163,10 @@ export const NotificationKind = {
   // house coach. In-app only (no push), no deep link; payload { client_id }.
   // The new coach is never named. Its created_at is Money's moved_away_at.
   COACH_CLIENT_MOVED: 'coach_client_moved',
+  // COACH-REQUEST-PUSH-BE (#ALM-E233): to the coach, when a client sends a request (CopilotService.send), one kind for
+  // all of them: a moved workout, a calorie number and what comes later. Push only, no inbox row: the list of drafts is
+  // the list. No preference column: only Mute all stops it.
+  COACH_REQUEST_WAITING: 'coach_request_waiting',
 } as const;
 
 export type NotificationKindValue = (typeof NotificationKind)[keyof typeof NotificationKind];

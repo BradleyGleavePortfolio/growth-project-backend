@@ -1,0 +1,11 @@
+test/roman-today.spec.ts
+test/roman-counts.spec.ts
+test/skipped-seen.spec.ts
+test/roman-words-builder.spec.ts
+test/coach-ai-sharing-gate.spec.ts
+test/ai/coach-ai.controller.spec.ts
+test/ai/coach-ai-prompts.spec.ts
+test/ai/client-context.service.spec.ts
+test/ai/untrusted-text-fence.spec.ts
+test/ai/ai-long-answer.spec.ts
+test/c2-c0-planned-times.spec.ts

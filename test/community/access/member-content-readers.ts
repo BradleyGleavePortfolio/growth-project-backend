@@ -1538,6 +1538,23 @@ const ROWS: RegisteredReader[] = [
   ),
   r(
     'community/public-spaces/community-public-preview.service.ts',
+    'CommunityPublicPreviewService.pinned',
+    ['CommunityMessage'],
+    'shown',
+    'the post on top of the space, first on the same preview (PIN-PUBLIC-BE), by the same condition as the other posts (coachPosts); a pin on anything else is not read and not told',
+    {
+      block: "n/a: as in find, the only author read is the community's coach",
+      ban: "n/a: as in find, the only author read is the community's coach",
+      removed: "deleted_at null and visibility 'active'; the pin goes with its message too",
+      departed: "n/a: as in find, the only author read is the community's coach",
+    },
+    {
+      covered:
+        "test/rls/community-space-pins-rls.spec.ts (live: deleted, hidden, a member's message, a photo)",
+    },
+  ),
+  r(
+    'community/public-spaces/community-public-preview.service.ts',
     'CommunityPublicPreviewService.counts',
     ['CommunityMessage', 'CommunityResponse'],
     'shown',
