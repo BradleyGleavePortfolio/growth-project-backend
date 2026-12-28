@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { JwksVerifierService } from '../../auth/jwks.service';
 import { PrismaService } from '../../prisma.service';
 import { mayCoach, membersNow } from '../community-space-access';
@@ -12,6 +13,7 @@ import { INVITE_TOKEN_REGEX } from './community-public-invites.service';
  * not a member, signed in or not: the posts are the community coach's own top-level messages, and the replies
  * and reactions under them are counts. The coach's own text (the posts, the space name and its description) is
  * sent exactly as the coach typed it, names included (#ALM-E80).
+ * The post the coach pinned stands first (PIN-PUBLIC-BE), however old it is; the others follow, newest first.
  * The link opens a space by COMMUNITY-PUBLIC-SPACES-BE's one rule (takesLink and the join's own lookup): the link
  * row exists (a reset replaces it in place), the space is public, active, not archived and not a section, and its
  * community is not archived. Every other token finds nothing, and the callers answer that with one 404.
@@ -50,6 +52,20 @@ type SpaceRow = {
   coach_id: string;
 };
 
+/** The only rows the link reads: the community coach's own top-level text posts in this space's chat, live. */
+const coachPosts = (space: SpaceRow) =>
+  ({
+    cohort_id: space.id,
+    scope: 'cohort',
+    sender_id: space.coach_id,
+    parent_message_id: null,
+    plan_context_type: null,
+    kind: 'text',
+    deleted_at: null,
+    visibility: 'active',
+  }) satisfies Prisma.CommunityMessageWhereInput;
+const POST = { id: true, title: true, body: true, created_at: true } as const;
+
 @Injectable()
 export class CommunityPublicPreviewService {
   private readonly logger = new Logger(CommunityPublicPreviewService.name);
@@ -71,7 +87,7 @@ export class CommunityPublicPreviewService {
         AND c."visibility" = 'public' AND c."status" = 'active' AND c."archived_at" IS NULL AND c."kind" <> 'section'
         AND w."archived_at" IS NULL`;
     if (!space) return null;
-    const [members, coach, rows, viewer, pin] = await Promise.all([
+    const [members, coach, newest, viewer, top] = await Promise.all([
       membersNow(this.prisma, space),
       this.prisma.user.findUniqueOrThrow({
         where: { id: space.coach_id },
@@ -82,31 +98,17 @@ export class CommunityPublicPreviewService {
           coach_profile: { select: { business_name: true, headline: true } },
         },
       }),
-      // The community coach's own top-level text posts in this space's chat, live, newest first (one more than shown,
-      // to tell has_older). Nobody else's row is read.
+      // Newest first, one more than shown, to tell has_older.
       this.prisma.communityMessage.findMany({
-        where: {
-          cohort_id: space.id,
-          scope: 'cohort',
-          sender_id: space.coach_id,
-          parent_message_id: null,
-          plan_context_type: null,
-          kind: 'text',
-          deleted_at: null,
-          visibility: 'active',
-        },
+        where: coachPosts(space),
         orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
         take: PREVIEW_POSTS + 1,
-        select: { id: true, title: true, body: true, created_at: true },
+        select: POST,
       }),
       this.viewer(authorization),
-      // CHAT-PIN-BE: which message is on top, compared with the coach's posts alone: a member's pinned message is not
-      // read, and nothing here says that one is pinned.
-      this.prisma.communitySpacePin.findUnique({
-        where: { cohort_id: space.id },
-        select: { message_id: true },
-      }),
+      this.pinned(space),
     ]);
+    const rows = top ? [top, ...newest.filter((r) => r.id !== top.id)] : newest;
     const shown = rows.slice(0, PREVIEW_POSTS);
     const counts = await this.counts(
       space,
@@ -133,7 +135,7 @@ export class CommunityPublicPreviewService {
         title: r.title,
         text: r.text,
         created_at: r.created_at.toISOString(),
-        pinned: r.id === pin?.message_id,
+        pinned: r.id === top?.id,
         reply_count: counts.replies.get(r.id) ?? 0,
         reactions: counts.reactions.get(r.id) ?? {},
       })),
@@ -144,6 +146,25 @@ export class CommunityPublicPreviewService {
         first_name: memberFirstName(viewer.name),
       },
     };
+  }
+
+  /**
+   * PIN-PUBLIC-BE: the post on top of the space, read by itself, when it is one the link shows. A pin on anything else
+   * (a member's message, a photo, a post that is gone) is no pin here: it is not read, and nothing says it is there.
+   */
+  private async pinned(space: SpaceRow) {
+    const pin = await this.prisma.communitySpacePin.findUnique({
+      where: { cohort_id: space.id },
+      select: { message_id: true, message_created_at: true },
+    });
+    if (!pin) return null;
+    const at = pin.message_created_at;
+    // The partition key, so only one partition is read; the column keeps microseconds, a Date does not.
+    const created_at = { gte: at, lt: new Date(at.getTime() + 1) };
+    return this.prisma.communityMessage.findFirst({
+      where: { ...coachPosts(space), id: pin.message_id, created_at },
+      select: POST,
+    });
   }
 
   /**

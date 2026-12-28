@@ -225,7 +225,10 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
   none), and the first page of `GET .../messages` (no `before`) and
   `GET /community/cohorts/:cohortId` answer `pinned`:
   `{ message_id, title, excerpt, kind, pinned_at }`, or null when nothing is
-  pinned or the reader may not see its author (a block, a ban, a departure). A
+  pinned or the reader may not see its author (a block, a ban, a departure).
+  Behind a public space's link (`GET /public/spaces/:token` and the page
+  `/s/:token`) the pinned post stands first, however old it is, when it is a
+  text post of the coach; the others follow, newest first, 20 in all. A
   message that is deleted or removed takes its pin with it in the same
   transaction, whoever hides it (`community_pin_follows_message`, migration
   20270502015300). A pin rings nobody.
