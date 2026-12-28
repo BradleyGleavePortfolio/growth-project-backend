@@ -1446,5 +1446,22 @@ class Phones extends PushDeliveryService {
         ['day 3 7:00 delivered', 'day 4 7:00 delivered', 'day 5 7:00 pending'],
       ]);
     });
+
+    it('LO B1: Kim archives Maya, whose plan has no end: nothing more comes; back on the list, the next one on its day', async () => {
+      const pkg = await newPackage();
+      await text(pkg, 'Time to weigh in.', daily);
+      const maya = await person('Maya Lopez', NY);
+      const sale = await buy(maya, pkg);
+      await tick(on(2, '07:00'));
+      const archived = (archived_at: Date | null) =>
+        prisma.user.update({ where: { id: maya }, data: { archived_at } });
+      await archived(on(2, '12:00'));
+      for (let n = 3; n <= 12; n += 1) await tick(on(n, '07:00'));
+      const meanwhile = (await chat(maya)).length - 1;
+      await archived(null);
+      await tick(on(13, '07:00'));
+      expect([meanwhile, (await chat(maya)).length]).toEqual([0, 2]);
+      expect((await chain(sale)).pop()).toBe('day 14 7:00 pending');
+    });
   });
 });

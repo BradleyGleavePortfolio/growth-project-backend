@@ -322,6 +322,11 @@ export async function textToSend(
   if (piece?.removed_at) return { status: 'canceled', failure_reason: 'the coach removed it' };
   if (purchase.status === 'disputed') return skipped('the payment is in dispute');
   if (isPaused((piece ?? row).cadence_payload)) return skipped('the coach has paused it');
+  if (repeats((piece ?? row).cadence_payload)) {
+    const where = { id: purchase.client_user_id };
+    const client = await prisma.user.findUnique({ where, select: { archived_at: true } });
+    if (client?.archived_at) return skipped('the coach has archived this client');
+  }
   if (isLate(row, now)) return skipped('more than 12 hours late');
   if (
     isCheckIn(row) &&
