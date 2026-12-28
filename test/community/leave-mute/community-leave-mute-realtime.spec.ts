@@ -35,6 +35,7 @@ function world({ kind = 'chat', leftNow = true, row = { left_at: AT } }: World =
   const cohort = stub<CommunityCohort>({ id: SPACE, workspace_id: WS, kind });
   const prisma = {
     $queryRaw: jest.fn(async (..._args: unknown[]) => (leftNow ? [{ left_at: AT }] : [])),
+    $executeRaw: jest.fn(async () => 0), // THREADS-BE: a join after a leave moves the lines of the space's threads
     communitySpaceRead: { findUnique: jest.fn(async () => row), upsert: jest.fn(async () => ({})) },
     communityMessage: { findFirst: jest.fn(async () => null) },
   };
@@ -53,7 +54,11 @@ function world({ kind = 'chat', leftNow = true, row = { left_at: AT } }: World =
   return { service, realtime };
 }
 
-const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status?: number }) => e.status ?? 500);
+const status = (p: Promise<unknown>) =>
+  p.then(
+    () => 200,
+    (e: { status?: number }) => e.status ?? 500,
+  );
 
 describe('LEAVE-MUTE: a leave or a join reaches an open chat at once, ids only (FR-1168R2 B2)', () => {
   it('a leave pings everyone who reads the space now: ids and the change, no words', async () => {
@@ -61,7 +66,12 @@ describe('LEAVE-MUTE: a leave or a join reaches an open chat at once, ids only (
     await service.leave(OLIVE, SPACE);
     const payload = { wsId: WS, cohortId: SPACE, userId: OLIVE.id, change: 'left' };
     expect(realtime.broadcastCommunityEvent).toHaveBeenCalledTimes(1);
-    expect(realtime.broadcastCommunityEvent).toHaveBeenCalledWith(AUDIENCE, 'community.membership.changed', payload, META);
+    expect(realtime.broadcastCommunityEvent).toHaveBeenCalledWith(
+      AUDIENCE,
+      'community.membership.changed',
+      payload,
+      META,
+    );
     expect(MembershipChangedPayloadSchema.parse(payload)).toEqual(payload); // the strict schema: ids and an enum only
     expect(JSON.stringify(payload)).not.toContain('Olive'); // no name: the phone owns "{name} left"
   });
@@ -77,7 +87,12 @@ describe('LEAVE-MUTE: a leave or a join reaches an open chat at once, ids only (
     await back.service.join(OLIVE, SPACE);
     const payload = { wsId: WS, cohortId: SPACE, userId: OLIVE.id, change: 'joined' };
     expect(back.realtime.broadcastCommunityEvent).toHaveBeenCalledTimes(1);
-    expect(back.realtime.broadcastCommunityEvent).toHaveBeenCalledWith(AUDIENCE, 'community.membership.changed', payload, META);
+    expect(back.realtime.broadcastCommunityEvent).toHaveBeenCalledWith(
+      AUDIENCE,
+      'community.membership.changed',
+      payload,
+      META,
+    );
     expect(MembershipChangedPayloadSchema.parse(payload)).toEqual(payload);
     for (const row of [{ left_at: null }, null]) {
       const inside = world({ row });
