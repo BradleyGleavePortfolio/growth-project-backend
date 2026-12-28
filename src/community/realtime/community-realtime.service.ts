@@ -32,7 +32,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { SupabaseService } from '../../supabase/supabase.service';
 import { AnalyticsService } from '../../analytics/analytics.service';
 import { PrismaService } from '../../prisma.service';
-import { readersNow } from '../community-space-access';
+import { COACH_ROLES, readersNow } from '../community-space-access';
 import {
   COMMUNITY_BROADCAST_EVENTS,
   COMMUNITY_REALTIME_CHANNELS,
@@ -99,7 +99,12 @@ export class CommunityRealtimeService {
   ): Promise<void> {
     // SC-PUSH: every stored space message (text, voice, image) passes here; the push has its own switch.
     const storedId = (payload as { id?: unknown }).id;
-    if (event === COMMUNITY_BROADCAST_EVENTS.messageCreated && 'cohortId' in audience && audience.cohortId && typeof storedId === 'string') {
+    if (
+      event === COMMUNITY_BROADCAST_EVENTS.messageCreated &&
+      'cohortId' in audience &&
+      audience.cohortId &&
+      typeof storedId === 'string'
+    ) {
       void this.spaceMessageStored?.(storedId);
     }
     // Kill switch: when the flag is off, the server never touches Supabase
@@ -112,7 +117,9 @@ export class CommunityRealtimeService {
       if (people.length === 0) return;
       const client = this.supabase.getClient();
       const sent = await Promise.allSettled(
-        people.map((id) => this.sendPrivate(client, COMMUNITY_REALTIME_CHANNELS.user(id), event, payload)),
+        people.map((id) =>
+          this.sendPrivate(client, COMMUNITY_REALTIME_CHANNELS.user(id), event, payload),
+        ),
       );
       const failed = sent.find((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (failed) throw failed.reason;
@@ -148,7 +155,7 @@ export class CommunityRealtimeService {
     if ('people' in audience) return [...new Set(audience.people)];
     if ('coachOf' in audience) {
       const ws = await this.prisma.communityWorkspace.findUnique({
-        where: { id: audience.coachOf },
+        where: { id: audience.coachOf, coach: { role: { in: COACH_ROLES } } },
         select: { coach_id: true },
       });
       return ws ? [ws.coach_id] : [];
@@ -174,7 +181,9 @@ export class CommunityRealtimeService {
       try {
         await client.removeChannel(ch);
       } catch (removeErr) {
-        this.logger.warn(`broadcastCommunityEvent channel cleanup failed: ${(removeErr as Error).message}`);
+        this.logger.warn(
+          `broadcastCommunityEvent channel cleanup failed: ${(removeErr as Error).message}`,
+        );
       }
     }
   }

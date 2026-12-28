@@ -6,7 +6,7 @@ import type {
   CommunityModerationTargetType,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
-import { clientOf, PUBLIC_SPACE, unbannedSpaces } from '../community-public-row';
+import { clientOfCoach, PUBLIC_SPACE, unbannedSpaces } from '../community-public-row';
 
 /**
  * Data access for the moderation queue (CommunityModerationAction rows).
@@ -54,10 +54,10 @@ export class CommunityModerationRepository {
    * Rule D (owner, 10-26; decision #178-2; FR-1173 LS-INBOX2 B1): the reports someone who does not run the
    * community reads there, to read only: a report on a public space's message, post or voice note reaches the
    * space's team (an active coach or assistant membership) and the author's own coach (the author is their
-   * current client), never while they are banned from the community or in a block with the author, and
-   * (FR-1173R2, LS-1173R2 B5) never while the author is banned there (app.community_author_unbanned, the same
-   * ban rule as the row read). The same rule as community-public-row.ts and app.community_public_row_of_my_client.
-   * Each report once.
+   * current client, and their role may coach today), never while they are banned from the community or in a block
+   * with the author, and (FR-1173R2, LS-1173R2 B5) never while the author is banned there
+   * (app.community_author_unbanned, the same ban rule as the row read). The same rule as community-public-row.ts and
+   * app.community_public_row_of_my_client. Each report once.
    */
   async listForRuleDReader(params: {
     viewerId: string;
@@ -86,7 +86,8 @@ export class CommunityModerationRepository {
         AND app.community_author_unbanned(a."workspace_id", u."id")
         AND NOT EXISTS (SELECT 1 FROM "UserBlock" ub
           WHERE (ub."blocker_id" = ${me} AND ub."blocked_id" = u."id") OR (ub."blocker_id" = u."id" AND ub."blocked_id" = ${me}))
-        AND ((u."coach_id" = ${me} AND u."role" = 'student')
+        AND ((u."coach_id" = ${me} AND u."role" = 'student'
+            AND EXISTS (SELECT 1 FROM "User" k WHERE k."id" = ${me} AND k."role" IN ('coach', 'owner')))
           OR EXISTS (SELECT 1 FROM "community_memberships" cm WHERE cm."cohort_id" = c."id" AND cm."user_id" = ${me}
             AND cm."status" = 'active' AND cm."role" IN ('coach', 'assistant')))
       ORDER BY a."created_at" ${dir}, a."id" ${dir}
@@ -95,15 +96,22 @@ export class CommunityModerationRepository {
 
   /**
    * Rule D: may the viewer read this community's report queue as a reader (listForRuleDReader)? A public space
-   * there, the viewer not banned from it, where they are on the team or a current client of theirs is a member.
+   * there, the viewer not banned from it, where they are on the team or a current client of theirs is a member
+   * (clientOfCoach).
    */
   async isRuleDReaderOf(workspaceId: string, viewerId: string): Promise<boolean> {
     const spaces = await this.prisma.communityCohort.findMany({
       where: {
         workspace_id: workspaceId,
         ...PUBLIC_SPACE,
-        memberships: { some: { OR: [{ user_id: viewerId, status: 'active', role: { in: ['coach', 'assistant'] } },
-          { user: clientOf(viewerId) }] } },
+        memberships: {
+          some: {
+            OR: [
+              { user_id: viewerId, status: 'active', role: { in: ['coach', 'assistant'] } },
+              { user: clientOfCoach(viewerId) },
+            ],
+          },
+        },
       },
       select: { id: true, workspace_id: true },
     });

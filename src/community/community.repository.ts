@@ -277,7 +277,8 @@ export class CommunityRepository {
         where: {
           ...inSpace,
           workspace_id: workspaceId,
-          state: 'scheduled',
+          // Until its start: the minute job moves an event on to `tomorrow` 24 hours before it.
+          state: { in: ['scheduled', 'tomorrow'] },
           starts_at: { gte: now },
           canceled_at: null,
         },

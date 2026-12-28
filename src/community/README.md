@@ -30,6 +30,18 @@ names it after that. Nothing is renamed by itself.
   `suggested_name` is on the coach's own answer alone: the business name
   (`coach_profile.business_name`) when it would pass as a name, else null.
 
+## The events list (EVENTS-PAGE-BE)
+
+`GET /community/workspaces/:workspaceId/events?limit&before&cohort_id&state`:
+the events still to come and those that began less than two hours ago, the
+earliest first, then the past ones, the newest first (by `starts_at` alone,
+whatever `ends_at` says). `next_before` is the place the next page begins at,
+null on the last page; send it back unread as `before`. It keeps the moment that
+parted the two on the first page, so an event that begins while somebody scrolls
+comes once. A page can be shorter than `limit`, or empty,
+because of a block or a client who left: only `next_before: null` is the end. A
+`before` this list never gave is `400 community.event.invalid_before`.
+
 ## Safety (Apple App Review 1.2, user-generated content)
 
 Apple requires, for apps with UGC: a filter for objectionable material before
@@ -69,7 +81,25 @@ where each lives. Code: `src/community/safety/` and
 - Rejection: HTTP **422** `{ error: 'content_rejected', code:
 'community.content.rejected', message }`. Nothing is written. The app shows
   the message and keeps the draft.
-- Also on member wins (`POST /community/wins`, title and description).
+- Also on member wins (`POST /community/wins`, title and description) and on the
+  title of a message.
+- Also on the names a coach gives (COMMUNITY-GUARDS-BE): a space's name and
+  description, a challenge's title, description, unit and metric key, on
+  create and on edit (the community's name: above). A coach's own text alerts
+  nobody.
+- The text is matched as a person sees it: a form that Unicode equates with a
+  letter (full width, circled, bold; NFKC) counts as that letter, and
+  characters without a width count as nothing. Ordinary words of a kitchen, a
+  gym and a body must pass: `test/community/safety/ordinary-words.ts`; a new
+  term is held against it.
+- An event's title, description and recap and a lesson's title and body, which
+  only a coach writes, are not part of this yet: neither checked nor cleaned.
+- Each of the texts above is stored without the characters without a width
+  inside its words (`withoutHiddenInWords`, in the DTO, before the length is
+  checked); all else stays as typed. They stay where they mean
+  something: in an emoji made of several, and beside the letters of any script
+  but Latin, Greek and Cyrillic (Arabic, Persian and the Indian scripts need
+  them). The places of a message's mentions move with the text.
 - Limits: a word list is not a classifier. Misses are handled by Report ->
   queue -> hide/warn/ban below. **Voice notes cannot be content-filtered**:
   they are audio and TGP does not transcribe them, so no automated check runs
@@ -279,6 +309,22 @@ same-day contact pointing the member to 911 or 988; if the moderator will be
 unreachable for more than 24 hours, new community posts are paused or a backup
 moderator is named first. This is an operator responsibility; nothing in this
 module enforces a timer.
+
+### Who the coach of a community is
+
+The person whose id the community carries (`community_workspaces.coach_id`)
+AND whose role may coach today: `COACH_ROLES` (coach, owner), read from the
+database at every request. One answer for every route:
+`CommunityAccessService.isWorkspaceCoach`; the same condition stands in the
+queries that list spaces or people (`community-space-access.ts`, activity,
+mentions, the DM thread kept with a former client) and beside the few places
+that hold both rows already (`mayCoach`). A person without such a role is
+answered as somebody from outside, with the codes that route already has. The
+community, its spaces and all that was written stay, clients go on reading and
+writing there, and when the role is given back everything is as before. Who
+wrote a row, and who is reported, is the id alone (`byId`): a thread the coach
+began keeps taking replies. The platform owner and team members have rules of
+their own (`user.role === 'owner'`, a membership row), which do not change.
 
 ### Tests
 

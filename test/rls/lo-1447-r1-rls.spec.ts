@@ -14,6 +14,7 @@ import { AppModule } from '../../src/app.module';
 import { JwksVerifierService } from '../../src/auth/jwks.service';
 import { BillingService } from '../../src/billing/billing.service';
 import { DunningV2Service } from '../../src/checkout/dunning-v2/dunning-v2.service';
+import { closedPieces } from '../../src/checkout/dunning-v2/unpaid-plan-pieces';
 import {
   StripeConnectApiError,
   StripeConnectApiService,
@@ -104,8 +105,12 @@ interface Sub {
     retrieveAccount: async (id: string) => ({ id, ...ACCOUNT }),
     retrieveCharge: async (id: string) => ({
       id,
-      payment_intent: id.replace('ch_', 'pi_'),
+      payment_intent: id.replace(/^ch\d*_/, 'pi_'),
       amount: 4900,
+    }),
+    listChargeRefunds: async (id: string) => ({
+      has_more: false,
+      data: [{ id: id.replace('ch_', 're_'), amount: 4900, currency: 'usd', status: 'succeeded' }],
     }),
   };
   const READS = /^(retrieve|list)/;
@@ -195,7 +200,9 @@ interface Sub {
     const ctx = { entrypoint: 'in_app_hosted' as const, coachId: sam, clientId: riley };
     await prisma.$transaction(
       async (tx) => {
-        const data = { id, ...who, ...terms, ...keys, entitlement_active: true };
+        // The database would stamp the day of the sale by its own clock.
+        const sold = { created_at: new Date(), entitlement_active: true };
+        const data = { id, ...who, ...terms, ...keys, ...sold };
         const purchase = await tx.clientPurchase.create({ data });
         const when = { purchaseTime: new Date() };
         await app.get(PurchaseFanoutService).onPurchaseEntitled(purchase, { ...ctx, ...when }, tx);
@@ -328,26 +335,29 @@ interface Sub {
       ...{ id: c.sub, status: 'canceled', canceled_at },
     });
   };
-  const refunded = async (c: Client) => {
+  const refund = async (c: Client, amount: number) => {
     const [payment_intent, charge] = [await intent(c), `ch_${c.plan}`];
-    const back = { id: `re_${c.plan}`, amount: 4900, status: 'succeeded', charge };
+    const back = { id: `re_${c.plan}`, amount, status: 'succeeded', charge };
     await event('charge.refunded', {
-      ...{ id: charge, amount: 4900, amount_refunded: 4900, refunded: true, currency: 'usd' },
-      ...{ payment_intent, refunds: { has_more: false, data: [back] } },
+      ...{ id: charge, amount: 4900, amount_refunded: amount, refunded: amount === 4900 },
+      ...{ currency: 'usd', payment_intent, refunds: { has_more: false, data: [back] } },
     });
   };
-  const dispute = async (c: Client, type: string, status: string) => {
-    const [payment_intent, charge] = [await intent(c), `ch_${c.plan}`];
+  const refunded = (c: Client) => refund(c, 4900);
+  /** `n` is another payment of the same plan. */
+  const dispute = async (c: Client, type: string, status: string, n = '') => {
+    const [payment_intent, charge] = [await intent(c), `ch${n}_${c.plan}`];
     await event(`charge.dispute.${type}`, {
-      ...{ id: `dp_${c.plan}`, charge, payment_intent, amount: 4900, currency: 'usd', status },
+      ...{ id: `dp${n}_${c.plan}`, charge, payment_intent, amount: 4900, currency: 'usd', status },
       ...{ reason: 'general', created: Math.floor(Date.now() / 1000) },
     });
   };
   const disputed = (c: Client) => dispute(c, 'created', 'needs_response');
-  const lost = async (c: Client) => {
+  const closes = (how: string) => async (c: Client) => {
     await disputed(c);
-    await dispute(c, 'closed', 'lost');
+    await dispute(c, 'closed', how);
   };
+  const lost = closes('lost');
   const cases: Array<[string, string, (c: Client) => Promise<void>]> = [
     ['refunded in full', 'refunded', refunded],
     ['disputed', 'disputed', disputed],
@@ -502,5 +512,212 @@ interface Sub {
         expect(await waits(sam, riley)).toMatchObject({ plan_name: PLAN, state: 'waiting' });
       },
     );
+  });
+
+  describe('UNPAID-RARE-BE: a plan that is over, and what comes after it', () => {
+    const home = async (c: Client) => (await call(c.id, 'GET', '/v1/checkout/dunning')).json.state;
+    const pauses = () => calls.filter((c) => /pause/i.test(c)).length;
+    const closed = async (c: Client) => (await closedPieces(prisma, c.id, new Date())).ids.length;
+    /** The same full refund, told by the other event the payment service sends. */
+    const toldAgain = (c: Client) =>
+      event('refund.updated', {
+        ...{ id: `re_${c.plan}`, charge: `ch_${c.plan}`, amount: 4900, currency: 'usd' },
+        status: 'succeeded',
+      });
+    const older = (c: Client) => dispute(c, 'created', 'needs_response', '2');
+    const partly = (c: Client) => refund(c, 1000);
+    const asksForTheEnd = async (c: Client) => {
+      const got = await call(c.id, 'POST', `/v1/checkout/subscriptions/${c.plan}/cancel`, {});
+      expect(got.json).toMatchObject({ outcome: 'scheduled' });
+    };
+
+    const ends: Array<[string, (c: Client) => Promise<void>]> = [
+      ['at once', ended],
+      [
+        'with its paid period',
+        async (c) => {
+          await asksForTheEnd(c);
+          jest.setSystemTime(on(31));
+          await ended(c);
+        },
+      ],
+    ];
+    const news: Array<[string, Array<(c: Client) => Promise<unknown>>]> = [
+      ['refunded in full, told twice', [refunded, toldAgain]],
+      ['two payments disputed', [disputed, older]],
+      ['refunded in full, and an older payment disputed', [refunded, older]],
+      ['disputed, and then refunded in full', [disputed, refunded]],
+      ['a part refunded', [partly]],
+      ['a dispute won', [closes('won')]],
+      ['a dispute lost', [lost]],
+    ];
+    describe.each(ends)('a plan that never failed ended %s', (_how, end) => {
+      it.each(news)('%s: Home tells of no lock, and nothing is paused', async (_name, happens) => {
+        const riley = await client(await coach(), 'Riley', null);
+        jest.setSystemTime(on(1));
+        await end(riley);
+        jest.setSystemTime(Date.now() + DAY);
+        calls.length = 0;
+        for (const one of happens) {
+          await one(riley);
+          expect([await home(riley), (await row(riley)).dunning]).toEqual(['none', null]);
+        }
+        expect(pauses()).toBe(0);
+      });
+    });
+
+    it.each([
+      ['a part refunded pauses nothing', partly, ['none', null]],
+      ['a dispute pauses it, also when it is won', closes('won'), ['locked', 'active']],
+      ['a dispute pauses it, also when it is lost', lost, ['locked', 'active']],
+    ])('pin: a running plan, %s', async (_name, happens, then) => {
+      const riley = await client(await coach(), 'Riley', null);
+      jest.setSystemTime(on(1));
+      await happens(riley);
+      expect([await home(riley), (await row(riley)).dunning?.status ?? null]).toEqual(then);
+    });
+
+    const write = (c: Client, data: object) =>
+      prisma.clientPurchase.update({ where: { id: c.plan }, data });
+    /** The guest checkout hears of a refund too, and writes it on the plan without a pause. */
+    const otherDoor = (c: Client) => write(c, { status: 'refunded', entitlement_active: false });
+    const running: Array<[string, Array<(c: Client) => Promise<unknown>>]> = [
+      ['runs on', []],
+      ['runs out with its paid period', [asksForTheEnd]],
+      ['goes on after its end was taken back', [(c) => write(c, { canceled_at: new Date() })]],
+      ['runs on, refunded in the books by another door first', [otherDoor]],
+      ['runs out, refunded in the books by another door first', [asksForTheEnd, otherDoor]],
+    ];
+    it.each(running)(
+      'pin: a plan that %s is paused by a full refund, and stays so',
+      async (_n, before) => {
+        const riley = await client(await coach(), 'Riley', null);
+        jest.setSystemTime(on(1));
+        for (const one of before) await one(riley);
+        jest.setSystemTime(on(2));
+        calls.length = 0;
+        for (const told of [refunded, toldAgain]) {
+          await told(riley);
+          const { status, dunning } = await row(riley);
+          expect([status, dunning?.status, dunning?.last_failure_reason]).toEqual([
+            ...['refunded', 'active', 'charge_refunded'],
+          ]);
+          expect([dunning?.entered_at, await home(riley)]).toEqual([on(2), 'locked']);
+        }
+        expect(pauses()).toBeGreaterThan(0);
+      },
+    );
+
+    /** Asked for outside the app: the plan was to run until day 30. */
+    const wasToRunOut = { cancel_at_period_end: true, current_period_end: on(30) };
+    it.each([
+      ['two payments disputed', disputed, 1, {}],
+      ['refunded in full, and an older payment disputed', refunded, 0, {}],
+      ['before a later end that was asked for, then the same', refunded, 0, wasToRunOut],
+    ])('ended unpaid, %s: all stays until the choice', async (_n, first, pieces, asked) => {
+      const sam = await coach();
+      const riley = await client(sam, 'Riley');
+      await unpaid(riley);
+      await write(riley, asked);
+      jest.setSystemTime(on(14));
+      await ended(riley);
+      jest.setSystemTime(on(15));
+      await first(riley);
+      const { dunning } = await row(riley);
+      expect([await home(riley), await closed(riley)]).toEqual(['none', pieces]);
+      await older(riley);
+      expect([await home(riley), await closed(riley)]).toEqual(['none', pieces]);
+      expect((await row(riley)).dunning).toEqual(dunning);
+      expect(await waits(sam, riley)).toMatchObject({ plan_ended: true, state: 'waiting' });
+      expect(await choose(sam.id, riley.plan, 'remove')).toMatchObject({ status: 200 });
+      expect(await waits(sam, riley)).toBeNull();
+    });
+
+    describe('Riley came back after an unpaid plan', () => {
+      const CARD_PLAN = () => ({ sub: `sub_${randomUUID()}` });
+      const HAND = () => ({ source: 'invite_grant:prepaid' });
+      const FREE_ONE = () => ({ source: GIFT });
+      interface Turn {
+        how: () => Bought;
+        /** The day Riley gets the second one. */
+        at?: number;
+        paid?: boolean;
+        from?: 'another coach';
+        oldRunsOn?: boolean;
+        then?: (c: Client) => Promise<unknown>;
+      }
+      /** The first plan stays unpaid from day 0 on and ends on day 14; the second one is over on day 76. */
+      const story = async ({ how, at = 16, paid = true, from, oldRunsOn, then }: Turn) => {
+        const [sam, alex] = [await coach(), await coach()];
+        const [riley, jordan] = [await client(sam, 'Riley'), await client(sam, 'Jordan')];
+        const second: Client = { ...riley };
+        const buys = async () => {
+          jest.setSystemTime(on(at));
+          const got = how();
+          second.plan = await buy(sam.id, riley.id, sam.paid, got);
+          if (from) await write(second, { coach_user_id: alex.id, package_id: alex.paid });
+          if ('source' in got) return;
+          second.sub = got.sub;
+          // What the settlement writes for a bill that was paid.
+          const slice = { kind: 'destination', payee_user_id: sam.id, amount_cents: 4900 };
+          const data = { ...slice, purchase_id: second.plan, status: 'posted' };
+          if (paid) await prisma.splitLedgerEntry.create({ data });
+        };
+        jest.setSystemTime(on(0));
+        await fail(riley.sub);
+        await fail(jordan.sub);
+        if (at < 10) await buys();
+        await day(10);
+        await day(11);
+        jest.setSystemTime(on(14));
+        if (!oldRunsOn) await ended(riley);
+        await ended(jordan);
+        if (at > 10) await buys();
+        if (then) await then(second);
+        else {
+          jest.setSystemTime(on(76));
+          if (second.sub !== riley.sub) await ended(second);
+          else await write(second, { access_expires_at: on(75) });
+        }
+        // Whoever did not come back is asked about in every story.
+        expect(await waits(sam, jordan)).toMatchObject({ state: 'waiting' });
+        return { sam, riley, second };
+      };
+
+      it.each<[string, Turn]>([
+        ['a plan by card', { how: CARD_PLAN }],
+        ['a package paid by hand', { how: HAND }],
+      ])('%s, paid and over as planned: nobody asks about the old one', async (_n, turn) => {
+        const { sam, riley } = await story(turn);
+        expect(await waits(sam, riley)).toBeNull();
+        const gone = { status: 404, code: 'UNPAID_CHOICE_NOT_FOUND' };
+        expect(await choose(sam.id, riley.plan, 'remove')).toEqual(gone);
+      });
+
+      it('the second plan was paid once and then stays unpaid: Sam is asked about that one only', async () => {
+        const then = async (c: Client) => {
+          jest.setSystemTime(on(46));
+          await fail(c.sub);
+          await day(56);
+          await day(57);
+        };
+        const { sam, riley, second } = await story({ how: CARD_PLAN, then });
+        expect(await waits(sam, riley)).toMatchObject({ id: second.plan, plan_ended: false });
+        expect(await choose(sam.id, second.plan, 'keep')).toMatchObject({ status: 200 });
+        expect(await waits(sam, riley)).toBeNull();
+      });
+
+      it.each<[string, Turn]>([
+        ['a plan that was never paid', { how: CARD_PLAN, paid: false }],
+        ['a paid plan that was refunded in full', { how: CARD_PLAN, then: refunded }],
+        ['a free package', { how: FREE_ONE, then: async () => undefined }],
+        ['a paid plan of another coach', { how: CARD_PLAN, from: 'another coach' }],
+        ['a paid plan bought before the old one had closed', { how: CARD_PLAN, at: 5 }],
+        ['a paid package, and the old plan has not ended', { how: HAND, oldRunsOn: true }],
+      ])('pin: %s settles nothing, Sam is still asked', async (_n, turn) => {
+        const { sam, riley } = await story(turn);
+        expect(await waits(sam, riley)).toMatchObject({ id: riley.plan, state: 'waiting' });
+      });
+    });
   });
 });

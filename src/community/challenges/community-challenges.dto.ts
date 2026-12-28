@@ -13,9 +13,10 @@ import {
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { z } from 'zod';
+import { withoutHiddenInWords } from '../safety/community-content-filter';
 
 const trim = ({ value }: { value: unknown }): unknown =>
-  typeof value === 'string' ? value.trim() : value;
+  typeof value === 'string' ? withoutHiddenInWords(value.trim()) : value;
 
 /**
  * Defensive page size for every paginated challenge read (D-040). The mobile
@@ -339,9 +340,7 @@ export type ChallengeCommentView = z.infer<typeof ChallengeCommentSchema>;
 export const ChallengeCommentResponseSchema = z
   .object({ comment: ChallengeCommentSchema })
   .strict();
-export type ChallengeCommentResponse = z.infer<
-  typeof ChallengeCommentResponseSchema
->;
+export type ChallengeCommentResponse = z.infer<typeof ChallengeCommentResponseSchema>;
 
 export const ChallengeCommentListResponseSchema = z
   .object({
@@ -350,6 +349,4 @@ export const ChallengeCommentListResponseSchema = z
     next_cursor: z.guid().nullable(),
   })
   .strict();
-export type ChallengeCommentListResponse = z.infer<
-  typeof ChallengeCommentListResponseSchema
->;
+export type ChallengeCommentListResponse = z.infer<typeof ChallengeCommentListResponseSchema>;

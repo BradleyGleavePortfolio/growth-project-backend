@@ -226,6 +226,16 @@ describe('COMMUNITY-NAME-BE: a coach names the community', () => {
       expect((await read('coach')).body.name).toBe('Community');
     });
 
+    it('COMMUNITY-GUARDS-BE: whose coach role was taken away is refused with 403, and named again once it is back', async () => {
+      people.coach.role = 'student';
+      const refused = await changesNothing(() => rename('coach', 'Strength Club'));
+      expect(refused.status).toBe(403);
+      expect(refused.body.code).toBe('community.workspace.not_coach');
+      expect((await read('coach')).status).toBe(403);
+      people.coach.role = 'coach';
+      expect((await rename('coach', 'Strength Club')).body.name).toBe('Strength Club');
+    });
+
     it('an unknown id is the 404 of GET', async () => {
       const unknown = randomUUID();
       const refused = await changesNothing(() => rename('coach', 'Strength Club', unknown));
@@ -289,6 +299,7 @@ describe('COMMUNITY-NAME-BE: a coach names the community', () => {
       ['60 characters', 'x'.repeat(60), 'x'.repeat(60)],
       ['60 characters and spaces around them', `  ${'x'.repeat(60)} `, 'x'.repeat(60)],
       ['60 pictures, one character each', '\u{1F4AA}'.repeat(60), '\u{1F4AA}'.repeat(60)],
+      ['a character without a width inside a word', 'Stre\u200bngth Club', 'Strength Club'],
       ['wide spaces', " Sam's \t  Strength\u00a0 Club ", "Sam's Strength Club"],
       ['a flag alone', '\u{1F1FA}\u{1F1F8}', '\u{1F1FA}\u{1F1F8}'],
       ['a family in one picture', 'Fit \u{1F468}\u200d\u{1F467}', 'Fit \u{1F468}\u200d\u{1F467}'],

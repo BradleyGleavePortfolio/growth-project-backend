@@ -114,6 +114,8 @@ export class CommunityPublicInvitesService {
    * LO B1 (b#1271): a client account only (CONTRACT route 3). RolesGuard lets a coach through every route that
    * allows student and the owner through every route, so the join refuses any other role itself, with the role
    * gate's own 403 answer, before it reads the link or writes anything.
+   * COMMUNITY-GUARDS-BE: a community that carries the person's own id opens to them as its coach or not at all
+   * (community-space-access.ts), so for them its link is one that opens nothing.
    */
   async join(user: User, token: string): Promise<JoinView> {
     if (user.role !== 'student') throw new ForbiddenException('Insufficient role');
@@ -126,7 +128,7 @@ export class CommunityPublicInvitesService {
         JOIN "community_workspaces" w ON w."id" = c."workspace_id"
         WHERE i."token" = ${token}
           AND c."visibility" = 'public' AND c."status" = 'active' AND c."archived_at" IS NULL AND c."kind" <> 'section'
-          AND w."archived_at" IS NULL
+          AND w."archived_at" IS NULL AND w."coach_id" <> ${user.id}
         FOR SHARE OF i, c`;
       if (!space) throw new NotFoundException(INVITE_NOT_FOUND);
       if (await isBannedFromWorkspace(tx, space.workspace_id, user.id))
