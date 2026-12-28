@@ -26,6 +26,7 @@ import { membersNow } from '../../../src/community/community-space-access';
 import { CommunityController } from '../../../src/community/community.controller';
 import { CommunityRepository } from '../../../src/community/community.repository';
 import { CommunityService } from '../../../src/community/community.service';
+import { CommunityCohortWriteRepository } from '../../../src/community/cohorts/community-cohort-write.repository';
 import { CommunityChallengesController } from '../../../src/community/challenges/community-challenges.controller';
 import { CommunityChallengesRepository } from '../../../src/community/challenges/community-challenges.repository';
 import { CommunityChallengesService } from '../../../src/community/challenges/community-challenges.service';
@@ -617,6 +618,32 @@ describeLive('challenge list, page and board as the new phone reads them (live D
       await prisma.communityCohort.delete({ where: { id: past } });
     }
   });
+
+  // LS round 2, 1468: the server's own archive() also sets every row of the space to `removed`.
+  it.each<[CommunitySpaceVisibility, string[]]>([
+    ['members', [kim, maya, ana, ben]],
+    ['clients', [kim, ana]], // two have a row, two enter as Sam's clients
+  ])(
+    'the coach archives a %s space: the people it had stay, who was taken out before does not',
+    async (visibility, rows) => {
+      const past = await space(ws, 'Last spring', visibility, rows);
+      const id = await challenge(past, { [kim]: 7, [maya]: 11, [ana]: 2, [ben]: 5 });
+      await share(id, past, kim, maya, ana, ben);
+      const counted = async () => (await one(sam, id)).body.challenge.sharing_count;
+      try {
+        await prisma.communityMembership.updateMany({
+          where: { cohort_id: past, user_id: ana },
+          data: { status: 'removed', removed_at: new Date(Date.now() - 60_000) },
+        });
+        expect(await counted()).toBe(3);
+
+        await new CommunityCohortWriteRepository(prisma).archive(past);
+        expect(await counted()).toBe(3);
+      } finally {
+        await prisma.communityCohort.delete({ where: { id: past } });
+      }
+    },
+  );
 
   it('who took their yes back, or never joined, is not in the number', async () => {
     const id = await challenge(chosen, { [kim]: 7, [maya]: 11, [ana]: 2, [cy]: 4 });
