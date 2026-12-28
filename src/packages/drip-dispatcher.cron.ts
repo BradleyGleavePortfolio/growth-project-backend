@@ -139,7 +139,7 @@ export class DripDispatcherCron {
       if (look === 'waits') continue;
       const claim =
         look === 'once'
-          ? await this.claim(this.prisma, candidate.id, priorStatus, now)
+          ? await this.claim(candidate.id, priorStatus, now)
           : await this.claimRepeat(candidate, look, now);
       if (!claim) continue; // lost the race to another worker (or no longer eligible)
       claimed += 1;
@@ -283,10 +283,10 @@ export class DripDispatcherCron {
    * was just delivered.
    */
   private async claim(
-    db: Pick<Prisma.TransactionClient, 'scheduledDrop'>,
     id: string,
     priorStatus: 'pending' | 'dispatching',
     now: Date,
+    db: Pick<Prisma.TransactionClient, 'scheduledDrop'> = this.prisma,
   ): Promise<ScheduledDrop | null> {
     const staleBefore = new Date(now.getTime() - STALE_CLAIM_MS);
     const where: Record<string, unknown> = {
@@ -323,7 +323,7 @@ export class DripDispatcherCron {
   ): Promise<ScheduledDrop | null> {
     try {
       return await takeWithNext(this.prisma, row, clock, now, (tx) =>
-        this.claim(tx, row.id, 'pending', now),
+        this.claim(row.id, 'pending', now, tx),
       );
     } catch (err) {
       const kind = err instanceof Error ? err.name : 'unknown';
