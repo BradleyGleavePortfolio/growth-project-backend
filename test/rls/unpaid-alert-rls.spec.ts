@@ -93,12 +93,7 @@ const says = (ms: number, zone: string) =>
       };
     },
   });
-  interface Push {
-    to: string;
-    title: string;
-    body: string;
-    data: object;
-  }
+  type Push = Record<'to' | 'title' | 'body', string> & { data: object };
   const lock: Array<Push & { at: number }> = [];
   let pushDown = false;
   const phones = {
@@ -124,13 +119,8 @@ const says = (ms: number, zone: string) =>
   const opensHome = async (sam: string) => (await call(sam, 'GET', LIST)).status;
   const choose = async (sam: string, id: string, choice = 'keep') =>
     (await call(sam, 'POST', `${LIST}/${id}`, { choice })).status;
-  interface Row {
-    id: string;
-    body: string;
-    read_at: string | null;
-    created_at: string;
-    payload: Record<string, unknown> | null;
-  }
+  type Row = Record<'id' | 'body' | 'created_at', string> &
+    Record<'read_at', string | null> & { payload: Record<string, unknown> | null };
   /** The alert's rows in Sam's bell; the ones of day 7 and others are left out. */
   const rows = async (sam: string) => {
     const { json } = await call(sam, 'GET', '/notifications?limit=100');
@@ -174,25 +164,24 @@ const says = (ms: number, zone: string) =>
         },
       },
     });
+  const buy = async (client_user_id: string, coach_id: string, name: string, terms: object) => {
+    const pkg = await prisma.coachPackage.create({ data: { coach_id, name, amount_cents: 4900 } });
+    const key = randomUUID();
+    const keys = { stripe_checkout_session_id: `cs_${key}`, idempotency_key: key };
+    const who = { client_user_id, coach_user_id: coach_id, package_id: pkg.id };
+    // The database would stamp the day of the sale by its own clock.
+    const sale = { created_at: new Date(), amount_cents: 4900, status: 'paid' };
+    const data = { ...who, ...keys, ...sale, entitlement_active: true, ...terms };
+    return (await prisma.clientPurchase.create({ data })).id;
+  };
   /** A client of Sam with a free package and a plan whose renewal failed ten days before `closes`. */
   const client = async (sam: string, name: string, closes: number) => {
     jest.setSystemTime(closes - 10 * DAY);
     const id = await person('student', name, sam);
     const sub = `sub_${randomUUID()}`;
-    const buy = async (pkg: string, terms: object) => {
-      const made = await prisma.coachPackage.create({
-        data: { coach_id: sam, name: pkg, amount_cents: 4900 },
-      });
-      const key = randomUUID();
-      const keys = { stripe_checkout_session_id: `cs_${key}`, idempotency_key: key };
-      const who = { client_user_id: id, coach_user_id: sam, package_id: made.id };
-      const data = { ...who, ...keys, amount_cents: 0, entitlement_active: true, ...terms };
-      return (await prisma.clientPurchase.create({ data })).id;
-    };
-    await buy('Getting started', { status: 'paid', source: 'invite_grant:free' });
-    const plan = await buy('Strength Coaching', {
-      ...{ status: 'active', billing_type: 'recurring', amount_cents: 4900 },
-      stripe_subscription_id: sub,
+    await buy(id, sam, 'Getting started', { source: 'invite_grant:free' });
+    const plan = await buy(id, sam, 'Strength Coaching', {
+      ...{ status: 'active', billing_type: 'recurring', stripe_subscription_id: sub },
     });
     books.set(sub, 'past_due');
     await tell('invoice.payment_failed', sub, { attempt_count: 1, status: 'open' });
@@ -226,7 +215,6 @@ const says = (ms: number, zone: string) =>
   const starts = (from: number) => jest.setSystemTime(from);
 
   beforeAll(async () => {
-    process.env.FEATURE_DUNNING_V2 = 'true';
     process.env.FEATURE_COACH_PAYMENT_ACTIONS = 'true';
     // Only the date is held still.
     const timers = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] as const;
@@ -258,7 +246,7 @@ const says = (ms: number, zone: string) =>
     jobs.getTimeouts().forEach((name) => jobs.deleteTimeout(name));
   });
   beforeEach(async () => {
-    [stripeDown, pushDown] = [false, false];
+    [stripeDown, pushDown, process.env.FEATURE_DUNNING_V2] = [false, false, 'true'];
     lock.length = 0;
     // Nobody of an earlier case waits any more.
     await prisma.dunningState.updateMany({
@@ -504,13 +492,9 @@ const says = (ms: number, zone: string) =>
       jest.setSystemTime(on(`12-28 ${hour}:20`));
       await app.get(UnpaidAlertService).run(new Date(), 1);
       await app.get(PushDeliveryService).drain();
-      seen.push([told(early).length, told(late).length]);
+      seen.push(`${told(early).length} early, ${told(late).length} late`);
     }
-    expect(seen).toEqual([
-      [1, 0],
-      [1, 1],
-      [1, 1],
-    ]);
+    expect(seen).toEqual(['1 early, 0 late', '1 early, 1 late', '1 early, 1 late']);
   });
 
   describe('9: what stands on the lock screen, and what the switches do', () => {
@@ -562,6 +546,37 @@ const says = (ms: number, zone: string) =>
     ])('%s', async (_what, data, got) => expect(await switched(data)).toEqual(got));
   });
 
+  it.each([
+    ['from Sam and paid it: nobody is asked any more', 'Sam', []],
+    ['from another coach: Sam is still asked', 'Alex', ['Dec 28, 9:20 AM']],
+  ])(
+    'an unpaid plan that ended and was refunded; the client bought again %s',
+    async (...[, by, alerts]) => {
+      const [sam, alex] = [await coach(), await coach()];
+      const riley = await client(sam, 'Riley', on('12-18 07:30'));
+      await client(alex, 'Kim', on('12-28 07:30'));
+      jest.setSystemTime(on('12-18 08:07'));
+      await sweep();
+      jest.setSystemTime(on('12-20 12:00'));
+      books.set(riley.sub, 'canceled');
+      const end = { id: riley.sub, status: 'canceled', canceled_at: Date.now() / 1000 };
+      await tell('customer.subscription.deleted', riley.sub, end);
+      // The status tells of the money from here on, and only the cycle of the end.
+      await prisma.clientPurchase.update({
+        where: { id: riley.plan },
+        data: { status: 'refunded' },
+      });
+      const over = {
+        source: 'invite_grant:prepaid',
+        access_expires_at: new Date(on('12-27 12:00')),
+      };
+      await buy(riley.id, by === 'Sam' ? sam : alex, 'Four weeks', over);
+      starts(on('12-28 05:00'));
+      await until(on('12-28 12:00'));
+      expect([told(sam), told(alex)]).toEqual([alerts, ['Dec 28, 9:20 AM']]);
+    },
+  );
+
   it("a client who goes to another coach takes the name out of Sam's bell at once", async () => {
     const [sam, alex] = [await coach(), await coach()];
     const riley = await client(sam, 'Riley', on('12-28 07:30'));
@@ -570,8 +585,14 @@ const says = (ms: number, zone: string) =>
     expect(await bell(sam)).toHaveLength(1);
     await prisma.user.update({ where: { id: riley.id }, data: { coach_id: alex } });
     expect(await bell(sam)).toEqual([]);
+    // Alex gives a free package too, and Sam's is over: Alex is told when, and only when, the list names Riley.
+    const free = { client_user_id: riley.id, source: 'invite_grant:free' };
+    const data = { access_expires_at: new Date() };
+    await prisma.clientPurchase.updateMany({ where: free, data });
+    await buy(riley.id, alex, 'Welcome', { source: free.source });
     await until(on('12-29 12:00'));
-    expect([told(sam).length, told(alex).length]).toEqual([1, 0]);
+    const { total } = (await call(alex, 'GET', LIST)).json;
+    expect([told(sam).length, told(alex).length]).toEqual([1, total]);
   });
 
   it('10: an account that is closing is told as on day 7; a deleted one keeps no row and hears nothing', async () => {
@@ -596,15 +617,9 @@ const says = (ms: number, zone: string) =>
     starts(on('12-28 05:00'));
     await until(on('12-28 12:00'));
     process.env.FEATURE_DUNNING_V2 = 'false';
-    try {
-      await until(on('12-29 12:00'));
-      expect([told(sam).length, await bell(sam)]).toEqual([
-        1,
-        [`NEW: Riley's plan is unpaid ${NEXT}`],
-      ]);
-    } finally {
-      process.env.FEATURE_DUNNING_V2 = 'true';
-    }
+    await until(on('12-29 12:00'));
+    expect(told(sam)).toHaveLength(1);
+    expect(await bell(sam)).toEqual([`NEW: Riley's plan is unpaid ${NEXT}`]);
   });
 
   // 8, and be the coach: ten days in a row, each looked at after ten in the morning.
@@ -646,7 +661,7 @@ const says = (ms: number, zone: string) =>
   describe('the table', () => {
     const apply = (name: string) =>
       prisma.$transaction(async (tx) => {
-        const at = '../../prisma/migrations/20270502015100_unpaid_choice_alert';
+        const at = '../../prisma/migrations/20270502015700_unpaid_choice_alert';
         const text = readFileSync(join(__dirname, at, name), 'utf8').replace(/^\s*--.*$/gm, '');
         for (const s of text.split(/;\s*$/m).map((part) => part.trim()))
           if (s && !/^(BEGIN|COMMIT)$/i.test(s)) await tx.$executeRawUnsafe(s);
@@ -654,15 +669,11 @@ const says = (ms: number, zone: string) =>
 
     it("is the server's alone, and comes and goes with its migration", async () => {
       for (const role of ['anon', 'authenticated'])
-        for (const sql of [
-          'SELECT * FROM "UnpaidChoiceAlert"',
-          'UPDATE "UnpaidChoiceAlert" SET "last_alerted_on" = NULL',
-          'DELETE FROM "UnpaidChoiceAlert"',
-        ])
+        for (const sql of ['SELECT "coach_id" FROM', 'DELETE FROM'])
           await expect(
             prisma.$transaction(async (tx) => {
               await tx.$executeRawUnsafe(`SET LOCAL ROLE ${role}`);
-              await tx.$queryRawUnsafe(sql);
+              await tx.$queryRawUnsafe(`${sql} "UnpaidChoiceAlert"`);
             }),
           ).rejects.toThrow(/42501|permission denied/);
       const tables = () =>

@@ -1,9 +1,9 @@
--- 20270502015100_unpaid_choice_alert (UNPAID-ALERT-BE; owner #203-E232): when a coach was last told of the clients whose
+-- 20270502015700_unpaid_choice_alert (UNPAID-ALERT-BE; owner #203-E232): when a coach was last told of the clients whose
 -- plan stayed unpaid, one row per coach. asked_at: the first time the coach's phone asked for the list; a build without
 -- the page never asks, and nobody without a row is told. last_alerted_on is a day on the coach's own clock,
 -- last_alerted_at the minute of it; notification_id is the row in the bell, while somebody waits.
 -- Adds one table and nothing else: no row is read or written here. Reverse: down.sql.
--- RIGHTS: server only, as 20270502014900. Live proof: test/rls/unpaid-alert-rls.spec.ts.
+-- RIGHTS: server only, as 20270502015250. Live proof: test/rls/unpaid-alert-rls.spec.ts.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
