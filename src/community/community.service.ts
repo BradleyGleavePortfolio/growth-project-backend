@@ -16,7 +16,12 @@ import { CommunityDmsRepository } from './dms/community-dms.repository';
 import { memberName } from './member-display-name';
 import { fullNamesFor, membersNow, placeOf } from './community-space-access';
 import { isBannedFromWorkspace } from './community-ban';
-import { communityTabUnread, spaceBadges } from './space-reads/community-space-reads.service';
+import {
+  communityTabUnread,
+  notifyRowOf,
+  notifySettingOf,
+  spaceBadges,
+} from './space-reads/community-space-reads.service';
 // FR-1168 (LO-1168 B1, owner R7): member_count leaves out the people who left the space (membersNow).
 import { leftSpaces } from './leave-mute/community-leave-mute.service';
 import {
@@ -579,6 +584,7 @@ export class CommunityService {
       throw new NotFoundException(COHORT_NOT_FOUND);
     }
 
+    const chosen = await notifyRowOf(this.prisma, user.id, cohort.id);
     return CommunityCohortResponseSchema.parse({
       feature_flag_state: 'enabled',
       id: cohort.id,
@@ -596,7 +602,7 @@ export class CommunityService {
       created_at: cohort.created_at.toISOString(),
       starts_at: cohort.starts_at?.toISOString() ?? null,
       ends_at: cohort.ends_at?.toISOString() ?? null,
-      notify_mode: (await spaceBadges(this.prisma, user.id, [cohort]))(cohort).notify_mode,
+      notify_mode: notifySettingOf(cohort, chosen).effective_mode,
       my_membership:
         membership && membership.status === 'active'
           ? {
