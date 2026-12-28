@@ -34,6 +34,13 @@ import {
 
 const DEFAULT_PAGE = 30;
 const MAX_PAGE = 100;
+// An event that has begun stays with those to come for this long, whatever its end says (the app sends none).
+const RUNNING_MS = 2 * 60 * 60 * 1000;
+
+// The mark of the next page: the start and the id of its first event, and the moment that parted coming from
+// past on the first page. Servers before EVENTS-PAGE-BE gave the start of the last event shown, nothing else.
+const TIME = '\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z';
+const MARK = new RegExp(`^(${TIME})(?:_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})_(${TIME}))?$`);
 
 const EVENT_NOT_FOUND = {
   error: 'not_found',
@@ -127,10 +134,22 @@ export class CommunityEventsService {
     return Math.min(n, MAX_PAGE);
   }
 
-  private parseStartsAfter(before: string | undefined): Date | null {
-    if (!before) return null;
-    const d = new Date(before);
-    return Number.isNaN(d.getTime()) ? null : d;
+  private parseMark(before: string | undefined): {
+    parted: Date;
+    from: { at: Date; id: string } | null;
+  } {
+    if (!before) return { parted: new Date(Date.now() - RUNNING_MS), from: null };
+    // An old mark goes on as it was given, the oldest first: every event is one to come, after that start.
+    const [, start, id = 'ffffffff-ffff-ffff-ffff-ffffffffffff', moment = '0000-01-01'] =
+      MARK.exec(before) ?? [];
+    const [at, parted] = [new Date(start), new Date(moment)];
+    if (Number.isNaN(at.getTime()) || Number.isNaN(parted.getTime())) {
+      throw new BadRequestException({
+        error: 'bad_request',
+        code: 'community.event.invalid_before',
+      });
+    }
+    return { parted, from: { at, id } };
   }
 
   private parseState(state: string | undefined): CommunityEventState | null {
@@ -173,7 +192,12 @@ export class CommunityEventsService {
     if (!canRead) throw new NotFoundException(EVENT_NOT_FOUND);
     // Two-way block: an event created by someone in a block relation with the
     // caller reads as "does not exist" (read, RSVP and every other action).
-    await this.safety.assertVisibleTo(user.id, event.created_by_id, EVENT_NOT_FOUND, placeOf(event));
+    await this.safety.assertVisibleTo(
+      user.id,
+      event.created_by_id,
+      EVENT_NOT_FOUND,
+      placeOf(event),
+    );
     return event;
   }
 
@@ -241,7 +265,7 @@ export class CommunityEventsService {
   async list(
     user: User,
     workspaceId: string,
-    query: { state?: string; cohort_id?: string; limit?: string },
+    query: { state?: string; cohort_id?: string; limit?: string; before?: string },
   ): Promise<CommunityEventListResponse> {
     const workspace = await this.access.findWorkspace(workspaceId);
     if (!workspace || !(await this.access.canAccessWorkspace(workspaceId, user))) {
@@ -282,23 +306,34 @@ export class CommunityEventsService {
     }
 
     const limit = this.parsePage(query.limit);
-    const rows = await this.events.list({
+    const { parted, from } = this.parseMark(query.before);
+    // One more than the page: it is where the next one begins, and without it this page is the last.
+    const read = await this.events.list({
       workspaceId,
       cohortScope,
       state: this.parseState(query.state),
-      before: null,
-      limit,
+      parted,
+      from,
+      limit: limit + 1,
     });
+    const rows = read.slice(0, limit);
+    const next: CommunityEvent | undefined = read[limit];
 
     // Two-way block: drop events created by anyone in a block relation with
     // the caller (cursor stays on the unfiltered page, as on every list).
     // ALL-ON-FIX-BE (C6-WINS-MOVE, owner rule 1): an event by a client who left drops out, as on posts.
-    const visibleRows = await this.safety.filterBlocked(user.id, rows, (e) => e.created_by_id, placeOf);
+    const visibleRows = await this.safety.filterBlocked(
+      user.id,
+      rows,
+      (e) => e.created_by_id,
+      placeOf,
+    );
     const views = await Promise.all(visibleRows.map((e) => this.buildView(e, user.id)));
-    const next = rows.length === limit ? rows[rows.length - 1].starts_at.toISOString() : null;
     return CommunityEventListResponseSchema.parse({
       events: views,
-      next_before: next,
+      next_before: next
+        ? `${next.starts_at.toISOString()}_${next.id}_${parted.toISOString()}`
+        : null,
     });
   }
 
@@ -554,9 +589,13 @@ export class CommunityEventsService {
     const rowless =
       !!event.cohort_id &&
       membership === null &&
-      (await this.access.canAccessCohort({ id: event.cohort_id, workspace_id: event.workspace_id }, user));
+      (await this.access.canAccessCohort(
+        { id: event.cohort_id, workspace_id: event.workspace_id },
+        user,
+      ));
     const activeStudentMember =
-      rowless || (membership !== null && membership.status === 'active' && membership.role === 'student');
+      rowless ||
+      (membership !== null && membership.status === 'active' && membership.role === 'student');
     if (privilegedRole || owningCoach || !activeStudentMember) {
       throw new ForbiddenException({
         error: 'forbidden',
@@ -728,7 +767,11 @@ export class CommunityEventsService {
     // Two-way block: never page someone about an event created by a person
     // they blocked or who blocked them (they can no longer see the event).
     const hidden = await this.safety.hiddenFromViewer(event.created_by_id);
-    const readers = await this.access.readersOf(event.workspace_id, event.cohort_id, claimed.map((r) => r.user_id));
+    const readers = await this.access.readersOf(
+      event.workspace_id,
+      event.cohort_id,
+      claimed.map((r) => r.user_id),
+    );
     for (const r of claimed) {
       if (hidden.has(r.user_id) || !readers.includes(r.user_id)) continue;
       void this.communityPush.sendCommunityPush({
