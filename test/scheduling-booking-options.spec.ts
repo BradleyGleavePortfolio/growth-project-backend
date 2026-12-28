@@ -491,6 +491,19 @@ describe('notice to move or cancel (cancel_notice_hours)', () => {
     );
   });
 
+  it.each(['before', 'after'])(
+    'pin: the buffer %s a session is a whole number from 0 to 240',
+    async (side) => {
+      const { svc } = harness();
+      const save = (n: number) =>
+        svc.updateMyBookingOptions(COACH, { [`buffer_${side}_minutes`]: n });
+      for (const n of [-1, 0.5, 241, Number.NaN])
+        expect((await failure(save(n))).message).toMatch(/must be a whole number from 0 to 240\.$/);
+      for (const n of [240, 0])
+        expect(await save(n)).toMatchObject({ [`buffer_${side}_minutes`]: n });
+    },
+  );
+
   it('accepts the range ends, and a client cannot set it', async () => {
     const { svc } = harness();
     for (const hours of [168, 0]) {
