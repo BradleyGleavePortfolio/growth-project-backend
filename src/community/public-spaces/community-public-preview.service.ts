@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { JwksVerifierService } from '../../auth/jwks.service';
 import { PrismaService } from '../../prisma.service';
-import { membersNow } from '../community-space-access';
+import { mayCoach, membersNow } from '../community-space-access';
 import { memberFirstName } from '../member-display-name';
 import { INVITE_TOKEN_REGEX } from './community-public-invites.service';
 
@@ -93,6 +93,7 @@ export class CommunityPublicPreviewService {
         where: { id: space.coach_id },
         select: {
           name: true,
+          role: true,
           profile: { select: { avatar_url: true } },
           coach_profile: { select: { business_name: true, headline: true } },
         },
@@ -141,7 +142,7 @@ export class CommunityPublicPreviewService {
       has_older: rows.length > PREVIEW_POSTS,
       viewer: viewer && {
         is_member: members.includes(viewer.id),
-        is_coach: viewer.id === space.coach_id,
+        is_coach: viewer.id === space.coach_id && mayCoach(coach.role),
         first_name: memberFirstName(viewer.name),
       },
     };
