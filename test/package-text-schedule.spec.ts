@@ -5,26 +5,18 @@
  */
 import { zonedParts } from '../src/broadcasts/tz';
 import { planPiece } from '../src/packages/drip-fire-at';
+import {
+  firstAhead,
+  isPaused,
+  oneAfter,
+  repeats,
+  scheduleForm,
+  type Turn,
+} from '../src/packages/text-schedule';
 import { NY, on } from './support/package-world';
 
 type Repeat = { every_days: number } | { weekdays: number[]; every_weeks: number };
 type Ends = { times: number } | { offset_days: number } | { date: string };
-type One = { on: string; n: number };
-type Today = { date: string; hourGone: boolean };
-interface Rules {
-  firstAhead(p: object, first: string, plan: object, today: Today): One | null;
-  oneAfter(p: object, first: string, taken: object, today: Today): One | null;
-  scheduleForm(cadence_kind: string, p: unknown): string;
-  repeats(p: unknown): boolean;
-  isPaused(p: unknown): boolean;
-}
-/** Read when a case runs: the file is not there before the change, and each case is then red by itself. */
-const rules = () => jest.requireActual<Rules>('../src/packages/text-schedule');
-const firstAhead: Rules['firstAhead'] = (...args) => rules().firstAhead(...args);
-const oneAfter: Rules['oneAfter'] = (...args) => rules().oneAfter(...args);
-const scheduleForm: Rules['scheduleForm'] = (...args) => rules().scheduleForm(...args);
-const repeats: Rules['repeats'] = (p) => rules().repeats(p);
-const isPaused: Rules['isPaused'] = (p) => rules().isPaused(p);
 
 const MONDAY = '2027-01-04';
 const THURSDAY = '2027-01-07';
@@ -33,7 +25,7 @@ const before = { date: '2026-12-31', hourGone: false };
 /** The first `most` of a repeat from its first day on, 'MM-DD', each one found from the one before it. */
 function dates(repeat: Repeat, first: string, most: number, ends?: Ends, day1 = first) {
   const payload = { repeat, ...(ends && { ends }) };
-  const found: One[] = [];
+  const found: Turn[] = [];
   let next = firstAhead(payload, first, { day1 }, before);
   while (next && found.length < most) {
     found.push(next);

@@ -36,7 +36,11 @@ export type AssetType = (typeof ASSET_TYPES)[number];
 // the service. The discriminated union below is the entry point.
 
 // CHECKIN-ASKS-BE: `check_in` is what a check-in asks, whatever its time (the service refuses it on any other piece).
-const ImmediatePayload = z.object({ check_in: CheckInAsks }).strict();
+// PACKAGE-REPEATS-BE: `paused` leaves out whatever falls due, until the coach takes the pause away. For texts only
+// (the service refuses it on any other piece); written as true or left out.
+const paused = z.literal(true).optional();
+
+const ImmediatePayload = z.object({ paused, check_in: CheckInAsks }).strict();
 
 // PACKAGE-DAYS-BE: the hour of a message or a check-in on the client's own clock, 'HH:MM' from 00:00 to
 // 23:59. Left out it is 09:00. Any other piece has none (the service refuses it, it knows the asset type).
@@ -45,6 +49,29 @@ const hour = z
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'at must be an hour from 00:00 to 23:59, written HH:MM')
   .optional();
 
+// PACKAGE-REPEATS-BE: how often a text goes out, counted from its first day (text-schedule.ts), and until when; without
+// an end it goes with the plan. 1 is Monday, 7 is Sunday. `ends.offset_days` is a day of the plan, like `offset_days`.
+const repeat = z
+  .union([
+    z.object({ every_days: z.number().int().min(1).max(90) }).strict(),
+    z
+      .object({
+        weekdays: z
+          .array(z.number().int().min(1).max(7))
+          .min(1)
+          .refine((days) => new Set(days).size === days.length, 'a weekday is named once')
+          .transform((days) => [...days].sort((a, b) => a - b)),
+        every_weeks: z.number().int().min(1).max(4),
+      })
+      .strict(),
+  ])
+  .optional();
+const times = z.object({ times: z.number().int().min(1).max(200) }).strict();
+const lastDay = z.object({ offset_days: z.number().int().min(0).max(730) }).strict();
+const lastDate = z.object({ date: z.iso.date() }).strict();
+const onlyWithRepeat = (p: { repeat?: unknown; ends?: unknown }) => !p.ends || !!p.repeat;
+const endsAlone = { path: ['ends'], message: 'ends goes with repeat' };
+
 const RelativeToPurchasePayload = z
   .object({
     // Days of the client: 0 is Day 1, the calendar day of the purchase where the
@@ -52,9 +79,17 @@ const RelativeToPurchasePayload = z
     // and nothing earlier than the purchase; integer ≥ 0.
     offset_days: z.number().int().min(0),
     at: hour,
+    repeat,
+    ends: z.union([times, lastDay]).optional(),
+    paused,
     check_in: CheckInAsks,
   })
-  .strict();
+  .strict()
+  .refine(onlyWithRepeat, endsAlone)
+  .refine((p) => !p.ends || !('offset_days' in p.ends) || p.ends.offset_days >= p.offset_days, {
+    path: ['ends'],
+    message: 'the last day must not be before the first one',
+  });
 
 const FixedCalendarPayload = z
   .object({
@@ -67,15 +102,21 @@ const FixedCalendarPayload = z
     // A text goes out at this hour of that calendar day where the client is; one whose day is over at the
     // purchase is not planned.
     at: hour,
+    repeat,
+    // The last date must not be before the first one; the service knows the clock of the coach.
+    ends: z.union([times, lastDate]).optional(),
+    paused,
     check_in: CheckInAsks,
   })
-  .strict();
+  .strict()
+  .refine(onlyWithRepeat, endsAlone);
 
 const OnCompletionPayload = z
   .object({
     // Optional reference to which prior content row's completion triggers
     // this drop. PR-11 will wire the trigger.
     depends_on_content_id: z.string().min(1).optional(),
+    paused,
     check_in: CheckInAsks,
   })
   .strict();

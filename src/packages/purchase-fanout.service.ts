@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma.service';
 import { clientCadencePayload, clientClock, hasDay, isText, planPiece } from './drip-fire-at';
 import { SHIPPED_STATUSES } from './drop-status';
 import { isBlocked, leftToDispatcher } from './text-gate';
+import { isPaused, repeats } from './text-schedule';
 import { attachPaidJoinTx } from '../invite-codes/join-package';
 import { alertCoachOfFlaggedJoinTx } from '../onboarding/flagged-join-alert';
 import { moveToHouseCoachTx } from '../checkout/plan-renewal/house-join';
@@ -322,7 +323,8 @@ export class PurchaseFanoutService {
     // --- (3) Compute snapshots + per-cadence fire_at --------------------
     const now = new Date();
     const texts = fannedOutBefore ? [] : contents.filter(isText);
-    // The same piece by an earlier purchase of this client: a package bought twice does not welcome twice.
+    // The same piece by an earlier purchase of this client: a package bought twice does not welcome twice. A text that
+    // repeats belongs to the plan and begins again with it (PACKAGE-REPEATS-BE).
     const got = new Set(
       texts.length === 0
         ? []
@@ -337,11 +339,17 @@ export class PurchaseFanoutService {
             })
           ).map((d) => d.content_id),
     );
+    // A paused "Right away" text is not planned, and one that waits already is left to the dispatcher, which skips it.
+    const paused = new Set(
+      contents.filter((c) => isText(c) && isPaused(c.cadence_payload)).map((c) => c.id),
+    );
     const clock = contents.some((c) => hasDay(c.cadence_kind))
       ? await clientClock(tx, purchaseRow.client_user_id, purchaseRow.coach_user_id)
       : { zone: 'UTC', own: true };
     const seedRows = contents.flatMap((c) => {
-      if (isText(c) && (fannedOutBefore || got.has(c.id))) return [];
+      if (isText(c) && (fannedOutBefore || (got.has(c.id) && !repeats(c.cadence_payload))))
+        return [];
+      if (c.cadence_kind === 'immediate' && paused.has(c.id)) return [];
       // The anchor is the BUYER'S purchase time, never `now`: that is a second reading of the clock and can
       // fall on the next day (see drip-fire-at.ts header LAW).
       const planned = planPiece(c, purchaseTime, now, clock);
@@ -403,7 +411,7 @@ export class PurchaseFanoutService {
     const localAlerts: AlertDescriptor[] = [];
 
     for (const drop of dueNow) {
-      if (leftToDispatcher(drop, now)) continue;
+      if (leftToDispatcher(drop, now) || paused.has(drop.content_id)) continue;
       if (!this.resolvers) {
         // No registry wired — bail with a hard error rather than
         // silently committing money for content that never arrived.

@@ -8,7 +8,8 @@ import { AssignableAssetResolverRegistry } from './asset-resolvers/assignable-as
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { REFUND_STOPS } from './drop-status';
-import { heldForHour, nobodyToSendTo, textToSend, type TextStop } from './text-gate';
+import type { Clock } from './drip-fire-at';
+import { lookAtText, nobodyToSendTo, takeWithNext, textToSend, type TextStop } from './text-gate';
 import { isLiveAccess, liveAccessWhere } from '../checkout/dunning-v2/dunning-grace';
 
 // PR-10 — DripDispatcherCron.
@@ -131,9 +132,15 @@ export class DripDispatcherCron {
     let reclaimed = 0;
     for (const candidate of candidates) {
       const priorStatus = candidate.status === 'dispatching' ? 'dispatching' : 'pending';
-      // PACKAGE-DAYS-BE: a text whose hour has not come where the client is now is not taken.
-      if (priorStatus === 'pending' && (await heldForHour(this.prisma, candidate, now))) continue;
-      const claim = await this.claim(candidate.id, priorStatus, now);
+      // PACKAGE-DAYS-BE: a text whose hour has not come where the client is now is not taken, nor is one that the
+      // coach has moved (PACKAGE-REPEATS-BE). One that was taken before has had this look.
+      const look =
+        priorStatus === 'pending' ? await lookAtText(this.prisma, candidate, now) : 'once';
+      if (look === 'waits') continue;
+      const claim =
+        look === 'once'
+          ? await this.claim(this.prisma, candidate.id, priorStatus, now)
+          : await this.claimRepeat(candidate, look, now);
       if (!claim) continue; // lost the race to another worker (or no longer eligible)
       claimed += 1;
       if (priorStatus === 'dispatching') {
@@ -276,6 +283,7 @@ export class DripDispatcherCron {
    * was just delivered.
    */
   private async claim(
+    db: Pick<Prisma.TransactionClient, 'scheduledDrop'>,
     id: string,
     priorStatus: 'pending' | 'dispatching',
     now: Date,
@@ -293,7 +301,7 @@ export class DripDispatcherCron {
       // Reclaim path: row is dispatching AND locked_at is stale.
       where.locked_at = { lte: staleBefore };
     }
-    const updated = await this.prisma.scheduledDrop.updateMany({
+    const updated = await db.scheduledDrop.updateMany({
       where,
       data: {
         status: 'dispatching',
@@ -301,7 +309,27 @@ export class DripDispatcherCron {
       },
     });
     if (updated.count === 0) return null;
-    return this.prisma.scheduledDrop.findUnique({ where: { id } });
+    return db.scheduledDrop.findUnique({ where: { id } });
+  }
+
+  /**
+   * PACKAGE-REPEATS-BE: the same claim for a text that repeats, with its next row in one transaction. When that fails
+   * nothing was taken, no attempt is spent and the other rows go on; the next tick takes it again.
+   */
+  private async claimRepeat(
+    row: ScheduledDrop,
+    clock: Clock,
+    now: Date,
+  ): Promise<ScheduledDrop | null> {
+    try {
+      return await takeWithNext(this.prisma, row, clock, now, (tx) =>
+        this.claim(tx, row.id, 'pending', now),
+      );
+    } catch (err) {
+      const kind = err instanceof Error ? err.name : 'unknown';
+      this.logger.error(`drip-dispatcher: drop=${row.id} not taken, its next one failed: ${kind}`);
+      return null;
+    }
   }
 
   /**

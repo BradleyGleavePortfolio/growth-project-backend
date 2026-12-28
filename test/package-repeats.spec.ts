@@ -47,6 +47,18 @@ describe('how often, and until when', () => {
     ]);
   });
 
+  it('2: bought in the evening before the client gave a zone: the hour that had gone by there is not made up', async () => {
+    const w = world();
+    w.zones.ana = null;
+    w.piece({ ...daily, at: '21:00' });
+    // 23:00 in New York; the best guess is Los Angeles, where it is 20:00.
+    await w.buy('ana', JOIN);
+    expect(w.due('piece-1', LA)).toEqual(['01-04 20:00']);
+    w.zones.ana = NY;
+    await w.until(on(NY, '01-06 22:00'));
+    expect(w.read('ana')).toEqual(['01-05 21:00 piece-1', '01-06 21:00 piece-1']);
+  });
+
   it('2 pin: a text that goes once keeps its rule: on Day 1 with its hour gone it goes at once', async () => {
     const w = await joined({ offset_days: 0, at: '07:00' });
     await w.until(on(NY, '02-01 00:00'));
@@ -326,10 +338,22 @@ describe('a change reaches the clients who are under way', () => {
     expect([w.chat.length, last(w.state('piece-1'))]).toEqual([4, 'canceled']);
   });
 
+  it('9b: an end by mistake, taken back two minutes later: nobody loses a text', async () => {
+    const w = await joined({ ...daily, at: '07:00' });
+    await w.until(on(NY, '01-06 12:00'));
+    await w.change('piece-1', { ...daily, at: '07:00', ends: { times: 1 } }, on(NY, '01-06 12:00'));
+    await w.tick(on(NY, '01-06 12:01'));
+    expect([w.due('piece-1').pop(), waiting(w)]).toEqual(['01-07 07:00', 1]);
+    await w.change('piece-1', { ...daily, at: '07:00' }, on(NY, '01-06 12:02'));
+    await w.until(on(NY, '01-08 12:00'));
+    expect(w.read('maya').map((m) => m.slice(0, 5))).toEqual(['01-05', '01-06', '01-07', '01-08']);
+  });
+
   it('9c, check 4: to once: Maya, who has had it, gets no more; Ana, who has not, gets it once', async () => {
     const w = world();
     w.piece({ offset_days: 2, at: '07:00', repeat: { every_days: 1 } });
     await w.buy('maya', on(NY, '01-01 12:00'));
+    await w.until(on(NY, '01-04 12:00'));
     await w.buy('ana', on(NY, '01-04 12:00'));
     await w.until(on(NY, '01-05 12:00'));
     await w.change('piece-1', { offset_days: 2, at: '07:00' }, on(NY, '01-05 12:00'));
@@ -345,6 +369,7 @@ describe('a change reaches the clients who are under way', () => {
     const w = world();
     w.piece({ offset_days: 2, at: '07:00' });
     await w.buy('maya', on(NY, '01-01 12:00'));
+    await w.until(on(NY, '01-04 12:00'));
     await w.buy('ana', on(NY, '01-04 12:00'));
     await w.until(on(NY, '01-05 12:00'));
     const to = { offset_days: 2, at: '07:00', repeat: { every_days: 2 } };
@@ -536,9 +561,11 @@ describe('a change reaches the clients who are under way', () => {
     const w = world();
     w.piece({ ...daily, at: '07:00' });
     const all = Array.from({ length: 60 }, (_, i) => `client-${i}`);
-    for (const [i, who] of all.entries()) {
-      w.zones[who] = i % 2 ? NY : LA;
-      await w.buy(who, on(NY, `01-0${1 + (i % 4)} 12:00`));
+    all.forEach((who, i) => (w.zones[who] = i % 2 ? NY : LA));
+    for (let day = 1; day <= 4; day += 1) {
+      const noon = on(NY, `01-0${day} 12:00`);
+      await w.until(noon);
+      for (const who of all.filter((_, i) => i % 4 === day - 1)) await w.buy(who, noon);
     }
     await w.until(on(NY, '01-06 12:00'));
     const changes: Row[] = [

@@ -225,14 +225,10 @@ describe('the day and the hour', () => {
       ).toEqual([refused, refused]);
     });
 
-    it('7 pin: the plan of a client and what is not built yet are refused in a piece', async () => {
-      for (const more of [{ plan: { day1: 'x', on: 'y' } }, { repeat: { every_days: 7 } }]) {
-        const answers = await both('auto_message', 'relative_to_purchase', {
-          offset_days: 2,
-          ...more,
-        });
-        expect(answers).not.toContain('saved');
-      }
+    it('7 pin: the plan of a client is refused in a piece', async () => {
+      const payload = { offset_days: 2, plan: { day1: 'x', on: 'y' } };
+      const answers = await both('auto_message', 'relative_to_purchase', payload);
+      expect(answers).not.toContain('saved');
     });
   });
 });
@@ -507,14 +503,14 @@ describe('the gate', () => {
 });
 
 describe('the words follow the coach', () => {
-  it('17: who has not had it yet reads the new words; the day and the hour stay', async () => {
+  it('17: who has not had it yet reads the new words, on the day and the hour of now (PACKAGE-REPEATS-BE, 9)', async () => {
     const w = world();
     w.piece({ offset_days: 1 });
     await w.buy('maya', on(NY, '01-04 23:00'));
     w.pieces[0].display_caption = 'Hi {first_name}, new words.';
     w.pieces[0].cadence_payload = { offset_days: 5, at: '20:00' };
     await w.until(END);
-    expect(w.read('maya')).toEqual(['01-05 09:00 Hi Maya, new words.']);
+    expect(w.read('maya')).toEqual(['01-09 20:00 Hi Maya, new words.']);
   });
 
   it("17 pin: a piece whose row is gone from the table: the client's copy goes out", async () => {
@@ -526,7 +522,7 @@ describe('the words follow the coach', () => {
     expect(w.chat.map((m) => m.body)).toEqual(['piece-1']);
   });
 
-  it('18: push to existing gives the new day and hour on each clock; one already past keeps its own', async () => {
+  it('18: push to existing gives the new day and hour on each clock; one already past keeps its day', async () => {
     const w = world();
     w.piece({ offset_days: 9 });
     await w.buy('maya', on(NY, '01-01 12:00'));
@@ -541,7 +537,7 @@ describe('the words follow the coach', () => {
       { offset_days: 4, at: '18:30', plan: { day1: '2027-01-04', on: '2027-01-08' } },
     ]);
     await w.until(END);
-    expect([w.read('maya'), w.read('ben')]).toEqual([['01-10 09:00 new'], ['01-08 18:30 new']]);
+    expect([w.read('maya'), w.read('ben')]).toEqual([['01-10 18:30 new'], ['01-08 18:30 new']]);
   });
 
   it('18: a text sent by hand keeps the day a person picked', async () => {

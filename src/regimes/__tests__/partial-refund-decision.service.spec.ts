@@ -38,15 +38,10 @@ function p2002(): Prisma.PrismaClientKnownRequestError {
  * exposing the supplied partialRefundDecision delegate mocks. Mirrors how
  * onPartialRefund opens its own $transaction when no ambient tx is passed.
  */
-function txPrismaDouble(delegate: {
-  findUnique: jest.Mock;
-  create: jest.Mock;
-}): PrismaService {
+function txPrismaDouble(delegate: { findUnique: jest.Mock; create: jest.Mock }): PrismaService {
   const txClient = { partialRefundDecision: delegate };
   return asPrismaDouble({
-    $transaction: jest.fn(async (cb: (tx: typeof txClient) => unknown) =>
-      cb(txClient),
-    ),
+    $transaction: jest.fn(async (cb: (tx: typeof txClient) => unknown) => cb(txClient)),
   });
 }
 
@@ -161,15 +156,13 @@ describe('PartialRefundDecisionService', () => {
       const rows = new Set<string>();
       const findUnique = jest.fn(async () => null);
       let createCalls = 0;
-      const create = jest.fn(
-        async (arg: { data: { stripe_refund_id: string } }) => {
-          createCalls += 1;
-          const key = arg.data.stripe_refund_id;
-          if (rows.has(key)) throw p2002();
-          rows.add(key);
-          return { id: `dec-${createCalls}` };
-        },
-      );
+      const create = jest.fn(async (arg: { data: { stripe_refund_id: string } }) => {
+        createCalls += 1;
+        const key = arg.data.stripe_refund_id;
+        if (rows.has(key)) throw p2002();
+        rows.add(key);
+        return { id: `dec-${createCalls}` };
+      });
       const prisma = txPrismaDouble({ findUnique, create });
       const { fanout } = fanoutDouble();
       const service = new PartialRefundDecisionService(prisma, fanout);
@@ -198,8 +191,10 @@ describe('PartialRefundDecisionService', () => {
       const updateMany = jest.fn(async () => ({
         count: opts.updateCount ?? 1,
       }));
+      const lock = jest.fn(async () => 1);
       const txClient = {
         partialRefundDecision: { updateMany },
+        $executeRaw: lock,
       };
       const prisma = asPrismaDouble({
         partialRefundDecision: {
@@ -210,11 +205,9 @@ describe('PartialRefundDecisionService', () => {
             client_purchase: { coach_user_id: opts.coach_user_id },
           })),
         },
-        $transaction: jest.fn(async (cb: (tx: typeof txClient) => unknown) =>
-          cb(txClient),
-        ),
+        $transaction: jest.fn(async (cb: (tx: typeof txClient) => unknown) => cb(txClient)),
       });
-      return { prisma, updateMany };
+      return { prisma, updateMany, lock };
     }
 
     it('keep_drops marks decided and does NOT cancel drops', async () => {
@@ -233,8 +226,8 @@ describe('PartialRefundDecisionService', () => {
       expect(cancel).not.toHaveBeenCalled();
     });
 
-    it('unassign_drops marks decided AND cancels pending drops', async () => {
-      const { prisma, updateMany } = decideHarness({
+    it('unassign_drops marks decided AND cancels pending drops, with the purchase locked first', async () => {
+      const { prisma, updateMany, lock } = decideHarness({
         decision: 'pending',
         coach_user_id: 'coach-1',
       });
@@ -246,11 +239,9 @@ describe('PartialRefundDecisionService', () => {
       expect(result.decision).toBe('unassign_drops');
       expect(result.drops_canceled).toBe(4);
       expect(updateMany).toHaveBeenCalled();
-      expect(cancel).toHaveBeenCalledWith(
-        'cp-1',
-        'partial_refund_decision',
-        expect.anything(),
-      );
+      expect(lock).toHaveBeenCalledWith(expect.anything(), 'cp-1');
+      expect(lock.mock.invocationCallOrder[0]).toBeLessThan(cancel.mock.invocationCallOrder[0]);
+      expect(cancel).toHaveBeenCalledWith('cp-1', 'partial_refund_decision', expect.anything());
     });
 
     it('404s on a decision owned by another coach', async () => {
@@ -261,9 +252,9 @@ describe('PartialRefundDecisionService', () => {
       const { fanout } = fanoutDouble();
       const service = new PartialRefundDecisionService(prisma, fanout);
 
-      await expect(
-        service.decide('coach-1', 're_123', 'keep_drops'),
-      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.decide('coach-1', 're_123', 'keep_drops')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
 
     it('404s on an already-decided decision', async () => {
@@ -274,9 +265,9 @@ describe('PartialRefundDecisionService', () => {
       const { fanout } = fanoutDouble();
       const service = new PartialRefundDecisionService(prisma, fanout);
 
-      await expect(
-        service.decide('coach-1', 're_123', 'unassign_drops'),
-      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.decide('coach-1', 're_123', 'unassign_drops')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
 
     it('throws and does NOT cancel drops when the guarded update matches zero rows (R81 P1-1 race)', async () => {
@@ -295,9 +286,9 @@ describe('PartialRefundDecisionService', () => {
       const { fanout, cancel } = fanoutDouble(4);
       const service = new PartialRefundDecisionService(prisma, fanout);
 
-      await expect(
-        service.decide('coach-1', 're_123', 'unassign_drops'),
-      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.decide('coach-1', 're_123', 'unassign_drops')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
       expect(updateMany).toHaveBeenCalled();
       // The drops cancel is gated on the guarded update succeeding.
       expect(cancel).not.toHaveBeenCalled();
