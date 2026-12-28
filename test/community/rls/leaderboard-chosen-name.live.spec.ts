@@ -29,6 +29,8 @@ import { CommunitySafetyService } from '../../../src/community/safety/community-
 import { attachPaidJoinTx } from '../../../src/invite-codes/join-package';
 import { LeaderboardController } from '../../../src/leaderboard/leaderboard.controller';
 import { LeaderboardService } from '../../../src/leaderboard/leaderboard.service';
+import { MessagesSafetyController } from '../../../src/messages-safety/messages-safety.controller';
+import { MessagesSafetyService } from '../../../src/messages-safety/messages-safety.service';
 import { PrismaService } from '../../../src/prisma.service';
 import { SubCoachesService } from '../../../src/sub-coaches/sub-coaches.service';
 import { liveDbUrl } from '../_support/community-db';
@@ -86,7 +88,12 @@ describeLive(
       prisma = new PrismaService();
       await prisma.$connect();
       const moduleRef = await Test.createTestingModule({
-        controllers: [CommunityController, CommunitySafetyController, LeaderboardController],
+        controllers: [
+          CommunityController,
+          CommunitySafetyController,
+          LeaderboardController,
+          MessagesSafetyController,
+        ],
         providers: [
           CommunityService,
           CommunityRepository,
@@ -94,6 +101,15 @@ describeLive(
           CommunitySafetyService,
           LeaderboardService,
           RolesGuard,
+          {
+            provide: MessagesSafetyService,
+            useFactory: () =>
+              new MessagesSafetyService(
+                prisma,
+                stub({ write: async () => undefined }),
+                stub({ capture: () => undefined }),
+              ),
+          },
           { provide: PrismaService, useValue: prisma },
           { provide: CommunityRealtimeService, useValue: { broadcastCommunityEvent: jest.fn() } },
         ],
@@ -297,7 +313,214 @@ describeLive(
       });
     });
 
-    // ── 4. Who is on the board, and who reads it ────────────────────────────────────────────────────────────────────
+    // ── 4. A block made from the board, in the two lists and on the two routes that lift it ─────────────────────────
+
+    describe('a block made from the board', () => {
+      // Three cases of the review (LO).
+      it('both lists tell the row as the board showed it', async () => {
+        const key = await keyOf(kim, 'JB');
+        expect((await call(kim, 'POST', '/community/blocks', { user_id: key })).status).toBe(200);
+        for (const path of ['/community/blocks', '/users/blocks']) {
+          const { text } = await call(kim, 'GET', path);
+          for (const real of ['Jordan', 'Blake', jordan])
+            expect({ path, real, found: text.includes(real) }).toEqual({
+              path,
+              real,
+              found: false,
+            });
+        }
+      });
+
+      it('an unblock by the same key lifts the block, or says that it did not', async () => {
+        const key = await keyOf(kim, 'JB');
+        await call(kim, 'POST', '/community/blocks', { user_id: key });
+        const res = await call(kim, 'DELETE', `/community/blocks/${key}`);
+        const stands = await prisma.userBlock.count({
+          where: { blocker_id: kim, blocked_id: jordan },
+        });
+        expect(res.body.blocked === false && stands === 1).toBe(false);
+      });
+
+      it('an unblock by the key that placed the block lifts it', async () => {
+        const key = (await board(kim)).entries.find((e) => e.displayName === 'JB')?.userId ?? '';
+        const placed = await call(kim, 'POST', '/community/blocks', { user_id: key });
+        expect(placed.body).toEqual({ blocked_user_id: key, blocked: true });
+
+        const lifted = await call(kim, 'DELETE', `/community/blocks/${key}`);
+
+        expect(lifted).toMatchObject({ status: 200, body: { blocked: false } });
+        expect(await prisma.userBlock.count({ where: { blocker_id: kim } })).toBe(0);
+      });
+
+      type Placed = (id: string) => ReturnType<typeof call>;
+      const fromCommunity: Placed = (user_id) =>
+        call(kim, 'POST', '/community/blocks', { user_id });
+      const fromChat: Placed = (id) => call(kim, 'POST', `/users/${id}/block`);
+      const LIFTS: Array<[string, Placed]> = [
+        ['Community safety', (id) => call(kim, 'DELETE', `/community/blocks/${id}`)],
+        ['Blocked users', (id) => call(kim, 'DELETE', `/users/${id}/block`)],
+      ];
+      /** Both lists of Kim, whole: every key the two versions of the app read, and no other. */
+      const lists = async () => {
+        const [community, users] = [
+          await call(kim, 'GET', '/community/blocks'),
+          await call(kim, 'GET', '/users/blocks'),
+        ];
+        return [community.body, users.body];
+      };
+      const at = expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/);
+      const listed = (...rows: Array<[string, string]>) => [
+        { blocks: rows.map(([user_id, name]) => ({ user_id, name, blocked_at: at })) },
+        rows.map(([blockedId, displayName]) => ({ blockedId, displayName, blockedAt: at })),
+      ];
+      const stands = () => prisma.userBlock.count({ where: { blocker_id: kim } });
+
+      it('is listed with the key and the name of the row; one by a user id as before', async () => {
+        const [jb, anaRow] = [await keyOf(kim, 'JB'), await keyOf(kim, 'Ana P.')];
+        await fromCommunity(jb);
+        expect(await lists()).toEqual(listed([jb, 'JB']));
+        await fromCommunity(anaRow); // without a chosen name
+        expect(await lists()).toEqual(listed([anaRow, 'Ana P.'], [jb, 'JB']));
+        await fromChat(ola);
+        expect(await lists()).toEqual(listed([ola, 'Ola'], [anaRow, 'Ana P.'], [jb, 'JB']));
+      });
+
+      describe.each(LIFTS)('lifted on %s', (_page, lift) => {
+        it('by the key, in capitals too, and by the user id', async () => {
+          const key = await keyOf(kim, 'JB');
+          for (const sent of [key, key.toUpperCase(), jordan]) {
+            await fromCommunity(key);
+            const res = await lift(sent);
+            expect(res.status).toBe(200);
+            expect(Object.values(res.body)).toContain(sent);
+            expect([await stands(), await lists()]).toEqual([0, listed()]);
+            expect(await names(kim)).toEqual(['Ana P.', 'JB', 'Kim O.']);
+            expect((await lift(sent)).status).toBe(200); // sent again after a lost answer
+          }
+        });
+
+        it('by the key the list says, also when a coach has changed since', async () => {
+          await fromCommunity(await keyOf(kim, 'JB'));
+          await setCoach(kim, lee);
+          const [{ blocks }] = await lists();
+          expect((await lift(blocks[0].user_id)).status).toBe(200);
+          expect(await stands()).toBe(0);
+        });
+
+        it('by the key when it was placed by the user id', async () => {
+          const key = await keyOf(kim, 'JB');
+          await fromChat(jordan);
+          expect((await lift(key)).status).toBe(200);
+          expect(await stands()).toBe(0);
+        });
+
+        it('a key of another reader, or a made-up one, lifts nothing, like an unknown id', async () => {
+          await fromCommunity(await keyOf(kim, 'JB'));
+          const unknown = await lift(randomUUID());
+          for (const sent of [await keyOf(ana, 'JB'), await keyOf(ana, 'Kim O.')]) {
+            const res = await lift(sent);
+            expect(res.status).toBe(unknown.status);
+            expect(Object.keys(res.body)).toEqual(Object.keys(unknown.body));
+          }
+          expect(await stands()).toBe(1);
+        });
+      });
+
+      describe.each([
+        ['the community', fromCommunity],
+        ['a chat', fromChat],
+      ] as Array<[string, Placed]>)('and one by the user id from %s', (_place, byId) => {
+        it('first by the id: the row stays as it is', async () => {
+          const key = await keyOf(kim, 'JB');
+          await byId(jordan);
+          const before = await prisma.userBlock.findMany({ where: { blocker_id: kim } });
+          expect((await fromCommunity(key)).status).toBe(200);
+          expect(await prisma.userBlock.findMany({ where: { blocker_id: kim } })).toEqual(before);
+          expect(await lists()).toEqual(listed([jordan, 'Jordan']));
+        });
+
+        it('first from the board: it becomes one by the id, and its key still lifts it', async () => {
+          const key = await keyOf(kim, 'JB');
+          await fromCommunity(key);
+          expect((await byId(jordan)).status).toBeLessThan(300);
+          expect(await lists()).toEqual(listed([jordan, 'Jordan']));
+          expect(await stands()).toBe(1);
+          await setCoach(kim, lee);
+          await call(kim, 'DELETE', `/community/blocks/${key}`);
+          expect(await stands()).toBe(0);
+        });
+
+        it('two at the same moment: both answer yes, one row, and the id is what counts', async () => {
+          const key = await keyOf(kim, 'JB');
+          const PAIRS: Array<
+            [() => ReturnType<typeof call>, () => ReturnType<typeof call>, string]
+          > = [
+            [() => fromCommunity(key), () => fromCommunity(key), 'JB'],
+            [() => byId(jordan), () => byId(jordan), 'Jordan'],
+            [() => fromCommunity(key), () => byId(jordan), 'Jordan'],
+            [() => byId(jordan), () => fromCommunity(key), 'Jordan'],
+          ];
+          for (const [one, two, name] of PAIRS) {
+            for (let i = 0; i < 8; i += 1) {
+              const answers = await Promise.all([one(), two()]);
+              expect(answers.map((a) => a.status < 300)).toEqual([true, true]);
+              expect(await lists()).toEqual(listed([name === 'JB' ? key : jordan, name]));
+              await prisma.userBlock.deleteMany({ where: { blocker_id: kim } });
+            }
+          }
+        });
+      });
+
+      it('the name is the one of that day: a new one, none, a stop and a new coach change nothing', async () => {
+        const key = await keyOf(kim, 'JB');
+        await fromCommunity(key);
+        const same = async () => expect(await lists()).toEqual(listed([key, 'JB']));
+        await share(jordan, 'Jay');
+        await same();
+        await fromCommunity(key); // sent again: the row keeps its name
+        await same();
+        await share(jordan); // cleared
+        await same();
+        await call(jordan, 'POST', '/me/leaderboard/opt-in', { enabled: false });
+        await same();
+        await setCoach(jordan, lee);
+        await same();
+      });
+
+      it('its key and its name are read by the blocker alone (row security)', async () => {
+        const key = await keyOf(kim, 'JB');
+        await fromCommunity(key);
+        const readBy = async (who: string) => {
+          let read: unknown;
+          const undone = prisma.$transaction(async (tx) => {
+            // The grants a Supabase project gives this role; this database has none.
+            await tx.$executeRaw`GRANT USAGE ON SCHEMA public TO authenticated`;
+            await tx.$executeRaw`GRANT SELECT ON "UserBlock" TO authenticated`;
+            await tx.$executeRaw`SET LOCAL ROLE authenticated`;
+            await tx.$executeRaw`SELECT set_config('app.current_user_id', ${who}, true),
+              set_config('app.current_user_role', ${who === sam ? 'coach' : 'student'}, true)`;
+            read = await tx.$queryRaw`SELECT "board_key", "board_name" FROM "UserBlock"`;
+            throw new Error('taken back');
+          });
+          await expect(undone).rejects.toThrow('taken back');
+          return read;
+        };
+        expect(await readBy(kim)).toEqual([{ board_key: key, board_name: 'JB' }]);
+        for (const who of [jordan, ana, sam]) expect(await readBy(who)).toEqual([]);
+      });
+
+      it('"Member" when the word filter refuses the name since, or the row had left the board', async () => {
+        const [jb, anaRow] = [await keyOf(kim, 'JB'), await keyOf(kim, 'Ana P.')];
+        await fromCommunity(jb);
+        await prisma.$executeRaw`UPDATE "UserBlock" SET "board_name" = 'fuck you' WHERE "blocker_id" = ${kim}`;
+        expect(await lists()).toEqual(listed([jb, 'Member']));
+        await call(ana, 'POST', '/me/leaderboard/opt-in', { enabled: false });
+        expect((await fromCommunity(anaRow)).status).toBe(200); // tapped on a page opened before
+        expect(await lists()).toEqual(listed([anaRow, 'Member'], [jb, 'Member']));
+      });
+    });
+
+    // ── 5. Who is on the board, and who reads it ────────────────────────────────────────────────────────────────────
 
     describe('rights', () => {
       it('an archived client is on no board and in no count, reads the own row alone, and is back when active', async () => {
@@ -352,7 +575,7 @@ describeLive(
       });
     });
 
-    // ── 5. A new coach ──────────────────────────────────────────────────────────────────────────────────────────────
+    // ── 6. A new coach ──────────────────────────────────────────────────────────────────────────────────────────────
 
     describe('sharing starts off with a new coach, and the chosen name is kept', () => {
       const isOffAndKept = async () => {
@@ -432,13 +655,39 @@ describeLive(
         expect(await names(zoe)).toEqual(['Jordan B.', 'Zoe L.']);
       });
 
+      // A case of the review (LO).
+      it('a start sent twice without a name (a lost answer) keeps the kept name', async () => {
+        await setCoach(jordan, lee);
+        await share(jordan);
+        expect(await names(zoe)).toEqual(['JB', 'Zoe L.']);
+        await share(jordan);
+        expect(await names(zoe)).toEqual(['JB', 'Zoe L.']);
+      });
+
+      it('two starts at the same moment keep it too; a stop, or a name chosen since, clears as before', async () => {
+        for (let i = 0; i < 8; i += 1) {
+          await setCoach(jordan, i % 2 ? sam : lee);
+          await Promise.all([share(jordan), share(jordan)]);
+          expect(await sharing(jordan)).toEqual([true, 'JB']);
+        }
+        await share(jordan, 'Jay');
+        await share(jordan);
+        expect(await sharing(jordan)).toEqual([true, null]);
+        await share(jordan, 'JB');
+        await setCoach(jordan, lee);
+        await share(jordan, ' '); // a blank name is no name
+        await call(jordan, 'POST', '/me/leaderboard/opt-in', { enabled: false });
+        await share(jordan);
+        expect(await sharing(jordan)).toEqual([true, null]);
+      });
+
       it('a stop by the client clears the name, as before', async () => {
         await call(jordan, 'POST', '/me/leaderboard/opt-in', { enabled: false });
         expect(await sharing(jordan)).toEqual([false, null]);
       });
     });
 
-    // ── 6. The database's own rule ──────────────────────────────────────────────────────────────────────────────────
+    // ── 7. The database's own rule ──────────────────────────────────────────────────────────────────────────────────
 
     describe('the rule on the coach field', () => {
       it('does nothing when the same coach is written again, or another field', async () => {
@@ -459,10 +708,28 @@ describeLive(
           [true, 'JB'],
           [false, null],
         ]);
+        await share(jordan); // the name was chosen with this coach: without one it is cleared, as before
+        expect(await sharing(jordan)).toEqual([true, null]);
+        await share(jordan, 'JB');
         // The step is over: the next one starts anew, on the same connection too.
         await setCoach(jordan, null);
         await setCoach(jordan, sam);
         expect(await sharing(jordan)).toEqual([false, 'JB']);
+      });
+
+      it('a kept name is still a kept one after such a step, and without a coach', async () => {
+        await setCoach(jordan, lee);
+        await share(jordan);
+        await prisma.$transaction(async (tx) => {
+          await setCoach(jordan, null, tx);
+          await setCoach(jordan, lee, tx);
+        });
+        await share(jordan);
+        expect(await sharing(jordan)).toEqual([true, 'JB']);
+        await setCoach(jordan, null);
+        await share(jordan);
+        await share(jordan);
+        expect(await sharing(jordan)).toEqual([true, 'JB']);
       });
 
       it('left for nobody and to another coach in one step: off', async () => {
