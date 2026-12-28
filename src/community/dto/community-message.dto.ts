@@ -9,6 +9,7 @@ import {
   IsString,
   IsUUID,
   Max,
+  Matches,
   MaxLength,
   Min,
   MinLength,
@@ -17,12 +18,34 @@ import {
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { z } from 'zod';
+import { joinedWords, withoutHiddenInWords } from '../safety/community-content-filter';
 import { PlanContextTagSchema } from '../plan-context/plan-context.dto';
+import { CommunityReactionSummarySchema } from './community-reaction.dto';
+import { SpacePinSchema } from './community-space-pin.dto';
 
 // Trim incoming body before validation so a whitespace-only payload fails the
 // MinLength(1) check rather than slipping through as a "non-empty" string.
 const trim = ({ value }: { value: unknown }): unknown =>
-  typeof value === 'string' ? value.trim() : value;
+  typeof value === 'string' ? withoutHiddenInWords(value.trim()) : value;
+
+type Place = { start: number; length: number };
+/** COMMUNITY-GUARDS-BE: the places move with the hidden characters `trim` takes out of the body before and inside them. */
+const placesInTrimmed = ({ value, obj }: { value: unknown; obj: { body?: unknown } }): unknown => {
+  const typed = typeof obj.body === 'string' ? obj.body.trim() : '';
+  const at = (n: number) => joinedWords(typed.slice(0, n)).length;
+  // More than 20 are refused below, unread.
+  if (!Array.isArray(value) || value.length > 20 || at(typed.length) === typed.length) return value;
+  for (const p of value as Place[]) {
+    if (!Number.isInteger(p?.start) || !Number.isInteger(p.length) || p.start < 0) continue;
+    [p.start, p.length] = [at(p.start), at(p.start + p.length) - at(p.start)];
+  }
+  return value;
+};
+
+/** CHAT-PIN-BE: a title is one line of 2 to 160 characters: whole characters, as the column counts them (an emoji is
+ *  one), and no control character or line break. */
+const TITLE = /^[^\p{Cc}\p{Cs}\p{Zl}\p{Zp}]{2,160}$/u;
+const TITLE_RULE = { message: 'title must be one line of 2 to 160 characters' };
 
 /** COMMUNITY-MENTIONS-BE (R1): a place in UTF-16 code units of the trimmed body. Only its shape is checked here: a
  * place that does not hold is dropped at the write (community-message-mentions.ts), never a 400. */
@@ -95,7 +118,19 @@ export class CreateMessageDto {
   @ArrayMaxSize(20)
   @ValidateNested({ each: true })
   @Type(() => MentionPlaceDto)
+  @Transform(placesInTrimmed)
   mentions?: MentionPlaceDto[];
+
+  // CHAT-PIN-BE: an announcement's title, and `pin: true` to put the message on top of the space in the same write.
+  // Both from the space's coach only (403 community.message.coach_only), and never on a reply.
+  @IsOptional()
+  @Transform(trim)
+  @Matches(TITLE, TITLE_RULE)
+  title?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  pin?: boolean;
 }
 
 /** POST /community/cohorts/:cohortId/images/upload-url — SC-BE3. */
@@ -123,7 +158,14 @@ export class EditMessageDto {
   @ArrayMaxSize(20)
   @ValidateNested({ each: true })
   @Type(() => MentionPlaceDto)
+  @Transform(placesInTrimmed)
   mentions?: MentionPlaceDto[];
+
+  // CHAT-PIN-BE: the coach's title with the new body; left out it stays, null takes it off.
+  @IsOptional()
+  @Transform(trim)
+  @Matches(TITLE, TITLE_RULE)
+  title?: string | null;
 }
 
 /** Cursor pagination query for message listings. */
@@ -178,6 +220,8 @@ export const CommunityMessageSchema = z
     id: z.guid(),
     cohort_id: z.guid().nullable(),
     sender_user_id: z.guid(),
+    // CHAT-PIN-BE: a coach's title above the words, else null (always null on a deleted or removed row).
+    title: z.string().nullable(),
     body: z.string().nullable(),
     kind: z.enum(['text', 'voice', 'system', 'image']),
     created_at: z.string().datetime(),
@@ -238,6 +282,13 @@ export const CommunityMessageSchema = z
     // COMMUNITY-MENTIONS-BE (R1): whom the message names and where, as this reader may see them now; [] when it
     // names nobody, on a deleted or removed row, and while FEATURE_COMMUNITY_MENTIONS is off.
     mentions: z.array(MentionSchema).optional(),
+    // CHAT-REACTIONS-READ-BE: on the reads (list, get one) only, absent elsewhere and on a row read from outside the
+    // space. The reactions in the shape a tap answers, how many live replies a thread's first message has and when
+    // the newest came, as this reader may count them (community-message-extras.ts); [], 0 and null on a deleted or
+    // removed row, 0 and null on a reply.
+    reactions: z.array(CommunityReactionSummarySchema).optional(),
+    reply_count: z.number().int().nonnegative().optional(),
+    last_reply_at: z.string().datetime().nullable().optional(),
   })
   .strict();
 
@@ -255,6 +306,8 @@ export const CommunityMessageListResponseSchema = z
   .object({
     messages: z.array(CommunityMessageSchema),
     next_before: z.string().nullable(),
+    // CHAT-PIN-BE: on the first page only (no `before`); null when nothing is pinned or this reader may not see it.
+    pinned: SpacePinSchema.nullable().optional(),
   })
   .strict();
 

@@ -60,11 +60,17 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Logger } from '@nestjs/common';
 import { Expo, type ExpoPushMessage, type ExpoPushTicket } from 'expo-server-sdk';
-import { BroadcastDispatcherService, type BroadcastThreadMuteProbe } from '../../broadcasts/broadcast-dispatcher.service';
+import {
+  BroadcastDispatcherService,
+  type BroadcastThreadMuteProbe,
+} from '../../broadcasts/broadcast-dispatcher.service';
 import type { BroadcastScopeService } from '../../broadcasts/broadcast-scope.service';
 import type { SegmentResolverService } from '../../broadcasts/segment-resolver.service';
 import { DunningEscalationClassifier } from '../../checkout/dunning-v2/dunning-escalation.classifier';
-import { type DispatchContext, DunningV2Dispatcher } from '../../checkout/dunning-v2/dunning-v2.dispatcher';
+import {
+  type DispatchContext,
+  DunningV2Dispatcher,
+} from '../../checkout/dunning-v2/dunning-v2.dispatcher';
 import { DunningV2Renderer } from '../../checkout/dunning-v2/dunning-v2.renderer';
 import { ChurnInterventionService } from '../../coach/command-center/churn-intervention.service';
 import { CommunityNotificationsService } from '../../community/notifications/community-notifications.service';
@@ -72,7 +78,10 @@ import type { AnalyticsService } from '../../analytics/analytics.service';
 import type { PrismaService } from '../../prisma.service';
 import { ScoutService } from '../../scout/scout.service';
 import type { SupabaseService } from '../../supabase/supabase.service';
-import { CoachAlertEmitter, type CoachAlertNotificationPayload } from '../emitters/coach-alert.emitter';
+import {
+  CoachAlertEmitter,
+  type CoachAlertNotificationPayload,
+} from '../emitters/coach-alert.emitter';
 import { MessageReceivedEmitter } from '../emitters/message-received.emitter';
 import { NotificationKind, type NotificationKindValue } from '../notification-kind';
 import { NotificationsService } from '../notifications.service';
@@ -113,8 +122,12 @@ describe('KT-4 sender registry: the send sites in src/', () => {
   const hits = HITS;
 
   it('the scan still sees the funnel (a scan that finds nothing proves nothing)', () => {
-    const missing = FUNNEL_SITES.filter((s) => !hits.some((h) => h.file === s.file && h.fn === s.fn && h.via === s.via));
-    expect(missing.map((s) => `FUNNEL_SITES row has no send site: ${s.file} ${s.fn} [${s.via}]`)).toEqual([]);
+    const missing = FUNNEL_SITES.filter(
+      (s) => !hits.some((h) => h.file === s.file && h.fn === s.fn && h.via === s.via),
+    );
+    expect(
+      missing.map((s) => `FUNNEL_SITES row has no send site: ${s.file} ${s.fn} [${s.via}]`),
+    ).toEqual([]);
     expect(hits.length).toBeGreaterThan(80);
   });
 
@@ -135,20 +148,30 @@ describe('KT-4 sender registry: the send sites in src/', () => {
   });
 
   it('every KNOWN GAP no driver runs still has the code that causes it (tripwire)', () => {
-    const findings = (Object.entries(KNOWN_GAPS) as Array<[KnownGapId, (typeof KNOWN_GAPS)[KnownGapId]]>).flatMap(([id, g]) => {
+    const findings = (
+      Object.entries(KNOWN_GAPS) as Array<[KnownGapId, (typeof KNOWN_GAPS)[KnownGapId]]>
+    ).flatMap(([id, g]) => {
       if (g.today) return []; // driven: the behavior cases below measure it
       const t = g.tripwire;
       if (!t) return [`${id} is not driven, so it needs a tripwire in KNOWN_GAPS. ${KT4}`];
       const at = hits.filter((h) => h.file === t.file && (!t.fn || h.fn === t.fn));
       const out: string[] = [];
-      if (t.has && !at.some((h) => h.via === t.has)) out.push(`${id} looks fixed (tripwire): ${t.file} ${t.fn ?? ''} has no [${t.has}] send site any more`);
+      if (t.has && !at.some((h) => h.via === t.has))
+        out.push(
+          `${id} looks fixed (tripwire): ${t.file} ${t.fn ?? ''} has no [${t.has}] send site any more`,
+        );
       if (t.lacks) {
-        for (const h of at.filter((x) => x.via === t.lacks)) out.push(`${id} looks fixed (tripwire): ${h.file}:${h.line} ${h.fn} now has [${t.lacks}]`);
+        for (const h of at.filter((x) => x.via === t.lacks))
+          out.push(
+            `${id} looks fixed (tripwire): ${h.file}:${h.line} ${h.fn} now has [${t.lacks}]`,
+          );
       }
       if (t.textLacks && t.textLacks.test(fs.readFileSync(path.join(REPO, t.file), 'utf8'))) {
         out.push(`${id} looks fixed (tripwire): ${t.file} now says ${t.textLacks}`);
       }
-      return out.map((m) => `${m}. Check the gap, then delete it from its rule and from KNOWN_GAPS. ${KT4}`);
+      return out.map(
+        (m) => `${m}. Check the gap, then delete it from its rule and from KNOWN_GAPS. ${KT4}`,
+      );
     });
     expect(findings).toEqual([]);
   });
@@ -157,7 +180,10 @@ describe('KT-4 sender registry: the send sites in src/', () => {
     const stale = SENDERS.flatMap((r) =>
       r.via
         .filter((v) => !hits.some((h) => h.file === r.file && h.fn === r.fn && h.via === v))
-        .map((v) => `registry row has no send site [${v}] any more: ${r.file} ${r.fn}. Move or delete the row. ${KT4}`),
+        .map(
+          (v) =>
+            `registry row has no send site [${v}] any more: ${r.file} ${r.fn}. Move or delete the row. ${KT4}`,
+        ),
     );
     expect(stale).toEqual([]);
   });
@@ -166,10 +192,18 @@ describe('KT-4 sender registry: the send sites in src/', () => {
     const keys = SENDERS.map((r) => keyOf(r.file, r.fn));
     expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual([]);
     const rules = (r: SenderRow): Rule[] => [r.muteAll, r.quietHours, r.mute, r.blockBan];
-    const used = new Set(SENDERS.flatMap((r) => rules(r).map((x) => x.gap)).filter((g): g is KnownGapId => !!g));
+    const used = new Set(
+      SENDERS.flatMap((r) => rules(r).map((x) => x.gap)).filter((g): g is KnownGapId => !!g),
+    );
     expect(Object.keys(KNOWN_GAPS).filter((g) => !used.has(g as KnownGapId))).toEqual([]);
     for (const r of SENDERS) {
-      expect([r.file, r.fn, r.recipient.length > 0, r.covered.length > 0, r.kinds.length > 0]).toEqual([r.file, r.fn, true, true, true]);
+      expect([
+        r.file,
+        r.fn,
+        r.recipient.length > 0,
+        r.covered.length > 0,
+        r.kinds.length > 0,
+      ]).toEqual([r.file, r.fn, true, true, true]);
       if (r.driver) expect([r.fn, r.driver in DRIVERS]).toEqual([r.fn, true]);
       // A direct pushToUser sender has no funnel quiet hours: its row must say how it keeps them, or name the gap.
       if (r.via.includes('pushToUser') && r.quietHours.does === 'held' && !r.quietHours.gap) {
@@ -189,10 +223,21 @@ const MORNING = new Date('2026-06-03T12:00:00Z'); // 08:00 the next morning in N
 const COACH = 'coach-a';
 const CLIENT = 'client-1';
 
-type Scenario = 'baseline' | 'muteAll' | 'quietHours' | 'blocked' | 'banned' | 'threadMuted' | 'spaceMuted';
+type Scenario =
+  | 'baseline'
+  | 'muteAll'
+  | 'quietHours'
+  | 'blocked'
+  | 'banned'
+  | 'threadMuted'
+  | 'spaceMuted';
 const nowOf = (s: Scenario): Date => (s === 'quietHours' ? NIGHT : DAY);
 // timezone_updated_at: the zone is the person's own (recipient-timezone.ts trusts only a supplied zone).
-const prefsOf = (s: Scenario): Record<string, unknown> => ({ muted: s === 'muteAll', timezone: ZONE, timezone_updated_at: DAY });
+const prefsOf = (s: Scenario): Record<string, unknown> => ({
+  muted: s === 'muteAll',
+  timezone: ZONE,
+  timezone_updated_at: DAY,
+});
 
 let expoSend: jest.SpyInstance<Promise<ExpoPushTicket[]>, [ExpoPushMessage[]]>;
 
@@ -229,9 +274,17 @@ function core(user: string, scenario: Scenario, extraPrefs: Record<string, unkno
     send: jest.fn(async (m: unknown[]) => m.map((_x, i) => ({ status: 'ok', id: `ticket-${i}` }))),
     getReceipts: jest.fn(async () => ({})),
   });
-  const delivery = new Clocked(stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db), client);
+  const delivery = new Clocked(
+    stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db),
+    client,
+  );
   delivery.autoDrain = false;
-  const svc = new NotificationsService(stub<ConstructorParameters<typeof NotificationsService>[0]>(db), undefined, undefined, delivery);
+  const svc = new NotificationsService(
+    stub<ConstructorParameters<typeof NotificationsService>[0]>(db),
+    undefined,
+    undefined,
+    delivery,
+  );
   // Some senders fire pushToUser without awaiting it; the outcome waits for those calls to finish.
   const direct = jest.spyOn(svc, 'pushToUser');
   return {
@@ -246,13 +299,17 @@ function core(user: string, scenario: Scenario, extraPrefs: Record<string, unkno
     /** What reached the person: a push sent now (Expo) or due now (the outbox), a push held to 08:00, or nothing. */
     outcome: async (): Promise<string> => {
       await Promise.allSettled(direct.mock.results.map((r) => r.value));
-      const sentNow = expoSend.mock.calls.flatMap(([chunk]) => chunk).filter((m) => m.to === TOKEN).length;
+      const sentNow = expoSend.mock.calls
+        .flatMap(([chunk]) => chunk)
+        .filter((m) => m.to === TOKEN).length;
       const queued = w.rows.filter((r) => r.user_id === user);
       const due = queued.filter((r) => r.not_before.getTime() <= clock.at.getTime()).length;
       const held = queued.filter((r) => r.not_before.getTime() > clock.at.getTime());
       if (sentNow + due > 0) return 'sent';
       if (held.length === 0) return 'none';
-      return held.every((r) => r.not_before.getTime() === MORNING.getTime()) ? 'held' : `held to ${held.map((r) => r.not_before.toISOString())}`;
+      return held.every((r) => r.not_before.getTime() === MORNING.getTime())
+        ? 'held'
+        : `held to ${held.map((r) => r.not_before.toISOString())}`;
     },
   };
 }
@@ -275,14 +332,28 @@ async function broadcast(s: Scenario): Promise<string> {
         id: 'd1',
         attempts: 0,
         recipient_id: CLIENT,
-        run: { ...payload, segment: {}, broadcast: { id: 'b1', coach_id: COACH, author_user_id: COACH, status: 'sending', ...payload } },
+        run: {
+          ...payload,
+          segment: {},
+          broadcast: {
+            id: 'b1',
+            coach_id: COACH,
+            author_user_id: COACH,
+            status: 'sending',
+            ...payload,
+          },
+        },
       })),
     },
     user: {
       findFirst: jest.fn(async () => ({ id: CLIENT, name: 'Sarah Lee' })),
       findUnique: jest.fn(async () => ({ name: 'Coach Bradley' })),
     },
-    userBlock: { findFirst: jest.fn(async () => (s === 'blocked' ? { blocker_id: CLIENT, blocked_id: COACH } : null)) },
+    userBlock: {
+      findFirst: jest.fn(async () =>
+        s === 'blocked' ? { blocker_id: CLIENT, blocked_id: COACH } : null,
+      ),
+    },
     notificationPreferences: { findUnique: jest.fn(async () => prefsOf(s)) },
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   };
@@ -295,11 +366,16 @@ async function broadcast(s: Scenario): Promise<string> {
     stub<BroadcastThreadMuteProbe>({ isThreadMuted: jest.fn(async () => s === 'threadMuted') }),
   );
   const status = await svc.deliverOne('d1', nowOf(s));
-  expect([s, status]).toEqual([s, s === 'blocked' ? 'skipped_blocked' : s === 'quietHours' ? 'deferred' : 'delivered']);
+  expect([s, status]).toEqual([
+    s,
+    s === 'blocked' ? 'skipped_blocked' : s === 'quietHours' ? 'deferred' : 'delivered',
+  ]);
   if (s === 'threadMuted') expect(c.rows()).toEqual([]); // a muted thread gets the message, no row and no push
   if (status === 'deferred') {
     // deliverOne holds the whole copy (message, row and push) to 08:00 in the client's zone.
-    const until = settle.mock.calls.map(([a]) => a.data.deliver_after).find((d): d is Date => d instanceof Date);
+    const until = settle.mock.calls
+      .map(([a]) => a.data.deliver_after)
+      .find((d): d is Date => d instanceof Date);
     return until && until.getTime() === MORNING.getTime() ? 'held' : `held to ${String(until)}`;
   }
   return c.outcome();
@@ -308,17 +384,33 @@ async function broadcast(s: Scenario): Promise<string> {
 /** A churn intervention to CLIENT: the real sendIntervention and the real pushToUser. */
 async function churnIntervention(s: Scenario): Promise<string> {
   const c = core(CLIENT, s);
-  const intervention = { id: 'int-1', coach_id: COACH, client_id: CLIENT, status: 'draft', draft_text: 'Hi' };
+  const intervention = {
+    id: 'int-1',
+    coach_id: COACH,
+    client_id: CLIENT,
+    status: 'draft',
+    draft_text: 'Hi',
+  };
   const tx = {
-    $queryRaw: jest.fn(async () => [{ id: CLIENT, coach_id: COACH, role: 'student', deleted_at: null }]),
+    $queryRaw: jest.fn(async () => [
+      { id: CLIENT, coach_id: COACH, role: 'student', deleted_at: null },
+    ]),
     churnIntervention: { updateMany: jest.fn(async () => ({ count: 1 })) },
     coachNudge: { create: jest.fn(async (a: { data: Record<string, unknown> }) => a.data) },
     notification: { create: jest.fn(async (a: { data: Record<string, unknown> }) => a.data) },
   };
   const prisma = {
-    churnIntervention: { findFirst: jest.fn(async (a: { where: { id?: string } }) => (a.where.id ? intervention : null)) },
+    churnIntervention: {
+      findFirst: jest.fn(async (a: { where: { id?: string } }) =>
+        a.where.id ? intervention : null,
+      ),
+    },
     notificationPreferences: { findUnique: jest.fn(async () => prefsOf(s)) },
-    userBlock: { findMany: jest.fn(async () => (s === 'blocked' ? [{ blocker_id: CLIENT, blocked_id: COACH }] : [])) },
+    userBlock: {
+      findMany: jest.fn(async () =>
+        s === 'blocked' ? [{ blocker_id: CLIENT, blocked_id: COACH }] : [],
+      ),
+    },
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   };
   const svc = new ChurnInterventionService(
@@ -328,7 +420,10 @@ async function churnIntervention(s: Scenario): Promise<string> {
     stub<ConstructorParameters<typeof ChurnInterventionService>[3]>({}),
     c.svc,
   );
-  const sent = svc.sendIntervention(COACH, 'int-1', { message_text: 'Checking in this week', idempotency_key: randomUUID() });
+  const sent = svc.sendIntervention(COACH, 'int-1', {
+    message_text: 'Checking in this week',
+    idempotency_key: randomUUID(),
+  });
   if (s === 'blocked') await expect(sent).rejects.toMatchObject({ status: 403 });
   else expect((await sent).ok).toBe(true);
   // The inbox row is written in the send transaction; Mute all never stops it (owner #171-3).
@@ -345,8 +440,15 @@ async function scoutImport(s: Scenario): Promise<string> {
     notificationPreferences: { findUnique: jest.fn(async () => prefsOf(s)) },
     $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   };
-  const svc = new ScoutService(stub<ConstructorParameters<typeof ScoutService>[0]>(prisma), c.svc, stub<AnalyticsService>({ capture: jest.fn() }));
-  expect(await svc.complete(COACH, { intent_id: 'intent-1', terminal_status: 'success' })).toEqual({ acknowledged: true, intent_id: 'intent-1' });
+  const svc = new ScoutService(
+    stub<ConstructorParameters<typeof ScoutService>[0]>(prisma),
+    c.svc,
+    stub<AnalyticsService>({ capture: jest.fn() }),
+  );
+  expect(await svc.complete(COACH, { intent_id: 'intent-1', terminal_status: 'success' })).toEqual({
+    acknowledged: true,
+    intent_id: 'intent-1',
+  });
   return c.outcome();
 }
 
@@ -368,7 +470,12 @@ async function communityPush(s: Scenario): Promise<string> {
     stub<ConstructorParameters<typeof CommunityNotificationsService>[1]>(prisma),
     stub<ConstructorParameters<typeof CommunityNotificationsService>[2]>({ capture: jest.fn() }),
   );
-  await community.sendCommunityPush({ recipientId: member, kind: NotificationKind.COMMUNITY_DM_RECEIVED, targetType: 'dm', targetId: `dm-${s}` });
+  await community.sendCommunityPush({
+    recipientId: member,
+    kind: NotificationKind.COMMUNITY_DM_RECEIVED,
+    targetType: 'dm',
+    targetId: `dm-${s}`,
+  });
   expect(c.rows().map((r) => r.kind)).toEqual([NotificationKind.COMMUNITY_DM_RECEIVED]); // the row stays
   return c.outcome();
 }
@@ -377,12 +484,18 @@ async function communityPush(s: Scenario): Promise<string> {
 async function dunningClientPush(s: Scenario): Promise<string> {
   const c = core(CLIENT, s);
   const classifier = new DunningEscalationClassifier();
-  const step = [0, 1, 2, 3].find((i) => classifier.resolve({ stepIndex: i, isLateReversalCycle: false }).push);
+  const step = [0, 1, 2, 3].find(
+    (i) => classifier.resolve({ stepIndex: i, isLateReversalCycle: false }).push,
+  );
   expect(step).toBeDefined();
   const dispatcher = new DunningV2Dispatcher(
     classifier,
     new DunningV2Renderer(),
-    stub<ConstructorParameters<typeof DunningV2Dispatcher>[2]>({ attemptFailed: jest.fn(), notifySent: jest.fn(), coachNotified: jest.fn() }),
+    stub<ConstructorParameters<typeof DunningV2Dispatcher>[2]>({
+      attemptFailed: jest.fn(),
+      notifySent: jest.fn(),
+      coachNotified: jest.fn(),
+    }),
     c.svc,
     undefined,
     new CoachAlertEmitter(c.svc),
@@ -396,7 +509,13 @@ async function dunningClientPush(s: Scenario): Promise<string> {
     coachUserId: COACH,
     clientEmail: 'client@tgp.invalid',
     coachEmail: 'coach@tgp.invalid',
-    tokens: { firstName: 'Avery', clientName: 'Avery Client', coachName: 'Morgan Coach', amount: '$150.00', lockoutDate: 'October 14' },
+    tokens: {
+      firstName: 'Avery',
+      clientName: 'Avery Client',
+      coachName: 'Morgan Coach',
+      amount: '$150.00',
+      lockoutDate: 'October 14',
+    },
     dunningDetailDeeplink: `tgp://coach/clients/${CLIENT}`,
   };
   const out = await dispatcher.dispatchStepDetailed(ctx, undefined, { channels: ['client_push'] });
@@ -411,36 +530,63 @@ async function spacePush(s: Scenario): Promise<string> {
   w.prefs.ana = prefsOf(s);
   w.prefs.bo = prefsOf(s);
   const at = spaceAtSendTime(w.db);
-  const MSG = { id: 'm1', workspace_id: 'w', cohort_id: 'c1', sender_id: 'sam', parent_message_id: null as string | null, high_alert: false };
-  at.s.messages.push({ ...MSG }, { ...MSG, id: 'm2', parent_message_id: 'p1' }, { ...MSG, id: 'p1', sender_id: 'ana' });
+  const MSG = {
+    id: 'm1',
+    workspace_id: 'w',
+    cohort_id: 'c1',
+    sender_id: 'sam',
+    parent_message_id: null as string | null,
+    high_alert: false,
+  };
+  at.s.messages.push(
+    { ...MSG },
+    { ...MSG, id: 'm2', parent_message_id: 'p1' },
+    { ...MSG, id: 'p1', sender_id: 'ana' },
+  );
   if (s === 'blocked') at.s.blocks.push({ blocker_id: 'bo', blocked_id: 'sam' });
   if (s === 'banned') at.s.bans.add('w:sam');
   if (s === 'spaceMuted') at.s.reads.bo = { notify_mode: 'mute_all', silenced_until: null };
   if (s === 'threadMuted') at.s.threads['ana:p1'] = 'muted';
-  const send = jest.fn(async (m: Array<{ to: unknown }>) => m.map(() => ({ status: 'ok' as const, id: 't' })));
+  const send = jest.fn(async (m: Array<{ to: unknown }>) =>
+    m.map(() => ({ status: 'ok' as const, id: 't' })),
+  );
   class Clocked extends PushDeliveryService {
     protected now(): Date {
       return new Date(clock.at.getTime());
     }
   }
-  const delivery = new Clocked(stub<PrismaService>(at.db), { send, getReceipts: jest.fn(async () => ({})) });
+  const delivery = new Clocked(stub<PrismaService>(at.db), {
+    send,
+    getReceipts: jest.fn(async () => ({})),
+  });
   delivery.autoDrain = false;
-  const notifications = new NotificationsService(Object.create(w.db), undefined, undefined, delivery);
+  const notifications = new NotificationsService(
+    Object.create(w.db),
+    undefined,
+    undefined,
+    delivery,
+  );
   // A reply in thread p1 goes to its author (ana); an ordinary message goes to the other reader (bo).
-  const [user, kind, messageId] = s === 'threadMuted' ? (['ana', 'reply', 'm2'] as const) : (['bo', 'unread', 'm1'] as const);
+  const [user, kind, messageId] =
+    s === 'threadMuted' ? (['ana', 'reply', 'm2'] as const) : (['bo', 'unread', 'm1'] as const);
   await notifications.sendPush({
     user_id: user,
     kind: NotificationKind.COMMUNITY_MESSAGE_RECEIVED,
     body: '',
     deep_link: 'tgp://community/cohorts/c1',
     dedupe_key: `space-push:${messageId}:${user}`,
-    context: { timeZone: ZONE, spacePush: { kind, unread: 1, space: 'Team', cohortId: 'c1', messageId, senderId: 'sam' } },
+    context: {
+      timeZone: ZONE,
+      spacePush: { kind, unread: 1, space: 'Team', cohortId: 'c1', messageId, senderId: 'sam' },
+    },
   });
   await delivery.drain();
   if (send.mock.calls.length > 0) return 'sent';
   const held = w.rows.filter((r) => r.status === 'pending');
   if (held.length === 0) return 'none';
-  return held.every((r) => r.not_before.getTime() === MORNING.getTime()) ? 'held' : `held to ${held.map((r) => r.not_before.toISOString())}`;
+  return held.every((r) => r.not_before.getTime() === MORNING.getTime())
+    ? 'held'
+    : `held to ${held.map((r) => r.not_before.toISOString())}`;
 }
 
 /**
@@ -451,7 +597,11 @@ async function spacePush(s: Scenario): Promise<string> {
 async function heldMessage(s: Scenario): Promise<string> {
   const c = core(CLIENT, 'quietHours');
   // FR-1192R3: the arguments MessagingService.notifyNewMessage passes (LO-1186R2 C1), senderId included (b#1192).
-  await new MessageReceivedEmitter(c.svc).emit(CLIENT, { senderName: 'Coach A', threadId: 'thread-1', senderId: COACH });
+  await new MessageReceivedEmitter(c.svc).emit(CLIENT, {
+    senderName: 'Coach A',
+    threadId: 'thread-1',
+    senderId: COACH,
+  });
   const at2330 = await c.outcome();
   if (at2330 !== 'held') return `not held at 23:30 (${at2330})`;
   if (s === 'blocked') c.blocks.push({ blocker_id: CLIENT, blocked_id: COACH });
@@ -460,30 +610,63 @@ async function heldMessage(s: Scenario): Promise<string> {
   return c.workerSent() > 0 ? 'sent' : 'none';
 }
 
-const DRIVERS: Record<DriverName, { run: (s: Scenario) => Promise<string>; scenarios: Scenario[] }> = {
-  broadcast: { run: broadcast, scenarios: ['baseline', 'muteAll', 'quietHours', 'blocked', 'threadMuted'] },
-  churnIntervention: { run: churnIntervention, scenarios: ['baseline', 'muteAll', 'quietHours', 'blocked'] },
+const DRIVERS: Record<
+  DriverName,
+  { run: (s: Scenario) => Promise<string>; scenarios: Scenario[] }
+> = {
+  broadcast: {
+    run: broadcast,
+    scenarios: ['baseline', 'muteAll', 'quietHours', 'blocked', 'threadMuted'],
+  },
+  churnIntervention: {
+    run: churnIntervention,
+    scenarios: ['baseline', 'muteAll', 'quietHours', 'blocked'],
+  },
   scoutImport: { run: scoutImport, scenarios: ['baseline', 'muteAll', 'quietHours'] },
   communityPush: { run: communityPush, scenarios: ['baseline', 'muteAll', 'quietHours'] },
   dunningClientPush: { run: dunningClientPush, scenarios: ['baseline', 'muteAll', 'quietHours'] },
-  spacePush: { run: spacePush, scenarios: ['baseline', 'muteAll', 'quietHours', 'blocked', 'banned', 'spaceMuted', 'threadMuted'] },
+  spacePush: {
+    run: spacePush,
+    scenarios: [
+      'baseline',
+      'muteAll',
+      'quietHours',
+      'blocked',
+      'banned',
+      'spaceMuted',
+      'threadMuted',
+    ],
+  },
   heldMessage: { run: heldMessage, scenarios: ['baseline', 'blocked'] },
 };
 
 /** What the registry row says must happen in this case; a KNOWN GAP case expects what the code does today. */
 function expected(row: SenderRow, s: Scenario): { outcome: Outcome; gap?: KnownGapId } {
   const rule: Rule | undefined =
-    s === 'muteAll' ? row.muteAll : s === 'quietHours' ? row.quietHours : s === 'blocked' || s === 'banned' ? row.blockBan : s === 'baseline' ? undefined : row.mute;
+    s === 'muteAll'
+      ? row.muteAll
+      : s === 'quietHours'
+        ? row.quietHours
+        : s === 'blocked' || s === 'banned'
+          ? row.blockBan
+          : s === 'baseline'
+            ? undefined
+            : row.mute;
   if (!rule) return { outcome: 'sent' };
   if (rule.gap) {
     const today = KNOWN_GAPS[rule.gap].today;
-    if (!today) throw new Error(`${row.fn}: ${rule.gap} is driven here, so KNOWN_GAPS must say what the code does today`);
+    if (!today)
+      throw new Error(
+        `${row.fn}: ${rule.gap} is driven here, so KNOWN_GAPS must say what the code does today`,
+      );
     return { outcome: today, gap: rule.gap };
   }
   if (rule.does === 'stops') return { outcome: 'none' };
   if (rule.does === 'held') return { outcome: 'held' };
   if (rule.does === 'passes') return { outcome: 'sent' };
-  throw new Error(`${row.fn}: the ${s} case is driven but the rule is n/a; drop the case or state the rule`);
+  throw new Error(
+    `${row.fn}: the ${s} case is driven but the rule is n/a; drop the case or state the rule`,
+  );
 }
 
 const quiet = (): void => {
@@ -491,7 +674,11 @@ const quiet = (): void => {
   jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
   jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
 };
-const FLAGS = ['FEATURE_COACH_BROADCASTS', 'FEATURE_COMMUNITY_PUSH', 'FEATURE_COMMUNITY_SPACE_PUSH'] as const;
+const FLAGS = [
+  'FEATURE_COACH_BROADCASTS',
+  'FEATURE_COMMUNITY_PUSH',
+  'FEATURE_COMMUNITY_SPACE_PUSH',
+] as const;
 const savedFlags = FLAGS.map((f) => [f, process.env[f]] as const);
 
 describe('KT-4 sender registry: each driven sender does what its row says', () => {
@@ -502,7 +689,9 @@ describe('KT-4 sender registry: each driven sender does what its row says', () =
   beforeEach(() => {
     expoSend = jest
       .spyOn(Expo.prototype, 'sendPushNotificationsAsync')
-      .mockImplementation(async (chunk) => chunk.map(() => ({ status: 'ok' as const, id: 'ticket' })));
+      .mockImplementation(async (chunk) =>
+        chunk.map(() => ({ status: 'ok' as const, id: 'ticket' })),
+      );
   });
   afterEach(() => expoSend.mockRestore());
   afterAll(() => {
@@ -513,12 +702,13 @@ describe('KT-4 sender registry: each driven sender does what its row says', () =
     jest.restoreAllMocks();
   });
 
-  const cases = SENDERS.filter((r): r is SenderRow & { driver: DriverName } => !!r.driver).flatMap((row) =>
-    DRIVERS[row.driver].scenarios.map((s) => {
-      const exp = expected(row, s);
-      const label = `${row.fn} [${row.driver}] ${s}: ${exp.outcome}${exp.gap ? ` (KNOWN GAP ${exp.gap})` : ''}`;
-      return [label, row, s, exp] as const;
-    }),
+  const cases = SENDERS.filter((r): r is SenderRow & { driver: DriverName } => !!r.driver).flatMap(
+    (row) =>
+      DRIVERS[row.driver].scenarios.map((s) => {
+        const exp = expected(row, s);
+        const label = `${row.fn} [${row.driver}] ${s}: ${exp.outcome}${exp.gap ? ` (KNOWN GAP ${exp.gap})` : ''}`;
+        return [label, row, s, exp] as const;
+      }),
   );
 
   it.each(cases)('%s', async (_label, row, s, exp) => {
@@ -532,7 +722,13 @@ describe('KT-4 sender registry: each driven sender does what its row says', () =
 
 /** FR-1186R2 (LO-1186R2 C1): an emitter caller's CoachAlertEmitter calls, each with the argument the scan read. */
 function coachAlertCalls(row: SenderRow): SendHit[] {
-  return HITS.filter((h) => h.file === row.file && h.fn === row.fn && h.via === 'emitter' && h.relay?.name === 'CoachAlertEmitter');
+  return HITS.filter(
+    (h) =>
+      h.file === row.file &&
+      h.fn === row.fn &&
+      h.via === 'emitter' &&
+      h.relay?.name === 'CoachAlertEmitter',
+  );
 }
 
 /** The props of a CoachAlertEmitter.emit argument that pick its push's context and urgent. */
@@ -544,7 +740,9 @@ const ALERT_PROPS = ['money', 'alertType', 'severity', 'spaceId'] as const;
  * and the entry's stand-in (from its context and urgent) only when the caller picks it at run time.
  */
 async function coachAlertSent(row: SenderRow, e: FunnelPush) {
-  const vs = coachAlertCalls(row).flatMap((h) => (h.callArgs && !h.callArgs.opaque ? h.callArgs.variants : []));
+  const vs = coachAlertCalls(row).flatMap((h) =>
+    h.callArgs && !h.callArgs.opaque ? h.callArgs.variants : [],
+  );
   const cx = (e.context ?? {}) as Record<string, unknown>;
   const payload: CoachAlertNotificationPayload = {
     coachId: CLIENT,
@@ -554,14 +752,16 @@ async function coachAlertSent(row: SenderRow, e: FunnelPush) {
     alertType: typeof cx.safetyAlert === 'string' ? cx.safetyAlert : 'kt4_alert',
     severity: e.urgent ? 'critical' : 'warning',
     ...(cx.passesMuteAll === true ? { money: true as const } : {}),
-    ...(cx.spaceAlert === true ? { spaceId: 'space-1' } : {}),
+    ...(cx.spaceAlert === true ? { place: 'space-1' } : {}),
   };
   const from: string[] = [];
   if (vs.length === 0) from.push('registry (the scan cannot read its argument)');
   else {
     for (const k of ALERT_PROPS) {
       const seen = vs.map((v) => v[k]);
-      const values = new Set(seen.map((x) => (x && 'value' in x ? JSON.stringify(x.value) : undefined)));
+      const values = new Set(
+        seen.map((x) => (x && 'value' in x ? JSON.stringify(x.value) : undefined)),
+      );
       if (seen.every((x) => x === undefined)) {
         Reflect.deleteProperty(payload, k);
         from.push(`${k}: code (none)`);
@@ -602,12 +802,22 @@ describe('KT-4 sender registry: the funnel holds every registered push kind to i
   // person's yes (plan_renewal_offers_opt_in_at), and once without it; so is every other entry of its row
   // (Day 0 needs no yes).
   const byRow = sendPushHitsByRow(HITS);
-  const pushes = SENDERS.flatMap((r) => (r.funnel ?? []).map((p) => [r, p, sentValues(byRow.get(r), p)] as const));
+  const pushes = SENDERS.flatMap((r) =>
+    (r.funnel ?? []).map((p) => [r, p, sentValues(byRow.get(r), p)] as const),
+  );
   type FunnelCase = 'baseline' | 'muteAll' | 'quietHours' | 'noConsent';
   const cases = pushes.flatMap(([row, p, sent]) => {
     const consentRow = (row.funnel ?? []).some((e) => e.consent === 'needed');
-    const scenarios: FunnelCase[] = ['baseline', 'muteAll', 'quietHours', ...(consentRow ? (['noConsent'] as const) : [])];
-    const from = coachAlertCalls(row).length > 0 && !byRow.has(row) ? 'emitter: the real CoachAlertEmitter.emit with its call args' : sent.from;
+    const scenarios: FunnelCase[] = [
+      'baseline',
+      'muteAll',
+      'quietHours',
+      ...(consentRow ? (['noConsent'] as const) : []),
+    ];
+    const from =
+      coachAlertCalls(row).length > 0 && !byRow.has(row)
+        ? 'emitter: the real CoachAlertEmitter.emit with its call args'
+        : sent.from;
     return scenarios.map((s) => {
       const outcome: Outcome =
         s === 'baseline'
@@ -623,15 +833,30 @@ describe('KT-4 sender registry: the funnel holds every registered push kind to i
               : p.quietHours === 'held'
                 ? 'held'
                 : 'sent';
-      return [`${row.fn}: ${sent.kind} (${p.note}; ${from}) ${s}: ${outcome}`, row, p, sent, s, outcome] as const;
+      return [
+        `${row.fn}: ${sent.kind} (${p.note}; ${from}) ${s}: ${outcome}`,
+        row,
+        p,
+        sent,
+        s,
+        outcome,
+      ] as const;
     });
   });
 
   it.each(cases)('%s', async (_label, row, entry, declared, s, outcome) => {
-    expoSend = jest.spyOn(Expo.prototype, 'sendPushNotificationsAsync').mockImplementation(async (chunk) => chunk.map(() => ({ status: 'ok' as const, id: 't' })));
+    expoSend = jest
+      .spyOn(Expo.prototype, 'sendPushNotificationsAsync')
+      .mockImplementation(async (chunk) => chunk.map(() => ({ status: 'ok' as const, id: 't' })));
     try {
-      const p = coachAlertCalls(row).length > 0 && !byRow.has(row) ? await coachAlertSent(row, entry) : declared;
-      const yes = entry.consent === 'needed' && s !== 'noConsent' ? { plan_renewal_offers_opt_in_at: DAY } : {};
+      const p =
+        coachAlertCalls(row).length > 0 && !byRow.has(row)
+          ? await coachAlertSent(row, entry)
+          : declared;
+      const yes =
+        entry.consent === 'needed' && s !== 'noConsent'
+          ? { plan_renewal_offers_opt_in_at: DAY }
+          : {};
       const c = core(CLIENT, s === 'noConsent' ? 'baseline' : s, yes);
       await c.svc.sendPush({
         user_id: CLIENT,
@@ -657,7 +882,12 @@ describe('KT-4 sender registry: Mute all never stops an in-app row (owner #171-3
   const kinds = new Set<string>(Object.values(NotificationKind));
   const inapp = [
     ...new Set(
-      SENDERS.filter((r) => r.via.includes('createNotification') || r.via.includes('emitter') || r.via.includes('communityPush'))
+      SENDERS.filter(
+        (r) =>
+          r.via.includes('createNotification') ||
+          r.via.includes('emitter') ||
+          r.via.includes('communityPush'),
+      )
         .flatMap((r) => r.kinds)
         .filter((k) => kinds.has(k)),
     ),
@@ -666,10 +896,17 @@ describe('KT-4 sender registry: Mute all never stops an in-app row (owner #171-3
   it('the registry names in-app kinds', () => expect(inapp.length).toBeGreaterThan(10));
 
   it.each(inapp)('%s: written for a recipient with Mute all on', async (kind) => {
-    expoSend = jest.spyOn(Expo.prototype, 'sendPushNotificationsAsync').mockImplementation(async (chunk) => chunk.map(() => ({ status: 'ok' as const, id: 't' })));
+    expoSend = jest
+      .spyOn(Expo.prototype, 'sendPushNotificationsAsync')
+      .mockImplementation(async (chunk) => chunk.map(() => ({ status: 'ok' as const, id: 't' })));
     try {
       const c = core(CLIENT, 'muteAll');
-      const row = await c.svc.createNotification({ user_id: CLIENT, kind: kind as NotificationKindValue, body: 'Body', channel: 'inapp' });
+      const row = await c.svc.createNotification({
+        user_id: CLIENT,
+        kind: kind as NotificationKindValue,
+        body: 'Body',
+        channel: 'inapp',
+      });
       expect([kind, row === null ? 'stopped' : 'written']).toEqual([kind, 'written']);
     } finally {
       expoSend.mockRestore();

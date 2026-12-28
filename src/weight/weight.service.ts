@@ -5,6 +5,7 @@ import { PtmService } from '../ptm/ptm.service';
 import { ClientAIContextService } from '../ai/client-ai-context.service';
 import { saveOnce } from '../common/save-once';
 import { LogWeightDto, UpdateWeightDto } from './weight.dto';
+import { WEIGH_INS_NEWEST_FIRST, WEIGH_INS_OLDEST_FIRST } from './weight-order';
 
 const WEIGH_IN_NOT_FOUND = 'Weigh-in not found.';
 
@@ -71,7 +72,7 @@ export class WeightService {
   ) {
     const prior = await this.prisma.weightLog.findFirst({
       where: { user_id: userId },
-      orderBy: { date: 'desc' },
+      orderBy: WEIGH_INS_NEWEST_FIRST,
       select: { weight_lbs: true },
     });
     const created = await insert({
@@ -125,7 +126,7 @@ export class WeightService {
     start.setDate(start.getDate() - days);
     const logs = await this.prisma.weightLog.findMany({
       where: { user_id: userId, date: { gte: start } },
-      orderBy: { date: 'asc' },
+      orderBy: WEIGH_INS_OLDEST_FIRST,
     });
 
     // Include height from UserProfile for BMI calculations

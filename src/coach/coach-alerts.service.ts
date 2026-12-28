@@ -3,7 +3,13 @@ import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common'
 import type { CoachAlert, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { CoachAlertEmitter } from '../notifications/emitters/coach-alert.emitter';
-import { spaceAlertCopies, spaceCopyOf, withSpaceCopies } from '../community/space-safety-alerts';
+import {
+  COMMUNITY_SAFETY_TYPES,
+  type CommunitySafetyType,
+  placeCopyOf,
+  spaceAlertCopies,
+  withSpaceCopies,
+} from '../community/space-safety-alerts';
 
 // Phase 6B — Proactive Red Flag Alerts.
 //
@@ -44,27 +50,15 @@ export type CoachAlertType =
   | 'streak_dropped'
   | 'finance_eod_gap'
   | 'bloodwork_review'
-  // The Roman safety alerts (owner 22a, 57, ROMAN-CRISIS-ALERT): Roman's
-  // urgent medical safety reply, its eating-disorder safety reply, and its
-  // emergency or self-harm (crisis) reply. The row holds no name and no
-  // message text; payload.roman_message_id points at the client's message,
-  // except on the crisis alert, which points at nothing they wrote.
-  | 'roman_urgent_reply'
-  | 'roman_eating_disorder_reply'
-  | 'roman_crisis_reply'
-  // FR-1152 (#172-5 op 2): a space chat photo or caption the photo check
-  // refused for self-harm intent or instructions; the same alert a crisis
-  // message raises. The row holds no photo, caption or category; a public
-  // space's copy holds only its space id (payload space_id, FR-1152R3 B1).
-  | 'community_photo_safety';
+  // FR-1152 (#172-5 op 2) and #DYN-E66: a space chat photo or caption the
+  // photo check refused for self-harm intent or instructions, and a client's
+  // community text that matched the crisis check. The row holds no photo, no
+  // text and no category; a leader's copy holds only its place
+  // (space-safety-alerts.ts).
+  | CommunitySafetyType;
 
-/** Every safety alert type (the name is historic: not all come from Roman). */
-export const ROMAN_SAFETY_ALERT_TYPES: readonly string[] = [
-  'roman_urgent_reply',
-  'roman_eating_disorder_reply',
-  'roman_crisis_reply',
-  'community_photo_safety',
-];
+/** Every safety alert type: the community's two. The table refuses the three Roman had (20270502015000). */
+export const SAFETY_ALERT_TYPES: readonly string[] = COMMUNITY_SAFETY_TYPES;
 
 /**
  * Owner 4 (137-8): a client's alerts are for their current coach only. Once
@@ -72,18 +66,18 @@ export const ROMAN_SAFETY_ALERT_TYPES: readonly string[] = [
  * type: no list, read or dismiss. The one current-coach rule, used by the
  * routes here and by the Command Center; the inbox row follows it too
  * (NotificationsService.inboxWhere). FR-1152R3 B1 (owner rule D): the one
- * other way in is a public space's copy of a photo safety alert, read by its
- * owner and team while they lead that space (spaceAlertCopies).
+ * other way in is a leader's copy of a community safety alert, read by them
+ * alone while they lead that place (spaceAlertCopies).
  */
 export function currentCoachAlerts(coachId: string): Prisma.CoachAlertWhereInput {
   return { client: { coach_id: coachId } };
 }
 
 /**
- * A fixed alert id for an alert that may exist at most once per `key` (the
- * eating-disorder alert: once per Roman conversation). A second create with
- * the same id fails on the primary key, so a race cannot make two. UUID-shaped
- * (version 5 layout) because the dismiss route parses a UUID.
+ * A fixed alert id for an alert that may exist at most once per `key`
+ * (oncePerDay). A second create with the same id fails on the primary key, so
+ * a race cannot make two. UUID-shaped (version 5 layout) because the dismiss
+ * route parses a UUID.
  */
 export function onceAlertId(alertType: CoachAlertType, key: string): string {
   const h = createHash('sha256').update(`${alertType}:${key}`).digest('hex');
@@ -133,12 +127,13 @@ export class CoachAlertsService {
    * creation must never bubble into a user-facing 5xx.
    *
    * Dedup pattern: identical to the risk_red_transition path. The 24h window
-   * applies to every alert type except the Roman safety alerts: each urgent
-   * or crisis reply is its own event, so an earlier unacknowledged one never hides it,
-   * and the eating-disorder alert is once per conversation (`id`).
+   * applies to every alert type except the safety alerts: each refused photo
+   * is its own event, so an earlier unacknowledged one never hides it. A
+   * community text has a rule of its own (oncePerDay).
    */
   async createAlert(input: CreateAlertInput): Promise<CoachAlert> {
-    if (!ROMAN_SAFETY_ALERT_TYPES.includes(input.alertType)) {
+    if (input.alertType === 'community_text_safety') return this.oncePerDay(input);
+    if (!SAFETY_ALERT_TYPES.includes(input.alertType)) {
       const since = new Date(Date.now() - DEDUP_WINDOW_HOURS * HOUR_MS);
       const existing = await this.prisma.coachAlert.findFirst({
         where: {
@@ -152,7 +147,35 @@ export class CoachAlertsService {
       });
       if (existing) return existing;
     }
+    return this.store(input);
+  }
 
+  /**
+   * #DYN-E69: a person is told at most once in 24 hours about the same writer's
+   * community texts, dismissed or not, from the last alert they got. The new
+   * row's id is made from that last one, so of two texts at the same moment
+   * only one can be stored: the other meets the primary key and tells nobody.
+   */
+  private async oncePerDay(input: CreateAlertInput): Promise<CoachAlert> {
+    const { coachId, clientId, alertType } = input;
+    const last = await this.prisma.coachAlert.findFirst({
+      where: { coach_id: coachId, client_id: clientId, alert_type: alertType },
+      orderBy: { created_at: 'desc' },
+    });
+    const since = Date.now() - DEDUP_WINDOW_HOURS * HOUR_MS;
+    if (last && last.created_at.getTime() >= since) return last;
+    const id = onceAlertId(alertType, `${coachId}:${clientId}:${last?.id ?? 'first'}`);
+    try {
+      return await this.store({ ...input, id });
+    } catch (err) {
+      if ((err as { code?: unknown } | null)?.code !== 'P2002') throw err;
+      const told = await this.prisma.coachAlert.findFirst({ where: { id } });
+      if (!told) throw err;
+      return told;
+    }
+  }
+
+  private async store(input: CreateAlertInput): Promise<CoachAlert> {
     const created = await this.prisma.coachAlert.create({
       data: {
         ...(input.id ? { id: input.id } : {}),
@@ -201,7 +224,10 @@ export class CoachAlertsService {
   async acknowledge(alertId: string, coachId: string): Promise<CoachAlert> {
     return this.acknowledgeWhere(
       alertId,
-      withSpaceCopies({ coach_id: coachId, ...currentCoachAlerts(coachId) }, await spaceAlertCopies(this.prisma, coachId)),
+      withSpaceCopies(
+        { coach_id: coachId, ...currentCoachAlerts(coachId) },
+        await spaceAlertCopies(this.prisma, coachId),
+      ),
     );
   }
 
@@ -224,14 +250,17 @@ export class CoachAlertsService {
     // AQSUB: a team sub-coach passes `{ in: [head, sub-coach] }`.
     ownerCoachId: string | { in: string[] },
     allowedClientIds: string[],
-    // B-R1F: a further caller rule (Roman safety alerts: current coach only).
+    // B-R1F: a further caller rule (safety alerts: current coach only).
     extra: Prisma.CoachAlertWhereInput = {},
-    // FR-1152R3 B1: the caller's public-space copies (spaceAlertCopies), also allowed.
+    // FR-1152R3 B1: the caller's copies as a leader (spaceAlertCopies), also allowed.
     spaceCopies: Prisma.CoachAlertWhereInput[] = [],
   ): Promise<CoachAlert> {
     return this.acknowledgeWhere(
       alertId,
-      withSpaceCopies({ coach_id: ownerCoachId, client_id: { in: allowedClientIds }, ...extra }, spaceCopies),
+      withSpaceCopies(
+        { coach_id: ownerCoachId, client_id: { in: allowedClientIds }, ...extra },
+        spaceCopies,
+      ),
     );
   }
 
@@ -263,15 +292,21 @@ export class CoachAlertsService {
   }
 
   /**
-   * OWNER-only aggregator. Optional coach filter and `since` lower bound.
+   * OWNER-only aggregator. Optional coach filter and `since` lower bound. Never
+   * a safety alert: those go to a client's own coach and a community's leaders,
+   * and to nobody at TGP (#DYN-E66).
    */
-  async listAllForOwner(opts: {
-    coachId?: string;
-    since?: Date;
-    limit?: number;
-  } = {}): Promise<CoachAlert[]> {
+  async listAllForOwner(
+    opts: {
+      coachId?: string;
+      since?: Date;
+      limit?: number;
+    } = {},
+  ): Promise<CoachAlert[]> {
     const limit = clamp(opts.limit ?? DEFAULT_BATCH_LIMIT, 1, MAX_BATCH_LIMIT);
-    const where: Prisma.CoachAlertWhereInput = {};
+    const where: Prisma.CoachAlertWhereInput = {
+      alert_type: { notIn: [...SAFETY_ALERT_TYPES] },
+    };
     if (opts.coachId) where.coach_id = opts.coachId;
     if (opts.since instanceof Date) where.created_at = { gte: opts.since };
     return this.prisma.coachAlert.findMany({
@@ -300,19 +335,17 @@ export class CoachAlertsService {
         message: alert.message,
         severity: alert.severity,
         clientUserId: alert.client_id,
-        spaceId: spaceCopyOf(alert),
+        place: placeCopyOf(alert),
       });
       if (delivery.push !== 'sent') {
         // C-611-17: alert.message names the client; log the alert id.
         this.logger.log(
-          `push not queued alert=${alert.id} coach=${alert.coach_id} type=${alert.alert_type} push=${delivery.push}`,
+          `push not queued alert=${alert.id} type=${alert.alert_type} push=${delivery.push}`,
         );
       }
     } catch {
       // Push failure must never crash the alert-write path.
-      this.logger.warn(
-        `tryPush threw for alert=${alert.id} coach=${alert.coach_id} — alert still saved`,
-      );
+      this.logger.warn(`tryPush threw for alert=${alert.id} — alert still saved`);
     }
   }
 }
