@@ -96,8 +96,8 @@ too. Null means that the session stands alone.
   may read (`20270413000000_moved_client_session_rows`).
 - `POST /scheduling/sessions/:id/cancel` with `following: true` (coach
   accounts only) cancels this session and every session of the same mark,
-  coach and client that starts later and still holds time; sessions that
-  have started stay. All or none, in one transaction under the coach's lock.
+  coach and client that starts later and still holds time; others that have
+  started stay. All or none, in one transaction under the coach's lock.
   The client gets one notice that says how many were cancelled, and each
   session its audit row. A session that stands alone: 400.
 
