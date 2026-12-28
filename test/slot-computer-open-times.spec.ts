@@ -73,6 +73,25 @@ describe('open times count from the start of the free piece', () => {
   });
 });
 
+describe('a length is a whole number of minutes', () => {
+  it.each([0, -30, 0.5, 30.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    'a length that is not a whole number of at least 1 has no times: %p',
+    (durationMinutes) => {
+      expect(computeOpenSlots(monday({ durationMinutes }))).toEqual([]);
+    },
+  );
+
+  it('one answer holds at most 4,100 times, the earliest; the shortest type a coach can save has fewer', () => {
+    const from = at('2026-05-11T00:00:00Z');
+    const all = (durationMinutes: number) =>
+      starts(monday({ from, to: later(from, 14 * DAY), windows: daily(0, 1440), durationMinutes }));
+    expect(all(5)).toHaveLength(4032);
+    const minutes = all(1);
+    expect(minutes).toHaveLength(4100);
+    expect(minutes[4099]).toBe(later(from, 4099 * MINUTE).toISOString());
+  });
+});
+
 describe('a time belongs to the range it starts in', () => {
   it('at from and before to, also when it ends after to', () => {
     const range = { from: at('2026-05-11T09:45:00Z'), to: at('2026-05-11T11:15:00Z') };
