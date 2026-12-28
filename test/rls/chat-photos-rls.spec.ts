@@ -68,6 +68,8 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
         return { status: err.getStatus(), body: err.getResponse() };
       },
     );
+  /** Nothing closes these chats while a photo is saved. */
+  const open = async () => undefined;
   /** Saves photos as a message of `who` in their chat with H. */
   const save = (
     who: Person,
@@ -79,7 +81,7 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
     const chat = { coach_id: H, client_id, sender_id: who.id };
     const write: Write = (tx, made) =>
       tx.coachMessage.create({ data: { ...chat, ...made, ...more } });
-    return answerOf(service().save(who.id, photos, words, write));
+    return answerOf(service().save(who.id, photos, words, write, open));
   };
   const messages = (client_id: string) =>
     db.coachMessage.findMany({ where: { client_id }, include: { card: true } });
