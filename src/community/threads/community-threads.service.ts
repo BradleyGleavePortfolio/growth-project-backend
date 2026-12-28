@@ -226,7 +226,15 @@ export class CommunityThreadsService {
     // The message's own stored time (microseconds), so the count compares like with like.
     const [line] = await this.prisma.$queryRaw<{ last_read_at: Date }[]>`
       INSERT INTO "community_thread_reads" ("user_id", "thread_message_id", "cohort_id", "last_read_at")
-      SELECT ${user.id}, ${id}::uuid, m."cohort_id", m."created_at" FROM "community_messages" m
+      SELECT ${user.id}, ${id}::uuid, m."cohort_id", GREATEST(m."created_at", (
+        SELECT LEAST(r."last_read_at", min(x."created_at") - interval '1 microsecond')
+        FROM "community_space_reads" r
+        LEFT JOIN "community_messages" x ON x."parent_message_id" = ${id}::uuid AND NOT x."in_space"
+          AND x."deleted_at" IS NULL AND x."sender_id" <> ${user.id} AND x."created_at" > m."created_at"
+        WHERE r."user_id" = ${user.id} AND r."cohort_id" = m."cohort_id" AND NOT EXISTS (
+          SELECT 1 FROM "community_thread_reads" t WHERE t."user_id" = ${user.id} AND t."thread_message_id" = ${id}::uuid)
+        GROUP BY r."last_read_at"))
+      FROM "community_messages" m
       WHERE m."id" = ${m.id}::uuid AND m."cohort_id" = ${cohort.id}::uuid
       ON CONFLICT ("user_id", "thread_message_id") DO UPDATE
         SET "last_read_at" = GREATEST("community_thread_reads"."last_read_at", EXCLUDED."last_read_at")

@@ -132,8 +132,7 @@ export class CommunityLeaveMuteService {
     const now = new Date();
     const at = newest && newest.created_at > now ? newest.created_at : now;
     // THREADS-BE: so do their lines in this space's threads, or the replies of the time away would turn new.
-    if (was?.left_at)
-      await this.prisma.$executeRaw`
+    await this.prisma.$executeRaw`
         WITH ${spacesCte([cohortId])}, ${myThreadsCte(user.id)}
         INSERT INTO "community_thread_reads" ("user_id", "thread_message_id", "cohort_id", "last_read_at")
         SELECT ${user.id}, "thr"."id", "thr"."cohort_id", ${at}::timestamptz FROM "thr"
