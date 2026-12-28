@@ -1,0 +1,119 @@
+name: Recipes Load (operator)
+# What the owner approves, in the run's title. Text only: it reaches no shell.
+run-name: 'Recipes: ${{ inputs.do }}'
+
+# Operator workflow (RECIPES-MORE-BE): puts the app's own recipes (prisma/data/library-recipes.json) into the live
+# database (docs/library-recipes.md). By hand only, from main only, and bound to the `production-secrets` environment,
+# whose required reviewer (the owner) approves each run (ALM-D11 op 1).
+#
+# How it runs: like house-seed.yml. The image built by fly-deploy.yml carries a compiled copy of
+# scripts/recipes/load.ts and its data files; this opens `flyctl ssh console` into a running machine and runs it there
+# with the app's own env, so the address of the database never leaves the machine. No new secret: FLY_API_TOKEN alone.
+#
+# It runs only when the live server carries the same recipes as main: after a roll back an older file would set
+# corrected recipes back.
+#
+# This repo is public, so this log is public. The log and the summary show only the loader's own lines, which begin
+# with [recipes]: the name of the database, the recipes of the public file it adds, changes or withdraws, and counts.
+#
+# The one input is DATA, never shell source: it enters a step only through `env:` and is validated before use.
+
+on:
+  workflow_dispatch:
+    inputs:
+      do:
+        description: 'look: says what a load would do, nothing is written. load: puts the recipes in'
+        required: true
+        default: look
+        type: choice
+        options:
+          - look
+          - load
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recipes-load-production
+  cancel-in-progress: false
+
+jobs:
+  secrets-environment-guard:
+    name: Production-secrets environment guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Refuse unless production-secrets is protected
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REQUIRED_ENVIRONMENT: production-secrets
+        run: bash scripts/ci/secrets-environment-guard.sh
+
+  recipes-load:
+    name: Look at the recipes or load them
+    runs-on: ubuntu-latest
+    needs: secrets-environment-guard
+    if: github.ref == 'refs/heads/main' && needs.secrets-environment-guard.result == 'success'
+    environment: production-secrets
+    timeout-minutes: 20
+    steps:
+      - name: Validate inputs
+        env:
+          DO: ${{ inputs.do }}
+        run: |
+          set -euo pipefail
+          case "${DO}" in
+            look|load) echo "Inputs valid: do=${DO}." ;;
+            *) echo "::error::do must be look or load, so nothing ran."; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master 2026-09-20 (pinned)
+
+      - name: Check that the live server has these recipes
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          APP: backend-spring-lake-3890
+        run: |
+          set -euo pipefail
+          stop() { echo "::error::$1 Nothing ran."; echo "$1 Nothing ran." >> "${GITHUB_STEP_SUMMARY}"; exit 1; }
+          at=/app/dist/recipes-load
+          out=$(flyctl ssh console -a "${APP}" -C "sha256sum ${at}/scripts/recipes/load.js ${at}/prisma/data/library-recipes.json" 2>/dev/null) || true
+          out=${out//$'\r'/}
+          grep -Eq "^[0-9a-f]{64}  ${at}/scripts/recipes/load\.js$" <<<"${out}" ||
+            stop "The live server did not answer or does not have the loader yet: release the server from main first."
+          main=$(sha256sum prisma/data/library-recipes.json | cut -d' ' -f1)
+          grep -Fxq "${main}  ${at}/prisma/data/library-recipes.json" <<<"${out}" ||
+            stop "The live server has another list of recipes than main: release the server from main first."
+          echo "The live server has the loader and the recipes of main."
+
+      - name: Run the loader inside the live server
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          APP: backend-spring-lake-3890
+          DO: ${{ inputs.do }}
+        run: |
+          set -euo pipefail
+          cmd="node /app/dist/recipes-load/scripts/recipes/load.js --server-database"
+          end='look, nothing written: '
+          if [ "${DO}" = load ]; then cmd+=" --confirm"; end='loaded: '; fi
+          rc=0
+          out=$(flyctl ssh console -a "${APP}" -C "${cmd}" 2>/dev/null) || rc=$?
+          lines=$(tr -d '\r' <<<"${out}" | grep -E '^\[recipes\] ' || true)
+          shown=${lines:-The loader said nothing.}
+          echo "${shown}"
+          printf '### Recipes (%s)\n\n```text\n%s\n```\n' "${DO}" "${shown}" >> "${GITHUB_STEP_SUMMARY}"
+          if [ "${rc}" -ne 0 ] || ! grep -Fq "[recipes] ${end}" <<<"${lines}"; then
+            echo "::error::The loader did not finish (exit ${rc}, ${DO}). The last line above says why. A load is written whole or not at all; a new look shows what is there."
+            exit 1
+          fi

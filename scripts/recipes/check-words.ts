@@ -2,15 +2,14 @@
  * RECIPES-LOAD-BE, check 2 of 2: the same recipe worked out once more from nothing but the lines a person reads.
  * The grams are the ones printed in the line; the figures come from the USDA file of the food search
  * (prisma/data/usda-foods.jsonl.gz and the built-in foods), found by the words of the line; the allergens come from
- * those words too. It never opens the working table of check 1. A line without printed grams holds less than one:
- * it counts as 2 g a teaspoon of a dry spice, 0.3 g a pinch, 0.5 g a coat of cooking spray.
+ * those words too. A word that no list here knows is named, because it may hold an allergen. It never opens the
+ * working table of check 1. A line without printed grams holds less than one: it counts as 2 g a teaspoon of a dry
+ * spice, 0.3 g a pinch, 0.5 g a coat of cooking spray.
  */
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { gunzipSync } from 'zlib';
 import { readIngredientLine } from '../../src/common/ingredient-line';
 import { canonicalAllergens, type AllergenCode } from '../../src/recipes/allergens';
-import { DATA, NUMBERS, readJson } from './file';
+import { NUMBERS, readData, readJson } from './file';
 import type { Found, LibraryRecipe, Numbers } from './file';
 
 /** The words of an ingredient, and the USDA food they stand for: the first row that fits is taken. */
@@ -159,7 +158,7 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/turmeric/, 'Spices, turmeric, ground'],
   [/ground ginger/, 'Spices, ginger, ground'],
   [/thyme/, 'Spices, thyme, dried'],
-  [/basil/, 'Spices, basil, dried'],
+  [/dried basil/, 'Spices, basil, dried'],
   [/sage/, 'Spices, sage, ground'],
   [/cayenne|pepper flakes/, 'Spices, pepper, red or cayenne'],
   [/baking soda/, 'Leavening agents, baking soda'],
@@ -176,7 +175,7 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/strawberries/, 'Strawberries, frozen, unsweetened'],
   [/cranberries/, 'Cranberries, dried, sweetened'],
   [/fresh or thawed berries|fresh fruit/, 'Blueberries, raw'],
-  [/berries/, 'Blueberries, frozen, unsweetened'],
+  [/blueberries|frozen berries/, 'Blueberries, frozen, unsweetened'],
   [/banana/, 'Bananas, raw'],
   [/apple/, 'Apples, raw, with skin'],
   [/grapes/, 'Grapes, red or green (European type, such as Thompson seedless), raw'],
@@ -249,17 +248,18 @@ const LABELS: Record<string, number[]> = {
 
 /** The words that say an allergen is in it. */
 const HOLDS: Record<AllergenCode, RegExp> = {
-  peanuts: /peanut/,
-  tree_nuts: /almond|walnut|pecan|cashew|pistachio|hazelnut|macadamia|pine nut/,
+  peanuts: /peanut|satay/,
+  tree_nuts:
+    /almond|walnut|pecan|cashew|pistachio|hazelnut|macadamia|pine nut|marzipan|praline|pesto/,
   dairy:
-    /(?<!soy |coconut |almond |oat )milk|yogurt|cheese|cheddar|mozzarella|feta|parmesan|(?<!peanut |almond )butter|cream|whey|ranch/,
-  eggs: /\beggs?\b|mayonnaise/,
-  fish: /salmon|tuna|\bfish\b|\bcod\b|tilapia|sardine|anchov(?!y-free)|worcestershire/,
+    /(?<!soy |coconut |almond |oat )milk|yogurt|cheese|cheddar|mozzarella|feta|parmesan|(?<!peanut |almond )butter|cream|whey|ranch|pesto|ghee|paneer|ricotta|kefir/,
+  eggs: /\beggs?\b|mayonnaise|aioli|meringue/,
+  fish: /salmon|tuna|\bfish\b|\bcod\b|tilapia|sardine|anchov(?!y-free)|worcestershire|furikake|bonito|dashi/,
   shellfish: /shrimp|prawn|crab|lobster|clam|mussel|oyster|scallop/,
-  soy: /\bsoy\b|tofu|edamame|tempeh|miso/,
-  sesame: /sesame|tahini/,
+  soy: /\bsoy\b|tofu|edamame|tempeh|miso|teriyaki|hoisin|tamari/,
+  sesame: /sesame|tahini|furikake|hummus|halva/,
   gluten:
-    /(?<!almond |corn |rice )flour|bread|pita|muffin|pasta|noodle|couscous|(?<!corn )tortilla|soy sauce|barley|bulgur|cracker/,
+    /(?<!almond |corn |rice )flour|bread|pita|muffin|pasta|noodle|couscous|(?<!corn )tortilla|soy sauce|barley|bulgur|cracker|(?<!buck)wheat|panko|orzo|semolina|teriyaki|hoisin|seitan|farro|spelt|\brye\b|malt/,
 };
 /** The words of a food that a normal store brand may make with it, or beside it. */
 const MADE = 'deli|sausage|broth|soup mix|(taco|fajita|ranch) seasoning|dressing';
@@ -275,8 +275,43 @@ const MAY_HOLD: Record<AllergenCode, RegExp> = {
   soy: new RegExp(
     `${MADE}|${BAKED}|${SAUCES}|cooking spray|peanut butter|mayonnaise|in water|cooked salmon|seaweed`,
   ),
-  sesame: new RegExp(`${BAKED}|seaweed`),
-  gluten: new RegExp(`${MADE}|${SAUCES}|oats|granola|corn tortilla`),
+  sesame: new RegExp(`${BAKED}|seaweed|teriyaki|hoisin`),
+  gluten: new RegExp(`${MADE}|${SAUCES}|oats|granola|corn tortilla|tamari|furikake|miso`),
+};
+
+/** Words that hold no allergen: how a food is cut, kept, sold or used. Look a food up before its word goes in here. */
+const PLAIN = new Set(
+  (
+    'about added all anchovy any arugula as beaten bite boneless bowl breading canned cherry chunks crumbled cut dijon ' +
+    'dish dishes dried each english fillet fillets finely florets for grated greek half halved hearts higher if in inch ' +
+    'instant into kalamata kept kind large lean light liquid long low medium melted minced mug no optional or other oz ' +
+    'pan peeled pickle pieces pitted plain puree purpose quick removed rinsed ripe rolled seeded shelled shredded size ' +
+    'skinless slices small smooth snack sodium stalk stems strips syrup the thick thin thinly tin toasted torn unsalted ' +
+    'unseasoned unsweetened warmed wedges with'
+  ).split(' '),
+);
+/** Every word of the lists above: its food has figures, or its allergen is found by it. */
+const NAMED = new Set(
+  [...FOODS, ...MIXES]
+    .map(([pattern]) => pattern)
+    .concat(Object.values(HOLDS), Object.values(MAY_HOLD))
+    .flatMap(({ source }) => source.replace(/\\[a-z]/g, ' ').match(/[a-z]{3,}/g) ?? []),
+);
+const isKnown = (word: string): boolean =>
+  PLAIN.has(word) ||
+  [word, `${word}s`, word.replace(/s$/, ''), word.replace(/es$/, '')].some((w) => NAMED.has(w));
+
+/**
+ * The recipes whose steps throw away the sauce of a bag: the foods of that sauce, and how much of them is eaten. Half
+ * of what was in the bag stays on the food. All of the lamb's sauce and the tofu's goes into the bag, half of the pork's.
+ */
+const THROWN_AWAY: Record<string, readonly [RegExp, number]> = {
+  'tgp/roast-pork-chimichurri': [/^(?!pork)/, 3 / 4],
+  'tgp/lamb-vegetable-kabobs': [
+    /lemon|broth|vinegar|olive oil|garlic|rosemary|salt|black pepper/,
+    1 / 2,
+  ],
+  'tgp/baked-balsamic-tofu': [/^(?!extra-firm tofu)/, 1 / 2],
 };
 
 /** The grams of a line that prints none. */
@@ -292,18 +327,18 @@ export function usdaByName(): Map<string, number[]> {
     'calories' | 'protein_g' | 'carbs_g' | 'fat_g',
     number
   >;
-  const file = gunzipSync(readFileSync(join(DATA, 'usda-foods.jsonl.gz'))).toString('utf8');
-  const [head, ...foods] = file.trimEnd().split('\n');
-  const { left_out_built_in: builtIn } = JSON.parse(head) as { left_out_built_in: Row[] };
+  const { builtIn, foods } = readData('usda-foods.jsonl.gz', (file) => {
+    const [head, ...lines] = gunzipSync(file).toString('utf8').trimEnd().split('\n');
+    const { left_out_built_in: builtIn } = JSON.parse(head) as { left_out_built_in: Row[] };
+    return { builtIn, foods: lines.map((line) => JSON.parse(line) as Row) };
+  });
   const own = new Map(readJson<Row[]>('seed-foods.json').map((f) => [f.name, f.fiber_g]));
   return new Map([
     ...Object.entries(LABELS),
-    ...[...foods.map((line) => JSON.parse(line) as Row), ...builtIn].map(
-      (f): [string, number[]] => [
-        f.name.replace(/ \(Includes foods for USDA's .*\)$/, ''),
-        [f.calories, f.protein_g, f.carbs_g, f.fat_g, f.fiber_g ?? own.get(f.built_in ?? '') ?? 0],
-      ],
-    ),
+    ...[...foods, ...builtIn].map((f): [string, number[]] => [
+      f.name.replace(/ \(Includes foods for USDA's .*\)$/, ''),
+      [f.calories, f.protein_g, f.carbs_g, f.fat_g, f.fiber_g ?? own.get(f.built_in ?? '') ?? 0],
+    ]),
   ]);
 }
 
@@ -312,11 +347,17 @@ export function fromWords(r: LibraryRecipe, usda: Map<string, number[]>): Found 
   const sum = NUMBERS.map(() => 0);
   const contains = new Set<string>();
   const may = new Set<string>();
+  const thrown = THROWN_AWAY[r.library_key];
+  if (!thrown && r.instructions.some((step) => /throw away the sauce/i.test(step)))
+    return 'a sauce is thrown away, and how much of it is eaten stands nowhere';
   for (const raw of r.ingredients) {
     const { name, note, grams, quantity, unit } = readIngredientLine(raw);
     // "no dressing" names what is not in it.
     const said = [name, note].filter(Boolean).join(', ').toLowerCase();
     const words = said.replace(/,? no [a-z]+/g, '');
+    const unknown = words.match(/\p{L}+/gu)?.find((word) => !isKnown(word));
+    if (unknown) return `no list knows "${unknown}" in "${words}"`;
+    const left = thrown?.[0].test(words) ? thrown[1] : 1;
     for (const [code, pattern] of Object.entries(HOLDS))
       if (pattern.test(words)) contains.add(code);
     for (const [code, pattern] of Object.entries(MAY_HOLD)) if (pattern.test(words)) may.add(code);
@@ -325,7 +366,7 @@ export function fromWords(r: LibraryRecipe, usda: Map<string, number[]>): Found 
       const food = FOODS.find(([pattern]) => pattern.test(part))?.[1];
       const figures = usda.get(food ?? '');
       if (!figures) return `no food for "${part}"`;
-      const share = ((grams ?? small(quantity, unit)) * eaten(words)) / parts.length / 100;
+      const share = ((grams ?? small(quantity, unit)) * eaten(words) * left) / parts.length / 100;
       figures.forEach((per, n) => (sum[n] += per * share));
     }
   }

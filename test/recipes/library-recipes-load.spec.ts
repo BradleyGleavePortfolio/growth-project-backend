@@ -82,6 +82,10 @@ describe('RECIPES-LOAD-BE: the loader', () => {
       code: 2,
       connections: 0,
     });
+    expect(await run([...RIGHT, '--server-database'], database(), undefined, both)).toMatchObject({
+      code: 2,
+      connections: 0,
+    });
     const server = async (env: object) =>
       (await run(['--server-database'], database({ reads: [stored] }), undefined, env)).used;
     expect(await server(both)).toEqual([URL]);

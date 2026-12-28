@@ -14,7 +14,7 @@ release-command step.
 | `smoke.ts`                  | Post-deploy smoke check against a running API. Hits public + 401 paths and exits non-zero on first failure.                               |
 | `stripe-webhook-smoke.ts`   | Replay Stripe fixture events at a running dev server. No real Stripe account required.                                                    |
 | `recipes/check.ts`          | Work out the numbers and the allergens of the app's recipes twice and name every recipe on which the two do not agree. Opens no database. |
-| `recipes/load.ts`           | Put the app's recipes (`prisma/data/library-recipes.json`) into `Recipe`. A dry run unless `--confirm` is given. Idempotent.              |
+| `recipes/load.ts`           | Put the app's recipes (`prisma/data/library-recipes.json`) into `Recipe`. Only looks unless `--confirm` is given. Idempotent.             |
 
 ## release.sh
 
@@ -136,7 +136,7 @@ use them).
 # After any change to the files. Exit 0: both checks agree on every recipe.
 npx ts-node --transpile-only scripts/recipes/check.ts
 
-# Counts what a load would do. Writes nothing.
+# Says what a load would do, recipe by recipe. Writes nothing.
 npx ts-node --transpile-only scripts/recipes/load.ts --database-url <url>
 
 # Writes, in one transaction. A second run changes nothing.
@@ -146,12 +146,21 @@ npx ts-node --transpile-only scripts/recipes/load.ts --database-url <url> --conf
 - `check-foods.ts` works from the working table. `check-words.ts` works from
   the printed lines alone. They share no table on purpose: do not make one
   read the other's. When they differ, find out which is wrong; never bend a
-  number to fit.
-- The loader knows a recipe by its `library_key` and never reads or writes a
-  recipe that a person wrote. A key that is no longer in the file is named
-  and left in place: a client may have saved it.
+  number to fit. A word that no list of `check-words.ts` knows is named too:
+  look up what the food holds before you add the word.
+- A sauce that is thrown away counts by half, in both checks
+  (`library-recipes.sources.md`).
+- The loader names the database and each recipe that is new, changed or
+  withdrawn before it writes. It knows a recipe by its `library_key` and never
+  reads or writes a recipe that a person wrote.
+- A recipe that is no longer in the file is withdrawn (`is_public` false): it is
+  offered to nobody, and stays where a bookmark, a day or a plan points at it.
+  A new key on the same title keeps the row and all that points at it.
+- The live database is loaded by a button on GitHub, `recipes-load.yml`, and the
+  owner approves each run: [`../docs/library-recipes.md`](../docs/library-recipes.md).
 - It refuses when a check does not agree, or when the migration
-  `20270502014000_recipe_library` is missing.
+  `20270502014000_recipe_library` is missing. A data file that is missing or cut
+  off is named.
 
 ## Failure modes and operational notes
 

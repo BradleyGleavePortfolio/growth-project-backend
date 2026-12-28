@@ -3,7 +3,7 @@
  * them must look like. Numbers are for ONE serving. Nothing is filled in or put right here: a recipe that breaks a
  * rule is named, with the rule.
  */
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { canonicalAllergens, type AllergenCode } from '../../src/recipes/allergens';
 
@@ -36,11 +36,21 @@ export interface Found extends Numbers {
   may_contain: AllergenCode[];
 }
 
-/** Reads a data file; what a broken one says comes with the next commit. */
-export const readData = <T>(name: string, parse: (file: Buffer) => T): T =>
-  parse(readFileSync(join(DATA, name)));
+/** A data file that is missing or cut off. Its words are ours and may be printed. */
+export class BrokenFile extends Error {}
+
+/** What `parse` makes of a data file. One that cannot be read is named: the database is not to blame for it. */
+export function readData<T>(name: string, parse: (file: Buffer) => T): T {
+  const path = join(DATA, name);
+  if (!existsSync(path)) throw new BrokenFile(`the file ${name} is missing`);
+  try {
+    return parse(readFileSync(path));
+  } catch {
+    throw new BrokenFile(`the file ${name} is cut off or damaged`);
+  }
+}
 export const readJson = <T>(name: string): T =>
-  JSON.parse(readFileSync(join(DATA, name), 'utf8')) as T;
+  readData(name, (file) => JSON.parse(file.toString('utf8')) as T);
 export const readLibrary = (): LibraryRecipe[] => readJson('library-recipes.json');
 
 const KEY = /^tgp\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
