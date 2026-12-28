@@ -51,6 +51,7 @@ if (!DB_URL && process.env.CI === 'true') {
       await prisma.recipe.create({
         data: {
           ...{ id, title: 'Oat bar', library_key: `ls-1425/${id}`, tags: ['meal-prep'] },
+          is_public: true,
           ...{ prep_time_min: 5, cook_time_min: 0, servings: 1, calories: 313 },
           ...{ protein: 17, carbs: 48, fat: 6, ingredients: ['1 cup oats'], instructions: [] },
           allergens: row.allergens,

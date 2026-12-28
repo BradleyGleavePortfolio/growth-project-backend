@@ -1,0 +1,15 @@
+// RECIPES-MORE-BE: compiled copy of scripts/recipes/load.ts for
+// .github/workflows/recipes-load.yml. The Dockerfile build stage runs it after
+// nest build; output lands at dist/recipes-load/scripts/recipes/load.js, beside a
+// copy of the data files it reads at dist/recipes-load/prisma/data/.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "./",
+    "outDir": "./dist/recipes-load",
+    "declaration": false,
+    "sourceMap": false
+  },
+  "include": ["scripts/recipes/load.ts"],
+  "exclude": ["node_modules", "dist", "test"]
+}

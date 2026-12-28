@@ -82,7 +82,7 @@ type Row = Record<string, unknown>;
         "carbs", "fat", "ingredients", "instructions", "tags", "allergens", "allergens_declared", "is_public",
         "created_by_id", "library_key", "fiber", "allergens_may_contain", "source_name", "updated_at", "created_at")
       VALUES (${id}, ${row.title ?? 'Dish'}, 10, 20, 4, 313, 17, 48, 6, ARRAY['1 cup rice'], ARRAY['Cook it.'],
-        ${row.tags ?? []}::text[], ${allergens}::text[], ${row.declared ?? true}, ${row.shared ?? false},
+        ${row.tags ?? []}::text[], ${allergens}::text[], ${row.declared ?? true}, ${row.shared ?? Boolean(row.key)},
         ${row.by ?? null}::text, ${row.key ?? null}::text, ${row.key ? 11 : null}::float8, ${row.may ?? []}::text[],
         ${row.key ? 'One-Pot Meals, November 2022' : null}::text, CURRENT_TIMESTAMP,
         CURRENT_TIMESTAMP - make_interval(mins => ${row.minutesAgo ?? 0}::int))`;
