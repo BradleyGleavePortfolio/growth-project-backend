@@ -256,6 +256,7 @@ const NOT_MONEY: NotificationKindValue[] = [
   NotificationKind.CONTRACT_DECLINED,
   NotificationKind.CONTRACT_EXPIRED,
   NotificationKind.COACH_CLIENT_MOVED,
+  NotificationKind.COACH_REQUEST_WAITING,
 ];
 const ALL_KINDS: NotificationKindValue[] = Object.values(NotificationKind);
 const isMoney = (kind: string) => MONEY_NOTIFICATION_KINDS.has(kind);
