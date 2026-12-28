@@ -248,6 +248,21 @@ describe('when there is no next one', () => {
     expect([w.state('piece-1'), w.chat]).toEqual([['canceled'], []]);
   });
 
+  it('8: the plan ends in the second of the take: it is not taken, and no next one is written', async () => {
+    const w = await joined({ ...daily, at: '07:00' });
+    w.hooks.locked = () => (w.purchases[0].entitlement_active = false);
+    await w.tick(on(NY, '01-05 07:00'));
+    expect([w.state('piece-1'), w.chat]).toEqual([['pending'], []]);
+  });
+
+  it('7: the money goes back in the second of the take: it is canceled, and no next one is written', async () => {
+    const w = await joined({ ...daily, at: '07:00' });
+    w.hooks.locked = () =>
+      Object.assign(w.purchases[0], { status: 'refunded', entitlement_active: false });
+    await w.tick(on(NY, '01-05 07:00'));
+    expect([w.state('piece-1'), w.chat]).toEqual([['canceled'], []]);
+  });
+
   it('8, check 9: a refund cancels the waiting one with the rest, and nothing brings it back', async () => {
     const w = await joined({ ...daily, at: '07:00' });
     await w.until(on(NY, '01-06 12:00'));
@@ -716,6 +731,18 @@ describe('the paper plane on a text that repeats', () => {
     w.rows.length = 0;
     expect(await w.push(piece, on(NY, '01-08 09:00'))).toMatchObject({ scheduled: 2 });
     expect(w.rows.map((r) => r.client_purchase_id).sort()).toEqual(['buy-2', 'buy-3']);
+  });
+
+  it('13: a plan that is over gets none, and a row that waits there holds no other plan back', async () => {
+    const { w, piece } = await sold(mornings);
+    await w.push(piece, on(NY, '01-08 09:00'));
+    // The first plan of each has ended with its row still waiting; Maya has bought again.
+    for (const sale of w.purchases) sale.access_expires_at = on(NY, '01-09 12:00');
+    const again = await w.buy('maya', on(NY, '01-10 12:00'));
+    w.rows.splice(2);
+    expect(await w.preview(piece)).toMatchObject({ count: 1 });
+    expect(await w.push(piece, on(NY, '01-10 09:00'))).toMatchObject({ scheduled: 1, skipped: 2 });
+    expect(w.rows[2].client_purchase_id).toBe(again);
   });
 
   it('13 pin: a text that goes once and was sent by hand has no number and makes no next row', async () => {
