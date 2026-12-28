@@ -73,6 +73,17 @@ export interface RangeError {
 
 export const MAX_RANGE_DAYS = 14;
 
+/** The longest session (CreateSessionTypeDto). */
+const MAX_SESSION_MINUTES = 8 * 60;
+
+/** A session lasts a whole number of minutes, from 1 to 480. */
+export const isSessionLength = (minutes: number): boolean =>
+  Number.isInteger(minutes) && minutes >= 1 && minutes <= MAX_SESSION_MINUTES;
+
+// One answer covers the first 4,100 times of its range. The shortest type a coach
+// can save (5 minutes) has 4,032 in 14 days that are open around the clock.
+const MAX_OPEN_TIMES = 4_100;
+
 export function validateRange(from: Date, to: Date): RangeError | null {
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
     return { code: 'BAD_RANGE', message: 'from and to must be valid ISO timestamps' };
@@ -218,15 +229,17 @@ function subtractRanges(solid: MinuteRange[], holes: MinuteRange[]): MinuteRange
 // The times are counted from the start of each free piece, never from the
 // minute of asking, and those that start in [from, to) are listed. A piece that
 // runs over the coach's midnight is counted anew there: what is known of the
-// day before depends on `from`, the day itself does not.
+// day before depends on `from`, the day itself does not. A length that is no
+// whole number of at least 1 has no times.
 export function computeOpenSlots(input: ComputeInput): ComputedSlot[] {
   const { from, to, durationMinutes, coachTimezone } = input;
-  if (durationMinutes <= 0) return [];
+  if (!Number.isInteger(durationMinutes) || durationMinutes < 1) return [];
   // The last session of the range may end on the day after `to`.
   const lastEnd = new Date(to.getTime() + durationMinutes * 60_000);
   const free = joinRanges(computeFreeRanges({ ...input, to: lastEnd }));
   const fullDays = fullLocalDays(input);
   const out: ComputedSlot[] = [];
+  let counted = 0;
   const lastDay = localDayKey(to, coachTimezone);
   let date = localDayKey(from, coachTimezone);
   while (date <= lastDay) {
@@ -237,6 +250,7 @@ export function computeOpenSlots(input: ComputeInput): ComputedSlot[] {
         const start = new Date(cursor * 60_000);
         cursor += durationMinutes;
         if (start < from || start >= to) continue;
+        if (++counted > MAX_OPEN_TIMES) return out;
         if (fullDays?.has(localDayKey(start, coachTimezone))) continue;
         out.push({
           start_at: start.toISOString(),
@@ -449,8 +463,7 @@ export interface CalendarInput extends Omit<ComputeInput, 'durationMinutes'> {
   kinds: { id: string; duration_minutes: number }[];
 }
 
-// No session is longer (CreateSessionTypeDto).
-const LONGEST_SESSION_MS = 8 * 60 * 60_000;
+const LONGEST_SESSION_MS = MAX_SESSION_MINUTES * 60_000;
 
 type Layer = [CalendarStretch['kind'], MinuteRange[], string | null];
 

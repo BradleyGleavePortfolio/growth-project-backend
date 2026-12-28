@@ -599,16 +599,17 @@ describe('booking validation matrix (request)', () => {
     expect((await ask('30')).slots).toHaveLength(16);
   });
 
-  it('a saved type whose length is no whole number of minutes is refused, in the list and in a booking', async () => {
+  it('a saved type whose length is not a whole number from 1 to 480 is refused, in the list and in a booking', async () => {
     const { svc, db } = harness();
     const odd = { coach_id: 'coach-1', name: 'Odd', auto_approve: true };
     db.addSessionType({ ...odd, id: 'st-part', duration_minutes: 22.5 });
     db.addSessionType({ ...odd, id: 'st-none', duration_minutes: 0 });
-    for (const session_type_id of ['st-part', 'st-none'])
+    db.addSessionType({ ...odd, id: 'st-long', duration_minutes: 481 });
+    for (const session_type_id of ['st-part', 'st-none', 'st-long'])
       expect(
         await failure(svc.getOpenSlots(CLIENT, 'coach-1', { ...TUESDAY, session_type_id })),
       ).toEqual({ status: 400, code: 'INVALID_TIME', message: LENGTH });
-    const booking = request(CLIENT, 'st-part', TUE_1000, '2026-10-06T17:22:30.000Z');
+    const booking = request(CLIENT, 'st-long', TUE_1000, '2026-10-07T01:01:00.000Z');
     expect((await failure(svc.requestSession(CLIENT, booking))).message).toBe(LENGTH);
   });
 
@@ -626,13 +627,15 @@ describe('booking validation matrix (request)', () => {
     );
   });
 
-  it('pin: the length a coach saves is a whole number from 5 to 480', () => {
+  it('the length a coach saves is a whole number from 5 to 480, or left out of a change', () => {
     const wrong = (Dto: new () => object, duration_minutes: unknown) =>
       validateSync(plainToInstance(Dto, { name: 'Call', duration_minutes })).length > 0;
     for (const Dto of [CreateSessionTypeDto, UpdateSessionTypeDto]) {
-      for (const n of [4, 0, -5, 30.5, 481, Number.NaN, '30']) expect(wrong(Dto, n)).toBe(true);
+      for (const n of [4, 0, -5, 30.5, 481, Number.NaN, '30', null])
+        expect(wrong(Dto, n)).toBe(true);
       for (const n of [5, 30, 480]) expect(wrong(Dto, n)).toBe(false);
     }
+    expect(wrong(UpdateSessionTypeDto, undefined)).toBe(false);
   });
 });
 
