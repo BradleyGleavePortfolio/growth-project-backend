@@ -9,6 +9,7 @@ import {
   IsString,
   IsUUID,
   Max,
+  Matches,
   MaxLength,
   Min,
   MinLength,
@@ -19,11 +20,17 @@ import { Transform, Type } from 'class-transformer';
 import { z } from 'zod';
 import { PlanContextTagSchema } from '../plan-context/plan-context.dto';
 import { CommunityReactionSummarySchema } from './community-reaction.dto';
+import { SpacePinSchema } from './community-space-pin.dto';
 
 // Trim incoming body before validation so a whitespace-only payload fails the
 // MinLength(1) check rather than slipping through as a "non-empty" string.
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
+
+/** CHAT-PIN-BE: a title is one line of 2 to 160 characters: whole characters, as the column counts them (an emoji is
+ *  one), and no control character or line break. */
+const TITLE = /^[^\p{Cc}\p{Cs}\p{Zl}\p{Zp}]{2,160}$/u;
+const TITLE_RULE = { message: 'title must be one line of 2 to 160 characters' };
 
 /** COMMUNITY-MENTIONS-BE (R1): a place in UTF-16 code units of the trimmed body. Only its shape is checked here: a
  * place that does not hold is dropped at the write (community-message-mentions.ts), never a 400. */
@@ -97,6 +104,17 @@ export class CreateMessageDto {
   @ValidateNested({ each: true })
   @Type(() => MentionPlaceDto)
   mentions?: MentionPlaceDto[];
+
+  // CHAT-PIN-BE: an announcement's title, and `pin: true` to put the message on top of the space in the same write.
+  // Both from the space's coach only (403 community.message.coach_only), and never on a reply.
+  @IsOptional()
+  @Transform(trim)
+  @Matches(TITLE, TITLE_RULE)
+  title?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  pin?: boolean;
 }
 
 /** POST /community/cohorts/:cohortId/images/upload-url — SC-BE3. */
@@ -125,6 +143,12 @@ export class EditMessageDto {
   @ValidateNested({ each: true })
   @Type(() => MentionPlaceDto)
   mentions?: MentionPlaceDto[];
+
+  // CHAT-PIN-BE: the coach's title with the new body; left out it stays, null takes it off.
+  @IsOptional()
+  @Transform(trim)
+  @Matches(TITLE, TITLE_RULE)
+  title?: string | null;
 }
 
 /** Cursor pagination query for message listings. */
@@ -179,6 +203,8 @@ export const CommunityMessageSchema = z
     id: z.guid(),
     cohort_id: z.guid().nullable(),
     sender_user_id: z.guid(),
+    // CHAT-PIN-BE: a coach's title above the words, else null (always null on a deleted or removed row).
+    title: z.string().nullable(),
     body: z.string().nullable(),
     kind: z.enum(['text', 'voice', 'system', 'image']),
     created_at: z.string().datetime(),
@@ -263,6 +289,8 @@ export const CommunityMessageListResponseSchema = z
   .object({
     messages: z.array(CommunityMessageSchema),
     next_before: z.string().nullable(),
+    // CHAT-PIN-BE: on the first page only (no `before`); null when nothing is pinned or this reader may not see it.
+    pinned: SpacePinSchema.nullable().optional(),
   })
   .strict();
 
