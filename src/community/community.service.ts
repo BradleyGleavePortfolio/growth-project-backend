@@ -1,17 +1,25 @@
-import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import type { CommunityMembership, CommunityWorkspace, User } from '@prisma/client';
+import { realNameOrEmpty } from '../common/person-name';
 import { PrismaService } from '../prisma.service';
-import { CommunityRepository } from './community.repository';
+import { CommunityRepository, DEFAULT_WORKSPACE_NAME } from './community.repository';
 import { CommunitySafetyService, crisisField } from './safety/community-safety.service';
 import { CommunityAccessService } from './community-access.service';
 import { formerClientArm } from './dms/community-dms.service';
 import { CommunityDmsRepository } from './dms/community-dms.repository';
 import { memberName } from './member-display-name';
-import { fullNamesFor, membersNow, placeOf } from './community-space-access';
+import { fullNamesFor, mayCoach, membersNow, placeOf } from './community-space-access';
 import { isBannedFromWorkspace } from './community-ban';
 import { communityTabUnread, spaceUnreadCounts } from './space-reads/community-space-reads.service';
 // FR-1168 (LO-1168 B1, owner R7): member_count leaves out the people who left the space (membersNow).
 import { leftSpaces } from './leave-mute/community-leave-mute.service';
+import { pinAuthor, pinOf, pinPlace, pinView } from './messages/community-space-pin.service';
 import {
   CommunityCohortListWithLeftSchema,
   type CommunityCohortListWithLeft,
@@ -34,6 +42,7 @@ import { CommunityTodayResponse, CommunityTodayResponseSchema } from './dto/comm
 import {
   CommunityWorkspaceResponse,
   CommunityWorkspaceResponseSchema,
+  suggestedWorkspaceName,
 } from './dto/community-workspace.dto';
 import {
   CommunityCohortResponse,
@@ -45,6 +54,9 @@ const FORBIDDEN_WORKSPACE = {
   error: 'forbidden',
   code: 'community.workspace.no_access',
 } as const;
+const WORKSPACE_NOT_FOUND = { error: 'not_found', code: 'community.workspace.not_found' } as const;
+const NOT_WORKSPACE_COACH = { error: 'forbidden', code: 'community.workspace.not_coach' } as const;
+const WORKSPACE_ARCHIVED = { error: 'conflict', code: 'community.workspace.archived' } as const;
 // SPACE-404-CLASS (#168-16): a space the caller cannot read answers exactly
 // like a space that does not exist, so the API never confirms it exists.
 const COHORT_NOT_FOUND = {
@@ -432,19 +444,20 @@ export class CommunityService {
     const role = this.effectiveRole(user);
     const workspace = await this.repo.findWorkspaceById(workspaceId);
     if (!workspace) {
-      throw new NotFoundException({
-        error: 'not_found',
-        code: 'community.workspace.not_found',
-      });
+      throw new NotFoundException(WORKSPACE_NOT_FOUND);
     }
 
-    const isOwner = workspace.coach_id === user.id;
+    const isOwner = workspace.coach_id === user.id && mayCoach(user.role);
     const isMember =
       role === 'owner' || (await this.repo.userHasMembershipInWorkspace(workspaceId, user.id));
 
     if (!isOwner && !isMember) {
       throw new ForbiddenException(FORBIDDEN_WORKSPACE);
     }
+
+    // COMMUNITY-NAME-BE: whose community it is, but not to somebody in a block with the coach.
+    const coach = await this.repo.findWorkspaceCoach(workspace.coach_id);
+    const [shown] = await this.safety.filterBlocked(user.id, [coach], (c) => c?.id);
 
     return CommunityWorkspaceResponseSchema.parse({
       feature_flag_state: 'enabled',
@@ -454,7 +467,38 @@ export class CommunityService {
       dm_enabled_default: workspace.dm_enabled_default,
       created_at: workspace.created_at.toISOString(),
       access: isOwner ? 'owner' : 'member',
+      named: workspace.name !== DEFAULT_WORKSPACE_NAME,
+      coach: shown
+        ? {
+            id: shown.id,
+            first_name: realNameOrEmpty(shown.name, null) ? memberName(shown.name, false) : null,
+            photo_url: shown.profile?.avatar_url ?? null,
+          }
+        : null,
+      ...(isOwner
+        ? { suggested_name: suggestedWorkspaceName(coach?.coach_profile?.business_name) }
+        : {}),
     });
+  }
+
+  // ── PATCH /community/workspaces/:id ───────────────────────────────────────
+
+  /** COMMUNITY-NAME-BE: the community's own coach names it. Not a team member and not the platform owner. */
+  async renameWorkspace(
+    user: User,
+    workspaceId: string,
+    name: string,
+  ): Promise<CommunityWorkspaceResponse & { crisis_flag?: true }> {
+    const workspace = await this.repo.findWorkspaceById(workspaceId);
+    if (!workspace) throw new NotFoundException(WORKSPACE_NOT_FOUND);
+    if (workspace.coach_id !== user.id || !mayCoach(user.role))
+      throw new ForbiddenException(NOT_WORKSPACE_COACH);
+    if (workspace.archived_at) throw new ConflictException(WORKSPACE_ARCHIVED);
+    const screen = this.safety.screenText(user.id, [workspaceId, null], [name]);
+    if (!(await this.repo.renameWorkspace(workspaceId, name)))
+      throw new ConflictException(WORKSPACE_ARCHIVED);
+    this.safety.alertOfText(screen);
+    return { ...(await this.getWorkspace(user, workspaceId)), ...crisisField(screen) };
   }
 
   // ── GET /community/cohorts ────────────────────────────────────────────────
@@ -532,13 +576,19 @@ export class CommunityService {
     }
 
     const workspace = await this.repo.findWorkspaceById(cohort.workspace_id);
-    const coachView = role === 'owner' || workspace?.coach_id === user.id;
+    const coachView = role === 'owner' || (workspace?.coach_id === user.id && mayCoach(user.role));
     const membership = await this.repo.findMembershipInCohort(cohortId, user.id);
     const canRead = coachView || (await this.repo.canEnterCohort(cohortId, user.id));
 
     if (!canRead) {
       throw new NotFoundException(COHORT_NOT_FOUND);
     }
+
+    // CHAT-PIN-BE: the space's pin, filtered by its author as the first page of its messages filters it.
+    const pin = await pinOf(this.prisma, cohort.id);
+    const [pinned] = pin
+      ? await this.safety.filterBlocked(user.id, [pin], pinAuthor, pinPlace)
+      : [];
 
     return CommunityCohortResponseSchema.parse({
       feature_flag_state: 'enabled',
@@ -554,6 +604,7 @@ export class CommunityService {
       description: spacePurpose(cohort.description),
       package_ids: coachView ? cohort.packages.map((l) => l.package_id) : null, // C6-ACCESS: coach only
       member_count: (await membersNow(this.prisma, cohort)).length,
+      pinned: pinView(pinned),
       created_at: cohort.created_at.toISOString(),
       my_membership:
         membership && membership.status === 'active'

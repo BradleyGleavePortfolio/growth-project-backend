@@ -702,7 +702,8 @@ export class WorkoutBuilderService {
     // MWB-1 (§7.2): widen from head-coach-only to head-coach OR open
     // sub-coach. Legacy head-coach behaviour is preserved exactly when
     // SubCoachScopeService is not wired (unit-test construction).
-    await this.assertCanAccessClient(coachId, dto.client_id);
+    if (bought) await this.assertCanAccessClient(coachId, dto.client_id);
+    else await this.assertMayGiveTo(coachId, dto.client_id);
     return this.withIdempotency(
       coachId,
       `workout-builder:assignPlan:${planId}`,
@@ -771,7 +772,7 @@ export class WorkoutBuilderService {
     const give = async (tx: Prisma.TransactionClient, client_id: string): Promise<GiveResult> => {
       await this.assertNotArchived(tx, planId);
       try {
-        await this.assertCanAccessClient(coachId, client_id, tx);
+        await this.assertMayGiveTo(coachId, client_id, tx);
       } catch (err) {
         if (err instanceof NotFoundException) return refused('client_not_found');
         if (err instanceof ForbiddenException) return refused('not_your_client');
@@ -986,6 +987,11 @@ export class WorkoutBuilderService {
       });
     }
 
+    // UNPAID-PLAN-CLOSES: a day whose plan was already closed when the workout
+    // began is not found, as when it is read; one begun before is finished.
+    const began = dto.started_at ? new Date(dto.started_at) : new Date();
+    const closed = await closedPieces(this.prisma, clientId, began);
+
     // Conditional atomic update: only succeeds if the row is still not
     // completed. Two concurrent requests can't both match.
     const updated = await this.prisma.clientWorkoutAssignment.updateMany({
@@ -993,6 +999,7 @@ export class WorkoutBuilderService {
         id: assignmentId,
         client_id: clientId,
         completed_at: null,
+        ...openWorkoutsWhere(closed),
       },
       data: { ...this.finishOf(dto), skipped_at: null },
     });
@@ -1014,6 +1021,7 @@ export class WorkoutBuilderService {
     if (after.client_id !== clientId) {
       throw new ForbiddenException('Access denied');
     }
+    if (!after.completed_at) throw new NotFoundException('Assignment not found');
     return this.sameFinish(after, dto);
   }
 
@@ -1134,7 +1142,8 @@ export class WorkoutBuilderService {
    * C1V2-C1: PATCH /assignments/:id, one field per call. The client moves
    * (scheduled_for) or skips (skip) their own day while it is neither completed
    * nor skipped; a new date runs from two days back (today in every time zone)
-   * to seven days ahead. The client's current coach, or a delegated sub-coach,
+   * to seven days ahead; a day closed with an unpaid plan is not found.
+   * The client's current coach, or a delegated sub-coach,
    * writes the day's note to the client (client_note) or, C2-C0, its planned
    * time (scheduled_time), and reads back only { id, <that field> }: a coach
    * write never returns the day's logged results, which follow the client's
@@ -1183,11 +1192,17 @@ export class WorkoutBuilderService {
     if (at && (at.getTime() < now.getTime() - 2 * day || at.getTime() > now.getTime() + 7 * day)) {
       throw new BadRequestException('scheduled_for must fall between 2 days ago and 7 days ahead');
     }
+    const open = openWorkoutsWhere(await closedPieces(this.prisma, userId, now));
+    const mine = { id: assignmentId, client_id: userId, ...open };
     const moved = await this.prisma.clientWorkoutAssignment.updateMany({
-      where: { id: assignmentId, client_id: userId, completed_at: null, skipped_at: null },
+      where: { ...mine, completed_at: null, skipped_at: null },
       data: at ? { scheduled_for: at } : { skipped_at: now },
     });
-    if (moved.count !== 1) throw new ConflictException('Assignment already completed or skipped');
+    if (moved.count !== 1) {
+      if (open.AND && !(await this.prisma.clientWorkoutAssignment.count({ where: mine })))
+        throw new NotFoundException('Assignment not found');
+      throw new ConflictException('Assignment already completed or skipped');
+    }
     return this.prisma.clientWorkoutAssignment.findUnique({ where: { id: assignmentId } });
   }
 
@@ -1256,28 +1271,47 @@ export class WorkoutBuilderService {
     actingUserId: string,
     clientId: string,
     tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    await this.clientInReach(actingUserId, clientId, tx);
+  }
+
+  /**
+   * ARCHIVED-NO-GIVE-BE: may the coach give this client something new? The gate above, and the client stands on the
+   * coach's client list (CoachService.getClients, 'active'): an archived one is refused like another coach's client.
+   * Reading, changing or taking away what a client has asks the gate alone, and so does what a client has bought.
+   */
+  async assertMayGiveTo(actingUserId: string, clientId: string, tx?: Prisma.TransactionClient) {
+    const client = await this.clientInReach(actingUserId, clientId, tx);
+    if (client.archived_at || client.role !== 'student')
+      throw new ForbiddenException('Client does not belong to this coach');
+  }
+
+  private async clientInReach(
+    actingUserId: string,
+    clientId: string,
+    tx?: Prisma.TransactionClient,
   ) {
     const db: Prisma.TransactionClient = tx ?? this.prisma;
     const client = await db.user.findUnique({
       where: { id: clientId },
-      select: { id: true, coach_id: true, deleted_at: true },
+      select: { id: true, coach_id: true, deleted_at: true, role: true, archived_at: true },
     });
     // S-MWB-2 B-640-3: account deletion tombstones the User row (deleted_at)
     // rather than deleting it, so a tombstoned client is "not found" here and
     // can never be handed new workouts or program copies.
     if (!client || client.deleted_at) throw new NotFoundException('Client not found');
     // Head coach / owner direct ownership.
-    if (client.coach_id === actingUserId) return;
+    if (client.coach_id === actingUserId) return client;
     // Sub-coach overlay (open SubCoachAssignment). Only consulted when the
     // service is wired with the scope helper.
     if (this.subCoachScope) {
       const ok = tx
         ? await this.subCoachScope.canAccessClient(actingUserId, clientId, tx)
         : await this.subCoachScope.canAccessClient(actingUserId, clientId);
-      if (ok) return;
+      if (ok) return client;
       // COACH-GONE-DELIVERY: a deleted coach's paid workout drop still reaches its buyer.
       if ((await this.subCoachScope.deliversForGoneCoach?.(actingUserId, clientId, db)) === true)
-        return;
+        return client;
     }
     throw new ForbiddenException('Client does not belong to this coach');
   }
@@ -1546,8 +1580,8 @@ export class WorkoutBuilderService {
     }
     await this.assertSourceStaysInTenant(master, 'Master program not found');
     // (2) Sub-coach scope: head coach OR open SubCoachAssignment. Foreign
-    // coach with no access → 403 (assertCanAccessClient).
-    await this.assertCanAccessClient(coachId, clientId);
+    // coach with no access, or an archived client → 403 (assertMayGiveTo).
+    await this.assertMayGiveTo(coachId, clientId);
 
     // (3) Serializable transaction — a concurrent mutation of the source
     // program serialises against this read+copy and one side rolls back.
@@ -1741,7 +1775,7 @@ export class WorkoutBuilderService {
       (program.visibility === 'tenant_shared' && program.coach_id === actorTenantId);
     if (!canReach) throw new ForbiddenException('You cannot assign this program');
     await this.assertSourceStaysInTenant(program, 'Program not found');
-    await this.assertCanAccessClient(coachId, dto.client_id);
+    await this.assertMayGiveTo(coachId, dto.client_id);
     return this.withIdempotency(
       coachId,
       `workout-builder:assignProgram:${programId}`,

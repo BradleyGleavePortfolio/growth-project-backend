@@ -96,11 +96,11 @@ function makeService(
     authorizedClientIds?: string[];
   } = {},
 ) {
+  const access = async (_coach: string, clientId: string, _tx?: unknown) => opts.access?.(clientId);
   const workoutBuilder = {
     withIdempotency: jest.fn(async (_u: string, _r: string, _k: string, op: () => unknown) => op()),
-    assertCanAccessClient: jest.fn(async (_coach: string, clientId: string) =>
-      opts.access?.(clientId),
-    ),
+    assertCanAccessClient: jest.fn(access),
+    assertMayGiveTo: jest.fn(access),
   };
   const delivery = {
     deliverInTx:
@@ -657,10 +657,12 @@ describe('S-MWB-2 fix round: actor scope, deleted clients, assignee paging', () 
 
   it('B-640-3 bulkAssign: a deleted (tombstoned) client is refused per client, never copied', async () => {
     const { prisma } = makePrisma();
-    prisma.user.findUnique
-      .mockResolvedValueOnce(COACH)
-      .mockResolvedValueOnce({ deleted_at: new Date('2026-10-01T00:00:00Z') });
-    const { svc, delivery } = makeService(prisma);
+    const { svc, delivery } = makeService(prisma, {
+      // What assertCanAccessClient says of an account with deleted_at.
+      access: () => {
+        throw new NotFoundException('Client not found');
+      },
+    });
     const res = await svc.bulkAssign(
       'coach-1',
       'master-1',
@@ -669,6 +671,42 @@ describe('S-MWB-2 fix round: actor scope, deleted clients, assignee paging', () 
     );
     expect(res.results[0]).toMatchObject({ status: 'failed', code: 'client_not_found' });
     expect(delivery.deliverInTx).not.toHaveBeenCalled();
+  });
+
+  it("ARCHIVED-NO-GIVE-BE 3 and 5: a client is looked at inside the copy's transaction, with the row held, in no more statements", async () => {
+    const { prisma, tx } = makePrisma();
+    tx.workoutProgram.findFirst.mockResolvedValue(null);
+    const { svc, workoutBuilder, delivery } = makeService(prisma, {
+      access: (clientId) => {
+        if (clientId === 'c-archived') throw new ForbiddenException('refused');
+      },
+    });
+    const client_ids = ['c-archived', 'c-ok'];
+    const res = await svc.bulkAssign(
+      'coach-1',
+      'master-1',
+      { client_ids, start_date: '2026-10-05' },
+      'k',
+    );
+    expect(res.results.map((r) => [r.client_id, r.status, r.code])).toEqual([
+      ['c-archived', 'failed', 'not_your_client'],
+      ['c-ok', 'assigned', undefined],
+    ]);
+    const sql = tx.$executeRaw.mock.calls.map(([words, ...values]) => [
+      fake<string[]>(words).join('?'),
+      values,
+    ]);
+    const lock = [expect.stringContaining('pg_advisory_xact_lock'), expect.anything()];
+    const row = 'SELECT 1 FROM "User" WHERE "id" = ? FOR SHARE';
+    expect(sql).toEqual(client_ids.flatMap((id) => [lock, [row, [id]]]));
+    expect(workoutBuilder.assertMayGiveTo.mock.calls).toEqual(
+      client_ids.map((id) => ['coach-1', id, tx]),
+    );
+    const look = workoutBuilder.assertMayGiveTo.mock.invocationCallOrder;
+    expect(tx.$executeRaw.mock.invocationCallOrder[1]).toBeLessThan(look[0]);
+    expect(look[1]).toBeLessThan(delivery.deliverInTx.mock.invocationCallOrder[0]);
+    // Outside the transaction only the coach is read: the look of its own at a deleted client is gone.
+    expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
   });
 
   it('C-640-8: the same Idempotency-Key used for two different programs makes two distinct delivery keys', async () => {
@@ -724,8 +762,18 @@ describe('S-MWB-2 fix round: actor scope, deleted clients, assignee paging', () 
     const { prisma, tx } = makePrisma();
     tx.workoutProgram.findFirst.mockResolvedValue(null);
     const { svc, delivery } = makeService(prisma);
-    await svc.bulkAssign('coach-1', 'master-1', { client_ids: ['c1'], start_date: '2026-10-05' }, 'same');
-    await svc.bulkAssign('coach-1', 'master-1', { client_ids: ['c1'], start_date: '2026-10-05', scheduled_time: '18:00' }, 'same');
+    await svc.bulkAssign(
+      'coach-1',
+      'master-1',
+      { client_ids: ['c1'], start_date: '2026-10-05' },
+      'same',
+    );
+    await svc.bulkAssign(
+      'coach-1',
+      'master-1',
+      { client_ids: ['c1'], start_date: '2026-10-05', scheduled_time: '18:00' },
+      'same',
+    );
     const calls = delivery.deliverInTx.mock.calls.map(
       (c) => fake<[unknown, { deliveryKey: string; scheduledTime: string | null }]>(c)[1],
     );
@@ -785,7 +833,9 @@ describe('S-MWB-2 fix round: actor scope, deleted clients, assignee paging', () 
           { coach_id: 'coach-1' },
           {
             coach: {
-              sub_coach_assignments_as_sub: { some: { head_coach_id: 'coach-1', archived_at: null } },
+              sub_coach_assignments_as_sub: {
+                some: { head_coach_id: 'coach-1', archived_at: null },
+              },
             },
           },
         ],

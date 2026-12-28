@@ -193,10 +193,7 @@ function world() {
         return row;
       }),
       update: jest.fn(async ({ where, data }: Row) =>
-        Object.assign(
-          templates.find((t) => t.id === where.id)!,
-          data,
-        ),
+        Object.assign(templates.find((t) => t.id === where.id)!, data),
       ),
     },
     dailyMealPlan: {
@@ -206,10 +203,7 @@ function world() {
       ),
       update: jest.fn(async ({ where, data }: Row) => {
         track('dailyMealPlan.update');
-        return Object.assign(
-          plans.find((p) => p.id === where.id)!,
-          data,
-        );
+        return Object.assign(plans.find((p) => p.id === where.id)!, data);
       }),
       findUnique: jest.fn(async ({ where }: Row) => ({
         ...plans.find((p) => p.id === where.id),
@@ -250,10 +244,7 @@ function world() {
       }),
       update: jest.fn(async ({ where, data }: Row) => {
         track('dailyMealPlanSlot.update');
-        return Object.assign(
-          slots.find((s) => s.id === where.id)!,
-          data,
-        );
+        return Object.assign(slots.find((s) => s.id === where.id)!, data);
       }),
       createMany: jest.fn(async ({ data }: Row) => {
         track('dailyMealPlanSlot.createMany');

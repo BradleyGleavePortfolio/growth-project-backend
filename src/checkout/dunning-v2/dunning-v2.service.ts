@@ -26,6 +26,7 @@ import { effectiveLock, otherLiveAccessWhere } from './dunning-effective-access'
 import { closedUnpaidPlans } from './unpaid-plan-pieces';
 import { dunningErrorCode } from './dunning-v2.safe-error';
 import { formatMinor } from '../client-billing.money';
+import { planEndedAt } from '../plan-renewal/plan-renewal.state';
 import { DISPUTE_CLOSED, DISPUTE_KEEPS_SALE } from '../dispute-status';
 import {
   ADVISORY_LOCK_NAMESPACE_SUBSCRIPTION_CHECKOUT,
@@ -169,6 +170,20 @@ interface DisputeLease {
 
 /** A restart never brings back a plan Stripe or the client ended. */
 const PLAN_ENDED_STATUSES = new Set(['canceled', 'expired', 'incomplete_expired']);
+
+/** Statuses that tell of money that went back, on a plan that ended before as on one that runs. */
+const MONEY_BACK_STATUSES = new Set(['refunded', 'disputed', 'chargeback_lost']);
+
+/**
+ * The plan is over, so a refund or a dispute has nothing to pause. Money that went back after the end changes the
+ * status: then the cycle tells of the end, or the day of it when no payment ever failed. A plan that only runs out
+ * with its paid period is not over yet.
+ */
+function planIsOver(purchase: ClientPurchase, state: DunningState | null): boolean {
+  if (PLAN_ENDED_STATUSES.has(purchase.status) || state?.status === 'abandoned') return true;
+  const ended = MONEY_BACK_STATUSES.has(purchase.status) ? planEndedAt(purchase) : null;
+  return ended !== null && ended <= new Date();
+}
 
 /** Subscription statuses a resumed plan may grant access in. */
 const RESTART_LIVE_STATUSES = new Set(['active', 'trialing', 'past_due']);
@@ -1203,9 +1218,8 @@ export class DunningV2Service {
       await this.lockDunningState(tx, purchaseId);
       const purchase = await tx.clientPurchase.findUnique({ where: { id: purchaseId } });
       if (!purchase || !DunningV2Service.isEligiblePurchase(purchase)) return;
-      if (PLAN_ENDED_STATUSES.has(purchase.status)) return;
       const state = await tx.dunningState.findUnique({ where: { purchase_id: purchaseId } });
-      if (state && isDisputePausedRow(state)) return;
+      if (planIsOver(purchase, state) || (state && isDisputePausedRow(state))) return;
       const data = {
         status: 'active',
         step_index: DUNNING_V2_PAUSE_STEP,
@@ -1330,7 +1344,7 @@ export class DunningV2Service {
         reason = 'dispute_already_applied';
         return;
       }
-      if (purchase.status === 'canceled') {
+      if (planIsOver(purchase, state)) {
         reason = 'plan_ended';
         return;
       }
@@ -1944,14 +1958,17 @@ export class DunningV2Service {
       take: 10,
     });
     const eligible = rows.filter((r) => DunningV2Service.isEligiblePurchase(r.purchase));
-    const row = eligible.find((r) => r.locked_out_at != null) ?? eligible[0];
-    if (!row) return base;
+    const first = eligible.find((r) => r.locked_out_at != null) ?? eligible[0];
+    if (!first) return base;
     // B-628-7: the guard's rule, so the screen matches what requests do.
-    const lock = row.locked_out_at ? await effectiveLock(this.prisma, clientUserId) : null;
+    const lock = first.locked_out_at ? await effectiveLock(this.prisma, clientUserId) : null;
     const lockWaived = lock != null && !lock.locked;
-    const { purchase_id } = row;
     const closed = lockWaived ? await closedUnpaidPlans(this.prisma, clientUserId) : [];
-    const plan_closed = closed.some((plan) => plan.purchase_id === purchase_id);
+    const plan_closed = closed.some((plan) => plan.purchase_id === first.purchase_id);
+    // Of several closed plans the one unpaid longest is named, as in the coach's list.
+    const longest = closed.map((p) => eligible.find((r) => r.purchase_id === p.purchase_id));
+    const row = (plan_closed && longest.find(Boolean)) || first;
+    const { purchase_id } = row;
     const kept = plan_closed
       ? await this.prisma.clientPurchase.findFirst({
           where: otherLiveAccessWhere(clientUserId, purchase_id),

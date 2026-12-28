@@ -432,8 +432,20 @@ describe('data export meal photos (MEAL-PHOTO-BE)', () => {
       foodEntryPhoto: [photo('e2', U, 2), photo('e1', U, 1), photo('e-other', OTHER, 3)],
     });
     expect(archive.food_entry_photos).toEqual([
-      { entry_id: 'e1', width: 1200, height: 900, size_bytes: 4001, created_at: t(1).toISOString() },
-      { entry_id: 'e2', width: 1200, height: 900, size_bytes: 4002, created_at: t(2).toISOString() },
+      {
+        entry_id: 'e1',
+        width: 1200,
+        height: 900,
+        size_bytes: 4001,
+        created_at: t(1).toISOString(),
+      },
+      {
+        entry_id: 'e2',
+        width: 1200,
+        height: 900,
+        size_bytes: 4002,
+        created_at: t(2).toISOString(),
+      },
     ]);
     const text = JSON.stringify(archive);
     expect(text).not.toContain('.sent.jpg');
@@ -442,7 +454,10 @@ describe('data export meal photos (MEAL-PHOTO-BE)', () => {
   });
 
   it('reads every photo exactly once across pages', async () => {
-    const many = Array.from({ length: 1203 }, (_, i) => ({ ...photo(`e${String(i).padStart(4, '0')}`, U, 1), created_at: t(i) }));
+    const many = Array.from({ length: 1203 }, (_, i) => ({
+      ...photo(`e${String(i).padStart(4, '0')}`, U, 1),
+      created_at: t(i),
+    }));
     const archive = await build({ foodEntryPhoto: many });
     const rows = stub<Array<{ entry_id: string }>>(archive.food_entry_photos);
     expect(rows).toHaveLength(1203);
@@ -450,7 +465,11 @@ describe('data export meal photos (MEAL-PHOTO-BE)', () => {
   });
 
   it('account deletion erases the photo rows by user_id', () => {
-    expect(ERASURE_MANIFEST.some((s) => s.model === 'FoodEntryPhoto' && s.field === 'user_id' && s.action.op === 'delete')).toBe(true);
+    expect(
+      ERASURE_MANIFEST.some(
+        (s) => s.model === 'FoodEntryPhoto' && s.field === 'user_id' && s.action.op === 'delete',
+      ),
+    ).toBe(true);
   });
 });
 
@@ -484,6 +503,7 @@ describe('data export day-1 sections (W3-13)', () => {
         id: 'cm1',
         sender_id: U,
         recipient_user_id: OTHER,
+        title: 'Week 3',
         body: 'Nice work on the deadlift',
         voice_url: 'https://storage.example/voice/cm1.m4a',
         deleted_at: null,
@@ -496,6 +516,12 @@ describe('data export day-1 sections (W3-13)', () => {
         deleted_at: null,
         created_at: t(5),
       },
+    ],
+    // CHAT-PIN-BE: what a coach pinned on top of a space.
+    communitySpacePin: [
+      { cohort_id: 'space-2', message_id: 'cm1', pinned_by_id: U, pinned_at: t(9) },
+      { cohort_id: 'space-1', message_id: 'cm0', pinned_by_id: U, pinned_at: t(8) },
+      { cohort_id: 'space-3', message_id: 'cm-other', pinned_by_id: OTHER, pinned_at: t(7) },
     ],
     communityResponse: [
       {
@@ -610,12 +636,21 @@ describe('data export day-1 sections (W3-13)', () => {
     expect(ids(archive.community_posts)).toEqual(['p1']);
     expect(stub<Row[]>(archive.community_posts)[0]).toMatchObject({ body: 'Squats felt good' });
     expect(ids(archive.community_messages)).toEqual(['cm1']);
+    expect(stub<Row[]>(archive.community_messages)[0]).toMatchObject({ title: 'Week 3' });
     expect(stub<Row[]>(archive.community_messages)[0]).not.toHaveProperty('recipient_user_id');
     expect(stub<Row[]>(archive.community_messages)[0]).not.toHaveProperty('voice_url');
     expect(ids(archive.community_reactions)).toEqual(['cr1']);
     const text = JSON.stringify(archive);
     expect(text).not.toContain('a post I deleted');
     expect(text).not.toContain('someone else');
+  });
+
+  it('exports the pins the user set, oldest first, and nobody else pins', async () => {
+    const pins = stub<Row[]>((await build(day1)).community_space_pins);
+    expect(pins).toEqual([
+      { cohort_id: 'space-1', message_id: 'cm0', pinned_at: t(8).toISOString() },
+      { cohort_id: 'space-2', message_id: 'cm1', pinned_at: t(9).toISOString() },
+    ]);
   });
 
   it('exports broadcasts received and code redemptions without internal fields', async () => {
