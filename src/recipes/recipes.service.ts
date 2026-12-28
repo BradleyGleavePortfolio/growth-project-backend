@@ -50,7 +50,11 @@ export class RecipesService {
     const avoid = await loadViewerAllergens(this.prisma, viewer.id);
     const recipes = await this.prisma.recipe.findMany({
       where: visibleRecipesWhere(viewer, avoid),
-      orderBy: [{ library_key: { sort: 'asc', nulls: 'first' } }, { created_at: 'desc' }],
+      orderBy: [
+        { library_key: { sort: 'asc', nulls: 'first' } },
+        { created_at: 'desc' },
+        { id: 'asc' }, // two of one moment: the same order on every read
+      ],
       take: RECIPE_LIST_LIMIT,
       include: { _count: { select: { saved_by: true } } },
     });
@@ -159,7 +163,7 @@ export class RecipesService {
     const saved = await this.prisma.savedRecipe.findMany({
       where: { user_id: viewer.id, recipe: visibleRecipesWhere(viewer, avoid) },
       include: { recipe: { include: { _count: { select: { saved_by: true } } } } },
-      orderBy: { saved_at: 'desc' },
+      orderBy: [{ saved_at: 'desc' }, { recipe_id: 'asc' }],
       take: RECIPE_LIST_LIMIT,
     });
     return saved.map((s) => toRecipeView(s.recipe));

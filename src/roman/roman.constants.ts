@@ -88,10 +88,10 @@ export const ROMAN_REPLY_PENDING_MARK = -1;
 export const ROMAN_REPLY_PENDING_MAX_MS = 660_000;
 /**
  * SEND-ONCE-CLEAR-BE: the mark on a keyed turn whose reply is fixed text decided before any model call (a crisis
- * template or the eating-disorder fallback), with its own bound. That path is about a dozen database reads and writes
- * (the coach alert, its inbox and outbox rows, the reply, the audit row) and no network call: normally well under a
- * second. 120 s is a planner's number: some twelve queries each waiting out Prisma's 10 s pool timeout and still
- * succeeding. Too short lets a resend store a crisis turn twice; too long only keeps a cut turn's key a little longer.
+ * template or the eating-disorder fallback), with its own bound. That path is database reads and writes (the
+ * reply among them) and no network call: normally well under a second. 120 s is a planner's number: some twelve
+ * queries each waiting out Prisma's 10 s pool timeout and still succeeding. Too short lets a resend store a crisis
+ * turn twice; too long only keeps a cut turn's key a little longer.
  */
 export const ROMAN_FIXED_REPLY_PENDING_MARK = -2;
 export const ROMAN_FIXED_REPLY_PENDING_MAX_MS = 120_000;
@@ -205,11 +205,16 @@ const ROMAN_COACH_NEXT_STEP = 'Your clients, messages and the rest of the app wo
 /** When a daily Roman limit resets, in plain words. */
 function romanResetWhen(retryAfterSeconds: number): string {
   const hours = Math.max(1, Math.round(retryAfterSeconds / 3600));
-  return retryAfterSeconds < 3600 ? 'within the hour' : `in about ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  return retryAfterSeconds < 3600
+    ? 'within the hour'
+    : `in about ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
 }
 
 /** 429 for the files and changes limits: C3-S-37 / C3-S-38 (ROMANCAP-W, approved). */
-export function romanDailyLimitMessage(kind: 'files' | 'changes', retryAfterSeconds: number): string {
+export function romanDailyLimitMessage(
+  kind: 'files' | 'changes',
+  retryAfterSeconds: number,
+): string {
   const when = romanResetWhen(retryAfterSeconds);
   return kind === 'files'
     ? `You have sent Roman today's 3 files. Roman can take another file ${when}. You can keep chatting with Roman, and your coach is in Messages any time.`
@@ -246,14 +251,10 @@ export const ROMAN_SWITCHED_OFF_MESSAGE =
   'Roman is switched off at the moment. Your coach is in Messages any time.';
 
 // Coach-audience variants (coach surface; the owner reads the same copy).
-export const ROMAN_CAPACITY_REACHED_MESSAGE_COACH =
-  `Roman has reached his limit of conversations for today and will be back tomorrow. ${ROMAN_COACH_NEXT_STEP}`;
-export const ROMAN_CAPACITY_UNKNOWN_MESSAGE_COACH =
-  `Roman cannot check his daily limit at this moment, so he is not answering yet. Send your message again in a few minutes. ${ROMAN_COACH_NEXT_STEP}`;
-export const ROMAN_MODEL_UNAVAILABLE_MESSAGE_COACH =
-  `Roman could not reach his language service just now, so this message has no reply yet. Your message is saved. Send it again in a minute. ${ROMAN_COACH_NEXT_STEP}`;
-export const ROMAN_NOT_CONFIGURED_MESSAGE_COACH =
-  `Roman is not set up on this server yet, and the support team has been told. ${ROMAN_COACH_NEXT_STEP}`;
+export const ROMAN_CAPACITY_REACHED_MESSAGE_COACH = `Roman has reached his limit of conversations for today and will be back tomorrow. ${ROMAN_COACH_NEXT_STEP}`;
+export const ROMAN_CAPACITY_UNKNOWN_MESSAGE_COACH = `Roman cannot check his daily limit at this moment, so he is not answering yet. Send your message again in a few minutes. ${ROMAN_COACH_NEXT_STEP}`;
+export const ROMAN_MODEL_UNAVAILABLE_MESSAGE_COACH = `Roman could not reach his language service just now, so this message has no reply yet. Your message is saved. Send it again in a minute. ${ROMAN_COACH_NEXT_STEP}`;
+export const ROMAN_NOT_CONFIGURED_MESSAGE_COACH = `Roman is not set up on this server yet, and the support team has been told. ${ROMAN_COACH_NEXT_STEP}`;
 export const ROMAN_SWITCHED_OFF_MESSAGE_COACH = `Roman is switched off at the moment. ${ROMAN_COACH_NEXT_STEP}`;
 
 /**
@@ -277,7 +278,12 @@ export function romanCoachPoolEmptyMessage(packsSold: boolean, renewsSentence: s
 
 /** The failure copy for one machine code, written for the caller's audience. */
 export function romanFailureMessage(
-  kind: 'capacity_reached' | 'capacity_unknown' | 'model_unavailable' | 'not_configured' | 'switched_off',
+  kind:
+    | 'capacity_reached'
+    | 'capacity_unknown'
+    | 'model_unavailable'
+    | 'not_configured'
+    | 'switched_off',
   role: string | null | undefined,
 ): string {
   const client = romanAudienceOf(role) === 'client';
