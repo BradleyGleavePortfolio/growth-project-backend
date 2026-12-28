@@ -180,6 +180,9 @@ describe('a word nobody looked up', () => {
   const [plain] = recipes;
   const usda = usdaByName();
   const read = (line: string) => fromWords({ ...plain, servings: 1, ingredients: [line] }, usda);
+  const besideRice =
+    (code: string) =>
+    (food: string): [string, string] => [`1 cup cooked brown rice (195 g), with ${food}`, code];
 
   // Lines whose author forgot the allergen in the file and in the working table alike: the words alone must tell.
   it.each<[string, string]>([
@@ -200,6 +203,14 @@ describe('a word nobody looked up', () => {
     ['1 cup spinach (30 g), with ricotta', 'dairy'],
     ['1 cup mushrooms (70 g), with oyster sauce', 'shellfish'],
     ['1 cup cabbage (89 g), with miso', 'soy'],
+    // Two words the lists know, and together a food with an allergen.
+    ...['chopped nuts', 'mixed nuts', 'nuts and seeds', 'nut butter'].map(besideRice('tree_nuts')),
+    ...['stir-fry sauce', 'black bean sauce', 'brown sauce', 'bean paste'].map(besideRice('soy')),
+    ...['red curry paste', 'green curry paste'].map(besideRice('fish')),
+    ...['whole grain', 'tomato soup', 'dry onion mix'].map(besideRice('gluten')),
+    ['1 cup cooked brown rice (195 g), in white sauce', 'dairy'],
+    ['1/4 cup nut butter (60 g)', 'tree_nuts'],
+    ['1 can onion soup (300 g)', 'gluten'],
   ])('%s: its allergen is found, or the line is named', (line, code) => {
     const found = read(line);
     if (typeof found !== 'string')

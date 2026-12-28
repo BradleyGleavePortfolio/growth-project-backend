@@ -44,17 +44,18 @@ const job = () => workflow().jobs['recipes-load'];
 const RECIPES = 'the recipes of main\n';
 const sum = (text: string) => createHash('sha256').update(text).digest('hex');
 
-/** Runs one step beside a checkout of main, with a stand-in flyctl that prints `out` and keeps its command. */
-function runStep(name: string, DO: string, out: string, code = 0) {
+/** Runs one step beside a checkout of main, with a stand-in flyctl that prints `out`, says `err`, keeps its command. */
+function runStep(name: string, DO: string, out: string, code = 0, err = '') {
   const dir = mkdtempSync(join(tmpdir(), 'recipes-load-'));
   try {
     mkdirSync(join(dir, 'prisma/data'), { recursive: true });
     writeFileSync(join(dir, 'prisma/data/library-recipes.json'), RECIPES);
     writeFileSync(join(dir, 'out'), `${out}\n`);
+    writeFileSync(join(dir, 'err'), `${SECRET}\n${err}\n`);
     for (const f of ['calls', 'summary']) writeFileSync(join(dir, f), '');
     writeFileSync(
       join(dir, 'flyctl'),
-      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${dir}/calls"\ncat "${dir}/out"\necho '${SECRET}' >&2\nexit ${code}\n`,
+      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${dir}/calls"\ncat "${dir}/out"\ncat "${dir}/err" >&2\nexit ${code}\n`,
     );
     chmodSync(join(dir, 'flyctl'), 0o755);
     const script = job().steps.find((s) => s.name === name)?.run ?? 'exit 99';
@@ -112,6 +113,13 @@ describe('recipes-load.yml: the owner starts it by hand and approves it', () => 
     expect(runStep('Validate inputs', DO, '').status).toBe(status);
   });
 
+  // What "actionlint" asks for. It is not a required check, so a red one is easy to miss.
+  it('no single quotes hold what a shell would read as a command or a variable', () => {
+    const quoted = job().steps.flatMap((s) => s.run?.match(/'[^']*'/g) ?? []);
+    expect(quoted.length).toBeGreaterThan(5);
+    expect(quoted.filter((text) => /`[^`]+`|\$[\w{(]/.test(text))).toEqual([]);
+  });
+
   it('stops before the loader when the live server has another list of recipes, no loader, or no answer', () => {
     const at = (loader: string, recipes: string) =>
       `Connecting...\r\n${sum('js')}  /app/${loader}\r\n${sum(recipes)}  /app/${DATA}/library-recipes.json\r`;
@@ -120,20 +128,34 @@ describe('recipes-load.yml: the owner starts it by hand and approves it', () => 
     expect(right.calls).toBe(
       `ssh console -a app -C sha256sum /app/${COMPILED} /app/${DATA}/library-recipes.json`,
     );
-    const cases: [string, number, RegExp][] = [
-      [at(COMPILED, 'older'), 0, /has another list of recipes than main: release the server/],
-      [at('dist/main.js', RECIPES), 1, /does not have the loader yet: release the server/],
-      ['no machine is running', 1, /did not answer or does not have the loader yet/],
-      ['', 0, /did not answer/],
+    const other =
+      'The live server has another list of recipes than main: release the server from main first.';
+    const older =
+      'The live server did not answer or does not have the loader yet: release the server from main first.';
+    const silent = 'The live server did not answer. Wait five minutes and start again.';
+    const missing = [COMPILED, `${DATA}/library-recipes.json`]
+      .map((f) => `sha256sum: /app/${f}: No such file or directory`)
+      .join('\r\n');
+    // What the server prints, what is said beside it, and how flyctl ends.
+    const cases: [string, string, number, string][] = [
+      [at(COMPILED, 'older'), '', 0, other],
+      [at('dist/main.js', RECIPES), '', 1, older],
+      ['', missing, 1, older],
+      [missing, '', 1, older],
+      ['', '', 0, silent],
+      ['no machine is running', '', 1, silent],
+      ['', 'Error: the connection was lost', 1, silent],
+      ['', 'Error: dial unix /root/.fly/fly-agent.sock: no such file or directory', 1, silent],
     ];
-    for (const [out, code, why] of cases) {
-      const r = runStep(CHECK, 'look', out, code);
-      expect([r.status, r.log, r.summary]).toEqual([
+    for (const [out, err, code, why] of cases) {
+      const r = runStep(CHECK, 'look', out, code, err);
+      expect([out, err, r.status, r.log, r.summary]).toEqual([
+        out,
+        err,
         1,
-        expect.stringMatching(why),
-        expect.stringMatching(/from main first\. Nothing ran\.$/m),
+        `::error::${why} Nothing ran.\n`,
+        `${why} Nothing ran.\n`,
       ]);
-      expect(`${r.log}${r.summary}`).not.toContain('hunter2');
     }
   });
 
@@ -275,6 +297,13 @@ describe('the loader is in the image, and only the workflow runs it', () => {
     for (const word of ['Recipes Load (operator)', 'Run workflow', 'Review deployments'])
       expect(guide).toContain(word);
     expect(guide).toContain('`FLY_API_TOKEN`');
+    // No answer is no reason to release again, and a recipe that is unsafe is mended before it is taken out.
+    expect(guide).toMatch(
+      /\| the live server did not answer +\| wait five minutes and start again/,
+    );
+    expect(guide.replace(/\s+/g, ' ')).toContain(
+      'Is something wrong with it? Correct it and load first, and take it out after that.',
+    );
     expect(read(FILE)).toMatch(/^name: Recipes Load \(operator\)$/m);
     expect(read('docs/delivery-controls.md')).toMatch(
       /Recipes Load \(`recipes-load\.yml`\)[^#]*reads `FLY_API_TOKEN` alone/,
