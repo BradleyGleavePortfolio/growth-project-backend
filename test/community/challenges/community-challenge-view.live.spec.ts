@@ -474,7 +474,7 @@ describeLive('challenge list, page and board as the new phone reads them (live D
           idempotency_key: `idem-${client_user_id}`,
         })),
       });
-      // Maya also pays for one that opens no space here, all the time.
+      // Maya also pays for one that opens the paid group and no other space.
       const extra = await prisma.coachPackage.create({
         data: { coach_id: sam, name: 'Meal plans', amount_cents: 5_000 },
       });
@@ -491,7 +491,9 @@ describeLive('challenge list, page and board as the new phone reads them (live D
         },
       });
       paid = await space(ws, 'Paid group', 'package');
-      await prisma.communityCohortPackage.create({ data: { cohort_id: paid, package_id } });
+      await prisma.communityCohortPackage.createMany({
+        data: [package_id, extra.id].map((id) => ({ cohort_id: paid, package_id: id })),
+      });
     });
     afterAll(async () => {
       await prisma.communityCohort.delete({ where: { id: paid } });
