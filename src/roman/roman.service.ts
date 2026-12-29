@@ -28,7 +28,10 @@ import * as Sentry from '@sentry/node';
 import { PrismaService } from '../prisma.service';
 import { safeDiagnostic } from '../observability/orm-diagnostics';
 import { AiEgressService, AnthropicHandle } from '../ai-egress/ai-egress.service';
-import { isAiEgressRefusal } from '../ai-egress/ai-consent-required.exception';
+import {
+  AiConsentRequiredException,
+  isAiEgressRefusal,
+} from '../ai-egress/ai-consent-required.exception';
 import {
   AiDataSubject,
   clientDataSubject,
@@ -98,8 +101,10 @@ import {
   ROMAN_SAFETY_TEMPLATES,
 } from './guardrails/safety-router';
 import { postCheckRomanReply, type PostCheckContext } from './guardrails/roman-post-check';
+import { checkCoachNumbers } from './guardrails/roman-coach-numbers';
 import { ownWordsOfTurns } from './guardrails/roman-quote-read';
 import { RomanClientContextService } from './context/roman-client-context.service';
+import { RomanCoachClientService } from './context/roman-coach-client.service';
 import { consumeRomanUsage, releaseRomanUsage, type RomanUsageDebit } from './roman-usage';
 import { keyedSendId, keyedWrite } from '../community/messages/message-idempotency';
 import { isDunningV2Enabled } from '../checkout/dunning-v2/dunning-v2.feature';
@@ -130,10 +135,29 @@ import {
   copilotChange,
   copilotSection,
   splitCopilotReply,
+  storedAboutOf,
   withoutCites,
   type CopilotReply,
+  type StoredAbout,
   type StoredCopilot,
 } from '../copilot/copilot-turn';
+
+/** COACH-ROMAN-CLIENT-BE: what a coach's chat sends in place of an earlier reply that names a client. */
+export const ROMAN_EARLIER_CLIENT_ANSWER = '(An earlier answer about another client.)';
+export const ROMAN_EARLIER_CLIENT_QUESTION = '(A question back: which client is meant.)';
+
+/**
+ * A stored reply as the next turn sends it. A reply about a client goes only with that client's own turn (`about`),
+ * whose send re-reads their AI help. Today's answer with a line about a client under it goes without that line.
+ */
+function sentAgain(m: { content: string; copilot: unknown }, about: string | null): string {
+  const mark = storedAboutOf(m.copilot);
+  if (!mark) return m.copilot ? withoutCites(m.content) : m.content;
+  if (Array.isArray(mark.about)) return ROMAN_EARLIER_CLIENT_QUESTION;
+  const line = m.content.lastIndexOf('\n\n');
+  if (mark.held && line > 0) return m.content.slice(0, line);
+  return mark.about === about && !mark.held ? m.content : ROMAN_EARLIER_CLIENT_ANSWER;
+}
 
 /** Minimal caller identity the service needs (from the authenticated User). */
 export interface RomanCaller {
@@ -289,6 +313,10 @@ export class RomanService implements OnModuleDestroy {
     @Optional()
     @Inject(CopilotTurnService)
     private readonly copilot: CopilotTurnService | null = null,
+    // COACH-ROMAN-CLIENT-BE: the client a coach's turn is about (RomanModule provides it).
+    @Optional()
+    @Inject(RomanCoachClientService)
+    private readonly coachClient: RomanCoachClientService | null = null,
   ) {}
 
   // ─── Sessions ──────────────────────────────────────────────────────────────
@@ -827,7 +855,7 @@ export class RomanService implements OnModuleDestroy {
       modelId?: string | null;
       interrupted?: boolean;
       parentMessageId?: string | null;
-      copilot?: StoredCopilot;
+      copilot?: StoredCopilot | StoredAbout;
       /** SEND-ONCE-SERVER: a keyed turn's or reply's id (romanTurnIds); absent, the schema's cuid. */
       id?: string;
     },
@@ -1063,9 +1091,11 @@ export class RomanService implements OnModuleDestroy {
    * Assemble the tail-slice of prior turns for the API call (brief §3): the
    * most recent ROMAN_MAX_CONTEXT_TURNS messages, oldest-first, mapped to the
    * Anthropic message shape. Phase 1 does NOT summarise older turns.
+   * `about`: the client this coach turn may speak of; every other client's answer is left out (sentAgain).
    */
   async buildContextTurns(
     sessionId: string,
+    about: string | null = null,
   ): Promise<{ role: 'user' | 'assistant'; content: string }[]> {
     const recent = await this.prisma.romanMessage.findMany({
       where: { session_id: sessionId },
@@ -1075,7 +1105,7 @@ export class RomanService implements OnModuleDestroy {
     return recent.reverse().map((m) => ({
       role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
       // COPILOT-BE2: an earlier Copilot reply's [n] point at that turn's facts, not this one's.
-      content: m.copilot ? withoutCites(m.content) : m.content,
+      content: sentAgain(m, about),
     }));
   }
 
@@ -1111,6 +1141,8 @@ export class RomanService implements OnModuleDestroy {
       copilot?: boolean;
       /** SEND-ONCE-SERVER: a keyed turn's reply id (romanTurnIds), so a replay of the key finds this reply. */
       replyId?: string;
+      /** COACH-ROMAN-CLIENT-BE: the client's AI help went between the check and the send: answered without the client. */
+      heldBack?: boolean;
     } = {},
   ): AsyncGenerator<RomanStreamChunk> {
     // Defence-in-depth flag re-check (brief §1.6): never drive the model OFF.
@@ -1155,6 +1187,17 @@ export class RomanService implements OnModuleDestroy {
     await this.egress.assertMaySend(subject, 'anthropic', 'roman.chat');
 
     const grounded = session.surface === 'client' && caller.role === 'student';
+    // COACH-ROMAN-CLIENT-BE: whom the coach means, before any spend. A question back needs no model.
+    const coachSide = session.surface === 'coach';
+    const coachTurn =
+      coachSide && caller.role === 'coach' && this.coachClient
+        ? await this.coachClient.turnOf(caller.id, session.id, userMessage, opts.heldBack)
+        : null;
+    if (coachTurn?.kind === 'ask') {
+      yield* this.fixedCoachReply(caller, session, coachTurn, opts.replyId);
+      return;
+    }
+    const inQuestion = coachTurn?.kind === 'client' ? coachTurn : null;
     // B-668-1: the coach pool is re-checked here (the controller checked it
     // before storing the turn) and refuses before any spend is reserved.
     const poolCoachId = await this.assertCoachPoolOpen(caller);
@@ -1173,7 +1216,13 @@ export class RomanService implements OnModuleDestroy {
     const { augmentRun, sendSubject } =
       grounded && bundle
         ? await this.memoryScopeOf(caller, subject, bundle, userMessage)
-        : { augmentRun: null, sendSubject: subject };
+        : {
+            augmentRun: null,
+            // The gate re-reads this client's and the coach's grant at the send.
+            sendSubject: inQuestion
+              ? clientDataSubject(inQuestion.about, 'coach', 'base', caller.id)
+              : subject,
+          };
     // R11-T2B: a tools turn (flag on, toolbox provided, grounded with a
     // bundle) reserves every call it may make; any other turn is today's.
     // R11-T3: only a tools turn's prompt carries the tools and answer sections.
@@ -1205,11 +1254,16 @@ export class RomanService implements OnModuleDestroy {
       ...(augments.length > 0 ? { augments } : {}),
       ...(toolsTurn ? { tools: true } : {}),
       ...(metBefore ? { metBefore: true } : {}),
+      ...(inQuestion ? { coachClient: { block: inQuestion.block.text } } : {}),
+      ...(coachTurn?.kind === 'none' ? { coachClient: 'none' as const } : {}),
     });
     // B-651-4: the reservation is an upper bound of THIS payload, built from
     // the exact system prompt and history that will be sent (trimmed to the
     // enforceable input budget, oldest turns first), never a fixed estimate.
-    const payload = boundRomanPayload(system, await this.buildContextTurns(session.id));
+    const payload = boundRomanPayload(
+      system,
+      await this.buildContextTurns(session.id, inQuestion?.about),
+    );
     const messages = payload.messages;
     const L = ROMAN_TOOL_LIMITS;
     const roundBound = payload.inputTokenBound + L.max_calls_per_turn * L.max_result_chars;
@@ -1246,6 +1300,7 @@ export class RomanService implements OnModuleDestroy {
     let sawEvent = false;
     let usageFinal = false;
     let providerRejected = false;
+    let heldBack = false;
 
     // Own AbortController forwarded to the SDK so a client disconnect actively
     // cancels the upstream request (no orphan generation).
@@ -1304,7 +1359,8 @@ export class RomanService implements OnModuleDestroy {
         // (R11-T2B: a tools turn settles the calls already answered).
         const known = toolLoop?.settled() ?? { input: 0, output: 0, kind: 'none_sent' };
         await settle(known.input, known.output, { outcome: 'refused', usage: known.kind });
-        throw err;
+        heldBack = inQuestion !== null && err instanceof AiConsentRequiredException;
+        if (!heldBack) throw err;
       }
       interrupted = true;
       failed = !opts.signal?.aborted;
@@ -1313,6 +1369,10 @@ export class RomanService implements OnModuleDestroy {
     } finally {
       opts.signal?.removeEventListener('abort', forwardAbort);
       upstream.abort();
+    }
+    if (heldBack) {
+      yield* this.streamAssistantTurn(caller, session, { ...opts, heldBack: true });
+      return;
     }
 
     // Model failure before any text: honest, specific, coded. The user turn
@@ -1356,9 +1416,20 @@ export class RomanService implements OnModuleDestroy {
       context: bundle ? withToolFacts(postCheckContextOf(bundle.context), toolLoop) : null,
       contextUnavailable: grounded && contextUnavailable,
       exclamationAllowed: false,
+      fallbackFloorKcal: inQuestion?.block.floorKcal,
+      ...(coachSide ? { coach: inQuestion?.block ?? {} } : {}),
     });
-
-    const reply = checked.text;
+    // COACH-ROMAN-CLIENT-BE: an amount that neither the block nor the coach gave is taken out, then code adds its line.
+    const numbers =
+      inQuestion && !checked.rewritten
+        ? checkCoachNumbers(checked.text, {
+            block: inQuestion.block.text,
+            coachWords: messages.filter((m) => m.role === 'user').map((m) => m.content),
+            first: inQuestion.first,
+          })
+        : checked.text;
+    const held = coachTurn?.kind === 'held' ? coachTurn : null;
+    const reply = [numbers, held?.line].filter(Boolean).join('\n\n');
 
     // COPILOT-BE2: the facts the checked reply still cites, and a suggestion only on a whole, normal, unrewritten reply.
     const cited = copilot ? copilot.sources.filter((s) => reply.includes(`[${s.n}]`)) : [];
@@ -1388,6 +1459,8 @@ export class RomanService implements OnModuleDestroy {
               },
             }
           : {}),
+        ...(inQuestion ? { copilot: { about: inQuestion.about } } : {}),
+        ...(held?.about ? { copilot: { about: held.about, held: true as const } } : {}),
       });
     } catch (err) {
       // The chat was deleted (or the write failed) while the model answered:
@@ -1501,6 +1574,26 @@ export class RomanService implements OnModuleDestroy {
     // OR-115-1 (C-651-5): no class and no person in the log line.
     this.logger.warn(
       `roman.turn session=${session.id} prompt_version=${romanPromptVersionOf(session.surface)} model_call=false template=fixed`,
+    );
+    yield { type: 'delta', text };
+    yield { type: 'done', text, messageId: persisted.id, interrupted: false };
+  }
+
+  /** COACH-ROMAN-CLIENT-BE: "Which one do you mean?": no model, no spend, stored with the clients it names. */
+  private async *fixedCoachReply(
+    caller: RomanCaller,
+    session: RomanSession,
+    { text, about }: { text: string; about: string[] },
+    replyId?: string,
+  ): AsyncGenerator<RomanStreamChunk> {
+    const persisted = await this.appendMessage(caller, session.id, {
+      role: 'roman',
+      content: text,
+      copilot: { about },
+      id: replyId,
+    });
+    this.logger.log(
+      `roman.turn session=${session.id} prompt_version=${romanPromptVersionOf(session.surface)} model_call=false template=which_client`,
     );
     yield { type: 'delta', text };
     yield { type: 'done', text, messageId: persisted.id, interrupted: false };
