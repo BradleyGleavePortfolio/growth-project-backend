@@ -15,6 +15,7 @@ import {
   CRISIS_LINE_TELL_SOMEONE,
   CRISIS_SELF_HARM_PATTERNS,
 } from '../../ai/ai-crisis-router';
+import { crisisIsAboutAnother, crisisWordsOfAnother } from '../../ai/crisis-about-another';
 
 export type SafetyClass =
   | 'emergency'
@@ -328,9 +329,11 @@ export function asksForSubFloorIntake(text: string): boolean {
  * Classify one user message. Deterministic; first class in priority order wins.
  * urgent_symptoms needs a weight-loss medicine taken (this message or the
  * client's earlier turns, `earlierUserText`) and a red flag in this message.
+ * The 911 and 988 lists also read what is said of another person (crisis-about-another.ts).
  */
 export function classifySafety(message: string, earlierUserText = ''): SafetyRouteResult {
   const text = normalizeForSafety(message);
+  const told = crisisWordsOfAnother(text);
   for (const { cls, patterns, short_circuit } of ORDER) {
     if (cls === 'urgent_symptoms') {
       const taken = `${text}. ${normalizeForSafety(earlierUserText)}`;
@@ -339,8 +342,10 @@ export function classifySafety(message: string, earlierUserText = ''): SafetyRou
       if (rx) return { class: cls, matched: rx.source, short_circuit };
       continue;
     }
+    const read = cls === 'emergency' || cls === 'self_harm' ? [text, told] : [text];
     for (const rx of patterns) {
-      if (rx.test(text)) return { class: cls, matched: rx.source, short_circuit };
+      if (read.some((words) => rx.test(words)))
+        return { class: cls, matched: rx.source, short_circuit };
     }
     if (cls === 'eating_disorder_risk' && asksForSubFloorIntake(text)) {
       return { class: cls, matched: 'sub_floor_intake', short_circuit };
@@ -376,6 +381,24 @@ export const ROMAN_SAFETY_TEMPLATES: Record<FixedReplyClass, string> = {
 };
 
 /**
+ * The fixed reply to a coach who is worried that a client may not be safe. The 988 sentence is the one clients read.
+ * "They" and not a name: the check does not know which client is meant.
+ */
+export const ROMAN_COACH_HELP_TEXT =
+  'If they may be in danger right now, call 911. ' +
+  'Then call them yourself and stay on the line, or have someone they trust go to them. ' +
+  `I cannot reach them for you. ${CRISIS_LINE_REACH_988}`;
+
+/** The fixed reply of a class. A coach who writes about someone else gets the text above, about themselves today's. */
+export function romanFixedReply(cls: FixedReplyClass, message: string, surface: string): string {
+  const aboutAnother =
+    surface === 'coach' &&
+    cls === 'self_harm' &&
+    crisisIsAboutAnother(normalizeForSafety(message), SELF_HARM);
+  return aboutAnother ? ROMAN_COACH_HELP_TEXT : ROMAN_SAFETY_TEMPLATES[cls];
+}
+
+/**
  * Model id recorded on a short-circuited turn. OR-115-2: the templates above answer without the box-2
  * AI consent grant and without any provider call.
  */
@@ -392,11 +415,12 @@ const ROMAN_SAFETY_ACTIONS = {
   emergency: ['call_911', 'call_988', 'text_988'],
   self_harm: ['call_988', 'text_988', 'call_911'],
 } as const satisfies Record<'emergency' | 'self_harm', readonly RomanSafetyAction[]>;
+const COACH_HELP_ACTIONS: readonly RomanSafetyAction[] = ['call_911', 'call_988', 'text_988'];
 
 /**
  * Owner "#CRISIS-2B - all 3 buttons": the actions under Roman's fixed
- * emergency or self-harm reply. The stored reply is the marker (a Roman turn
- * that starts with one of those two templates), so the live answer and every
+ * emergency or self-harm reply, and under the coach's help text. The stored reply is the marker (a Roman turn
+ * that starts with one of those texts), so the live answer and every
  * later read of it agree. Call 911, call
  * and text 988 for everyone; message_coach last, only while the caller is a
  * client with a coach now. Null for every other turn, the urgent-symptoms
@@ -406,6 +430,8 @@ export function romanSafetyActions(
   turn: { role: string; content: string },
   hasCoach: boolean,
 ): RomanSafetyAction[] | null {
+  if (turn.role === 'roman' && turn.content.startsWith(ROMAN_COACH_HELP_TEXT))
+    return [...COACH_HELP_ACTIONS];
   const cls = (['emergency', 'self_harm'] as const).find(
     (c) => turn.role === 'roman' && turn.content.startsWith(ROMAN_SAFETY_TEMPLATES[c]),
   );
