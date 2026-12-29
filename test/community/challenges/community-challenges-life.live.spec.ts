@@ -20,6 +20,9 @@ import { CommunityChallengesRepository } from '../../../src/community/challenges
 import { CommunityChallengesScheduler } from '../../../src/community/challenges/community-challenges.scheduler';
 import { CommunityChallengesService } from '../../../src/community/challenges/community-challenges.service';
 import { CommunityModerationService } from '../../../src/community/moderation/community-moderation.service';
+import { CommunityCohortWriteController } from '../../../src/community/cohorts/community-cohort-write.controller';
+import { CommunityCohortWriteRepository } from '../../../src/community/cohorts/community-cohort-write.repository';
+import { CommunityCohortWriteService } from '../../../src/community/cohorts/community-cohort-write.service';
 import { CommunityNotificationsService } from '../../../src/community/notifications/community-notifications.service';
 import { CommunityRealtimeService } from '../../../src/community/realtime/community-realtime.service';
 import { CommunitySafetyService } from '../../../src/community/safety/community-safety.service';
@@ -74,8 +77,10 @@ describeLive('a challenge begins, ends and is over (live DB)', () => {
     await prisma.$connect();
     stub<{ $on: (e: string, f: () => void) => void }>(prisma).$on('query', () => (queries += 1));
     const moduleRef = await Test.createTestingModule({
-      controllers: [CommunityChallengesController],
+      controllers: [CommunityChallengesController, CommunityCohortWriteController],
       providers: [
+        CommunityCohortWriteService,
+        CommunityCohortWriteRepository,
         CommunityChallengesService,
         CommunityChallengesRepository,
         CommunityChallengesScheduler,
@@ -158,6 +163,17 @@ describeLive('a challenge begins, ends and is over (live DB)', () => {
     await prisma.communityChallenge.deleteMany({ where: { workspace_id: ws } });
   });
 
+  /** One more space of Sam's, with a row for each of these people. */
+  async function group(visibility: 'members' | 'public', rows: string[]): Promise<string> {
+    const { id } = await prisma.communityCohort.create({
+      data: { workspace_id: ws, name: 'Another group', visibility, status: 'active' },
+    });
+    await prisma.communityMembership.createMany({
+      data: rows.map((user_id) => ({ workspace_id: ws, cohort_id: id, user_id })),
+    });
+    return id;
+  }
+
   /** A challenge of 12 sessions in the space, a day old, joined as told: person -> sessions so far. */
   async function challenge(
     joined: Record<string, number> = {},
@@ -167,6 +183,8 @@ describeLive('a challenge begins, ends and is over (live DB)', () => {
       ends_at?: Date | null;
       leaderboard_enabled?: boolean;
       status?: 'completed';
+      unit?: null;
+      metric_key?: null;
     } = {},
   ): Promise<string> {
     const { id } = await prisma.communityChallenge.create({
@@ -199,7 +217,7 @@ describeLive('a challenge begins, ends and is over (live DB)', () => {
 
   async function ask(
     who: string,
-    method: 'GET' | 'POST' | 'PUT' | 'PATCH',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     body?: object,
     headers: Record<string, string> = {},
@@ -391,6 +409,29 @@ describeLive('a challenge begins, ends and is over (live DB)', () => {
       });
     });
 
+    it('no unit is another unit too; a change without anything in it changes nothing', async () => {
+      const id = await challenge();
+      expect((await change(id, {})).body.challenge).toMatchObject({ unit: 'sessions' });
+      const none = { unit: null, metric_key: null };
+      expect((await change(id, none)).body.challenge).toMatchObject(none);
+      const own = { unit: 'sessions', metric_key: 'sessions' };
+      expect((await change(id, own)).body.challenge).toMatchObject(own);
+
+      await join(kim, id);
+      for (const body of [{ unit: null }, { metric_key: null }, { ...none, title: 'X' }]) {
+        expect(await change(id, body)).toMatchObject({ status: 409, body: code('unit_fixed') });
+      }
+      expect(await change(id, {})).toMatchObject({ status: 200, body: { challenge: own } });
+      expect(await row(id)).toMatchObject({ ...own, title: '12 sessions' });
+
+      // One that never had a unit keeps none, and saying so again is no change.
+      const bare = await challenge({ [kim]: 1 }, { unit: null, metric_key: null });
+      expect((await change(bare, { ...none, title: 'Y' })).status).toBe(200);
+      expect(await change(bare, own)).toMatchObject({ status: 409, body: code('unit_fixed') });
+      await end(sam, bare);
+      expect(await change(bare, {})).toMatchObject({ status: 409, body: code('ended') });
+    });
+
     it('the write itself asks: a first join or the end in the same moment wins over it', async () => {
       const repo = app.get(CommunityChallengesRepository);
       const id = await challenge({ [kim]: 1 });
@@ -452,19 +493,30 @@ describeLive('a challenge begins, ends and is over (live DB)', () => {
       });
       expect(await crowd(sam, id)).toEqual([2, 1, 2]);
 
-      // The same people as the board and its number (takesPart): a closed account is out, an archived space keeps its own.
+      // The same people as the board and its number (takesPart): a closed account is out.
       const closed = (deleted_at: Date | null) =>
         prisma.user.update({ where: { id: maya }, data: { deleted_at } });
-      const shut = (archived_at: Date | null) =>
-        prisma.communityCohort.update({ where: { id: space }, data: { archived_at } });
       try {
         await closed(new Date());
         expect(await crowd(sam, id)).toEqual([1, 1, 1]);
-        await shut(new Date());
-        expect(await crowd(sam, id)).toEqual([1, 1, 1]);
       } finally {
         await closed(null);
-        await shut(null);
+      }
+
+      // A space the coach archived keeps the people it had: Kim and Maya; Ana is banned, Ben was taken out before.
+      const past = await group('members', [kim, maya, ana, ben]);
+      try {
+        const old = await challenge({ [kim]: 12, [maya]: 3, [ben]: 12 }, { cohort_id: past });
+        expect(await crowd(sam, old)).toEqual([3, 2, 3]);
+        await prisma.communityMembership.updateMany({
+          where: { cohort_id: past, user_id: ben },
+          data: { status: 'removed', removed_at: hours(-1) },
+        });
+        expect(await crowd(sam, old)).toEqual([2, 1, 2]);
+        expect((await ask(sam, 'DELETE', `cohorts/${past}`)).status).toBe(200);
+        expect(await crowd(sam, old)).toEqual([2, 1, 2]);
+      } finally {
+        await prisma.communityCohort.delete({ where: { id: past } });
       }
 
       // Nobody else is told, and nobody without the header.
@@ -567,18 +619,7 @@ describeLive('a challenge begins, ends and is over (live DB)', () => {
     });
 
     it('a client who has another coach now keeps their yes, where the space still takes them', async () => {
-      const { id: everyone } = await prisma.communityCohort.create({
-        data: { workspace_id: ws, name: 'Everyone', visibility: 'public', status: 'active' },
-      });
-      await prisma.communityMembership.createMany({
-        data: [kim, ana].map((user_id) => ({
-          workspace_id: ws,
-          cohort_id: everyone,
-          user_id,
-          role: 'student' as const,
-          status: 'active' as const,
-        })),
-      });
+      const everyone = await group('public', [kim, ana]);
       try {
         const id = await challenge({ [kim]: 7, [ana]: 9 }, { cohort_id: everyone });
         await share(kim, id);
@@ -596,6 +637,51 @@ describeLive('a challenge begins, ends and is over (live DB)', () => {
         const yes = { plan_context_id: id, sender_id: ana, deleted_at: null };
         expect(await prisma.communityMessage.count({ where: yes })).toBe(1);
       } finally {
+        await prisma.communityCohort.delete({ where: { id: everyone } });
+      }
+    });
+
+    it('in a public space nobody is asked again: not who comes back, not a visitor who becomes a client', async () => {
+      const everyone = await group('public', [kim, ana, stan]);
+      const coach = (who: string, coach_id: string) =>
+        prisma.user.update({ where: { id: who }, data: { coach_id } });
+      try {
+        const id = await challenge({ [kim]: 7, [ana]: 9, [stan]: 5 }, { cohort_id: everyone });
+        const closed = await challenge({ [ana]: 9 }); // in the space of chosen members
+        for (const who of [kim, ana, stan]) await share(who, id);
+        await share(ana, closed);
+        const everybodyStands = async (who: string) => {
+          expect((await board(who, id)).body).toMatchObject({
+            opted_in: true,
+            sharing_count: 3,
+            rows: [
+              { user_id: ana, rank: 1 },
+              { user_id: kim, rank: 2 },
+              { user_id: stan, rank: 3 },
+            ],
+          });
+          expect((await one(who, id)).body.participation.leaderboard_opted_in).toBe(true);
+        };
+        await coach(ana, olga);
+        for (const who of [kim, ana, stan]) await everybodyStands(who);
+        await coach(ana, sam); // Ana is back; the visitor becomes Sam's client
+        await coach(stan, sam);
+        for (const who of [kim, ana, stan]) await everybodyStands(who);
+
+        // The list tells the two apart: asked again in the one, never in the other.
+        const marks = (await list(ana)).body.challenges.map(
+          (c: { id: string; my_participation: { leaderboard_opted_in: boolean } }) => [
+            c.id,
+            c.my_participation.leaderboard_opted_in,
+          ],
+        );
+        expect(new Map(marks)).toEqual(new Map([[id, true]]).set(closed, false));
+        expect((await join(ana, id)).body.participation.leaderboard_opted_in).toBe(true);
+        await share(ana, id); // again: still one yes
+        const yes = { plan_context_id: id, sender_id: ana, deleted_at: null };
+        expect(await prisma.communityMessage.count({ where: yes })).toBe(1);
+      } finally {
+        await coach(stan, olga);
         await prisma.communityCohort.delete({ where: { id: everyone } });
       }
     });
