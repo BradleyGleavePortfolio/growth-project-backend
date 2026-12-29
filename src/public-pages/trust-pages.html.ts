@@ -36,7 +36,7 @@ export const SUPPORT_EMAIL = 'support@thegrowthproject.site';
 // live. If the release slips, move it first. A page carries no note about how
 // its own words were drafted (test/public-pages-legal-note.spec.ts).
 // Format ISO-8601 (UTC) so it sorts and renders consistently.
-export const POLICY_LAST_REVIEWED = '2026-12-28';
+export const POLICY_LAST_REVIEWED = '2026-12-30';
 
 // WEAR-AI (owner 161-1 op 1, wording WEAR-AI-03 / WEAR-AI-04 approved): the
 // Health and Sleep insight notes, in /privacy "Roman and AI" and
@@ -97,7 +97,7 @@ export const COMMUNITY_DELETE_TEXT =
 export const COMMUNITY_REPORT_TEXT =
   'If someone reports a message or a voice note, your coach and the TGP team can read or hear it. In a public space, so can the coach and team who run it.';
 export const LEADERBOARD_VISIBILITY_TEXT =
-  'If you opt in to a leaderboard, other clients assigned to the same coach can see your name, rank and participation information, such as workout counts or a habit-consistency score and its change. The habit score uses check-in, workout, meal-log and coach-message activity, not the content of your private messages. You can opt out to hide your leaderboard entry.';
+  'If you opt in to a leaderboard, the coach who runs it and the other people in that coach’s community who can open it can see your name, rank and participation information, such as workout counts, what you log in a challenge (for example sessions, steps or early nights), or a habit-consistency score and its change. The habit score uses check-in, workout, meal-log and coach-message activity, not the content of your private messages. You can opt out to hide your leaderboard entry.';
 
 // Apple Guideline 1.2: word for word the sentence the in-app Community terms
 // sheet shows before first Community use (mobile CommunityTermsGate).

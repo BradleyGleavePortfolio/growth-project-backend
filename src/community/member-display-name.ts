@@ -1,3 +1,5 @@
+import { realNameOrEmpty } from '../common/person-name';
+
 /**
  * Client privacy in community (owner rule, community goal state item 9):
  * other members see a person's FIRST name. Full names, emails and
@@ -28,3 +30,7 @@ export const FULL_NAME_VISIBILITY = 'clients';
 /** The full name where the rule allows it (fullNamesFor), else the first name. */
 export const memberName = (name: string | null | undefined, full: boolean): string =>
   (full ? memberFullName : memberFirstName)(name);
+
+/** The same, but null when no name is saved or only an address is: for an answer whose page has words of its own then. */
+export const savedNameOrNull = (name: string | null | undefined, full: boolean): string | null =>
+  realNameOrEmpty(name, null) ? memberName(name, full) : null;

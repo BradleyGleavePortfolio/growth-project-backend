@@ -12,6 +12,15 @@ export function plannedDay(at: Date, localDay: (at: Date) => string): string {
   return isPlainDate(at) ? at.toISOString().slice(0, 10) : localDay(at);
 }
 
+/**
+ * PLAN-DAYS-MOVE-BE: the moment a day is saved as, so that plannedDay reads that day: 12:00 UTC, as programs are saved.
+ * Where that is the next day already (zones 12 hours ahead of UTC and more) the plain date.
+ */
+export function plannedMoment(day: string, localDay: (at: Date) => string): Date {
+  const noon = new Date(`${day}T12:00:00Z`);
+  return localDay(noon) === day ? noon : new Date(day);
+}
+
 /** ROMAN-WHICH-DAY-BE: a window to read by planned day: a day more on both sides, as a plain date is off local midnight. */
 export const dayMore = (from: Date, to: Date) => ({
   gte: new Date(from.getTime() - DAY_MS),
@@ -32,8 +41,13 @@ export function plannedWithin<T extends { scheduled_for: Date }>(
     .map(({ row }) => row);
 }
 
-/** A client's open workouts from today on: any moment from their own midnight, and today as a plain date (00:00 UTC). */
+/** Planned for `day` or later: any moment from the client's own midnight on, and the day as a plain date (00:00 UTC). */
+export const plannedFrom = (day: string, dayFrom: Date) => ({
+  OR: [{ scheduled_for: { gte: dayFrom } }, { scheduled_for: new Date(day) }],
+});
+
+/** A client's open workouts from today on. */
 export const openFromToday = (clientId: string, today: string, todayFrom: Date) => ({
   ...{ client_id: clientId, completed_at: null, skipped_at: null },
-  OR: [{ scheduled_for: { gte: todayFrom } }, { scheduled_for: new Date(today) }],
+  ...plannedFrom(today, todayFrom),
 });

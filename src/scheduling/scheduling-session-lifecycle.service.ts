@@ -668,8 +668,9 @@ export class SchedulingSessionLifecycleService {
 
   /**
    * SESSIONS-ROW-BE: this session and every later one of its row that still
-   * holds time, all or none: one UPDATE under the coach's lock, so a move of
-   * either side lands before it or after it. The client hears of it once.
+   * holds time and has not started, all or none: one UPDATE under the coach's
+   * lock, so a move of either side lands before it or after it. The client
+   * hears of it once.
    */
   private async cancelFollowing(
     actor: ActorContext,
@@ -679,12 +680,14 @@ export class SchedulingSessionLifecycleService {
     const { id, coach_id, client_id, series_id, start_at } = existing;
     if (!series_id) throw new BadRequestException('This session does not repeat.');
     const { own, cancelled } = await this.runBookingTx(coach_id, actor.role, async (tx) => {
+      // Read under the lock: what started while this waited stays, it took place.
+      const now = new Date();
       const where = {
         coach_id,
         client_id,
         series_id,
         status: { in: [...OCCUPYING_SESSION_STATUSES] },
-        start_at: { gte: start_at },
+        OR: [{ id }, { start_at: { gt: start_at > now ? start_at : now } }],
       };
       const current = await tx.coachingSession.findUnique({ where: { id } });
       if (current?.status !== existing.status) throw stateChanged();
@@ -693,7 +696,7 @@ export class SchedulingSessionLifecycleService {
       const from = new Map(seen.map((s) => [s.id, s.status]));
       const rows = await tx.coachingSession.updateManyAndReturn({
         where,
-        data: { status: 'canceled', ended_at: new Date(), end_reason: reason },
+        data: { status: 'canceled', ended_at: now, end_reason: reason },
       });
       const own = rows.find((row) => row.id === id);
       // A client's own cancel does not wait for the lock.
@@ -711,7 +714,7 @@ export class SchedulingSessionLifecycleService {
         sessionTypeName: await this.resolveTypeName(existing.session_type_id),
         scheduledAt: start_at,
         cancelReason: reason,
-        several: cancelled.length > 1,
+        count: cancelled.length,
       });
     }
     await this.finishCancels(actor, cancelled, reason);

@@ -58,6 +58,8 @@ export interface VoiceNoteSeed {
   waveformPeaks: Prisma.CommunityVoiceNoteUncheckedCreateInput['waveform_peaks'];
   /** VOICE-BE: the thread's first chat message this note replies to. */
   parent: { id: string; at: Date } | null;
+  /** THREADS-BE: false for a reply that stands in its thread alone. */
+  inSpace?: false;
   /** A coach's note answers the space's open client messages (as a coach's text does). */
   answersClients: boolean;
 }
@@ -98,7 +100,11 @@ export async function hideVoiceChatMessage(
 ): Promise<void> {
   await tx.communityMessage.updateMany({
     where: { id: voiceNoteId, kind: 'voice', deleted_at: null },
-    data: { deleted_at: at, visibility: 'hidden', ...(removedBy ? { removed_by_user_id: removedBy } : {}) },
+    data: {
+      deleted_at: at,
+      visibility: 'hidden',
+      ...(removedBy ? { removed_by_user_id: removedBy } : {}),
+    },
   });
 }
 
@@ -107,7 +113,12 @@ export async function hideVoiceChatMessage(
  * recorded; the direct DELETE and the queue's Hide both write it. `removedBy` = a coach's
  * removal (kept: the placeholder). True when this call removed it.
  */
-export async function removeVoiceNoteRows(tx: Prisma.TransactionClient, noteId: string, at: Date, removedBy: string | null): Promise<boolean> {
+export async function removeVoiceNoteRows(
+  tx: Prisma.TransactionClient,
+  noteId: string,
+  at: Date,
+  removedBy: string | null,
+): Promise<boolean> {
   const hidden = await tx.communityVoiceNote.updateMany({
     where: { id: noteId, soft_deleted_at: null },
     data: { soft_deleted_at: at, ...(removedBy ? { removed_by_user_id: removedBy } : {}) },
@@ -160,13 +171,16 @@ export class CommunityVoiceRepository {
    * when a racing create already wrote this key's row, nothing is written and
    * that row comes back with `replayed` (the service decides 201 or 409).
    */
-  async createVoiceNote(seed: VoiceNoteSeed): Promise<{ row: CommunityVoiceNote; replayed: boolean }> {
+  async createVoiceNote(
+    seed: VoiceNoteSeed,
+  ): Promise<{ row: CommunityVoiceNote; replayed: boolean }> {
     try {
       return { row: await this.insertVoiceNote(seed), replayed: false };
     } catch (err) {
-      const first = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
-        ? await this.findByStorageKey(seed.storageKey)
-        : null;
+      const first =
+        err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
+          ? await this.findByStorageKey(seed.storageKey)
+          : null;
       if (!first) throw err;
       return { row: first, replayed: true };
     }
@@ -174,8 +188,10 @@ export class CommunityVoiceRepository {
 
   private async insertVoiceNote(seed: VoiceNoteSeed): Promise<CommunityVoiceNote> {
     // FR-1174: a coach's space note answers only the open client messages the coach can read.
-    const open = seed.answersClients && seed.cohortId
-      ? await openClientMessagesReadBy(this.prisma, seed.cohortId, seed.authorId) : null;
+    const open =
+      seed.answersClients && seed.cohortId
+        ? await openClientMessagesReadBy(this.prisma, seed.cohortId, seed.authorId)
+        : null;
     return this.prisma.$transaction(async (tx) => {
       const created = await tx.communityVoiceNote.create({
         data: {
@@ -206,6 +222,7 @@ export class CommunityVoiceRepository {
             voice_size_bytes: seed.bytes,
             parent_message_id: seed.parent?.id ?? null,
             parent_message_at: seed.parent?.at ?? null,
+            ...(seed.inSpace === false ? { in_space: false } : {}),
           },
         });
         if (open) {
@@ -230,14 +247,30 @@ export class CommunityVoiceRepository {
     const workspaceId = rows[0]?.workspace_id ?? null;
     const [workspace, users, heard, chat, fullName] = await Promise.all([
       workspaceId
-        ? this.prisma.communityWorkspace.findUnique({ where: { id: workspaceId }, select: { coach_id: true } })
+        ? this.prisma.communityWorkspace.findUnique({
+            where: { id: workspaceId },
+            select: { coach_id: true },
+          })
         : null,
       this.prisma.user.findMany({
         // REMOVED-BY-BE: the remover's name too, for the placeholder's removed_by.
-        where: { id: { in: [...new Set(rows.flatMap((r) => [r.author_id, ...(r.removed_by_user_id ? [r.removed_by_user_id] : [])]))] } },
+        where: {
+          id: {
+            in: [
+              ...new Set(
+                rows.flatMap((r) => [
+                  r.author_id,
+                  ...(r.removed_by_user_id ? [r.removed_by_user_id] : []),
+                ]),
+              ),
+            ],
+          },
+        },
         select: { id: true, name: true },
       }),
-      this.prisma.communityVoiceNoteListen.findMany({ where: { user_id: viewerId, voice_note_id: { in: ids } } }),
+      this.prisma.communityVoiceNoteListen.findMany({
+        where: { user_id: viewerId, voice_note_id: { in: ids } },
+      }),
       this.prisma.communityMessage.findMany({
         where: { id: { in: ids }, kind: 'voice' },
         select: { id: true, parent_message_id: true },
@@ -307,7 +340,10 @@ export class CommunityVoiceRepository {
    * B-610-5 round 5: durably record the recording erasure BEFORE the row is
    * soft-deleted or storage is called (see voice-erasure.ts).
    */
-  async recordErasure(storageKeys: string[], reason: VoiceErasureReason): Promise<VoiceErasureRow[]> {
+  async recordErasure(
+    storageKeys: string[],
+    reason: VoiceErasureReason,
+  ): Promise<VoiceErasureRow[]> {
     return recordVoiceErasures(this.prisma, objectTargets(storageKeys), reason);
   }
 
@@ -341,7 +377,11 @@ export class CommunityVoiceRepository {
       const work = await recordVoiceErasures(tx, objectTargets([note.storage_key]), reason, at);
       const removed = await removeVoiceNoteRows(tx, note.id, at, removedBy);
       if (removedBy && removed) {
-        await storeRemovalNotice(tx, { recipientId: note.author_id, targetType: 'voice_note', targetId: note.id });
+        await storeRemovalNotice(tx, {
+          recipientId: note.author_id,
+          targetType: 'voice_note',
+          targetId: note.id,
+        });
       }
       return work;
     });

@@ -977,6 +977,16 @@ const FILTERED: Record<string, { file: string; method: string; entry?: string }>
     file: 'activity/community-activity.service.ts',
     method: 'list',
   },
+  // THREADS-BE: the threads a person is in leave out blocked authors both ways in their query (app.users_in_block) and
+  // through the shared filter (the first author and the last); the page of one thread filters as the chat's page does.
+  'CommunityThreadsController.list': {
+    file: 'threads/community-threads.service.ts',
+    method: 'list',
+  },
+  'CommunityThreadsController.replies': {
+    file: 'threads/community-threads.service.ts',
+    method: 'page',
+  },
 };
 
 const COACH_ONLY =

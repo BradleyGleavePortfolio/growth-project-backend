@@ -6,13 +6,15 @@ release-command step.
 
 ## Inventory
 
-| Script | Purpose |
-|---|---|
-| `release.sh` | Fly `release_command`. Runs `prisma migrate deploy`; falls back to a guarded `db push` only when explicitly authorized. |
-| `bootstrap-owners.ts` | Promote a fixed list of OWNER emails and back-fill `CoachProfile` rows for existing coaches. Idempotent. |
-| `print-required-secrets.ts` | List required / prod-required / optional env vars for a target `NODE_ENV`. Multiple output formats: `table`, `fly`, `env`, `missing`. |
-| `smoke.ts` | Post-deploy smoke check against a running API. Hits public + 401 paths and exits non-zero on first failure. |
-| `stripe-webhook-smoke.ts` | Replay Stripe fixture events at a running dev server. No real Stripe account required. |
+| Script                      | Purpose                                                                                                                                   |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `release.sh`                | Fly `release_command`. Runs `prisma migrate deploy`; falls back to a guarded `db push` only when explicitly authorized.                   |
+| `bootstrap-owners.ts`       | Promote a fixed list of OWNER emails and back-fill `CoachProfile` rows for existing coaches. Idempotent.                                  |
+| `print-required-secrets.ts` | List required / prod-required / optional env vars for a target `NODE_ENV`. Multiple output formats: `table`, `fly`, `env`, `missing`.     |
+| `smoke.ts`                  | Post-deploy smoke check against a running API. Hits public + 401 paths and exits non-zero on first failure.                               |
+| `stripe-webhook-smoke.ts`   | Replay Stripe fixture events at a running dev server. No real Stripe account required.                                                    |
+| `recipes/check.ts`          | Work out the numbers and the allergens of the app's recipes twice and name every recipe on which the two do not agree. Opens no database. |
+| `recipes/load.ts`           | Put the app's recipes (`prisma/data/library-recipes.json`) into `Recipe`. Only looks unless `--confirm` is given. Idempotent.             |
 
 ## release.sh
 
@@ -121,6 +123,44 @@ STRIPE_WEBHOOK_SECRET=whsec_dev_local \
 # or feed a single fixture by name
 npx ts-node scripts/stripe-webhook-smoke.ts subscription.created
 ```
+
+## recipes/
+
+The recipes that belong to the app are three files in `prisma/data/`:
+`library-recipes.json` (what a client reads), `library-recipes.foods.json`
+(the working table: each ingredient line with its FoodData Central ids and
+grams) and `library-recipes.sources.md` (where they come from and why we may
+use them).
+
+```bash
+# After any change to the files. Exit 0: both checks agree on every recipe.
+npx ts-node --transpile-only scripts/recipes/check.ts
+
+# Says what a load would do, recipe by recipe. Writes nothing.
+npx ts-node --transpile-only scripts/recipes/load.ts --database-url <url>
+
+# Writes, in one transaction. A second run changes nothing.
+npx ts-node --transpile-only scripts/recipes/load.ts --database-url <url> --confirm
+```
+
+- `check-foods.ts` works from the working table. `check-words.ts` works from
+  the printed lines alone. They share no table on purpose: do not make one
+  read the other's. When they differ, find out which is wrong; never bend a
+  number to fit. A word that no list of `check-words.ts` knows is named too:
+  look up what the food holds before you add the word.
+- A sauce that is thrown away counts by half, in both checks
+  (`library-recipes.sources.md`).
+- The loader names the database and each recipe that is new, changed or
+  withdrawn before it writes. It knows a recipe by its `library_key` and never
+  reads or writes a recipe that a person wrote.
+- A recipe that is no longer in the file is withdrawn (`is_public` false): it is
+  offered to nobody, and stays where a bookmark, a day or a plan points at it.
+  A new key on the same title keeps the row and all that points at it.
+- The live database is loaded by a button on GitHub, `recipes-load.yml`, and the
+  owner approves each run: [`../docs/library-recipes.md`](../docs/library-recipes.md).
+- It refuses when a check does not agree, or when the migration
+  `20270502014000_recipe_library` is missing. A data file that is missing or cut
+  off is named.
 
 ## Failure modes and operational notes
 

@@ -140,6 +140,7 @@ export class RecipeLibraryDb {
       library_key: `tgp/${slug}`,
       allergens: [...contains, ...may],
       allergens_may_contain: may,
+      is_public: true,
       tags,
       fiber: 11,
       source_name: 'One-Pot Meals, November 2022, US Department of Veterans Affairs',

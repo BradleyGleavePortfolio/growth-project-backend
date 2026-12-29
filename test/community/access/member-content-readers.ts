@@ -90,6 +90,7 @@ const COUNT_LIVE =
   'test/rls/count-deleted-be-rls.spec.ts (live: 2, then 1 under the rule, then 2 when undone)';
 const MESSAGE_EXTRAS =
   'test/community/messages/community-message-extras.spec.ts, and live in test/rls/community-message-extras-rls.spec.ts';
+const THREADS = 'test/rls/community-threads-rls.spec.ts (each rule in turn; SQL needs Postgres)';
 const AUTHOR_LIVE =
   'test/ls-1197-blocked-senders.spec.ts (the author of each message, not only the thread client)';
 const COUNTED_DELETED =
@@ -1124,6 +1125,74 @@ const ROWS: RegisteredReader[] = [
     },
     { covered: 'test/rls/community-activity-rls.spec.ts (SQL needs Postgres)' },
   ),
+  // THREADS-BE: the threads a person is in (Activity and the list of threads start from it), the list, and the page.
+  r(
+    'community/threads/community-thread-rule.ts',
+    'myThreadsCte',
+    ['CommunityMessage'],
+    'shown',
+    'the first message of each thread the person is in, for Activity and the list of threads',
+    {
+      block: 'SQL: app.users_in_block either way on the first message (authorShown)',
+      ban: 'SQL: app.community_author_unbanned on the first message (authorShown)',
+      removed: 'SQL: deleted_at IS NULL on the first message',
+      departed: 'SQL: app.community_author_stays on the first message (authorShown)',
+    },
+    { covered: THREADS },
+  ),
+  r(
+    'community/threads/community-threads.service.ts',
+    'threadRows',
+    ['CommunityMessage'],
+    'shown',
+    "a thread's first words, its author, how many replies it has, who wrote the last and when, and how many are new",
+    {
+      block:
+        'SQL: authorShown on each reply author, once for each space; then filterBlocked on the page for both authors',
+      ban: 'SQL: authorShown (app.community_author_unbanned); the reader by app.community_can_access (activitySpaces)',
+      removed: 'SQL: deleted_at IS NULL on the replies and on the first message',
+      departed: 'SQL: authorShown (app.community_author_stays)',
+    },
+    { covered: THREADS },
+  ),
+  r(
+    'community/messages/community-messages.repository.ts',
+    'CommunityMessagesRepository.channelIds',
+    ['CommunityMessage'],
+    'shown',
+    'which rows a page of view=channel holds: ids only; listCohortMessages reads the rows by them',
+    {
+      block: `CommunityMessagesService.list: ${PLACE}`,
+      ban: PLACE_BAN,
+      removed:
+        "deleted_at null, or a coach's removal of a message that stood in the space (its placeholder, as in the chat)",
+      departed: PLACE_GONE,
+    },
+    { covered: THREADS },
+  ),
+  r(
+    'community/messages/community-messages.repository.ts',
+    'CommunityMessagesRepository.listReplies',
+    ['CommunityMessage'],
+    'shown',
+    'the replies of one thread, in the rows of the chat',
+    {
+      block: `CommunityThreadsService.page: ${PLACE}`,
+      ban: PLACE_BAN,
+      removed:
+        "deleted_at null, or a coach's removal, which the row shows as a placeholder without words, as in the chat",
+      departed: PLACE_GONE,
+    },
+    { covered: THREADS },
+  ),
+  r(
+    'community/threads/community-threads.service.ts',
+    'CommunityThreadsService.markRead',
+    ['CommunityMessage'],
+    'check',
+    "the time of the message a person read a thread up to (assertVisibleTo first); the answer is the person's own line",
+    allNa(NA_CHECK),
+  ),
   r(
     'community/ack/ack.repository.ts',
     'AckRepository.findById',
@@ -1403,7 +1472,7 @@ const ROWS: RegisteredReader[] = [
       block: 'CommunityChallengesService.getLeaderboard: filterBlocked with [workspace, space]',
       ban: 'same (app.community_author_unbanned)',
       removed: 'deleted_at null (the participation and the opt-in sentinel)',
-      departed: 'same (app.community_author_stays)',
+      departed: 'same (app.community_author_stays), then CommunityChallengesRepository.takingPart',
     },
     {
       covered:
@@ -1419,11 +1488,52 @@ const ROWS: RegisteredReader[] = [
     'how many people share their progress on a challenge, and the place of one row; no person and no words',
     {
       block: 'SQL: app.users_in_block, either way',
-      ban: 'SQL: app.community_author_unbanned',
+      ban: 'SQL: takesPart (app.community_author_unbanned)',
       removed: "SQL: deleted_at IS NULL on each participant's own opt-in sentinel",
-      departed: 'SQL: app.community_author_stays with the challenge\u2019s space',
+      departed:
+        'SQL: takesPart (app.community_author_stays, and who left the space, was taken out of it or closed the account)',
     },
     { covered: 'test/community/challenges/community-challenge-view.live.spec.ts (Postgres)' },
+  ),
+  // CHALLENGE-LIFE-BE.
+  r(
+    'community/challenges/community-challenges.repository.ts',
+    'CommunityChallengesRepository.crowds',
+    ['CommunityChallengeParticipation'],
+    'shown',
+    "three numbers for the community's own coach: who joined, who finished, who may join; no person and no words",
+    {
+      block: NA_METRIC,
+      ban: 'SQL: takesPart (app.community_author_unbanned)',
+      removed: 'n/a: a participation has no removal',
+      departed:
+        'SQL: takesPart (who left the space or the coach, was taken out of it or closed the account)',
+    },
+    { covered: 'test/community/challenges/community-challenges-life.live.spec.ts (Postgres)' },
+  ),
+  r(
+    'community/challenges/community-challenges.repository.ts',
+    'CommunityChallengesRepository.lapsedYes',
+    ['CommunityChallengeParticipation', 'CommunityMessage'],
+    'check',
+    'whose yes to a board is older than the day its coach took them back on: the board leaves them out',
+    allNa(NA_CHECK),
+  ),
+  r(
+    'community/challenges/community-challenges.repository.ts',
+    'CommunityChallengesRepository.updateRunning',
+    ['CommunityChallengeParticipation'],
+    'check',
+    'a change of what is counted: whether anybody has joined',
+    allNa(NA_CHECK),
+  ),
+  r(
+    'community/challenges/community-challenges.repository.ts',
+    'CommunityChallengesRepository.createParticipation',
+    ['CommunityChallengeParticipation'],
+    'own',
+    "the caller's own participation, just made",
+    allNa(NA_OWN),
   ),
   r(
     'community/challenges/community-challenges.repository.ts',
@@ -1565,6 +1675,23 @@ const ROWS: RegisteredReader[] = [
     {
       covered:
         "test/rls/community-public-preview-rls.spec.ts (live: only the coach's posts; no member's name, id, photo or words in the JSON or the page outside the coach's own text)",
+    },
+  ),
+  r(
+    'community/public-spaces/community-public-preview.service.ts',
+    'CommunityPublicPreviewService.pinned',
+    ['CommunityMessage'],
+    'shown',
+    'the post on top of the space, first on the same preview (PIN-PUBLIC-BE), by the same condition as the other posts (coachPosts); a pin on anything else is not read and not told',
+    {
+      block: "n/a: as in find, the only author read is the community's coach",
+      ban: "n/a: as in find, the only author read is the community's coach",
+      removed: "deleted_at null and visibility 'active'; the pin goes with its message too",
+      departed: "n/a: as in find, the only author read is the community's coach",
+    },
+    {
+      covered:
+        "test/rls/community-space-pins-rls.spec.ts (live: deleted, hidden, a member's message, a photo)",
     },
   ),
   r(
@@ -1768,21 +1895,23 @@ const CALLERS: Record<string, string[]> = {
   'AckRepository.stampAck': ['AckService.applyTransition'],
   'CommunityChallengesRepository.clearOptIn': ['CommunityChallengesService.setLeaderboardOptIn'],
   'CommunityChallengesRepository.createKeyedComment': ['CommunityChallengesService.addComment'],
+  'CommunityChallengesRepository.createParticipation': ['CommunityChallengesService.join'],
+  'CommunityChallengesRepository.crowds': [
+    'CommunityChallengesService.getOne',
+    'CommunityChallengesService.list',
+  ],
   'CommunityChallengesRepository.findCommentById': [
     'CommunityChallengesService.addComment',
     'CommunityChallengesService.reportComment',
   ],
-  'CommunityChallengesRepository.findOptIn': [
-    'CommunityChallengesService.getLeaderboard',
-    'CommunityChallengesService.getOne',
-    'CommunityChallengesService.updateProgress',
-  ],
+  'CommunityChallengesRepository.findOptIn': ['CommunityChallengesService.shares'],
   'CommunityChallengesRepository.findParticipation': [
     'CommunityChallengesService.getOne',
     'CommunityChallengesService.join',
     'CommunityChallengesService.setLeaderboardOptIn',
     'CommunityChallengesService.updateProgress',
   ],
+  'CommunityChallengesRepository.lapsedYes': ['CommunityChallengesService.getLeaderboard'],
   'CommunityChallengesRepository.listComments': ['CommunityChallengesService.listComments'],
   'CommunityChallengesRepository.listParticipationsByProgress': [
     'CommunityChallengesService.getLeaderboard',
@@ -1794,6 +1923,7 @@ const CALLERS: Record<string, string[]> = {
     'CommunityChallengesService.getLeaderboard',
     'CommunityChallengesService.getOne',
   ],
+  'CommunityChallengesRepository.updateRunning': ['CommunityChallengesService.edit'],
   'CommunityCoachInboxRepository.unansweredMessages': [
     'AiTriageService.fetchCandidates',
     'CommunityCoachInboxService.list',
@@ -1821,19 +1951,26 @@ const CALLERS: Record<string, string[]> = {
     'CommunityModerationService.resolveReportTarget',
     'CommunityPostsService.addComment',
     'CommunityReactionsService.resolveTarget',
+    'CommunityThreadsService.markRead',
+    'CommunityThreadsService.threadOf',
   ],
   'CommunityMessagesRepository.imagesFor': [
     'CommunityMessagesService.imagesOf',
     'CommunityMessagesService.replay',
   ],
+  'CommunityMessagesRepository.channelIds': ['CommunityMessagesRepository.listCohortMessages'],
   'CommunityMessagesRepository.listCohortMessages': ['CommunityMessagesService.list'],
+  'CommunityMessagesRepository.listReplies': ['CommunityThreadsService.page'],
   'CommunityMessagesRepository.listComments': ['CommunityPostsService.listComments'],
   'CommunityMessagesRepository.reactionsFor': ['messageExtras'],
   'CommunityMessagesRepository.removeByCoach': [
     'CommunityMessagesService.remove',
     'CommunityModerationService.hideTarget',
   ],
-  'CommunityMessagesRepository.repliesTo': ['messageExtras'],
+  'CommunityMessagesRepository.repliesTo': [
+    'CommunityThreadsService.countReplies',
+    'messageExtras',
+  ],
   'CommunityMessagesRepository.softDeleteImage': ['CommunityMessagesService.removeImage'],
   'CommunityMessagesRepository.voiceNotesFor': ['CommunityMessagesService.voiceOf'],
   'CommunityModerationRepository.findById': [

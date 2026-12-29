@@ -113,6 +113,7 @@ function world(left: Array<{ user_id: string; cohort_id: string }> = []) {
     },
     communityMembership: { findUnique: jest.fn(async () => null) },
     communitySpaceRead: {
+      findUnique: jest.fn(async () => null), // notifyRowOf: nobody chose how loud a space is
       // leftSpaces (the caller's left spaces) and membersNow (nobody reads a space here, so never asked)
       findMany: jest.fn(async (args: { where: { user_id: string; cohort_id: { in: string[] } } }) =>
         left

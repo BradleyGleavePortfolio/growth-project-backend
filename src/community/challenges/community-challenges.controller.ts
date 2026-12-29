@@ -43,7 +43,7 @@ import {
  * CommunityChallengesEnabledGuard (FEATURE_COMMUNITY_CHALLENGES, default off).
  * GET handlers carry ONLY the master guard, so active progress stays readable
  * when the challenge surface is killed. Coach-only operations (create / edit /
- * archive) are additionally enforced in the service (workspace ownership), not
+ * end / archive) are additionally enforced in the service (workspace ownership), not
  * by @Roles alone, because clients must reach join/progress/comment routes.
  * Write limits reuse the existing community throttle buckets (no new config).
  */
@@ -82,6 +82,21 @@ export class CommunityChallengesController {
     @Body() body: EditChallengeDto,
   ) {
     return this.challenges.edit(req.user, challengeId, body);
+  }
+
+  /** CHALLENGE-LIFE-BE: the coach ends it now; it stays readable, with everyone's result. */
+  @Post('challenges/:challengeId/end')
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityChallengesEnabledGuard)
+  @Roles('coach', 'owner')
+  @Throttle({
+    default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_POSTS_PER_MIN },
+  })
+  async end(
+    @Request() req: AuthedRequest,
+    @Param('challengeId', new ParseUUIDPipe({ version: '4' }))
+    challengeId: string,
+  ) {
+    return this.challenges.end(req.user, challengeId);
   }
 
   @Post('challenges/:challengeId/archive')

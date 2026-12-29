@@ -71,7 +71,7 @@ export class CommunityMessagesController {
       body.high_alert,
       key,
       body.mentions,
-      { title: body.title, pin: body.pin },
+      { title: body.title, pin: body.pin, also_to_space: body.also_to_space },
     );
   }
 

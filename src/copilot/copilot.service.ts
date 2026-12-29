@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma, type AiActionDraft } from '@prisma/client';
 import { AiConsentRequiredException } from '../ai-egress/ai-consent-required.exception';
 import { AiEgressService } from '../ai-egress/ai-egress.service';
@@ -8,6 +8,8 @@ import {
   pathChangeLapsed,
 } from '../ai/gateway/materialisers/client-path-change.materialiser';
 import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
+import { NotificationKind } from '../notifications/notification-kind';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma.service';
 import { assertRomanClient } from '../roman/roman-requires-coach';
 import {
@@ -25,6 +27,10 @@ export const COPILOT_RECENT = 3;
 /** Past questions a page (CP-A-44/45). */
 export const COPILOT_PAGE = 20;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+/** COACH-REQUEST-PUSH-BE: the phone opens the coach's drafts, where the answer is given. */
+const COACH_REQUESTS_LINK = 'tgp://coach/roman-drafts';
+/** One client rings the coach once in this time, while what they sent before still waits. */
+const COACH_RING_MS = 10 * 60 * 1000;
 
 export interface CopilotSuggestionView {
   id: string;
@@ -68,9 +74,12 @@ export const suggestionView = (d: AiActionDraft): CopilotSuggestionView => ({
  */
 @Injectable()
 export class CopilotService {
+  private readonly logger = new Logger(CopilotService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly egress: AiEgressService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   private mine(clientId: string) {
@@ -227,14 +236,38 @@ export class CopilotService {
     };
   }
 
-  /** Send to the coach: `suggested` -> `pending`, stamped with the client's coach now. A repeat Send answers the same row. */
+  /**
+   * COACH-REQUEST-PUSH-BE: whether this client sent this coach another request within COACH_RING_MS that still waits.
+   * Only one sent before this one counts, so that two sent at the same moment never silence each other.
+   */
+  private async askedJustBefore(clientId: string, coachId: string, id: string, now: Date) {
+    const earlier = await this.prisma.aiActionDraft.findFirst({
+      where: {
+        ...this.mine(clientId),
+        status: 'pending',
+        tenant_coach_id: coachId,
+        expires_at: { gt: now },
+        OR: [
+          { created_at: { gte: new Date(now.getTime() - COACH_RING_MS), lt: now } },
+          { created_at: now, id: { lt: id } },
+        ],
+      },
+      select: { id: true },
+    });
+    return !!earlier;
+  }
+
+  /**
+   * Send to the coach: `suggested` -> `pending`, stamped with the client's coach now. A repeat Send answers the same row.
+   * COACH-REQUEST-PUSH-BE: the Send that changed the row, and no other, rings that coach.
+   */
   async send(client: CopilotClient, id: string): Promise<CopilotSuggestionView> {
     assertRomanClient(client);
     if (!(await this.egress.consentedClients([client.id])).has(client.id))
       throw new AiConsentRequiredException('client');
     const now = new Date();
     const mine = { id, ...this.mine(client.id) };
-    await this.prisma.aiActionDraft.updateMany({
+    const sent = await this.prisma.aiActionDraft.updateMany({
       where: {
         ...mine,
         status: 'suggested',
@@ -250,6 +283,25 @@ export class CopilotService {
         provenance: Prisma.DbNull,
       },
     });
+    if (sent.count === 1 && client.coach_id) {
+      try {
+        if (!(await this.askedJustBefore(client.id, client.coach_id, id, now))) {
+          await this.notifications?.sendPush({
+            user_id: client.coach_id,
+            kind: NotificationKind.COACH_REQUEST_WAITING,
+            body: '', // never shown: the words are the kind's own (lock-screen-copy.ts)
+            deep_link: COACH_REQUESTS_LINK,
+            context: { clientRequest: true },
+          });
+        }
+      } catch (err) {
+        // The request is with the coach all the same, in the list of drafts: Send answers as if the phone had rung.
+        const error = err instanceof Error ? err.name : 'unknown';
+        this.logger.warn(
+          `push skipped: kind=${NotificationKind.COACH_REQUEST_WAITING} error=${error}`,
+        );
+      }
+    }
     const row = await this.prisma.aiActionDraft.findFirst({ where: mine });
     if (!row) throw new NotFoundException('Suggestion not found');
     if (row.status === 'suggested') {

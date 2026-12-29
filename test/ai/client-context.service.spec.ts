@@ -28,6 +28,7 @@ function makePrisma(opts: {
     clientWorkoutAssignment: {
       findMany: jest.fn().mockResolvedValue(opts.assignments ?? []),
     },
+    workoutSession: { findMany: jest.fn().mockResolvedValue([]) },
     loggedFoodEntry: {
       findMany: jest
         .fn()
@@ -114,7 +115,15 @@ describe('ClientContextService.build', () => {
         },
       ],
       checkIns: [
-        { date: today, type: 'morning', mood: 7, energy: 8, soreness: 3, sleep_hours: 7.5, notes: null },
+        {
+          date: today,
+          type: 'morning',
+          mood: 7,
+          energy: 8,
+          soreness: 3,
+          sleep_hours: 7.5,
+          notes: null,
+        },
       ],
       coachMessage: { body: 'Push protein today', created_at: today },
       coachUser: { id: 'coach1', name: 'Sasha Lee' },

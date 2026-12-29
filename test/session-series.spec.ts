@@ -365,7 +365,7 @@ describe('5. cancel this session and all that follow', () => {
     expect(inbox[0]).toMatchObject({
       user_id: 'jordan',
       kind: 'booking_cancelled',
-      body: 'Sam cancelled your Strength sessions from Mon, Feb 1 on. You can book a new time in Calendar.',
+      body: 'Sam cancelled 8 of your Strength sessions, from Mon, Feb 1 on. Calendar shows what still stands.',
       payload: { title: 'Sessions cancelled', sessionId: 'm5' },
     });
     expect(pushes).toHaveLength(1);
@@ -412,6 +412,50 @@ describe('5. cancel this session and all that follow', () => {
     expect(inbox).toHaveLength(1);
   });
 
+  it('1. pressed on a session of last week: that one and the three ahead, what has started stays', async () => {
+    const DAY = 24 * 60;
+    const at = { pressed: -8 * DAY, before: -15 * DAY, yesterday: -DAY, begun: -10 };
+    const ahead = { a1: 60, a2: 7 * DAY, a3: 14 * DAY };
+    for (const [id, minutes] of Object.entries({ ...at, ...ahead }))
+      add(id, plus(NOW, minutes), { series_id: 'before', calendar_event_id: `event of ${id}` });
+    const stay = ['before', 'yesterday', 'begun'];
+    const before = structuredClone(stay.map(stored));
+    expect((await cancel('sam', 'pressed', following)).status).toBe(200);
+    expect(stay.map(stored)).toEqual(before);
+    const gone = ['a1', 'a2', 'a3', 'pressed'];
+    expect(gone.map((id) => stored(id).status)).toEqual(gone.map(() => 'canceled'));
+    const written = audits.filter((a) => a.action === 'session.canceled').map((a) => a.targetId);
+    expect(written.sort()).toEqual(gone);
+    expect(taken.sort()).toEqual(gone.map((id) => `event of ${id}`));
+    expect(inbox.map((n) => n.body)).toEqual([
+      'Sam cancelled 4 of your Strength sessions, from Thu, Dec 24 on. Calendar shows what still stands.',
+    ]);
+  });
+
+  it('1. a session of the row that starts while the press waits for the calendar stays', async () => {
+    add('pressed', plus(NOW, -7 * 24 * 60), { series_id: ROW });
+    add('starts', plus(NOW, 1), { series_id: ROW });
+    add('ahead', nine(7), { series_id: ROW });
+    const r = await db.whileCalendarIsHeld(
+      SAM,
+      () => cancel('sam', 'pressed', following),
+      () => jest.setSystemTime(plus(NOW, 2)),
+    );
+    expect([r.status, standing()]).toEqual([200, ['starts']]);
+    expect(stored('ahead')).toMatchObject({ status: 'canceled', ended_at: plus(NOW, 2) });
+  });
+
+  it('6. each audit row says the reason, and the status that session had before', async () => {
+    mondays(3);
+    Object.assign(stored('m2'), { status: 'requested' });
+    await cancel('sam', 'm1', { ...following, reason: 'Away' });
+    expect(audits.map((a) => [a.targetId, a.metadata])).toEqual([
+      ['m1', { from: 'scheduled', to: 'canceled', reason: 'Away' }],
+      ['m2', { from: 'requested', to: 'canceled', reason: 'Away' }],
+      ['m3', { from: 'scheduled', to: 'canceled', reason: 'Away' }],
+    ]);
+  });
+
   it('5. refused, and nothing is cancelled: no row, another time, moved in between, not the coach', async () => {
     mondays(3);
     add('alone', nine(4));
@@ -429,13 +473,14 @@ describe('5. cancel this session and all that follow', () => {
     expect([standing().length, inbox, audits]).toEqual([4, [], []]);
   });
 
-  const END = ' You can book a new time in Calendar.';
+  const END = ' Calendar shows what still stands.';
   it.each([
-    ['Strength session', nine(0), 'Sam cancelled your Strength sessions from Mon, Jan 4 on.'],
-    ['Morning sessions', nine(1), 'Sam cancelled your Morning sessions from Tue, Jan 5 on.'],
-    [null, nine(0), 'Sam cancelled your sessions from Mon, Jan 4 on.'],
-    ['Strength', 'no zone', 'Sam cancelled your coming Strength sessions.'],
-    ['Strength', 'Asia/Tokyo', 'Sam cancelled your Strength sessions from Tue, Jan 5 on.'],
+    ['Strength session', nine(0), 'Sam cancelled 2 of your Strength sessions, from Mon, Jan 4 on.'],
+    ['Morning sessions', nine(1), 'Sam cancelled 2 of your Morning sessions, from Tue, Jan 5 on.'],
+    [null, nine(0), 'Sam cancelled 2 of your sessions, from Mon, Jan 4 on.'],
+    [null, 'no zone', 'Sam cancelled 2 of your coming sessions.'],
+    ['Strength', 'no zone', 'Sam cancelled 2 of your coming Strength sessions.'],
+    ['Strength', 'Asia/Tokyo', 'Sam cancelled 2 of your Strength sessions, from Tue, Jan 5 on.'],
   ])('5. words: %s, %s', async (kind, when, words) => {
     const start = when instanceof Date ? when : nine(0);
     if (when === 'no zone') db.coachZones.set(SAM, null);
@@ -449,19 +494,21 @@ describe('5. cancel this session and all that follow', () => {
   });
 
   it.each(['America/Los_Angeles', null])(
-    '5. words: a name of 32 and a kind of 60 leave the notice whole, zone %s',
+    '4. words: a name of 32, a kind of 60 and 52 sessions: only the kind is cut, zone %s',
     async (zone) => {
       db.coachZones.set(SAM, zone);
       Object.assign(db.users[0], { name: 'Sam'.padEnd(32, 'x') });
       Object.assign(db.sessionTypes[0], { name: 'Strength '.padEnd(60, 'y') });
       const wed = new Date('2027-09-22T16:00:00.000Z');
       add('a', wed, { series_id: ROW });
-      add('b', plus(wed, 24 * 60), { series_id: ROW });
+      for (let i = 1; i < 52; i++) add(`w${i}`, plus(wed, i * 24 * 60), { series_id: ROW });
       await cancel('sam'.padEnd(32, 'x'), 'a', following);
       const [{ body }] = inbox;
-      expect(body.length).toBeLessThanOrEqual(160);
-      expect(body).toMatch(/^Samx{29} cancelled your (coming )?Strength y+ sessions/);
-      expect(body.endsWith(`${zone ? ' from Wed, Sep 22 on.' : ' sessions.'}${END}`)).toBe(true);
+      expect(body).toHaveLength(160);
+      expect(body).toMatch(/^Samx{29} cancelled 52 of your (coming )?Strength y+ sessions/);
+      expect(
+        body.endsWith(`${zone ? ' sessions, from Wed, Sep 22 on.' : ' sessions.'}${END}`),
+      ).toBe(true);
     },
   );
 });

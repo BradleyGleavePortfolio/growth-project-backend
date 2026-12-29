@@ -1454,6 +1454,7 @@ describe('GuestCheckoutService', () => {
         calls.length = 0;
         down = false;
         Object.assign(stripe, {
+          retrieveSubscription: async () => ({ id: 'sub_disp', status: 'active' }),
           pauseSubscriptionCollection: async (a: unknown) => {
             if (down) throw new Error('Stripe does not answer');
             calls.push(['pause', a]);

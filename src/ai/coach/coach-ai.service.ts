@@ -493,12 +493,13 @@ export class CoachAIService {
     await this.assertCoachOwnsClient(coachId, input.clientId);
     const budgetCoachId = await this.assertBudget(coachId, COACH_AI_CAPABILITIES.INSIGHT);
     const sharing = await this.coachSharing(coachId, input.clientId);
-    const ctx = coachScopedContext(await this.ctxSvc.build(input.clientId, coachId), sharing);
+    const { clientId, windowDays = 7 } = input;
+    const ctx = coachScopedContext(await this.ctxSvc.build(clientId, coachId, windowDays), sharing);
     const prompt = ClientInsightPrompt;
     const result = await this.anthropic.completeStructured<ClientInsightPayload>(
       {
         system: prompt.system,
-        user: prompt.buildUser(ctx, { windowDays: input.windowDays ?? 7 }) + notSharedNote(sharing),
+        user: prompt.buildUser(ctx, { windowDays }) + notSharedNote(sharing),
       },
       prompt.validate,
       {

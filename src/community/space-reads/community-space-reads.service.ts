@@ -62,6 +62,14 @@ export function notifySettingOf(
   };
 }
 
+/** What a person chose for one space, for notifySettingOf; null when they chose nothing yet. */
+export function notifyRowOf(prisma: PrismaService, userId: string, cohortId: string) {
+  return prisma.communitySpaceRead.findUnique({
+    where: { user_id_cohort_id: { user_id: userId, cohort_id: cohortId } },
+    select: { notify_mode: true, silenced_until: true },
+  });
+}
+
 interface SpaceRow {
   c: string;
   n: number;
@@ -80,6 +88,7 @@ interface SpaceRow {
  * - n: plain chat messages after it, capped at UNREAD_CAP, leaving out their own, deleted ones, those of anyone
  *   they block or who blocks them, and of an author who left the coach's community or is banned from it: the
  *   chat list's own rule (C6-WINS-MOVE app.community_author_stays, #168-4 app.community_author_unbanned).
+ *   THREADS-BE: a reply that stands in its thread only (in_space false) is the thread's number, not the space's.
  *   LEAVE-MUTE-BE (owner D2): none for a space they left, and none of the replies in a thread they muted or left.
  *   FR-1168 (LS-1168 B1, owner R2): a thread they followed again ('followed') counts only its replies after
  *   that moment, so the replies that came while it was muted or left stay read.
@@ -97,7 +106,7 @@ async function spaceRows(
       SELECT count(*)::int FROM (
         SELECT 1 FROM "community_messages" m
         WHERE m."cohort_id" = c."id" AND m."scope" = 'cohort' AND m."plan_context_type" IS NULL
-          AND m."deleted_at" IS NULL AND m."sender_id" <> ${userId} AND m."created_at" > j."since"
+          AND m."deleted_at" IS NULL AND m."sender_id" <> ${userId} AND m."created_at" > j."since" AND m."in_space"
           AND r."left_at" IS NULL
           AND (m."parent_message_id" IS NULL OR NOT EXISTS (SELECT 1 FROM "community_thread_prefs" tp
             WHERE tp."user_id" = ${userId} AND tp."thread_message_id" = m."parent_message_id"
@@ -238,7 +247,7 @@ export class CommunitySpaceReadsService {
   /** GET /community/cohorts/:cohortId/notifications */
   async getNotify(user: User, cohortId: string): Promise<SpaceNotifySetting> {
     const cohort = await this.readable(user, cohortId);
-    return notifySettingOf(cohort, await this.rowOf(user.id, cohortId));
+    return notifySettingOf(cohort, await notifyRowOf(this.prisma, user.id, cohortId));
   }
 
   /** PUT .../notifications { mode }, POST .../notifications/silence { hours }, DELETE .../notifications/silence */
@@ -255,13 +264,6 @@ export class CommunitySpaceReadsService {
       select: { notify_mode: true, silenced_until: true },
     });
     return notifySettingOf(cohort, row);
-  }
-
-  private rowOf(userId: string, cohortId: string) {
-    return this.prisma.communitySpaceRead.findUnique({
-      where: { user_id_cohort_id: { user_id: userId, cohort_id: cohortId } },
-      select: { notify_mode: true, silenced_until: true },
-    });
   }
 
   /** The read line as it stands; before the first read, their join time (#168-15) and no message. */
