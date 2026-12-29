@@ -400,6 +400,30 @@ export const SENDERS: SenderRow[] = [
     covered:
       'not driven here: LO-1180R4B C (btest/LO-1180R4B-ai-send-notification-push) holds the failing test',
   },
+  // ── Requests a client sends to the coach ──────────────────────────────────────────────────────
+  {
+    file: 'src/copilot/copilot.service.ts',
+    fn: 'CopilotService.send',
+    via: ['sendPush'],
+    kinds: ['coach_request_waiting'],
+    sends:
+      'push (one per Send that changed the row; none while another request the same client sent in the last 10 minutes waits; asked again when it goes out)',
+    muteAll: MUTE_CORE,
+    quietHours: QH_CORE,
+    mute: NO_MUTE,
+    blockBan: OWN_COACH,
+    recipient:
+      "the client's coach at the moment of Send; when the push goes out, a coach with no waiting request of a client they have now gets nothing",
+    funnel: [
+      {
+        kind: NotificationKind.COACH_REQUEST_WAITING,
+        muteAll: 'stops',
+        quietHours: 'held',
+        note: 'not money',
+      },
+    ],
+    covered: 'funnel table here; test/copilot/coach-request-push.spec.ts drives the sender',
+  },
   // ── Billing, checkout and money ───────────────────────────────────────────────────────────────
   ...['BillingService.applyTransferFailed', 'BillingService.applyPayoutFailed'].map(
     (fn): SenderRow => ({
@@ -611,42 +635,38 @@ export const SENDERS: SenderRow[] = [
         'the coach whose client opened a dispute',
       ],
     ] as const
-  ).map(
-    ([fn, kind, recipient]): SenderRow => ({
-      file: 'src/checkout/refund-dispute-handler.service.ts',
-      fn,
-      via: ['createNotification'],
-      kinds: [kind],
-      sends: 'inapp',
-      muteAll: MUTE_ROW,
-      quietHours: QH_ROW,
-      mute: NO_MUTE,
-      blockBan: NO_ACTOR,
-      recipient,
-      covered: ROW_NOT_DRIVEN,
-    }),
-  ),
+  ).map(([fn, kind, recipient]): SenderRow => ({
+    file: 'src/checkout/refund-dispute-handler.service.ts',
+    fn,
+    via: ['createNotification'],
+    kinds: [kind],
+    sends: 'inapp',
+    muteAll: MUTE_ROW,
+    quietHours: QH_ROW,
+    mute: NO_MUTE,
+    blockBan: NO_ACTOR,
+    recipient,
+    covered: ROW_NOT_DRIVEN,
+  })),
   ...(
     [
       'GuestCheckoutService.handleChargeRefunded',
       'GuestCheckoutService.handleDisputeOpened',
       'GuestCheckoutService.holdForRefund',
     ] as const
-  ).map(
-    (fn): SenderRow => ({
-      file: 'src/storefront/guest-checkout.service.ts',
-      fn,
-      via: ['createNotification'],
-      kinds: ['coach_alert'],
-      sends: 'inapp',
-      muteAll: MUTE_ROW,
-      quietHours: QH_ROW,
-      mute: NO_MUTE,
-      blockBan: NO_ACTOR,
-      recipient: 'the coach who sold the guest checkout',
-      covered: ROW_NOT_DRIVEN,
-    }),
-  ),
+  ).map((fn): SenderRow => ({
+    file: 'src/storefront/guest-checkout.service.ts',
+    fn,
+    via: ['createNotification'],
+    kinds: ['coach_alert'],
+    sends: 'inapp',
+    muteAll: MUTE_ROW,
+    quietHours: QH_ROW,
+    mute: NO_MUTE,
+    blockBan: NO_ACTOR,
+    recipient: 'the coach who sold the guest checkout',
+    covered: ROW_NOT_DRIVEN,
+  })),
   // ── Broadcasts and messaging ──────────────────────────────────────────────────────────────────
   {
     file: 'src/broadcasts/broadcast-dispatcher.service.ts',
@@ -1061,22 +1081,20 @@ export const SENDERS: SenderRow[] = [
       ['missed-checkin', 'MissedCheckinEmitter.emit', NotificationKind.MISSED_CHECKIN],
       ['weight-trend-alert', 'WeightTrendAlertEmitter.emit', NotificationKind.WEIGHT_TREND_ALERT],
     ] as const
-  ).map(
-    ([name, fn, kind]): SenderRow => ({
-      file: `src/notifications/emitters/${name}.emitter.ts`,
-      fn,
-      via: ['createNotification', 'sendPush'],
-      kinds: [kind],
-      sends: 'inapp + push',
-      muteAll: MUTE_CORE,
-      quietHours: QH_CORE,
-      mute: NO_MUTE,
-      blockBan: { does: 'n/a', why: 'no caller on main' },
-      recipient: 'no caller on main (README)',
-      funnel: [{ kind, muteAll: 'stops', quietHours: 'held', note: 'no caller on main' }],
-      covered: 'funnel table here',
-    }),
-  ),
+  ).map(([name, fn, kind]): SenderRow => ({
+    file: `src/notifications/emitters/${name}.emitter.ts`,
+    fn,
+    via: ['createNotification', 'sendPush'],
+    kinds: [kind],
+    sends: 'inapp + push',
+    muteAll: MUTE_CORE,
+    quietHours: QH_CORE,
+    mute: NO_MUTE,
+    blockBan: { does: 'n/a', why: 'no caller on main' },
+    recipient: 'no caller on main (README)',
+    funnel: [{ kind, muteAll: 'stops', quietHours: 'held', note: 'no caller on main' }],
+    covered: 'funnel table here',
+  })),
   {
     file: 'src/notifications/emitters/coach-alert.emitter.ts',
     fn: 'CoachAlertEmitter.emit',
@@ -1405,27 +1423,25 @@ export const SENDERS: SenderRow[] = [
         'WorkoutBuilderService.emitAssignmentPush',
       ],
     ] as const
-  ).map(
-    ([file, fn]): SenderRow => ({
-      file,
-      fn,
-      via: ['createNotification', 'sendPush'],
-      kinds: ['workout_assigned'],
-      sends: 'push row + push (workout_reminder_push gates both)',
-      muteAll: MUTE_CORE,
-      quietHours: QH_CORE,
-      mute: NO_MUTE,
-      blockBan: OWN_COACH,
-      recipient: "the coach's own client the workout or program is assigned to",
-      funnel: [
-        {
-          kind: NotificationKind.WORKOUT_ASSIGNED,
-          muteAll: 'stops',
-          quietHours: 'held',
-          note: 'not money',
-        },
-      ],
-      covered: 'funnel table here',
-    }),
-  ),
+  ).map(([file, fn]): SenderRow => ({
+    file,
+    fn,
+    via: ['createNotification', 'sendPush'],
+    kinds: ['workout_assigned'],
+    sends: 'push row + push (workout_reminder_push gates both)',
+    muteAll: MUTE_CORE,
+    quietHours: QH_CORE,
+    mute: NO_MUTE,
+    blockBan: OWN_COACH,
+    recipient: "the coach's own client the workout or program is assigned to",
+    funnel: [
+      {
+        kind: NotificationKind.WORKOUT_ASSIGNED,
+        muteAll: 'stops',
+        quietHours: 'held',
+        note: 'not money',
+      },
+    ],
+    covered: 'funnel table here',
+  })),
 ];

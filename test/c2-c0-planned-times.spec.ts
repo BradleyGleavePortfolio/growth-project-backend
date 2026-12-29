@@ -101,7 +101,8 @@ describe('every writer of a meal slot or workout day carries the time', () => {
   });
 
   // Excluded: Roman's approved workout draft has no time, so it writes none,
-  // as every day written before this change reads.
+  // as every day written before this change reads. So does a workout that a coach adds together with its changes
+  // (PLAN-DAYS-MOVE-BE): that request has no time.
   it("workout days: one plan's day, an MWB program, a library program to many clients, a removed day the client finished", () => {
     expect(
       walk(
@@ -110,6 +111,7 @@ describe('every writer of a meal slot or workout day carries the time', () => {
       ),
     ).toEqual([
       'src/ai/gateway/materialisers/assign-workout.materialiser.ts:false',
+      'src/workout-builder/plan-days.service.ts:false',
       'src/workout-builder/program-delivery.service.ts:true',
       'src/workout-builder/workout-builder.service.ts:true',
       'src/workout-builder/workout-builder.service.ts:true',

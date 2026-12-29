@@ -1434,6 +1434,28 @@ export class CheckoutWebhookHandlerService {
       return { claimed: true, purchase_id: purchase.id, reason: 'payment_not_settled' };
     }
 
+    // SALE-ALERT-2-BE: with two open checkouts of one plan, the subscription's
+    // own event binds the plan to the newer one (applySubscriptionUpdated),
+    // also when the older page was paid. The plan is given there; writing it
+    // here as well breaks the subscription's unique key on every delivery.
+    if (session.subscription) {
+      const holder = await db.clientPurchase.findUnique({
+        where: { stripe_subscription_id: session.subscription },
+        select: { id: true, client_user_id: true, package_id: true },
+      });
+      if (
+        holder &&
+        holder.id !== purchase.id &&
+        holder.client_user_id === purchase.client_user_id &&
+        holder.package_id === purchase.package_id
+      ) {
+        this.logger.log(
+          `${event.type}: purchase=${purchase.id} not activated, its plan stands on purchase=${holder.id}`,
+        );
+        return { claimed: true, purchase_id: holder.id, reason: 'already_progressed' };
+      }
+    }
+
     const pkg = await db.coachPackage.findUnique({
       where: { id: purchase.package_id },
     });

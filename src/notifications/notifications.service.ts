@@ -718,7 +718,12 @@ export class NotificationsService implements OnModuleInit {
             RenewalOffer &
             Pick<
               SendPathContext,
-              'otherUserId' | 'alsoUserId' | 'coachThread' | 'dunning' | 'workoutUpdated'
+              | 'otherUserId'
+              | 'alsoUserId'
+              | 'coachThread'
+              | 'dunning'
+              | 'workoutUpdated'
+              | 'clientRequest'
             >)
         | null;
       dedupe_key?: string | null;

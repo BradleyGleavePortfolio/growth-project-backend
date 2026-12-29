@@ -56,6 +56,14 @@ export function programDaysWhere(program: {
 }
 
 /**
+ * The saved workouts of a coach: their own, not a program day, not archived. One condition for the list they pick from,
+ * for a program's day (C-640-9) and for a client's day (PLAN-DAYS-MOVE-BE).
+ */
+export const savedWorkoutsWhere = (coachId: string) => ({
+  ...{ coach_id: coachId, program_id: null, archived_at: null },
+});
+
+/**
  * Take the master's row lock (SELECT ... FOR UPDATE) and return the columns
  * the guards need, or null when the row does not exist.
  */

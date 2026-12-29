@@ -81,6 +81,14 @@ RUN npx tsc -p tsconfig.food-seed.json
 # `flyctl ssh console` with the app's own env. Nothing runs it at boot or release.
 RUN npx tsc -p tsconfig.name-cleanup.json
 
+# Recipes of the app (RECIPES-MORE-BE): a compiled copy of scripts/recipes/load.ts and the
+# four files it reads, so .github/workflows/recipes-load.yml can run it inside a running
+# machine over `flyctl ssh console` with the app's own env. Nothing runs it at boot or release.
+RUN npx tsc -p tsconfig.recipes-load.json \
+    && mkdir -p dist/recipes-load/prisma/data \
+    && cp prisma/data/library-recipes.json prisma/data/library-recipes.foods.json \
+       prisma/data/usda-foods.jsonl.gz prisma/data/seed-foods.json dist/recipes-load/prisma/data/
+
 ############################
 # runtime stage
 ############################
@@ -124,6 +132,11 @@ RUN node -e "['prisma/package.json','@prisma/client/package.json','@nestjs/core/
     && test -f dist/food-seed/scripts/load-usda-foods.js \
     && test -f prisma/data/usda-foods.jsonl.gz \
     && test -f dist/name-cleanup/scripts/clear-address-names.js \
+    && test -f dist/recipes-load/scripts/recipes/load.js \
+    && test -f dist/recipes-load/prisma/data/library-recipes.json \
+    && test -f dist/recipes-load/prisma/data/library-recipes.foods.json \
+    && test -f dist/recipes-load/prisma/data/usda-foods.jsonl.gz \
+    && test -f dist/recipes-load/prisma/data/seed-foods.json \
     && test -f prisma/schema.prisma \
     && test -f prisma/seed-diagnostic.json \
     && test -f scripts/release.sh \

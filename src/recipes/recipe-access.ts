@@ -15,6 +15,13 @@
  *      that v1.0 had no platform-wide recipes). Always asked by `library_key`,
  *      never as "has no creator".
  *
+ * A library recipe that left the file is WITHDRAWN: the loader
+ * (scripts/recipes/load.ts) sets its `is_public` to false and keeps the row.
+ * It is offered no longer: not in the list, not in the suggestions of the Prep
+ * guide, not for a new link of a coach's meal and not for a plan Roman puts
+ * together (offeredRecipesWhere, linkableRecipesWhere). What points at it
+ * already, a bookmark, a day or a plan, still opens it (visibleRecipesWhere).
+ *
  * Tenancy is read fresh on every request from the viewer's `User.coach_id`
  * (JwtAuthGuard loads the User row per request), so a client who leaves a
  * coach stops seeing that coach's recipes immediately, including ones they
@@ -53,7 +60,7 @@ export const RECIPE_SHARER_ROLES: readonly Role[] = ['coach', 'owner'];
 
 /**
  * Upper bound on any recipe list response (G15: bounded list sizes). The
- * library holds 80 recipes and no screen of v1 writes one, so nothing is cut.
+ * library holds 92 recipes and no screen of v1 writes one, so nothing is cut.
  */
 export const RECIPE_LIST_LIMIT = 200;
 
@@ -115,8 +122,9 @@ export function canShareRecipes(viewer: Pick<RecipeViewer, 'role'>): boolean {
 }
 
 /**
- * The single visibility predicate. Every recipe read (list, detail, save,
- * saved list, prep guide) filters through it. `avoid` is the viewer's saved
+ * The single visibility predicate: what the viewer can open. Every recipe read
+ * (list, detail, save, saved list, prep guide) filters through it; what is
+ * offered asks offeredRecipesWhere. `avoid` is the viewer's saved
  * allergens (loadViewerAllergens): a shared or library recipe that declares any
  * of them is left out; the viewer's own recipes are not.
  */
@@ -140,11 +148,28 @@ export function visibleRecipesWhere(
   return { OR: visible };
 }
 
+/** What the viewer is offered: all that is visible, without a library recipe that was withdrawn. */
+export function offeredRecipesWhere(
+  viewer: RecipeViewer,
+  avoid: readonly AllergenCode[] = [],
+): Prisma.RecipeWhereInput {
+  const offered = { OR: [{ library_key: null }, { is_public: true }] };
+  return { AND: [visibleRecipesWhere(viewer, avoid), offered] };
+}
+
 /**
- * The recipes a coach may link to a meal: the coach's own, or one of the
- * library. app.meal_template_links_ok asks the same in the database.
+ * The recipes a coach may link to a meal, and the ones Roman picks from: the
+ * coach's own, or one the library offers.
  */
 export function linkableRecipesWhere(coachId: string): Prisma.RecipeWhereInput {
+  return { OR: [{ created_by_id: coachId }, { library_key: { not: null }, is_public: true }] };
+}
+
+/**
+ * The recipes a coach's meal may hold already: one that was withdrawn stays.
+ * app.meal_template_links_ok asks the same in the database.
+ */
+export function linkedRecipesWhere(coachId: string): Prisma.RecipeWhereInput {
   return { OR: [{ created_by_id: coachId }, { library_key: { not: null } }] };
 }
 

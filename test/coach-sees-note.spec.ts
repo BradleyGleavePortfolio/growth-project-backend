@@ -114,11 +114,20 @@ describe('COACH-SEES-NOTE: the rating and the note reach the coach with the work
     const ahead = Array.from({ length: 20 }, (_, i) => planned(`next-${i}`, 10 + i));
     const { said, summary, byId } = world([...FINISHED, ...ahead], TRAINED);
     expect(await said()).toEqual(SAID);
-    // One read more for all of them, of this client's days alone and of nothing but the two values.
+    // One read more for all of them, of this client's days alone and of nothing but the two values
+    // and what SKIPPED-SEEN-BE tells the undone sets from (skipped-seen.spec.ts).
     expect(byId()).toEqual([
       {
         where: { id: { in: ['day-5', 'day-3', 'day-1'] }, client_id: 'jordan' },
-        select: { id: true, post_rpe: true, post_notes: true },
+        select: {
+          ...{ id: true, post_rpe: true, post_notes: true, completion_payload: true },
+          snapshot: { select: { exercises_json: true } },
+          adjustment_proposals: {
+            where: { status: { in: ['approved', 'edited'] } },
+            select: { applied_change: true, decided_at: true },
+            orderBy: { decided_at: 'asc' },
+          },
+        },
       },
     ]);
     // The 20 latest days stay as they are: older apps read them.
@@ -129,7 +138,9 @@ describe('COACH-SEES-NOTE: the rating and the note reach the coach with the work
   it('each workout keeps every field it had', async () => {
     const { summary } = world(FINISHED, TRAINED);
     const words = { post_rpe: 9, post_notes: 'Left knee felt tight on the last set.' };
-    expect((await summary()).recent_workouts[1]).toEqual({ ...TRAINED[1], ...words });
+    expect((await summary()).recent_workouts[1]).toEqual({
+      ...{ ...TRAINED[1], ...words, not_done: null, swapped: null },
+    });
   });
 
   it.each<[string, Row[], Row[], unknown, unknown]>([

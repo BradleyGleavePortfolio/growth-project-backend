@@ -3,7 +3,12 @@ import { bannedAmong } from '../../community/community-ban';
 import { isMessagingCoreV2Enabled } from '../../messaging/messaging-core.feature';
 import { dunningPushStillDue } from '../../checkout/dunning-v2/dunning-cycle';
 import { trialPushStillDue } from '../../packages/trials/trial-notice-truth';
-import { WorkoutDb, workoutReminderStillDue } from '../../engagement/workout-reminder-due';
+import type { CLIENT_PATH_CHANGE } from '../../ai/gateway/materialisers/client-path-change.materialiser';
+import {
+  ELIGIBLE_CLIENT,
+  WorkoutDb,
+  workoutReminderStillDue,
+} from '../../engagement/workout-reminder-due';
 import { type ChangeDb, workoutChangeStillDue } from '../../workout-builder/workout-change-notice';
 import { MONEY_NOTIFICATION_KINDS } from '../notification-kind';
 
@@ -49,14 +54,21 @@ export interface HeldPushSource {
   workoutReminder?: { localDate: string; assignmentId?: string };
   /** PLAN-DAYS-TELL-BE: the workout a coach changed and its day before that change (dayText): a day put back stops it. */
   workoutUpdated?: { assignmentId: string; was: string };
+  /** COACH-REQUEST-PUSH-BE: a client's request to this coach: none left waiting, of a client they have now, stops it. */
+  clientRequest?: true;
 }
 
 type Db = Pick<PrismaService, 'userBlock' | 'communityWorkspaceBan' | 'coachThreadState'>;
-type OwedDb = Pick<PrismaService, 'dunningState' | 'packageTrialNotice' | 'clientPurchase'> &
+type OwedDb = Pick<
+  PrismaService,
+  'dunningState' | 'packageTrialNotice' | 'clientPurchase' | 'aiActionDraft'
+> &
   WorkoutDb &
   ChangeDb;
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_TEXT = /^[0-9a-f]{64}$/;
+// Held to the constant by its type alone: the file that has it loads services, and the push worker loads this one.
+const CLIENT_REQUEST: typeof CLIENT_PATH_CHANGE = 'client_path_change';
 
 const id = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 
@@ -94,7 +106,23 @@ export function asHeldPushSource(o: Record<string, unknown>): HeldPushSource {
     ...(updatedId && was && DAY_TEXT.test(was)
       ? { workoutUpdated: { assignmentId: updatedId, was } }
       : {}),
+    ...(o.clientRequest === true ? { clientRequest: true as const } : {}),
   };
+}
+
+/** Whether any request a client sent this coach still waits for an answer; the client must be theirs now. */
+async function clientRequestWaits(prisma: OwedDb, coachId: string, now: Date): Promise<boolean> {
+  const waiting = await prisma.aiActionDraft.findFirst({
+    where: {
+      capability: CLIENT_REQUEST,
+      status: 'pending',
+      tenant_coach_id: coachId,
+      expires_at: { gt: now },
+      requester: { ...ELIGIBLE_CLIENT, coach_id: coachId },
+    },
+    select: { id: true },
+  });
+  return !!waiting;
 }
 
 /**
@@ -104,7 +132,8 @@ export function asHeldPushSource(o: Record<string, unknown>): HeldPushSource {
  * push whose trial converted, ended or was canceled, or a workout reminder
  * its sender would no longer send (FR-1192R3: done or logged, the client
  * deleted, locked at Day 10, or the plan workout no longer theirs that day),
- * or a changed workout with nothing left to see (workoutChangeStillDue).
+ * or a changed workout with nothing left to see (workoutChangeStillDue), or
+ * a client's request with none left waiting (clientRequestWaits).
  * 'unread': a source read failed, which is neither yes nor no (ruling R4): the
  * row waits for the next pass and is asked again, never sent unchecked and
  * never dropped on a guess.
@@ -131,6 +160,7 @@ export async function heldPushStillOwed(
     ) {
       return 'ended';
     }
+    if (source.clientRequest && !(await clientRequestWaits(prisma, userId, now))) return 'ended';
   } catch {
     return 'unread';
   }
