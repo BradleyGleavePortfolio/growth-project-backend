@@ -106,7 +106,7 @@ export class WorkoutBuilderAiService {
     if (!isMwbAiLiveCreateEnabled()) {
       throw new ServiceUnavailableException({
         code: 'AI_PAUSED',
-        message: 'Ask AI is paused for maintenance. Your workouts are unchanged.',
+        message: 'Roman is paused for maintenance. Your workouts are unchanged.',
       });
     }
     if (requester.role !== 'coach' && requester.role !== 'owner') throw new NotFoundException();
@@ -190,7 +190,7 @@ export class WorkoutBuilderAiService {
     if (!this.config.resolve(capability).capabilityAllowed) {
       throw new ServiceUnavailableException({
         code: 'AI_NOT_CONFIGURED',
-        message: 'Ask AI is not available yet. Your workouts are unchanged.',
+        message: 'Roman is not available here yet. Your workouts are unchanged.',
       });
     }
     // AIB-NAMES-127: rows outside the seed LIBRARY (old ExerciseDB ids in saved workouts) get their catalog name and muscle, so the
@@ -275,7 +275,7 @@ export class WorkoutBuilderAiService {
                 throw new ServiceUnavailableException({
                   code: 'AI_NOT_CONFIGURED',
                   message:
-                    'Ask AI could not reach the model. Your workouts are unchanged. Try again in a minute.',
+                    'Roman could not answer. Your workouts are unchanged. Try again in a minute.',
                 });
               }
             }

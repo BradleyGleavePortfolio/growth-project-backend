@@ -3,7 +3,8 @@ import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { Public } from '../common/decorators/public.decorator';
-import { storeListing } from '../common/store-links';
+import { storeInvite, storeListing } from '../common/store-links';
+import { renderAndroidInvite } from './android-invite.html';
 import {
   renderBillingUpdateCardPage,
   renderDownloadPage,
@@ -53,6 +54,9 @@ export class PublicPagesController {
   @Get('download/android')
   @Throttle({ default: { ttl: 60000, limit: 60 } })
   androidDownload(@Res() res: Response) {
+    // ANDROID-INVITE-BE - by Google's invite test: the steps, on our own page.
+    const invite = storeInvite(process.env.PLAY_STORE_URL);
+    if (invite) return this.send(res, renderAndroidInvite(invite));
     return this.sendDownload(res, 'android', process.env.PLAY_STORE_URL);
   }
 

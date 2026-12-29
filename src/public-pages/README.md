@@ -43,6 +43,7 @@ public host `app.trygrowthproject.com`. Two clusters live here:
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `public-pages.controller.ts` | `GET /download/ios`, `GET /download/android`, `GET /signup`, `GET /signup/:code`, `GET /privacy`, `GET /consumer-health-privacy`, `GET /terms`, `GET /security`, `GET /status` |
 | `public-pages.html.ts`       | Status-page templates (download / signup), invite-code sanitizer                                                                                                               |
+| `android-invite.html.ts`     | The three steps to the Android app while it is open by Google's invite test only, with or without a coach's name and code                                                      |
 | `trust-pages.html.ts`        | Trust-page templates (privacy / consumer health / terms / security / status), support email, policy paths, shared footer links, `safeHref`                                     |
 | `public-pages.module.ts`     | Wires the controller (no service needed)                                                                                                                                       |
 
@@ -90,6 +91,11 @@ max-age=300`. Five minutes is short enough that operator-driven
   the same five minutes, once `APP_STORE_URL` or `PLAY_STORE_URL` holds a
   real listing (`src/common/store-links.ts`). Any other value keeps the
   page.
+- `/download/android` shows the three steps of `android-invite.html.ts`
+  while `PLAY_STORE_URL` holds Google's invite link. It never forwards by
+  itself. `/download/android/:code` (served by `invite-landing`, which
+  looks the code up) adds the coach's name and the code, `no-store`; a
+  code that opens nothing goes to `/download/android`.
 
 ## Throttling
 
@@ -248,6 +254,7 @@ help, download, sign-up, invite, space and pay pages.
 | File                                   | Covers                                                                                                                                                                                                                                                                     |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/public-pages.spec.ts`            | Render shape, code sanitizer, cache headers, route mounting under bare paths                                                                                                                                                                                               |
+| `test/android-invite-be.spec.ts`       | The invite link in `PLAY_STORE_URL`: the steps page, its words, the code variant, and every page and email that leads there                                                                                                                                                |
 | `test/trust-pages.spec.ts`             | Privacy / consumer health / terms / security / status render shape, key copy, RCW 19.373 disclosures and rights, vendor list, Roman disclosures, 16+, footer links on help/signup/download pages, HTML escaping and `safeHref`, no fake certifications, no AI fingerprints |
 | `test/public-pages-legal-note.spec.ts` | No public page says its own words are unfinished or need a review, one row per page                                                                                                                                                                                        |
 | `test/privacy-words-be.spec.ts`        | Each data kind and company the privacy pages name, one case per row of the owner's 2026-12-22 list; the two pages list the same kinds of health data                                                                                                                       |

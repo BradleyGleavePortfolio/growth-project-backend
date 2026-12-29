@@ -36,6 +36,8 @@ export class InviteLandingService {
   //   - iPhone:  Get the app (App Store), then "Open the app" (tgp://).
   //   - Android: Open the app through an intent:// link whose fallback is
   //              the Play Store, so one tap works with or without the app.
+  //              By Google's invite test (ANDROID-INVITE-BE), as on iPhone:
+  //              Get the Android app (our page with the steps), then Open it.
   //   - Other:   ask the visitor to open the invite on a phone, with both
   //              store links and the code to enter.
   renderValid(params: {
@@ -47,6 +49,8 @@ export class InviteLandingService {
     deep_link_url: string;
     app_store_url: string;
     play_store_url: string;
+    /** ANDROID-INVITE-BE: play_store_url is our page with the steps, not the store. */
+    android_by_invite?: boolean;
     android_package: string;
     platform: LandingPlatform;
     nonce: string;
@@ -79,7 +83,14 @@ export class InviteLandingService {
         params.android_package,
         params.play_store_url,
       );
-      actions = `
+      actions = params.android_by_invite
+        ? `
+    <a class="primary" href="${playStore}">Get the Android app</a>
+    <p class="lead">The next page shows the steps. After installing, open this invite link again, or enter code ${codeInLead} when you create your account.</p>
+    <div class="alt">
+      <a href="${escapeHtml(intentUrl)}">Already have the app? Open it</a>
+    </div>`
+        : `
     <a class="primary" href="${escapeHtml(intentUrl)}">Open in TGP Fitness</a>
     <p class="lead">Without the app, this opens Google Play. After installing, open this invite link again, or enter code ${codeInLead} when you create your account.</p>
     <div class="stores">
@@ -90,7 +101,7 @@ export class InviteLandingService {
     <p class="lead">Open this invite on your phone to join. Install TGP Fitness, then enter code ${codeInLead} when you create your account.</p>
     <div class="stores">
       <a href="${appStore}" rel="noopener">App Store</a>
-      <a href="${playStore}" rel="noopener">Google Play</a>
+      <a href="${playStore}" rel="noopener">${params.android_by_invite ? 'Android app' : 'Google Play'}</a>
     </div>`;
     }
 
@@ -154,7 +165,7 @@ ${actions}
 // execCommand('copy'); if that fails too, the code stays selected for a
 // manual copy. Static text: it reads the code from the page, never from a
 // template value, and runs only under the per-response CSP nonce.
-const COPY_CODE_JS = `(function () {
+export const COPY_CODE_JS = `(function () {
   var btn = document.getElementById('copy-code');
   var code = document.getElementById('invite-code');
   if (!btn || !code) return;

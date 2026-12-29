@@ -176,7 +176,7 @@ export const ENV_RULES: EnvRule[] = [
     name: 'PLAY_STORE_URL',
     tier: 'feature',
     reason:
-      'Where the Android app is: its Google Play address, or https://app.trygrowthproject.com/download/android while there is none. Read by /download/android, the invite page, the page of a public space, the pay page, the pages after a web payment and the welcome emails. Only the Google Play address makes the Android button appear after a web payment and in those emails, and takes the line "TGP Fitness is on iPhone for now." away. Unset or anything else: /download/android.',
+      'Where the Android app is: its Google Play address, Google\'s invite link of it (play.google.com/apps/internaltest/<number> or play.google.com/apps/testing/<package>), or https://app.trygrowthproject.com/download/android while there is none. Read by /download/android, the invite page, the page of a public space, the pay page, the pages after a web payment and the welcome emails. Only those two addresses make the Android button appear after a web payment and in those emails, and take the line "TGP Fitness is on iPhone for now." away; with the invite link every page leads to our own steps on /download/android. Unset or anything else: /download/android.',
     validate: (v) => storeSettingWarning('android', v),
   },
   {
@@ -2936,8 +2936,7 @@ export function isProdLike(nodeEnv: string | undefined): boolean {
 // rejected with a structured message — callers decide whether to throw or
 // warn based on NODE_ENV.
 export type StorefrontBaseUrlParse =
-  | { ok: true; canonical: string; origin: string }
-  | { ok: false; message: string };
+  { ok: true; canonical: string; origin: string } | { ok: false; message: string };
 
 export function parseStorefrontBaseUrl(raw: string | undefined): StorefrontBaseUrlParse {
   const trimmed = (raw ?? '').trim();

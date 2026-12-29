@@ -24,12 +24,13 @@ text, not legal advice.
 
 ## What was taken and what is ours
 
-- Taken: which foods, how much of each, times, servings, safe temperatures.
+- Taken: which foods, how much of each, times, servings, safe temperatures. The time to prepare has the minutes a dish
+  chills or is pressed in it. Only what stands overnight is left out; those recipes have the tag `overnight`.
 - Ours: every step, every line that describes a recipe, most names, the numbers, the allergens, the tags.
 - Not taken: photos, logos, page design, tips. No recipe says or hints that the agency stands behind the app.
 - Changed: Peanut Butter Bites counts two balls as a serving, the book one. Spinach and Pepper Frittata and Grilled
   Fish and Zucchini Packets leave out the potatoes of the book. Cottage Cheese Herb Dip makes three servings, the book
-  six.
+  six. Crispy Chickpea Falafel leaves out a pinch of cardamom.
 - Added: a safe temperature where the book had none, how long it keeps, what a store brand may hold, and the mark for
   pork on sausage, whose casing is often pork.
 
@@ -41,6 +42,10 @@ and the oncology cookbook marks many recipes as adapted from blogs, magazines an
 One serving, from the grams in `library-recipes.foods.json` and USDA FoodData Central (https://fdc.nal.usda.gov, public
 domain): SR Legacy, and two branded entries for foods it does not have, nutritional yeast (2594607) and canned chicken
 breast in water (2629210).
+
+A sauce that is thrown away counts by half. Three recipes lay the food in a bag with a sauce and throw away what is left
+in it: Roast Pork with Chimichurri, Lamb and Vegetable Kabobs, Baked Balsamic Tofu. The books count the whole sauce. How
+much stays on the food was not measured. Half of it is an estimate, rather too high than too low.
 
 Some foods stand for another that USDA does not list, all in small amounts or close in kind:
 

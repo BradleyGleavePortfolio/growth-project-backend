@@ -153,7 +153,7 @@ export class PrepGuideService {
     const fitting = await this.prisma.recipe.findMany({
       where: {
         AND: [
-          { library_key: { not: null }, tags: { has: 'meal-prep' } },
+          { library_key: { not: null }, is_public: true, tags: { has: 'meal-prep' } }, // offered ones
           visible,
           ...dietRecipesWhere(profile),
         ],

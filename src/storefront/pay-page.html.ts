@@ -1,4 +1,4 @@
-import { appDownloadUrl, storeListing } from '../common/store-links';
+import { appDownloadUrl, hasAndroidApp, storeListing } from '../common/store-links';
 import type { LandingPlatform } from '../invite-landing/invite-landing.service';
 import type { PublicPackageData } from './storefront.types';
 import { BUYER_TIME_ZONE, buyerChargeDay } from './buyer-charge-day';
@@ -64,6 +64,7 @@ export const PAY_PAGE_COPY = {
   appStore: 'Download on the App Store',
   playStore: 'Download for Android', // the welcome email's words
   iphoneOnly: 'TGP Fitness is on iPhone for now.',
+  androidInvite: 'On Android, TGP Fitness is by invitation for now. Your coach sends the invite.',
   loginWith: 'Log in with',
   loginEmailUnknown: 'the email you paid with',
   setPassword:
@@ -92,7 +93,7 @@ export interface PayPageContext {
   nonce: string;
   /** GC-2 — Stripe's return_url, from payDoneUrl (storefront-links.ts). */
   returnUrl: string;
-  /** PLAY_STORE_URL. Without a listing of this app there, the page says that the app is on iPhone. */
+  /** PLAY_STORE_URL. Without a listing of this app there, the page says where the app is. */
   playStoreUrl?: string;
 }
 
@@ -216,7 +217,7 @@ ${billing}
 </div></section>
 <form id="pay" class="card" hidden>
 <p class="who"><span>${PAY_PAGE_COPY.email}</span><strong id="pe"></strong></p><p class="links"><button id="ce" type="button" class="link">${PAY_PAGE_COPY.otherEmail}</button></p>
-${iphoneOnlyLine(ctx.playStoreUrl)}<div id="express"></div><p class="or" id="or" hidden>${PAY_PAGE_COPY.orCard}</p>
+${phonesLine(ctx.playStoreUrl)}<div id="express"></div><p class="or" id="or" hidden>${PAY_PAGE_COPY.orCard}</p>
 <label for="nm">${PAY_PAGE_COPY.name}</label><input id="nm" autocomplete="name" required minlength="2" maxlength="120">
 <label for="ph">${PAY_PAGE_COPY.phone}</label><input id="ph" type="tel" inputmode="tel" autocomplete="tel" required maxlength="32">
 <div id="card"></div><p id="msg" class="msg" role="alert"></p>
@@ -230,16 +231,19 @@ ${iphoneOnlyLine(ctx.playStoreUrl)}<div id="express"></div><p class="or" id="or"
   );
 }
 
-/** Said above every way to pay, and to an Android phone after it. With a listing in Google Play it would be untrue. */
-function iphoneOnlyLine(playStoreUrl: string | undefined): string {
+/** Said above every way to pay while Google Play has no listing. By its invite test the line says nothing of an iPhone. */
+function phonesLine(playStoreUrl: string | undefined): string {
   if (storeListing('android', playStoreUrl)) return '';
-  return `<p class="note">${PAY_PAGE_COPY.iphoneOnly}</p>`;
+  const words = hasAndroidApp(playStoreUrl)
+    ? PAY_PAGE_COPY.androidInvite
+    : PAY_PAGE_COPY.iphoneOnly;
+  return `<p class="note">${words}</p>`;
 }
 
 /**
  * STORE-LINKS-2-BE - the way to the app, by the invite page's rule: a phone gets its own button, anything else both.
- * v1 is on iPhone only: without a listing in Google Play there is no Android button, and an Android phone gets the
- * iPhone button with the line above.
+ * Without an Android app to get (hasAndroidApp) there is no Android button, and an Android phone gets the iPhone
+ * button with the line above. By Google's invite test the button leads to our page with the steps.
  */
 export function appButtons(
   appStoreUrl: string | undefined,
@@ -248,9 +252,9 @@ export function appButtons(
 ): string {
   const button = (href: string, words: string) => `<a class="btn" href="${esc(href)}">${words}</a>`;
   const ios = button(appDownloadUrl('ios', appStoreUrl), PAY_PAGE_COPY.appStore);
-  const iphoneOnly = iphoneOnlyLine(playStoreUrl);
   if (platform === 'ios') return ios;
-  if (iphoneOnly) return platform === 'android' ? iphoneOnly + ios : ios;
+  if (!hasAndroidApp(playStoreUrl))
+    return platform === 'android' ? phonesLine(playStoreUrl) + ios : ios;
   const android = button(appDownloadUrl('android', playStoreUrl), PAY_PAGE_COPY.playStore);
   return platform === 'android' ? android : ios + android;
 }

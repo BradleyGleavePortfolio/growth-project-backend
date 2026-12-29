@@ -4,9 +4,14 @@
  * what leaves the API, and a coach's meal that links one. The table itself is held by
  * recipe-library-migration.spec.ts and, live, by rls/recipe-library-rls.spec.ts.
  */
+import { readLibrary } from '../scripts/recipes/file';
 import type { CreateMealTemplateDto } from '../src/real-meal-plans/real-meal-plans.dto';
 import { ALLERGEN_CODES, allergensFromRestrictions } from '../src/recipes/allergens';
-import { visibleRecipesWhere } from '../src/recipes/recipe-access';
+import {
+  linkableRecipesWhere,
+  RECIPE_LIST_LIMIT,
+  visibleRecipesWhere,
+} from '../src/recipes/recipe-access';
 import { RecipeLibraryDb, RecipeRow, Row, refusal, titles } from './utils/recipe-library-db';
 
 const HIDDEN = {
@@ -217,7 +222,7 @@ describe('points 8 and 9: the list and what leaves the API', () => {
     const w = world();
     for (const who of ['jordan', 'sam', 'ana']) w.db.save(who, w.pesto);
     // Whatever a row holds: no picture link and no "shared" leaves with a recipe of the app.
-    Object.assign(w.pesto, { is_public: true, image_url: 'https://tracker.example.net/a.png' });
+    Object.assign(w.pesto, { image_url: 'https://tracker.example.net/a.png' });
     const wanted = {
       ...w.pesto,
       ...{ is_public: false, image_url: null, created_by_id: null, _count: { saved_by: 0 } },
@@ -296,5 +301,43 @@ describe('points 10 and 11: a coach links a library recipe to a meal', () => {
     const link = async (who: string) =>
       (await w.meals.getTodayForClient(who)).assignments[0].daily_meal_plan.slots[0].recipe_id;
     expect([await link('ana'), await link('jordan')]).toEqual([null, w.pesto.id]);
+  });
+});
+
+describe('RECIPES-MORE-BE: a library recipe that left the file is withdrawn, and stays where something points at it', () => {
+  it('it is offered no more: not in the list, not in the Prep guide, not for a new link', async () => {
+    const w = world();
+    expect(titles((await w.prep.getWeeklyPrepGuide(w.jordan, '2026-12-21')).recipes)).toEqual([
+      'three-bean-chili',
+    ]);
+    w.chili.is_public = false;
+    for (const who of [w.ana, w.jordan, w.sam])
+      expect(titles(await w.recipes.list(who))).toEqual(['apple-oats', 'basil-pesto']);
+    expect((await w.prep.getWeeklyPrepGuide(w.jordan, '2026-12-21')).recipes).toEqual([]);
+    const meal = { name: 'Night', calories_kcal: 1, protein_g: 1, carbs_g: 1, fats_g: 1 };
+    const link = w.meals.createTemplate('sam', { ...meal, recipe_id: w.chili.id });
+    expect(await refusal(link)).toEqual(NOT_LINKED);
+  });
+
+  it('a bookmark, the page behind it and the day of a plan still open it', async () => {
+    const w = world();
+    w.db.save('ana', w.chili);
+    w.chili.is_public = false;
+    expect(await routesTo(w, w.chili)).toEqual({ ...open(w.chili.id), list: false });
+  });
+
+  it("Roman's picker and a coach's link ask the same, so neither takes a withdrawn one", () => {
+    const w = world();
+    const linkable = () =>
+      titles(w.db.recipes.filter((r) => w.db.matches(r, linkableRecipesWhere('sam'))));
+    w.db.personal('sam', 'Sam private');
+    w.db.personal('kim', 'Kim shared', { is_public: true });
+    expect(linkable()).toEqual(['three-bean-chili', 'basil-pesto', 'apple-oats', 'Sam private']);
+    w.pesto.is_public = false;
+    expect(linkable()).toEqual(['three-bean-chili', 'apple-oats', 'Sam private']);
+  });
+
+  it('the list holds every recipe of the file', () => {
+    expect(readLibrary().length).toBeLessThan(RECIPE_LIST_LIMIT);
   });
 });
