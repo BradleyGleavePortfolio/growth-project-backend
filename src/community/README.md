@@ -69,7 +69,8 @@ before. A later key of a challenge answer goes behind the same header.
 
 A challenge opens at `starts_at` (at once without one) and is over at `ends_at`,
 or when the coach ends it: `POST /community/challenges/:challengeId/end`, for the
-community's coach alone. A second tap answers the same. It then reads
+community's coach and the platform owner, as change and archive. A second tap
+answers the same. It then reads
 `status: "completed"` and stays on the list with everyone's result.
 `challenges/community-challenges.scheduler.ts` writes the end down once a minute;
 the clock counts before that (`challenges/community-challenge-life.ts`). With
@@ -81,8 +82,9 @@ Refusals a phone tells apart by `code`:
   more than 24 hours after the end (until then a session saved without signal
   still lands). Who had joined still gets their own row from `join`.
 - 409 `community.challenge.not_started` — a log, or the end, before the first day.
-- 409 `community.challenge.unit_fixed` — another `unit` or `metric_key` once
-  somebody has joined. The goal, the title and the days stay free to change.
+- 409 `community.challenge.unit_fixed` — another `unit` or `metric_key`, or none
+  (`null`), once somebody has joined. The goal, the title and the days stay free
+  to change.
 - 400 `community.challenge.invalid_window` — also a last day moved into the past.
 
 A goal lowered to a total somebody has finishes them at once, with the one
@@ -100,7 +102,8 @@ else, also reads:
 
 A client who left this community's coach and came back is asked again: their yes
 to a board counts from the day the coach took them on (`User.coach_joined_at`).
-For who has another coach now, a yes stays as it was.
+For who has another coach now, a yes stays as it was, and in a public space it
+always does: there changing coach is not leaving.
 
 With and without the header: `rank` is the place on the whole board and runs on
 from page to page. Equal totals stand in the order in which they were reached:

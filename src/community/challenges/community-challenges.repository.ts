@@ -197,12 +197,14 @@ export class CommunityChallengesRepository {
   }
 
   /** CHALLENGE-LIFE-BE: changes a challenge that still runs; with `ifNobodyJoined`, only while nobody has joined it.
-   *  The write itself asks, so the end or a first join in the same moment wins: null, nothing written. */
+   *  The write itself asks, so the end or a first join in the same moment wins: null, nothing written. Nothing to
+   *  change: the challenge as it is. */
   async updateRunning(
     challengeId: string,
     data: Prisma.CommunityChallengeUpdateManyMutationInput,
     ifNobodyJoined: boolean,
   ): Promise<CommunityChallenge | null> {
+    if (Object.keys(data).length === 0) return this.findChallengeById(challengeId);
     const { count } = await this.prisma.communityChallenge.updateMany({
       where: {
         id: challengeId,
@@ -555,7 +557,9 @@ export class CommunityChallengesRepository {
               AND m."sender_id" = p."user_id" AND m."deleted_at" IS NULL
               AND NOT EXISTS (SELECT 1 FROM "User" u JOIN "community_workspaces" w ON w."coach_id" = u."coach_id"
                 WHERE u."id" = m."sender_id" AND w."id" = m."workspace_id"
-                  AND u."coach_joined_at" AT TIME ZONE 'UTC' > m."created_at"))
+                  AND u."coach_joined_at" AT TIME ZONE 'UTC' > m."created_at"
+                  AND NOT EXISTS (SELECT 1 FROM "community_cohorts" o
+                    WHERE o."id" = ${challenge.cohort_id}::uuid AND o."visibility" = 'public')))
           AND ${takesPart(...placeSql(challenge), Prisma.sql`p."user_id"`)}
           AND NOT app.users_in_block(${viewerId}, p."user_id"))
       SELECT count(*)::int AS "count",
@@ -579,15 +583,26 @@ export class CommunityChallengesRepository {
 
   // CHALLENGE-LIFE-BE: a client who left this community's coach and came back is asked again: their yes counts from the
   // day the coach took them on (User.coach_joined_at, which the database sets on every such change). `since` below is
-  // that day; null for everybody else, also for who has another coach now.
+  // that day; null for everybody else, also for who has another coach now. In a public space people come and go
+  // whoever coaches them, so there a yes counts from the day it was said (`sharers` asks the same in its own read).
 
-  /** CHALLENGE-LIST-BE: of these challenges, the ones the person shares their own progress on. One read. */
+  /** CHALLENGE-LIFE-BE: of these challenges, the ones in a public space. One read. */
+  async inPublicSpace(challengeIds: string[]): Promise<string[]> {
+    const rows = await this.prisma.communityChallenge.findMany({
+      where: { id: { in: challengeIds }, cohort: { visibility: 'public' } },
+      select: { id: true },
+    });
+    return rows.map((c) => c.id);
+  }
+
+  /** CHALLENGE-LIST-BE: of these challenges, the ones the person shares their own progress on. */
   async optInsOf(
     workspaceId: string,
     userId: string,
     challengeIds: string[],
     since: Date | null = null,
   ): Promise<Set<string | null>> {
+    const always = since ? await this.inPublicSpace(challengeIds) : [];
     const rows = await this.prisma.communityMessage.findMany({
       where: {
         workspace_id: workspaceId,
@@ -595,7 +610,9 @@ export class CommunityChallengesRepository {
         plan_context_id: { in: challengeIds },
         sender_id: userId,
         deleted_at: null,
-        ...(since ? { created_at: { gte: since } } : {}),
+        ...(since
+          ? { OR: [{ created_at: { gte: since } }, { plan_context_id: { in: always } }] }
+          : {}),
       },
       select: { plan_context_id: true },
     });
@@ -623,6 +640,7 @@ export class CommunityChallengesRepository {
   async lapsedYes(
     challenge: Pick<CommunityChallenge, 'id' | 'workspace_id' | 'created_at'>,
   ): Promise<string[]> {
+    if ((await this.inPublicSpace([challenge.id])).length > 0) return [];
     const yes = {
       plan_context_type: CHALLENGE_OPTIN_CONTEXT_TYPE,
       plan_context_id: challenge.id,

@@ -74,7 +74,8 @@ const NOT_FOUND = {
 } as const;
 
 /** CHALLENGE-LIFE-BE: from which day a person's yes to a board counts, in the community of `coachId`: a client who left
- *  that coach and came back is asked again. No day for anybody else, also not for who has another coach now. */
+ *  that coach and came back is asked again. No day for anybody else, also not for who has another coach now; and none
+ *  in a public space (inPublicSpace), where changing coach is not leaving. */
 const yesFrom = (user: User, coachId: string | undefined): Date | null =>
   user.coach_id === coachId ? user.coach_joined_at : null;
 
@@ -224,7 +225,11 @@ export class CommunityChallengesService {
 
   private async yesSince(user: User, challenge: CommunityChallenge): Promise<Date | null> {
     if (!user.coach_joined_at) return null;
-    return yesFrom(user, (await this.access.findWorkspace(challenge.workspace_id))?.coach_id);
+    const since = yesFrom(
+      user,
+      (await this.access.findWorkspace(challenge.workspace_id))?.coach_id,
+    );
+    return since && (await this.repo.inPublicSpace([challenge.id])).length === 0 ? since : null;
   }
 
   /**
@@ -374,9 +379,8 @@ export class CommunityChallengesService {
     };
     // What people count stays once somebody has joined, else 7 sessions turn into 7 steps.
     const counts = { metric_key: challenge.metric_key, unit: challenge.unit };
-    const countsOther =
-      (input.metric_key ?? counts.metric_key) !== counts.metric_key ||
-      (input.unit ?? counts.unit) !== counts.unit;
+    const { metric_key = counts.metric_key, unit = counts.unit } = input; // null is sent, and is another one
+    const countsOther = metric_key !== counts.metric_key || unit !== counts.unit;
     const updated = await this.repo.updateRunning(challengeId, data, countsOther);
     if (!updated) {
       // Somebody has joined, or the end came first.
