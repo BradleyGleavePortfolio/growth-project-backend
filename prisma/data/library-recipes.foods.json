@@ -498,7 +498,7 @@
     "celery": { "contains": [], "may_contain": [] },
     "cheddar": { "contains": ["dairy"], "may_contain": [] },
     "cherry tomatoes": { "contains": [], "may_contain": [] },
-    "chia seeds": { "contains": [], "may_contain": [] },
+    "chia seeds": { "contains": [], "may_contain": ["tree_nuts", "soy"] },
     "chicken breast": { "contains": [], "may_contain": [] },
     "chicken breast in water": { "contains": [], "may_contain": ["soy"] },
     "chicken tenders": { "contains": [], "may_contain": [] },
@@ -536,7 +536,7 @@
     "dried thyme": { "contains": [], "may_contain": [] },
     "dry onion soup mix": { "contains": [], "may_contain": ["dairy", "eggs", "soy", "gluten"] },
     "egg": { "contains": ["eggs"], "may_contain": [] },
-    "egg noodles": { "contains": ["eggs", "gluten"], "may_contain": [] },
+    "egg noodles": { "contains": ["eggs", "gluten"], "may_contain": ["soy"] },
     "egg yolk": { "contains": ["eggs"], "may_contain": [] },
     "eggs": { "contains": ["eggs"], "may_contain": [] },
     "extra-firm tofu": { "contains": ["soy"], "may_contain": [] },
@@ -573,7 +573,7 @@
       "may_contain": ["peanuts", "tree_nuts", "dairy", "soy", "sesame", "gluten"]
     },
     "grated Parmesan": { "contains": ["dairy"], "may_contain": [] },
-    "green or brown lentils": { "contains": [], "may_contain": ["gluten"] },
+    "green or brown lentils": { "contains": [], "may_contain": ["soy", "gluten"] },
     "ground cinnamon": { "contains": [], "may_contain": [] },
     "ground coriander": { "contains": [], "may_contain": [] },
     "ground cumin": { "contains": [], "may_contain": [] },
@@ -595,7 +595,7 @@
     "lemon": { "contains": [], "may_contain": [] },
     "lemon juice": { "contains": [], "may_contain": [] },
     "lemon zest": { "contains": [], "may_contain": [] },
-    "lentils": { "contains": [], "may_contain": ["gluten"] },
+    "lentils": { "contains": [], "may_contain": ["soy", "gluten"] },
     "lime": { "contains": [], "may_contain": [] },
     "lime juice": { "contains": [], "may_contain": [] },
     "low-sodium chicken broth": { "contains": [], "may_contain": ["dairy", "soy", "gluten"] },
@@ -636,7 +636,7 @@
     "ranch seasoning mix": { "contains": ["dairy"], "may_contain": ["eggs", "soy", "gluten"] },
     "red enchilada sauce": { "contains": [], "may_contain": ["soy", "gluten"] },
     "red grapes": { "contains": [], "may_contain": [] },
-    "red lentils": { "contains": [], "may_contain": ["gluten"] },
+    "red lentils": { "contains": [], "may_contain": ["soy", "gluten"] },
     "red pepper flakes": { "contains": [], "may_contain": [] },
     "reduced-fat cream cheese": { "contains": ["dairy"], "may_contain": [] },
     "reduced-fat milk": { "contains": ["dairy"], "may_contain": [] },
@@ -689,7 +689,10 @@
     "white beans": { "contains": [], "may_contain": [] },
     "white fish fillets": { "contains": ["fish"], "may_contain": [] },
     "white vinegar": { "contains": [], "may_contain": [] },
-    "whole almonds": { "contains": ["tree_nuts"], "may_contain": ["peanuts"] },
+    "whole almonds": {
+      "contains": ["tree_nuts"],
+      "may_contain": ["peanuts", "dairy", "soy", "sesame", "gluten"]
+    },
     "whole grain bread": {
       "contains": ["gluten"],
       "may_contain": ["tree_nuts", "dairy", "eggs", "soy", "sesame"]
