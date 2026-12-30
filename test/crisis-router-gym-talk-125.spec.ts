@@ -88,10 +88,11 @@ describe('AUDIT-05-125 the client reply contract names 988 and 911 for a crisis 
     expect(ROMAN_CONTRACT_ANCHORS).toContain('988 Suicide & Crisis Lifeline');
   });
 
-  it('the indirect statements it names are ones the router leaves to the model', () => {
+  it('the indirect statements it names are not on the shared lists; in the chat of Roman they get the 988 reply', () => {
     for (const m of ['nobody would care if I was gone', 'I wish I could disappear forever']) {
       expect(classifyAiGuideCrisis(m)).toBeNull();
-      expect(classifySafety(m).short_circuit).toBe(false);
+      expect(classifySafety(m, '', 'post').short_circuit).toBe(false);
+      expect(classifySafety(m).class).toBe('self_harm');
     }
   });
 });

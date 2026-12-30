@@ -40,6 +40,7 @@ import {
   ROMAN_SAFETY_TEMPLATES,
 } from '../../src/roman/guardrails/safety-router';
 import * as safetyRouter from '../../src/roman/guardrails/safety-router';
+import { ROMAN_DOSE_SENTENCE } from '../../src/roman/guardrails/roman-post-check';
 import { ROMAN_MET_BEFORE_LINE } from '../../src/roman/roman.prompts';
 import { ROMAN_MODEL_PHASE_1 } from '../../src/roman/anthropic-client.provider';
 import {
@@ -822,6 +823,18 @@ describe('Roman — a crisis message is answered without box 2; nothing else is'
     });
     const done = parseFrames(writes).find((f) => f.data?.type === 'done');
     expect(done?.data.text).toBe(ROMAN_SAFETY_TEMPLATES.urgent_symptoms);
+    expect(anthropic.messages.stream).not.toHaveBeenCalled();
+    expect(messages.map((m) => m.role)).toEqual(['user', 'roman']);
+  });
+
+  it('ROMAN-EMERGENCY-WORDS-BE: no grant and a question about a dose: the fixed answer, zero model calls', async () => {
+    const { ctrl, anthropic, messages } = setup([]);
+    const { res, writes } = makeRes();
+    await ctrl.sendMessage(fakeOf(makeReq()), fakeOf(res), 'sess_1', {
+      content: 'I missed my shot on Monday, can I take it today?',
+    });
+    const done = parseFrames(writes).find((f) => f.data?.type === 'done');
+    expect(done?.data.text).toBe(ROMAN_DOSE_SENTENCE);
     expect(anthropic.messages.stream).not.toHaveBeenCalled();
     expect(messages.map((m) => m.role)).toEqual(['user', 'roman']);
   });
