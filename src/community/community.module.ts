@@ -74,6 +74,7 @@ import { CommunityEventsController } from './events/community-events.controller'
 import { CommunityEventsService } from './events/community-events.service';
 import { CommunityEventsRepository } from './events/community-events.repository';
 import { CommunityEventsScheduler } from './events/community-events.scheduler';
+import { CommunityChallengesScheduler } from './challenges/community-challenges.scheduler';
 import { CommunityEventsEnabledGuard } from './events/community-events-flag.guard';
 // v2-4 community AI inbox triage: read-only generation surface
 // (GET /community/ai-triage). Self-contained module; no Prisma diff.
@@ -175,6 +176,7 @@ import { CommunityActivityModule } from './activity/community-activity.module';
     CommunityEventsService,
     CommunityEventsRepository,
     CommunityEventsScheduler,
+    CommunityChallengesScheduler,
     CommunityEventsEnabledGuard,
   ],
   exports: [],

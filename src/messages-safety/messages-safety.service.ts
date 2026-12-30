@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { memberFirstName } from '../community/member-display-name';
+import { blockAsListed, liftBlock, placeBlock } from '../messaging/user-block';
 import { ReportMessageDto, ReportReason } from './dto/report-message.dto';
 import { ReportAlertService } from '../report-alerts/report-alert.service';
 
@@ -80,8 +81,7 @@ export class MessagesSafetyService {
     });
     if (!msg) throw new NotFoundException({ error: 'MESSAGE_NOT_FOUND' });
 
-    const isParty =
-      msg.coach_id === reporterId || msg.client_id === reporterId;
+    const isParty = msg.coach_id === reporterId || msg.client_id === reporterId;
     if (!isParty) {
       // Treat as 404 so we don't leak that the message exists.
       throw new NotFoundException({ error: 'MESSAGE_NOT_FOUND' });
@@ -195,36 +195,9 @@ export class MessagesSafetyService {
     });
     if (!target) throw new NotFoundException({ error: 'USER_NOT_FOUND' });
 
-    // Idempotent insert via unique (blocker_id, blocked_id). Use try-create
-    // / catch-P2002 / re-read so two concurrent double-tap blocks from the
-    // same user against the same target both resolve cleanly to the
-    // surviving row instead of one surfacing a 500.
-    let created: { id: string };
-    try {
-      created = await this.prisma.userBlock.create({
-        data: { blocker_id: blockerId, blocked_id: blockedId },
-        select: { id: true },
-      });
-    } catch (err) {
-      if (
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === PRISMA_UNIQUE_VIOLATION
-      ) {
-        const existing = await this.prisma.userBlock.findUnique({
-          where: {
-            UserBlock_pair_key: {
-              blocker_id: blockerId,
-              blocked_id: blockedId,
-            },
-          },
-          select: { id: true },
-        });
-        if (existing) {
-          return { blockId: existing.id, blockedUserId: blockedId };
-        }
-      }
-      throw err;
-    }
+    // One row for the pair: a double tap gets the row that stands, not a 500.
+    const { id: blockId, isNew } = await placeBlock(this.prisma, blockerId, blockedId);
+    if (!isNew) return { blockId, blockedUserId: blockedId };
 
     void this.audit.write({
       action: 'safety.user_blocked',
@@ -232,25 +205,24 @@ export class MessagesSafetyService {
       actorRole: 'student',
       targetUserId: blockedId,
       targetType: 'user_block',
-      targetId: created.id,
+      targetId: blockId,
     });
     this.analytics.capture(blockerId, EVENT_BLOCKED, {
       blocked_user_id: blockedId,
     });
 
-    return { blockId: created.id, blockedUserId: blockedId };
+    return { blockId, blockedUserId: blockedId };
   }
 
+  /** `askedId`: what the list gave, a user id or the key of a row of the board. */
   async unblockUser(
     blockerId: string,
-    blockedId: string,
+    askedId: string,
   ): Promise<{ blockedUserId: string; unblocked: true }> {
-    // deleteMany returns count=0 when nothing matched — Apple convention is
-    // that unblock is idempotent (calling it twice should not error).
-    const result = await this.prisma.userBlock.deleteMany({
-      where: { blocker_id: blockerId, blocked_id: blockedId },
-    });
-    if (result.count > 0) {
+    // Null when nothing matched — Apple convention is that unblock is
+    // idempotent (calling it twice should not error).
+    const blockedId = await liftBlock(this.prisma, blockerId, askedId);
+    if (blockedId) {
       void this.audit.write({
         action: 'safety.user_unblocked',
         actorId: blockerId,
@@ -262,26 +234,27 @@ export class MessagesSafetyService {
         blocked_user_id: blockedId,
       });
     }
-    return { blockedUserId: blockedId, unblocked: true };
+    return { blockedUserId: askedId, unblocked: true };
   }
 
-  async listBlocks(blockerId: string): Promise<
-    Array<{ blockedId: string; displayName: string; blockedAt: string }>
-  > {
+  async listBlocks(
+    blockerId: string,
+  ): Promise<Array<{ blockedId: string; displayName: string; blockedAt: string }>> {
     const rows = await this.prisma.userBlock.findMany({
       where: { blocker_id: blockerId },
       orderBy: { created_at: 'desc' },
       select: {
         blocked_id: true,
+        board_key: true,
+        board_name: true,
         created_at: true,
         blocked: { select: { name: true, role: true } },
       },
     });
-    return rows.map((r) => ({
-      blockedId: r.blocked_id,
-      displayName: blockedDisplayName(r.blocked),
-      blockedAt: r.created_at.toISOString(),
-    }));
+    return rows.map((r) => {
+      const { id, name } = blockAsListed(r, blockedDisplayName(r.blocked));
+      return { blockedId: id, displayName: name, blockedAt: r.created_at.toISOString() };
+    });
   }
 
   /**
@@ -311,10 +284,7 @@ export class MessagesSafetyService {
    * about the recipient at all. Checking both is a small extra
    * predicate with no extra round-trip.
    */
-  async isEitherSideBlocked(
-    a: string,
-    b: string,
-  ): Promise<boolean> {
+  async isEitherSideBlocked(a: string, b: string): Promise<boolean> {
     if (!a || !b || a === b) return false;
     const hit = await this.prisma.userBlock.findFirst({
       where: {

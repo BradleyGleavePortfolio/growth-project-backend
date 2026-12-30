@@ -565,6 +565,22 @@ export const SENDERS: SenderRow[] = [
       'not driven here (reconciliation world); test/money-daily-reconciliation.spec.ts drives it',
   },
   {
+    file: 'src/checkout/unpaid-choice/unpaid-alert.service.ts',
+    fn: 'UnpaidAlertService.tell',
+    via: ['createNotification', 'pushToUser'],
+    kinds: ['coach_alert'],
+    sends: 'inapp + push (pushToUser)',
+    muteAll: {
+      does: 'passes',
+      why: 'money, as the Day 7 alert: pushToUser route with passesMuteAll (README note 1)',
+    },
+    quietHours: QH_OUTBOX,
+    mute: NO_MUTE,
+    blockBan: NO_ACTOR,
+    recipient: 'the coach who has clients with an unpaid plan to choose about (once a day)',
+    covered: 'not driven here (dunning world); test/rls/unpaid-alert-rls.spec.ts drives it',
+  },
+  {
     file: 'src/checkout/plan-renewal/plan-renewal.service.ts',
     fn: 'PlanRenewalService.advance',
     via: ['sendPush'],
@@ -853,10 +869,10 @@ export const SENDERS: SenderRow[] = [
   },
   // ── Community ─────────────────────────────────────────────────────────────────────────────────
   COMMUNITY_VIA_RELAY(
-    'CommunityChallengesService.updateProgress',
+    'CommunityChallengesService.celebrate',
     'src/community/challenges/community-challenges.service.ts',
     'community_challenge_milestone',
-    'the participant who reached the milestone',
+    'the participant who reached the goal, by a log or by a goal the coach lowered',
     { does: 'n/a', why: "the participant's own progress" },
   ),
   COMMUNITY_VIA_RELAY(

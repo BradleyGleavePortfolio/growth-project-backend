@@ -109,6 +109,7 @@ describe('COACH-SPACE-SETTINGS-BE 1: the two setup spaces are stored default spa
   });
 
   it('the space reads carry is_default_space and replies_enabled beside the unchanged is_default', () => {
+    const standing = { starts_at: null, ends_at: null, notify_mode: 'all' };
     const row = {
       id: SPACE,
       workspace_id: WS,
@@ -123,6 +124,7 @@ describe('COACH-SPACE-SETTINGS-BE 1: the two setup spaces are stored default spa
       parent_id: null,
       sort_order: 1,
       package_ids: [],
+      ...standing,
     };
     expect(
       CommunityCohortListResponseSchema.safeParse({ feature_flag_state: 'enabled', cohorts: [row] })
@@ -152,6 +154,7 @@ describe('COACH-SPACE-SETTINGS-BE 1: the two setup spaces are stored default spa
       pinned: null,
       created_at: new Date().toISOString(),
       my_membership: null,
+      ...standing,
     };
     expect(CommunityCohortResponseSchema.safeParse(one).success).toBe(false);
     expect(

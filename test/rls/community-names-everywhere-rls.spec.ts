@@ -1,7 +1,7 @@
 // C6-NAMES-ALL (agent 158), then the owner, 12-30: a client's full name only where that client agreed to show it.
-// In a space open to all of a coach's clients, posts, comments, wins and the leaderboard name people as its roster
-// does: the coach reads full names and is read by the full name, clients read each other's first names until one says
-// yes; every other space keeps first names, and no full name goes wider than that space.
+// In a space open to all of a coach's clients, posts, comments and wins name people as its roster does: the coach
+// reads full names and is read by the full name, clients read each other's first names until one says yes; every
+// other space keeps first names, and no full name goes wider than that space.
 // Live, on the replayed migration chain: the real services (gated by app.community_can_access); row reads
 // run as role authenticated. X, Y coach; I and O are X's clients (in cli by the rule with no row; active
 // rows in mem, I also in pub); R is X's client removed from cli (an active row in mem keeps the Hall and
@@ -60,7 +60,6 @@ const NAME: Record<Key, string> = {
   N: 'Nia Brook',
   Z: 'Zed Hart',
 };
-const ON_LEADERBOARD: Key[] = ['O', 'R', 'Z'];
 const VISIBILITY: Record<Space, string> = {
   cli: 'clients',
   mem: 'members',
@@ -123,8 +122,8 @@ const ROLE = (k: Key) => (k === 'X' || k === 'Y' ? 'coach' : 'student');
 // Who said yes, and about which coach's clients (NAMES-OPT-IN); a case sets it before it reads.
 let agreed: Partial<Record<Key, Coach>> = {};
 // The ruling: k sees p's full name only when one of them is the coach, or p said yes for this coach, and both are in
-// the space open to all of the coach's clients that the place asks (a space itself; the Hall, wins and the leaderboard
-// ask the community's).
+// the space open to all of the coach's clients that the place asks (a space itself; the Hall and wins ask the
+// community's).
 const shown = (k: Key, p: Key, place: Place, c: Coach) => {
   const s = place === 'hall' ? CLIENTS_SPACE[c] : place;
   const may = k === c || p === c || agreed[p] === c;
@@ -165,16 +164,6 @@ const wins = (k: Key): Names =>
     ([a, c]) => (COACH[k] ? c === COACH[k] : a === k),
     ([a, c]) => shown(k, a, 'hall', c),
   );
-const board = (k: Key): Names => {
-  const c = COACH[k];
-  return c
-    ? pick(
-        Object.fromEntries(PEOPLE.map((p) => [p, p] as const)),
-        (p) => COACH[p] === c && (p === k || ON_LEADERBOARD.includes(p)),
-        (p) => shown(k, p, 'hall', c),
-      )
-    : {};
-};
 const CONTROL: Record<Key, string> = {
   X: 'the Hall of X',
   Y: 'the Hall of Y',
@@ -186,7 +175,7 @@ const CONTROL: Record<Key, string> = {
 };
 
 (DB_URL ? describe : describe.skip)(
-  'who reads whose full name on posts, comments, wins and the leaderboard',
+  'who reads whose full name on posts, their comments and wins',
   () => {
     const prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
     const db = stub<PrismaService>(prisma);
@@ -251,7 +240,7 @@ const CONTROL: Record<Key, string> = {
         ),
       (k) => thread(k, post),
     ];
-    // Every changed read; wins and the leaderboard are client routes (@Roles('student')).
+    // Every changed read; wins are a client route (@Roles('student')).
     const READS: Array<[string, (k: Key) => Promise<Names>, (k: Key) => Names, boolean?]> = [
       [
         'the Hall of X',
@@ -280,19 +269,12 @@ const CONTROL: Record<Key, string> = {
         wins,
         true,
       ],
-      [
-        'the leaderboard',
-        (k) => read(community.getLeaderboard(id[k]), (r) => r.map((e) => [e.user_id, e.name])),
-        board,
-        true,
-      ],
     ];
 
     beforeAll(async () => {
       for (const k of PEOPLE) {
-        await prisma.$executeRaw`INSERT INTO "User" ("id", "supabase_id", "email", "name", "role", "coach_id", "show_on_leaderboard")
-        VALUES (${id[k]}, ${sub[k]}, ${`names-all-${id[k]}`}, ${NAME[k]}, ${ROLE(k)}::"Role", ${COACH[k] ? id[COACH[k] as Coach] : null},
-          ${ON_LEADERBOARD.includes(k)})`;
+        await prisma.$executeRaw`INSERT INTO "User" ("id", "supabase_id", "email", "name", "role", "coach_id")
+        VALUES (${id[k]}, ${sub[k]}, ${`names-all-${id[k]}`}, ${NAME[k]}, ${ROLE(k)}::"Role", ${COACH[k] ? id[COACH[k] as Coach] : null})`;
       }
       for (const c of ['X', 'Y'] as const) {
         await prisma.$executeRaw`INSERT INTO "community_workspaces" ("id", "coach_id", "name", "slug", "updated_at")

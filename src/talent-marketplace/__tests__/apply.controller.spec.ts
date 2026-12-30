@@ -55,6 +55,7 @@ const BASE_USER = {
   leaderboard_display_name: null,
   full_name_shown: false,
   full_name_coach_id: null,
+  leaderboard_name_kept: false,
 } satisfies User;
 
 function makeController(parts: Partial<Record<keyof ApplyService, jest.Mock>>): {

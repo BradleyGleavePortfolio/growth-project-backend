@@ -23,6 +23,7 @@ import { THROTTLER_ROUTE_LIMITS } from '../../throttler/throttler.config';
 import { CommunityFeatureFlagGuard } from '../community-feature-flag.guard';
 import { CommunityChallengesEnabledGuard } from './community-challenges-flag.guard';
 import { CommunityChallengesService } from './community-challenges.service';
+import { CHALLENGE_VIEW_HEADER, showsChallengeView } from './community-challenge-view';
 import { REMOVED_ROWS_HEADER, showsRemoved } from '../posts/community-post-removal';
 import { CreateReportDto } from '../dto/community-moderation.dto';
 import {
@@ -42,7 +43,7 @@ import {
  * CommunityChallengesEnabledGuard (FEATURE_COMMUNITY_CHALLENGES, default off).
  * GET handlers carry ONLY the master guard, so active progress stays readable
  * when the challenge surface is killed. Coach-only operations (create / edit /
- * archive) are additionally enforced in the service (workspace ownership), not
+ * end / archive) are additionally enforced in the service (workspace ownership), not
  * by @Roles alone, because clients must reach join/progress/comment routes.
  * Write limits reuse the existing community throttle buckets (no new config).
  */
@@ -54,12 +55,7 @@ export class CommunityChallengesController {
   // ── Coach CRUD ──────────────────────────────────────────────────────────────
 
   @Post('workspaces/:workspaceId/challenges')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityChallengesEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityChallengesEnabledGuard)
   @Roles('coach', 'owner')
   @Throttle({
     default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_POSTS_PER_MIN },
@@ -74,12 +70,7 @@ export class CommunityChallengesController {
   }
 
   @Patch('challenges/:challengeId')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityChallengesEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityChallengesEnabledGuard)
   @Roles('coach', 'owner')
   @Throttle({
     default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_POSTS_PER_MIN },
@@ -93,13 +84,23 @@ export class CommunityChallengesController {
     return this.challenges.edit(req.user, challengeId, body);
   }
 
+  /** CHALLENGE-LIFE-BE: the coach ends it now; it stays readable, with everyone's result. */
+  @Post('challenges/:challengeId/end')
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityChallengesEnabledGuard)
+  @Roles('coach', 'owner')
+  @Throttle({
+    default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_POSTS_PER_MIN },
+  })
+  async end(
+    @Request() req: AuthedRequest,
+    @Param('challengeId', new ParseUUIDPipe({ version: '4' }))
+    challengeId: string,
+  ) {
+    return this.challenges.end(req.user, challengeId);
+  }
+
   @Post('challenges/:challengeId/archive')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityChallengesEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityChallengesEnabledGuard)
   @Roles('coach', 'owner')
   @Throttle({
     default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_POSTS_PER_MIN },
@@ -122,8 +123,9 @@ export class CommunityChallengesController {
     @Param('workspaceId', new ParseUUIDPipe({ version: '4' }))
     workspaceId: string,
     @Query() query: ListChallengesQueryDto,
+    @Headers(CHALLENGE_VIEW_HEADER) view?: string,
   ) {
-    return this.challenges.list(req.user, workspaceId, query);
+    return this.challenges.list(req.user, workspaceId, query, showsChallengeView(view));
   }
 
   @Get('challenges/:challengeId')
@@ -133,8 +135,9 @@ export class CommunityChallengesController {
     @Request() req: AuthedRequest,
     @Param('challengeId', new ParseUUIDPipe({ version: '4' }))
     challengeId: string,
+    @Headers(CHALLENGE_VIEW_HEADER) view?: string,
   ) {
-    return this.challenges.getOne(req.user, challengeId);
+    return this.challenges.getOne(req.user, challengeId, showsChallengeView(view));
   }
 
   @Get('challenges/:challengeId/leaderboard')
@@ -145,8 +148,9 @@ export class CommunityChallengesController {
     @Param('challengeId', new ParseUUIDPipe({ version: '4' }))
     challengeId: string,
     @Query() query: PaginationQueryDto,
+    @Headers(CHALLENGE_VIEW_HEADER) view?: string,
   ) {
-    return this.challenges.getLeaderboard(req.user, challengeId, query);
+    return this.challenges.getLeaderboard(req.user, challengeId, query, showsChallengeView(view));
   }
 
   @Get('challenges/:challengeId/comments')
@@ -165,12 +169,7 @@ export class CommunityChallengesController {
   // ── Participation writes ──────────────────────────────────────────────────
 
   @Post('challenges/:challengeId/join')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityChallengesEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityChallengesEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_POSTS_PER_MIN },
@@ -184,12 +183,7 @@ export class CommunityChallengesController {
   }
 
   @Put('challenges/:challengeId/progress')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityChallengesEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityChallengesEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_MESSAGES_PER_MIN },
@@ -200,20 +194,11 @@ export class CommunityChallengesController {
     challengeId: string,
     @Body() body: UpdateProgressDto,
   ) {
-    return this.challenges.updateProgress(
-      req.user,
-      challengeId,
-      body.progress_value,
-    );
+    return this.challenges.updateProgress(req.user, challengeId, body.progress_value);
   }
 
   @Put('challenges/:challengeId/leaderboard-opt-in')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityChallengesEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityChallengesEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_POSTS_PER_MIN },
@@ -224,20 +209,11 @@ export class CommunityChallengesController {
     challengeId: string,
     @Body() body: LeaderboardOptInDto,
   ) {
-    return this.challenges.setLeaderboardOptIn(
-      req.user,
-      challengeId,
-      body.opted_in,
-    );
+    return this.challenges.setLeaderboardOptIn(req.user, challengeId, body.opted_in);
   }
 
   @Post('challenges/:challengeId/comments')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityChallengesEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityChallengesEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_COMMENTS_PER_MIN },
@@ -255,12 +231,7 @@ export class CommunityChallengesController {
   }
 
   @Post('challenges/:challengeId/comments/:commentId/report')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityChallengesEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityChallengesEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: { ttl: 300_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_REPORTS_PER_5MIN },
@@ -273,12 +244,6 @@ export class CommunityChallengesController {
     commentId: string,
     @Body() body: CreateReportDto,
   ) {
-    return this.challenges.reportComment(
-      req.user,
-      challengeId,
-      commentId,
-      body.reason,
-      body.notes,
-    );
+    return this.challenges.reportComment(req.user, challengeId, commentId, body.reason, body.notes);
   }
 }

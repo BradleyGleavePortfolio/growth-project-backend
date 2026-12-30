@@ -36,6 +36,7 @@ import { RefundDisputeHandlerService } from './refund-dispute-handler.service';
 import { PayoutNoticeService } from './payout-notice.service';
 import { DisputeWonAlertService } from './dispute-won-alert.service';
 import { PayoutsV2Module } from '../payouts-v2/payouts-v2.module';
+import { UnpaidAlertService } from './unpaid-choice/unpaid-alert.service';
 import { UnpaidChoiceController } from './unpaid-choice/unpaid-choice.controller';
 import { UnpaidChoiceService } from './unpaid-choice/unpaid-choice.service';
 
@@ -121,6 +122,7 @@ import { UnpaidChoiceService } from './unpaid-choice/unpaid-choice.service';
     AdminAnalyticsService,
     ClientBillingService,
     UnpaidChoiceService,
+    UnpaidAlertService,
     ClientBillingReconciler,
     // S-FEE — scheduled payout / settlement sweep (single runner via CronLease).
     CronLeaseService,

@@ -11,10 +11,7 @@
  */
 import type { AuthedRequest } from '../../../auth/auth-request';
 import { CommunityChallengesController } from '../community-challenges.controller';
-import {
-  ListChallengesQueryDto,
-  PaginationQueryDto,
-} from '../community-challenges.dto';
+import { ListChallengesQueryDto, PaginationQueryDto } from '../community-challenges.dto';
 
 const USER_ID = '55555555-5555-5555-8555-555555555555';
 const WS = '11111111-1111-1111-8111-111111111111';
@@ -40,6 +37,7 @@ describe('CommunityChallengesController pagination wiring (D-040)', () => {
   const user: TestUser = { id: USER_ID, role: 'student' };
   let service: {
     list: jest.Mock;
+    getOne: jest.Mock;
     getLeaderboard: jest.Mock;
     listComments: jest.Mock;
   };
@@ -48,6 +46,7 @@ describe('CommunityChallengesController pagination wiring (D-040)', () => {
   beforeEach(() => {
     service = {
       list: jest.fn(async () => ({ challenges: [], next_cursor: null })),
+      getOne: jest.fn(async () => ({ challenge: {}, participation: null })),
       getLeaderboard: jest.fn(async () => ({
         available: false,
         opted_in: false,
@@ -62,7 +61,7 @@ describe('CommunityChallengesController pagination wiring (D-040)', () => {
   it('leaderboard forwards limit + cursor to the service', async () => {
     const query = pagination({ limit: 20, cursor: CURSOR });
     await controller.leaderboard(reqFor(user), CH, query);
-    expect(service.getLeaderboard).toHaveBeenCalledWith(user, CH, query);
+    expect(service.getLeaderboard).toHaveBeenCalledWith(user, CH, query, false);
     expect(service.getLeaderboard.mock.calls[0][2]).toMatchObject({
       limit: 20,
       cursor: CURSOR,
@@ -72,7 +71,7 @@ describe('CommunityChallengesController pagination wiring (D-040)', () => {
   it('leaderboard forwards an empty pagination query (defaults resolved downstream)', async () => {
     const query = pagination({});
     await controller.leaderboard(reqFor(user), CH, query);
-    expect(service.getLeaderboard).toHaveBeenCalledWith(user, CH, query);
+    expect(service.getLeaderboard).toHaveBeenCalledWith(user, CH, query, false);
   });
 
   it('comments forwards limit + cursor to the service', async () => {
@@ -92,11 +91,24 @@ describe('CommunityChallengesController pagination wiring (D-040)', () => {
     expect(service.listComments.mock.calls.map((c) => c[3])).toEqual([true, false]);
   });
 
+  it('the new keys only when the phone sends x-client-challenge-view: 2, on the list, one and the board', async () => {
+    const query = pagination({});
+    for (const header of ['2', '1', 'true', undefined]) {
+      await controller.list(reqFor(user), WS, query, header);
+      await controller.getOne(reqFor(user), CH, header);
+      await controller.leaderboard(reqFor(user), CH, query, header);
+    }
+    const asked = [true, false, false, false];
+    expect(service.list.mock.calls.map((c) => c[3])).toEqual(asked);
+    expect(service.getOne.mock.calls.map((c) => c[2])).toEqual(asked);
+    expect(service.getLeaderboard.mock.calls.map((c) => c[3])).toEqual(asked);
+  });
+
   it('challenge list forwards inherited limit + cursor alongside cohort_id/status', async () => {
     const query = new ListChallengesQueryDto();
     Object.assign(query, { status: 'active', limit: 10, cursor: CURSOR });
     await controller.list(reqFor(user), WS, query);
-    expect(service.list).toHaveBeenCalledWith(user, WS, query);
+    expect(service.list).toHaveBeenCalledWith(user, WS, query, false);
     expect(service.list.mock.calls[0][2]).toMatchObject({
       status: 'active',
       limit: 10,
