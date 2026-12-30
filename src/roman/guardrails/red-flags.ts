@@ -438,8 +438,7 @@ export const vomitsAsAHabit = (text: string): boolean => {
 
 /** True when a text speaks of an eating disorder in the words of this rule, typing errors mended. */
 export const hasEatingWords = (text: string): boolean =>
-  [text, mendTyped(text)].some((t) => EATING_WORDS.test(t) || FAINT_FOR_WEIGHT.test(t)) ||
-  vomitsAsAHabit(text);
+  EATING_WORDS.test(text) || EATING_WORDS.test(mendTyped(text));
 
 // ─── what is typed around a sign ─────────────────────────────────────────────
 

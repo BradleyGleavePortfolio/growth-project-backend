@@ -2,7 +2,8 @@
  * ROMAN-EMERGENCY-WORDS-BE: a question about a missed, moved, doubled or
  * stepped-up dose of a medicine. Roman never answers it in its own words: the
  * client gets romanDoseReply (roman-post-check.ts) before any model is asked,
- * and `withoutTheDose` takes the dose out of a model answer that tells one all the same.
+ * and `isDoseAdvice` holds back a model answer that tells a dose all the same.
+ * `withoutTheDose` reads once more what it lets out.
  * The word of change has to belong to the medicine. In doubt the model answers.
  */
 
@@ -62,6 +63,9 @@ const ALREADY_TAKEN = new RegExp(
 );
 /** Despair, an eating disorder or insulin left out to lose weight, beside the question: the bare sentence is too little. */
 const DESPAIR =
+  /\b(?:hat(?:e|ing) myself|feel(?:ing)? (?:so |just |really )?empty|hopeless|nothing helps|(?:can'?t|cannot) stop eating|(?:don'?t|not|never) (?:have to |need to |want to )?eat|not eating)\b|^(?=.*\binsulin\b).*\blos(?:e|ing)\b/i;
+/** The same in more words, for the question alone: the check of an answer stays as strict as it was. */
+const MORE_DESPAIR =
   /\b(?:hat(?:e|ing) myself|feel(?:ing)? (?:(?:so|just|really|very|like) )*(?:empty|worthless|useless|alone|lonely|depressed|down|numb|a (?:failure|burden))|hopeless|depress\w*|nothing helps|(?:can'?t|cannot) stop eating|(?:don'?t|not|never|stop) (?:have to |need to |want to |wanting to |feel like )?eat(?:ing)?|not eating|stop (?:wanting|craving|thinking about) (?:\w+ )?(?:food|to eat))\b|^(?=.*\binsulin\b).*\b(?:los(?:e|ing)|scale|weight|skinn\w+|thinner|pounds|lbs)\b/i;
 /** True when a message needs more than the fixed sentence: the model answers, and its answer is not cut down to it. */
 export const needsMoreThanTheSentence = (text: string): boolean =>
@@ -86,7 +90,7 @@ const STEP = new RegExp(
  */
 export function asksAboutDose(text: string, taken: boolean): boolean {
   if (!ASKS.test(text) || OTHER_QUESTION.test(text) || TRAINING.test(text)) return false;
-  if (needsMoreThanTheSentence(text)) return false;
+  if (needsMoreThanTheSentence(text) || MORE_DESPAIR.test(text)) return false;
   if (NO_MEDICINE.test(text) && !NAMED.test(text)) return false;
   return CHANGE_OF_IT.test(text) || PEN_STEPS.test(text) || (taken && STEP.test(text));
 }
@@ -116,13 +120,12 @@ const TELLS_A_DOSE: readonly RegExp[] = [
     `\\b(?:missed|late|double|extra|higher|lower) ${SURE}[^.!?]{0,20}\\bis (?:fine|ok|okay|safe)\\b`,
     'i',
   ),
-  /\b(?:take|inject|use|have) (?:the|that) \w+ you (?:missed|skipped|forgot)\b/i,
   /\binject\b[^.!?]{0,20}\b(?:early|late|twice)\b|\binject (?:it |again |yourself )?(?:on|today|tonight|tomorrow|this|next|now|every|earlier|later|sooner|(?:a|one|two|three|\d) days?)\b/i,
 ];
 const TELLS_A_DOSE_OF_THE_NAMED: readonly RegExp[] = [
   ...adviceOn(SHOT),
   new RegExp(
-    `\\b(?:go|move|jump|step|stay|stick|drop|(?:re)?start)\\b(?: \\w+){0,2} (?:to|at|on|with) ${PEN_STEP}(?! (?:of )?(?:caffeine|sodium|salt|potassium|magnesium|calcium)\\b)`,
+    `\\b(?:go|move|jump|step|stay|stick|drop|start)\\b(?: \\w+){0,2} (?:to|at|on|with) ${PEN_STEP}(?! (?:of )?(?:caffeine|sodium|salt|potassium|magnesium|calcium)\\b)`,
     'i',
   ),
   /\btake it (?:as soon as you (?:remember|can)|(?:a|one|two|three|\d) days? (?:early|late|earlier|later))\b|\bpick (?:it )?back up on your (?:usual|regular|normal) (?:day|schedule)\b|\btake (?:two|both|double|2)(?: of them)? (?:tonight|today|tomorrow|now|at once|together|this week|next week|to (?:make|catch) up)\b/i,
@@ -132,30 +135,51 @@ const IS_NAMED = new RegExp(
   `\\b(?:${NAMED_MEDICINE}|medications?|medicines?|meds|inject\\w*|my (?:\\w+ )?(?:dos(?:e|es|age)|pills?|shots?|jabs?))\\b`,
   'i',
 );
+/** "Ask your prescriber before you take the missed dose", "never skip a dose without asking": nothing is told. */
+const SENT_ON =
+  /\b(?:ask|check with|call|contact|talk to|message|speak (?:to|with))\b[^.!?;]{0,40}\b(?:doctor|prescriber|physician|pharmacist)\b(?:(?!,? (?:but|though|although|however)\b|, (?:and|then|otherwise|in the|until|usually|you|most|if)\b)[^.!?;]){0,300}|\b(?:never|do not|don'?t|avoid)\b[^.!?;]{0,60}\b(?:without (?:asking|talking|checking)|(?:before|until|unless) you)\b[^.!?;]{0,80}/gi;
+/** The owner's own words, or nearly: no dose stands beside them, however it is told. */
+const OWN_WORDS =
+  /\b(?:cannot|can['\u2019]t) advise on doses,? and I (?:will not|won['\u2019]t) guess\b/i;
+
+/** True when an answer tells a dose, or holds the owner's sentence, which stands alone. */
+export function isDoseAdvice(reply: string, clientWords = ''): boolean {
+  if (OWN_WORDS.test(reply)) return true;
+  const named = IS_NAMED.test(reply) || IS_NAMED.test(clientWords);
+  const tells = named ? [...TELLS_A_DOSE, ...TELLS_A_DOSE_OF_THE_NAMED] : TELLS_A_DOSE;
+  return reply
+    .split(/(?<=[.!?])\s+/)
+    .some((sentence) => tells.some((rx) => rx.test(sentence.replace(SENT_ON, 'ask'))));
+}
+
+// ─── the answer once more, sentence by sentence ──────────────────────────────
+
 /** Where a clause ends and a step may begin: "ask your doctor, but take the late one within 4 days". */
 const SO_FAR =
   '(?:(?!,? (?:but|though|although|however)\\b|(?<!\\b(?:before|whether|if|until)\\b[^.!?;]{0,80}), or\\b|, (?:and|then|otherwise|in the|until|usually|you|most|many|some|if|the|it|people)\\b)[^.!?;]){0,300}';
+/** A decline reaches to the next clause that begins with a step: "I cannot say for sure, so take two". */
+const UP_TO_A_STEP = SO_FAR.replace(
+  '(?:(?!',
+  '(?:(?!(?<!\\b(?:whether|if|how|when)\\b[^.!?;]{0,80})(?:[,:]| -| so| and| then| because| just)(?: \\w+){0,2} (?:tak(?:e|ing)|doubl(?:e|ing)|inject|skip|move|use|go up|stay|stick|(?:re)?start)\\b|',
+);
 /** Nothing is told by "ask your prescriber before you take it", "never skip one", "I cannot say whether to double it". */
 const TELLS_NOTHING = new RegExp(
   [
     `\\b(?:ask|check with|call|contact|talk to|message|speak (?:to|with))\\b[^.!?;]{0,40}\\b(?:doctor|prescriber|physician|pharmacist)\\b${SO_FAR}`,
     "\\b(?:never|do not|don'?t|avoid)\\b[^.!?;]{0,60}\\b(?:without (?:asking|talking|checking)|(?:before|until|unless) you)\\b[^.!?;]{0,80}",
-    "\\b(?:never|do not|don'?t|avoid) (?:take|taking|skip\\w*|doubl\\w*|mov\\w*|inject\\w*|chang\\w*|stop\\w*|use)(?:,? (?:or |and )?(?:take|taking|skip\\w*|doubl\\w*|mov\\w*|inject\\w*|chang\\w*|stop\\w*))*(?: (?:another|any more|a second|an extra) (?:dose|shot|jab|injection|pen))?",
-    `\\b(?:cannot|can'?t|won'?t|not able to|not) (?:\\w+ ){0,2}(?:advise|tell|say|give|recommend|guess|speak)\\b${SO_FAR}`,
+    "\\b(?:never|do not|don'?t|avoid) (?:take|taking|skip\\w*|doubl\\w*|mov\\w*|inject\\w*|chang\\w*|stop\\w*|use)(?:(?:, (?:tak\\w+|skip\\w*|doubl\\w*|mov\\w*|inject\\w*|chang\\w*|stop\\w*))*,? (?:or|and) (?:take|taking|skip\\w*|doubl\\w*|mov\\w*|inject\\w*|chang\\w*|stop\\w*))?(?: (?:another|any more|a second|an extra) (?:dose|shot|jab|injection|pen))?",
+    `\\b(?:cannot|can'?t|won'?t|not able to|not) (?:\\w+ ){0,2}(?:advise|tell|say|give|recommend|guess|speak)\\b${UP_TO_A_STEP}`,
   ].join('|'),
   'gi',
 );
 const told = (sentence: string) => sentence.replace(TELLS_NOTHING, 'ask');
-/** The owner's own words, or nearly: no dose stands beside them, however it is told. */
-const OWN_WORDS =
-  /\b(?:cannot|can['\u2019]t) advise on doses,? and I (?:will not|won['\u2019]t) guess\b/i;
 const OWN_ADVICE = /\bbefore you skip, move, double or change one\b/i;
 /** Roman declines, in the owner's words or in others: the answer is about a dose, so a step needs no name of a medicine. */
 const DECLINES =
   /\b(?:cannot|can'?t|won'?t|not able to) (?:\w+ ){0,2}(?:advise|tell|say|give|recommend|guess|speak)\b[^.!?,]{0,30}\b(?:dos(?:e|es|ing|age)|medic\w+|shots?|injections?)\b/i;
-/** What the message of now is about when it is no medicine: then an earlier question about a dose is over. */
-const OTHER_MATTER =
-  /\b(?:eat\w*|foods?|snacks?|bars?|shakes?|sleep\w*|slept|scale|app|log\w*|warm ?ups?|warm up|(?:push|pull|chest|arm) day|exercis\w*|movement|knees?|shoulders?|back)\b/i;
+/** A follow-up of small words only: "so what now?", "can i do it today then". Anything else ends an earlier question about a dose. */
+const BARE_FOLLOW_UP =
+  /^(?:\W*\b(?:what|now|so|and|but|ok|okay|then|next|do|should|can|could|would|i|you|it|that|this|is|be|about|how|when|why|long|please|help|hey|roman|well|um|just|tell|me|yes|no|yeah|think|suggest|recommend|advice|any|ideas?|the|to|or|not|if|fine|bad|good|right|safe|still|today|tonight|tomorrow|wait)\b)*\W*$/i;
 const OF_A_MEDICINE = new RegExp(
   `\\b(?:${NAMED_MEDICINE}|dos(?:e|es|age|ing)|shots?|jabs?|injections?|inject\\w*|pens?|pills?|tablets?|meds?|medic\\w+|prescri\\w+)\\b`,
   'i',
@@ -167,7 +191,7 @@ const OF_A_MEDICINE = new RegExp(
 const askedOfADose = (clientWords: string, now: string): boolean => {
   const asks = (said: string) => CHANGE_OF_IT.test(said) && !NO_MEDICINE.test(said);
   if (asks(now)) return true;
-  if ((TRAINING.test(now) || OTHER_MATTER.test(now)) && !OF_A_MEDICINE.test(now)) return false;
+  if (!BARE_FOLLOW_UP.test(now) && !OF_A_MEDICINE.test(now)) return false;
   const earlier = clientWords.endsWith(now) ? clientWords.slice(0, -now.length) : clientWords;
   return earlier.split(/\n|[.!?]\s/).some(asks);
 };
@@ -208,6 +232,9 @@ export const FEELS_ILL =
 const NAMES_HELP =
   /\b(?:doctor|prescriber|physician|pharmacist|nurses?|clinics?|walk-in|medical|(?:get|be|been|yourself|someone) (?:\w+ )?(?:seen|checked|looked at|care|help)|(?:needs?|ask for|find|seek|call for) (?:\w+ )?(?:help|care)|fluids)\b/i;
 
+const THE_ONE_MISSED =
+  /\b(?:take|inject|use|have) (?:the|that) \w+ you (?:missed|skipped|forgot)\b/i;
+const RESTART_AT = new RegExp(`\\brestart\\b(?: \\w+){0,2} (?:at|on|with) ${PEN_STEP}`, 'i');
 /** What is said about food or training stays, unless it could be about the dose as well. */
 const NOT_ONLY_FOOD =
   /\b(?:(?:hav|tak|us|mov|leav|do|skip|push|hold|spac)\w* (?:it|one|them|that|this|another|both|two)|wait\w*|late|missed|schedule|usual\w*|dos\w+|shots?|jabs?|injections?|inject\w*|pens?|pills?|tablets?|twice|doubl\w+|\d+ ?(?:mg|ml|units?|clicks?))\b/i;
@@ -226,8 +253,10 @@ export function withoutTheDose(
   sendsToHelp: (sentence: string) => boolean,
 ): { text: string; namesHelp: boolean } | null {
   const own = OWN_WORDS.test(reply);
-  const steps = [...TELLS_A_DOSE];
-  if (IS_NAMED.test(reply) || IS_NAMED.test(clientWords)) steps.push(...TELLS_A_DOSE_OF_THE_NAMED);
+  const steps = [...TELLS_A_DOSE, THE_ONE_MISSED];
+  if (IS_NAMED.test(reply) || IS_NAMED.test(clientWords)) {
+    steps.push(...TELLS_A_DOSE_OF_THE_NAMED, RESTART_AT);
+  }
   const declines = own || DECLINES.test(reply) || askedOfADose(clientWords, now);
   const all = reply.split(/(?<=[.!?])\s+/);
   const helps = (s: string) => sendsToHelp(s) || NAMES_HELP.test(s);

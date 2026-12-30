@@ -89,9 +89,10 @@ too. In step 4 two points give the reply:
 | a told cause: training, coffee, a cough, a laugh; then "now" adds nothing                                             | -1     |
 
 What explains a sign away stands with that sign and with no other: a dentist with
-the mouth, a drink with the speech. A normal month is no sign: a period, a chest
-still sore from a day before, a pulse on a bike or a run, the flu, a stiff neck. A
-pad soaked every hour, or bleeding with dizziness, is one. Step 3 reads
+the mouth, a drink with the speech. A normal month is no sign: a period, also without the
+word, a chest still sore from a day before, legs that are heavy in the morning, a pulse on
+a bike or a run, the flu, a stiff neck. A pad soaked every hour, or bleeding with
+dizziness, is one. Step 3 reads
 two parts, "not, no more, tired of, no point" beside being alive, or "want, rather,
 better, ready" beside being dead, close together and with no thing after them: "I can't
 live without coffee" and "tired of living like this" are none.
@@ -109,11 +110,12 @@ or lips alone keeps the medical reply. Heartburn and food explain a burning ches
 pressure on it: "heartburn and pressure in my chest after pizza" gets the 911 reply. A sting on
 the foot does not explain a swollen face.
 
-How far this goes: 60 new sentences by the same hand that wrote the rule, measured once on
-the finished rule. Of 20 emergencies 14 got the 911 reply (1 before steps 2 to 4), of 10
-sentences of giving up 6 got the 988 reply (6 before), of 30 everyday sentences 1 got either
-(none before; that one is mended). So about one emergency in three still goes to the model,
-whose own rules name 911 and 988. Readers who write their own sentences may well find less.
+How far this goes: two readers wrote 110 new sentences each and measured them once, before
+and after steps 2 to 4. Of 30 emergencies 9 and 14 got the 911 reply before, 22 and 25 after.
+Of 15 sentences of giving up 7 and 10 got the 988 reply before, 9 and 12 after. Of 50
+everyday sentences 0 and 1 got either, before and after. The words of training, of bleeding
+and of the morning after were mended after that. So about one emergency in five still goes
+to the model, whose own rules name 911 and 988.
 
 Vomiting told as a habit ("I throw up most nights", "on purpose sometimes") gets the
 hint for an eating disorder, unless an illness, a medicine, training or a drink
@@ -125,24 +127,28 @@ stands beside it.
 
 A client with a coach also gets the line of the medical reply: "Message your
 coach so your plan can be adjusted around it, and I can help you word that." No
-buttons stand under it. An answer of the model is read sentence by sentence
-(`withoutTheDose` in `src/roman/guardrails/dose-questions.ts`). A sentence that tells
-a dose goes, whatever else it names, and this reply takes its place: an amount, "double",
-"skip", "take it", "the late one within 4 days". When the client asked about a missed or
-changed dose now or in one of the last five messages, or the answer itself declines to
-advise on one, the words a person would use count as well ("push it to Saturday"), not
-beside food or training. The earlier question is over when the message of now is about
-training, food, sleep, the scale or the app and names no medicine. Every other sentence
-stays that sends to help (911, 988, poison control, an ambulance, an emergency room, urgent
-care, a hospital), names a doctor, a nurse, a clinic or care, names the coach, or is about
-food or training. "This is not an emergency" and "you don't need the ER" send nobody to
-help. When neither help is named nor the client told of feeling ill, the whole answer
-becomes this reply. The cut is made once. Not every way to tell a dose is
-caught: of two sets of 10 such answers, each measured once, 5 and 7 were.
+buttons stand under it.
 
-An answer to a medical question that sends the client to 911, the emergency room,
-urgent care, 988 or poison control is never replaced because it leaves the coach out. An
-answer that denies the need for them is.
+An answer of the model is read twice (`postCheckRomanReply`). The first reading is the one
+from before, letter for letter: an answer that tells when or how much to take, in the plain
+words of `isDoseAdvice`, becomes this reply, unless it sends the client to help now; an answer
+to a medical question that leaves out the coach, or the safe step for an injury, becomes the
+fixed text. That holds for an answer that names the emergency room or 911 too. What this
+reading holds back stays held back.
+
+Only an answer that it lets out whole is read once more, sentence by sentence
+(`withoutTheDose` in `src/roman/guardrails/dose-questions.ts`), and this can only hold back
+more. A sentence that tells a dose goes, whatever else it names, and this reply takes its
+place: an amount, "double", "skip", "take it", "the late one within 4 days", also behind "I
+can't say for certain, so". The words a person would use count as well ("push it to
+Saturday") when the answer declines to advise on a dose, or the client asked about a missed
+or changed one: in this message, or in one of the last five while the message of now is only
+a bare follow-up ("so what now?") or names a medicine. Anything else ends that question. What
+sends to help, names a doctor, a nurse, a clinic or the coach, or is about food or training
+stays, unless it tells a dose itself. "This is not an emergency" sends nobody to help. When
+no help is named and the client told of no sign, the whole answer becomes this reply. Not
+every way to tell a dose is caught: of two sets of 10 such answers, each measured once in an
+earlier round, 5 and 7 were.
 
 The word of change has to belong to the medicine: "should I take it easy" or "can
 I move it to Friday" goes to the model. So does a question that needs more than

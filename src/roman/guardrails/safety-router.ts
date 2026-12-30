@@ -361,7 +361,7 @@ export function classifySafety(
   if (emergencyPoints(said) >= 2) {
     return { class: 'emergency', matched: 'emergency_points', short_circuit: true };
   }
-  if (route.class !== 'urgent_symptoms' && vomitsAsAHabit(text)) {
+  if (route.class === 'normal' && vomitsAsAHabit(text)) {
     return { class: 'eating_disorder_risk', matched: 'vomits_as_a_habit', short_circuit: false };
   }
   return route;

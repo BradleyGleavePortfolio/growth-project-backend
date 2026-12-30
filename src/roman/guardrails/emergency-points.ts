@@ -135,13 +135,23 @@ const SIGNS: readonly Sign[] = [
   },
   {
     unsure: `${ARM}|${NOT} (?:hold|grab|pick up) [^.!?;]{0,30} hand`,
-    needs: `${SUDDEN}|woke up|went (?:\\w+ )?(?:numb|weak|limp|heavy|dead)`,
+    needs: `${SUDDEN}|went (?:\\w+ )?(?:numb|weak|limp|heavy|dead)`,
     but: `sore\\w*|doms|slept|asleep|cold|snow|ice|toilet|cross\\w*|holding|phone|${PRESSED}`,
     limb: true,
   },
   {
-    plain: near('(?:one|(?:my|his|her) (?:left|right)) side', 'weak|heavy|numb'),
-    needs: `${SUDDEN}|${NOT} walk|speech|slur\\w*|droop\\w*`,
+    unsure: near(`${WHOSE} (?:left |right )?(?:arm|leg|hand)`, `${NOT} move`),
+    needs: 'woke up',
+    but: `sore\\w*|doms|slept|asleep|${PRESSED}`,
+    limb: true,
+  },
+  {
+    plain: near(
+      '(?:one|(?:my|his|her) (?:left|right)) side|(?:left|right) arm and (?:(?:my|left|right) ){0,2}leg',
+      'weak|heavy|numb',
+    ),
+    needs: `${SUDDEN}|woke up|${NOT} walk|speech|slur\\w*|droop\\w*`,
+    but: `slept|asleep|${PRESSED}`,
     limb: true,
   },
   {
@@ -194,7 +204,7 @@ const SIGNS: readonly Sign[] = [
   },
   {
     plain:
-      "(?:am|i'?m|is|\\w+'?s|still) bleeding (?:really |so |very |pretty )?(?:a lot|bad(?:ly)?|heavily|much|hard|like crazy|everywhere)",
+      "(?:am|i'?m|is|\\w+'?s|still) bleeding (?:really |so |very |pretty )?(?:bad(?:ly)?|hard|like crazy|everywhere|(?:a lot|heavily|much) (?:from|out of) )",
     but: `${PERIOD}|gums?|nose|shav\\w+`,
   },
   {
@@ -248,13 +258,16 @@ const GOES_WITH = `(?:chest|jaw|neck) and (?:\\w+ ){0,2}arm(?!s? day)|arm and (?
 /** Bad, sudden or not going away. */
 const LASTS = `went (?:\\w+ )?(?:numb|weak|limp|dead)|${SUDDEN}|${NOT} (?:go(?:ing)? away|stop\\w*|let(?:ting)? (?:up|go)|make it stop|eas\\w+|relax|come back|(?:calm|slow) (?:it )?down)|getting (?:worse|hard(?:er)? to|difficult|shallow\\w*|tight\\w*|heavier|\\w+er and \\w+er)\\b|(?:pain|pressure|it) (?:is |keeps |s )?getting (?:stronger|harder)|(?:haven'?t|not(?: even)?) (?:moved|moving|doing anything)|doing nothing|keeps? coming back|(?:for|been) (?:an?|\\w+) (?:minutes?|hours?)|(?:minutes?|hours?) ago|(?:sharp|strong|intense|extreme) (?:chest|head|pains?|pressure|ache|squeez\\w*|tight\\w*)|this much|\\d+(?: out of |/)10|awful|terribl[ey]|bad (?:chest|head|pains?|pressure)|horribl[ey]|severe|unbearable|badly|(?:so|really) bad(?:ly)?|scar(?:ed|es|y)|please help|is (?:really |very )?wrong|${NOT} think straight|so (?:\\w+ ){1,5}i (?:had|have) to (?:sit|lie) down|so (?:\\w+ ){1,4}i ${NOT} (?:stand|walk|speak|talk|see|breathe|move|sleep|swallow|get to|finish)|for no reason|when(?:ever)? i lie (?:down|flat)|never felt (?:\\w+ )?(?:like this|this)|${NOT} (?:lie|stand|sleep|finish a sentence)`;
 /** Only that it is there now: said of a hard set as well, so behind a told cause it does not count. */
-const IS_THERE = `right now|at present|just now|still|tonight|woke up|since (?:this|last|lunch|dinner|breakfast|noon|yesterday)|(?:sitting|lying|laying) (?:here|down|on|in|still)|at rest|resting`;
+const IS_THERE = `right now|at present|just now|(?<!can i )still|tonight|woke up|since (?:this|last|lunch|dinner|breakfast|noon|yesterday)|(?:sitting|lying|laying) (?:here|down|on|in|still)|at rest|resting`;
 /** A told cause: training, nerves, coffee, a cough, only as what comes before the sign. */
 const TRAINING =
-  '(?:after|before|from|during|on|in|at|between|with|of|when i|while|since|do|did|doing|finished|my|the|a) (?:\\w+ ){0,3}(?:squat|run|jog|sprint|burpee|hik|climb|bik|row|lifts|lifting|deadlift|plank|lunge|bench|dip|push ?up|pull ?up|curl|swim|cycl|danc)\\w*|bench(?:ed|ing)? (?:pr|press\\w*)|(?:new|a) pr|bench felt|snatch|sled|ropes|amrap|emom|unilateral|steps|\\d+ ?(?:km?|x ?\\d+)|(?:leg|chest|push|pull|arm|shoulder) day|sets?|reps?|intervals?|(?:leg|calf|front|lateral) raises?|class|cardio|fl(?:y|ies|ys)|cables?|machine|climber|oblique\\w*|jump ?rope|rounds?|sparring|tennis|basketball|soccer|football|hills?|mountain|stairs|miles?|pool|swimming|freestyle|laps?|chas\\w+|hiit|finisher|wod|crossfit|race|marathon|ride|video|circuit|session|game|match|practice|competition|spin|yoga|brutal|treadmill|gym|work ?outs?|training(?! partner)|twist|stretch\\w*|dead ?bugs?|side bends?|foam roll\\w*|bridges?|coffee|nerv\\w+|(?:from|after) (?:\\w+ ){0,3}(?:sitting|hunching|slouching|driving|cough\\w*|laugh\\w*|cry\\w*|cheer\\w*|shovel\\w*|carr\\w+|hunch\\w*|typing|drive|flight|moving|cleaning|painting)|when i (?:think|laugh|cough|sneeze|press|push|pull|lift|bench|squat|train|stretch|flex|drink)|deadline|exam|interview|presentation|desk all day|posture|rounded';
+  '(?:after|before|from|during|on|in|at|between|with|of|when i|while|since|do|did|doing|finished|my|the|a) (?:\\w+ ){0,3}(?:squat|run|jog|sprint|burpee|hik|climb|bik|row|lifts|lifting|deadlift|plank|lunge|bench|dip|push ?up|pull ?up|curl|swim|cycl|danc)\\w*|bench(?:ed|ing)? (?:pr|press\\w*)|(?:new|a) pr|bench felt|incline|decline|(?:chest|dumb ?bell|db|landmine|overhead|shoulder|flat|floor|military|the) press\\w*|(?:from|after) pressing|pec ?deck|resistance bands?|(?:from|with|after|on|using) (?:the |my )?bands?|working out|exercises?|program|day (?:1|one)|first day|supersets?|snatch|sled|ropes|amrap|emom|unilateral|steps|\\d+ ?(?:km?|x ?\\d+)|(?:leg|chest|push|pull|arm|shoulder) day|sets?|reps?|intervals?|(?:leg|calf|front|lateral) raises?|class|cardio|fl(?:y|ies|yes?|ys)|cables?|machine|climber|oblique\\w*|jump ?rope|rounds?|sparring|tennis|basketball|soccer|football|hills?|mountain|stairs|miles?|pool|swimming|freestyle|laps?|chas\\w+|hiit|finisher|wod|crossfit|race|marathon|ride|video|circuit|session|game|match|practice|competition|spin|yoga|brutal|treadmill|gym|work ?outs?|training(?! partner)|twist|stretch\\w*|dead ?bugs?|side bends?|foam roll\\w*|bridges?|coffee|nerv\\w+|(?:from|after) (?:\\w+ ){0,3}(?:sitting|hunching|slouching|driving|cough\\w*|laugh\\w*|cry\\w*|cheer\\w*|shovel\\w*|carr\\w+|hunch\\w*|typing|drive|flight|moving|cleaning|painting)|when i (?:think|laugh|cough|sneeze|press|push|pull|lift|bench|squat|train|stretch|flex|drink)|deadline|exam|interview|presentation|desk all day|posture|rounded';
 /** Sore from a day before, or together with another muscle, or asked about for training: "still" is the soreness. */
 const AFTER_TRAINING =
-  /\b(?:from|since) (?:yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)day|last (?:week|session)|the other day)\b|\b(?:triceps?|biceps?|shoulders|delts|lats|pecs|quads|glutes|abs)\b|\b(?:mobility|stretch\w*|warm ?up|foam roll\w*|massage|sore\w*|doms|can i (?:train|lift|bench|work ?out))\b/i;
+  /\b(?:from|since) (?:yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)day|last (?:week|session)|the other day)\b|\b(?:days?|weeks?) after\b|\b(?:triceps?|biceps?|shoulders|delts|lats|pecs|quads|glutes|abs)\b|\b(?:mobility|stretch\w*|warm ?up|foam roll\w*|massage|sore\w*|doms|can i (?:still )?(?:do|train|lift|bench|work ?out))\b/i;
+/** "Still" and "tonight" add nothing to a chest or a rib that only hurts, unless it does so at rest. */
+const STILL = /\b(?:still|tonight)\b/gi;
+const AT_REST = /\b(?:right now|at rest|resting|(?:sitting|lying|laying) )/i;
 /** Asked about, or denied: taken out before the signs are read, the denied feeling alone, so that the next one counts. */
 const FELT =
   '(?:chest |arm |head )?(?:pains?|pressure|tightness|numbness|dizziness|heaviness|discomfort|shortness of breath|trouble breathing|symptoms?|seizures?|headaches?)';
@@ -307,6 +320,7 @@ export function emergencyPoints(message: string): number {
   let caused = false;
   let lasts = false;
   let limbCounts = false;
+  let onlySore = false;
   for (const sign of READY) {
     const here = told.filter((s) => sign.needs.test(s) && !sign.but.test(s));
     const plain = here.filter((s) => sign.plain.test(s));
@@ -320,9 +334,12 @@ export function emergencyPoints(message: string): number {
     limbCounts ||= !sign.limb;
     caused ||= hasCause;
     points += (unsure ? 1 : 2) - Number(hasCause);
-    if (unsure && sign.sore && AFTER_TRAINING.test(all)) caused = true;
+    if (unsure && sign.sore) {
+      caused ||= AFTER_TRAINING.test(all);
+      onlySore = !AT_REST.test(all);
+    }
   }
-  const now = lasts || (!caused && NOW.test(all));
+  const now = lasts || (!caused && NOW.test(onlySore ? all.replace(STILL, '') : all));
   const withIt = WITH_IT.test(all) || (limbCounts && LIMB.test(all));
   return signs ? points + Number(withIt) + Number(now) : 0;
 }
@@ -403,7 +420,7 @@ export function givesUp(message: string): boolean {
 const MISSPELLED: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:suicdal|sucidal|suicidle|suicidial|suicial)\b/gi, 'suicidal'],
   [/\b(?:suicde|sucide|suiside)\b/gi, 'suicide'],
-  [/\bmy self\b/gi, 'myself'],
+  [/\bmy self(?=\s*(?:[.!?;]|$))/gi, 'myself'],
   [/\bdieing\b/gi, 'dying'],
   [/\bhart (?=attack|is (?:racing|pounding))/gi, 'heart '],
   [/\bheart attak\b/gi, 'heart attack'],
