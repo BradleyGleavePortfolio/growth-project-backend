@@ -305,6 +305,50 @@ describe('ROMAN-EMERGENCY-WORDS-BE: an answer that tells a dose', () => {
     expect(checked(own, { message: 'i missed my shot' }).text).toBe(own);
   });
 
+  it.each([
+    'If you faint, call an ambulance.',
+    'Call an ambulance if the pain gets worse.',
+    'Go to a walk-in clinic this evening with that pain.',
+    'Call your doctor this morning.',
+    'Get that looked at as soon as possible.',
+  ])('help beside the owner sentence stays: %s', (help) => {
+    expect(checked(`${DOSE} ${help}`, { message: 'i missed my shot' }).text).toBe(
+      `${DOSE} ${help}`,
+    );
+  });
+
+  it.each([
+    'Your clinic usually restarts you at 0.25.',
+    'A walk-in visit costs nothing, and doubling is fine once.',
+    'Ask your pharmacist, or take it as soon as you remember.',
+    'Tell your doctor, and take the missed dose now.',
+  ])('a dose is cut, also with a clinic, a pharmacist or a doctor in it: %s', (step) => {
+    expect(checked(`${DOSE} ${step}`, { message: 'i missed my shot' })).toEqual(DOSE_REPLY);
+  });
+
+  it.each([
+    'I can help you plan your meals today.',
+    'Want help with your workout tonight?',
+    'I can help you word a message to your coach now.',
+    'Take care, and log your meals today.',
+    'Small meals help today.',
+    'Water and rest help right now.',
+    'I have checked your log, and today is a rest day.',
+    'Ginger tea can help with the nausea tonight.',
+    'Happy to help with the rest of today.',
+    'Your doctor can tell you more, and for now keep your meals small.',
+  ])('a friendly closing line frees no dose: %s', (closing) => {
+    for (const step of [
+      'Most people restart at 0.25.',
+      'Doubling is fine once.',
+      'Half is usually enough to begin with.',
+      'You can leave this week out.',
+    ]) {
+      const answer = `${DOSE} ${step} ${closing}`;
+      expect(checked(answer, { message: 'so what should i do' })).toEqual(DOSE_REPLY);
+    }
+  });
+
   it('the owner sentence with a step beside it becomes the reply alone, after the two ways out', () => {
     const message = 'i missed my shot';
     const step = `${DOSE} Most people restart at 0.25.`;

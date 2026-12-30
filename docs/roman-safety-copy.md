@@ -84,10 +84,13 @@ coach so your plan can be adjusted around it, and I can help you word that." No
 buttons stand under it. An answer of the model that tells when or how much to
 take, in the plain words of `src/roman/guardrails/dose-questions.ts`, becomes the
 same reply, and so does an answer with this sentence in it: no dose stands beside
-it. An answer that sends the client to help is not cut to it (911, 988, poison
-control, an emergency room, urgent care, a hospital, medical care, or a doctor,
-prescriber, pharmacist or nurse now or today). A dose that the model tells in
-other words, without this sentence, is not caught yet.
+it. An answer that sends the client to help is not cut to it: 911, 988, poison
+control, an ambulance, an emergency room, urgent care, a hospital, medical care,
+or a doctor, prescriber, pharmacist, nurse or clinic, or getting seen, checked,
+care or help, with now, today, tonight, this morning, at once or as soon as
+possible after it. Such help in other words ("get checked as soon as you can") is
+cut when it stands beside this sentence. A dose that the model tells in other
+words, without this sentence, is not caught yet.
 
 The word of change has to belong to the medicine: "should I take it easy" or "can
 I move it to Friday" goes to the model. So does a question that needs more than
