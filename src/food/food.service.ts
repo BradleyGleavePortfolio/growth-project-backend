@@ -975,7 +975,8 @@ const hasPortion = (item: Pick<FoodResult, 'serving_description'>) =>
 
 /**
  * `list` with the rows of one name and brand put, in the places they hold, nearest the middle of their calories first.
- * FOOD-RANK-BE: with `portions`, first those that state a portion.
+ * FOOD-RANK-BE: with `portions`, first those that state a portion; and of two as near (each of a pair is as far from the
+ * middle of the two), the one nearest the middle of every row of that name.
  */
 function nearestMiddleFirst<T>(
   list: T[],
@@ -983,22 +984,29 @@ function nearestMiddleFirst<T>(
   itemOf: (t: T) => FoodResult,
   portions: boolean,
 ): T[] {
+  const nameOf = (item: FoodResult) => words(item.name).join(' ');
   const groupOf = (item: FoodResult) =>
-    [item.name, item.brand_or_restaurant ?? ''].map((t) => words(t).join(' ')).join('|');
-  const groups = new Map<string, number[]>();
-  for (const item of all)
-    groups.set(groupOf(item), [...(groups.get(groupOf(item)) ?? []), Number(item.calories)]);
-  const offMiddle = (t: T) => {
-    const kcal = [...(groups.get(groupOf(itemOf(t))) ?? [])].sort((a, b) => a - b);
-    const middle = (kcal[(kcal.length - 1) >> 1] + kcal[kcal.length >> 1]) / 2;
-    return Math.abs(Number(itemOf(t).calories) - middle);
+    `${nameOf(item)}|${words(item.brand_or_restaurant ?? '').join(' ')}`;
+  /** How far a row's calories are from the middle of the rows with its key. */
+  const offMiddleOf = (keyOf: (item: FoodResult) => string) => {
+    const groups = new Map<string, number[]>();
+    for (const item of all)
+      groups.set(keyOf(item), [...(groups.get(keyOf(item)) ?? []), Number(item.calories)]);
+    return (t: T) => {
+      const kcal = [...(groups.get(keyOf(itemOf(t))) ?? [])].sort((a, b) => a - b);
+      const middle = (kcal[(kcal.length - 1) >> 1] + kcal[kcal.length >> 1]) / 2;
+      return Math.abs(Number(itemOf(t).calories) - middle);
+    };
   };
+  const [offMiddle, offName] = [groupOf, nameOf].map(offMiddleOf);
   const queues = new Map<string, T[]>();
   for (const t of list)
     queues.set(groupOf(itemOf(t)), [...(queues.get(groupOf(itemOf(t))) ?? []), t]);
   const bare = (t: T) => (portions && !hasPortion(itemOf(t)) ? 1 : 0);
   for (const queue of queues.values())
-    queue.sort((a, b) => bare(a) - bare(b) || offMiddle(a) - offMiddle(b));
+    queue.sort(
+      (a, b) => bare(a) - bare(b) || offMiddle(a) - offMiddle(b) || offName(a) - offName(b),
+    );
   return list.map((t) => queues.get(groupOf(itemOf(t)))?.shift() ?? t);
 }
 
