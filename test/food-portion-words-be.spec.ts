@@ -1,7 +1,7 @@
 /**
- * FOOD-PORTION-WORDS-BE: a size or a count typed with a food ("medium banana", "nuggets 6 piece"), and McDonald's: its
- * foods are USDA's own rows (SR Legacy), in the file of the restaurant menus. The database and both services are stood in
- * for; the catalog's names, calories and portions are the shipped ones.
+ * FOOD-PORTION-WORDS-BE: a count typed behind a food ("nuggets 6 piece"), and McDonald's: its foods are USDA's own rows
+ * (SR Legacy), in the file of the restaurant menus. The database and both services are stood in for; the catalog's names,
+ * calories and portions are the shipped ones.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,11 +33,18 @@ describe("McDonald's", () => {
         .map((line) => JSON.parse(line) as Json)
         .map((row) => [row.key, String(row.note)]),
     );
-    expect(mcdonalds.length).toBe(41);
+    // The other portions USDA gives these two foods (food_portion.csv of SR Legacy 2018-04, foods 173297 and 170721).
+    const portions: Record<string, number> = {
+      'mcdonalds-chicken-mcnuggets-6-piece': 95,
+      'mcdonalds-chicken-mcnuggets-10-piece': 159,
+      'mcdonalds-french-fries-medium': 117,
+      'mcdonalds-french-fries-large': 154,
+    };
+    expect(mcdonalds.length).toBe(45);
     for (const food of mcdonalds) {
       const row = usda.find((r) => `USDA ${r.fdc_id}` === notes.get(food.key));
       expect([food.key, String(row?.name).slice(0, 10)]).toEqual([food.key, "McDONALD'S"]);
-      const grams = Number(row?.serving_size_grams);
+      const grams = portions[food.key] ?? Number(row?.serving_size_grams);
       expect([food.key, food.grams]).toEqual([food.key, grams]);
       const near = (mine: number | undefined, per100: unknown, step: number) =>
         per100 === null || per100 === undefined
@@ -61,7 +68,13 @@ describe("McDonald's", () => {
     ['big mac', 'Big Mac', 563],
     ['2 big macs', 'Big Mac', 563],
     ['mcdonalds small fries', 'French Fries, small', 229],
+    ['mcdonalds fries', 'French Fries, small', 229],
+    ['mcdonalds medium fries', 'French Fries, medium', 378],
+    ['large mcdonalds fries', 'French Fries, large', 497],
     ['mcdonalds 4 piece nuggets', 'Chicken McNuggets, 4 piece', 193],
+    ['mcdonalds 6 piece nuggets', 'Chicken McNuggets, 6 piece', 287],
+    ['10 piece mcnuggets', 'Chicken McNuggets, 10 piece', 480],
+    ['mcnuggets 10 pc', 'Chicken McNuggets, 10 piece', 480],
     ['mcnuggets', 'Chicken McNuggets, 4 piece', 193],
     ['egg mcmuffin', 'Egg McMuffin', 287],
     ['sausage egg and cheese mcgriddle', 'Sausage, Egg & Cheese McGriddles', 563],
@@ -105,9 +118,9 @@ describe("McDonald's", () => {
   ])('"%s" is left to the search', (typed) => expect(chainAnswer(typed)).toBeNull());
 
   it('a size the menu does not hold keeps the name of the one it does', () => {
-    expect(first('mcdonalds large fries')).toBe("McDonald's French Fries, small");
-    expect(parseFoodQuery('mcdonalds 10 piece nuggets')).toEqual({
-      quantity: 10,
+    expect(first('mcdonalds 20 piece nuggets')).toBe("McDonald's Chicken McNuggets, 4 piece");
+    expect(parseFoodQuery('mcdonalds 20 piece nuggets')).toEqual({
+      quantity: 20,
       unit: 'piece',
       foodName: 'mcdonalds nuggets',
     });
@@ -164,11 +177,11 @@ describe('a typed count of pieces', () => {
   );
 });
 
-describe('a typed size', () => {
+describe("a typed count and the client's own foods", () => {
   afterEach(() => jest.restoreAllMocks());
 
   /** The words the services are asked for; the catalog holds the rows whose name has every typed word. */
-  async function asked(typed: string, broken = false) {
+  async function asked(typed: string, own: string[] = []) {
     const urls: string[] = [];
     jest.spyOn(global, 'fetch').mockImplementation(async (input) => {
       urls.push(decodeURIComponent(String(input)));
@@ -177,9 +190,9 @@ describe('a typed size', () => {
     const catalog = ['Banana, raw', 'Eggs, Grade A, Large, egg whole', 'Salad dressing, coleslaw'];
     const $queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const contains = Prisma.sql(strings, ...values).values.find((v) => /^%.*%$/.test(String(v)));
-      if (broken) throw new Error('refused');
       const words = String(contains).slice(1, -1).toLowerCase().split(' ');
-      return catalog
+      const foods = Prisma.sql(strings, ...values).values.includes('member') ? own : catalog;
+      return foods
         .filter((name) => words.every((w) => name.toLowerCase().includes(w)))
         .map((name) => ({
           id: name,
@@ -209,19 +222,28 @@ describe('a typed size', () => {
     return { terms: off && new URL(off).searchParams.get('search_terms'), answer };
   }
 
+  // A reader of #1515: a client's own food was no longer first when its name was typed in full.
   it.each([
-    ['medium banana', 'banana'],
-    ['banana large', 'banana'],
-    ['large eggs', 'large eggs'],
-    ['small salad', 'small salad'],
-    ['small latte', 'small latte'],
-    ['large', 'large'],
-  ])('"%s" is searched as "%s"', async (typed, searched) => {
-    const { terms, answer } = await asked(typed);
-    expect([terms, answer.query]).toEqual([searched, typed]);
+    [
+      'banana 10 pcs',
+      ['Banana bread', 'Banana 10 pcs'],
+      'Banana 10 pcs',
+      'banana 10 pcs',
+      undefined,
+    ],
+    ['banana 10 pcs', ['Banana bread'], 'Banana, raw', 'banana', 10],
+    ['banana 3 pcs', ['Banana'], 'Banana', 'banana', 3],
+  ])('"%s" with %j of their own finds %s', async (typed, own, name, searched, quantity) => {
+    const { terms, answer } = await asked(typed, own);
+    expect([answer.results[0].name, terms, answer.parsed_quantity]).toEqual([
+      name,
+      searched,
+      quantity,
+    ]);
   });
 
-  it('is kept when the database refuses the question', async () => {
-    expect((await asked('medium banana', true)).terms).toBe('medium banana');
-  });
+  it.each(['medium banana', 'large eggs', 'small latte'])(
+    'a size is no count: "%s" is searched as it is typed',
+    async (typed) => expect((await asked(typed)).terms).toBe(typed),
+  );
 });

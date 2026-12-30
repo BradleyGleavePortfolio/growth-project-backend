@@ -66,13 +66,6 @@ const QUERY_RE = new RegExp(
 // 1=the words before, 2=quantity, 3=the words after.
 const PIECES_RE = /^(.*\S)\s+(\d+)[\s-]*(?:pieces?|pcs?)\b(.*)$/i;
 
-/** FOOD-PORTION-WORDS-BE: the text without a typed size ("medium banana": "banana"); null when it holds none, or no more. */
-export function withoutSize(text: string): string | null {
-  const words = text.split(/\s+/).filter(Boolean);
-  const rest = words.filter((w) => !/^(?:small|medium|large)$/i.test(w));
-  return rest.length && rest.length < words.length ? rest.join(' ') : null;
-}
-
 function parseNumeric(raw: string): number | null {
   if (raw.includes('/')) {
     const [num, denom] = raw.split('/').map((s) => parseFloat(s));
@@ -86,14 +79,14 @@ function parseNumeric(raw: string): number | null {
 /**
  * Pull a leading "<qty> <unit>" off the query, if present, and return the
  * remaining food name. On no match returns `{ foodName: original.trim() }`
- * with no quantity/unit. Always safe — never throws.
+ * with no quantity/unit. Always safe — never throws. `readsPieces` false: a count behind the first word stays in the name.
  */
-export function parseFoodQuery(q: string): ParsedFoodQuery {
+export function parseFoodQuery(q: string, readsPieces = true): ParsedFoodQuery {
   const trimmed = (q || '').trim();
   if (!trimmed) return { foodName: '' };
 
   const match = QUERY_RE.exec(trimmed);
-  const pieces = match ? null : PIECES_RE.exec(trimmed);
+  const pieces = match || !readsPieces ? null : PIECES_RE.exec(trimmed);
   if (pieces)
     return {
       quantity: Number(pieces[2]),

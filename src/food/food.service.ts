@@ -28,7 +28,7 @@ import {
   zeroTyped,
 } from './food-brand-list';
 import { volumeWeightsFor } from './food-density';
-import { parseFoodQuery, withoutSize } from './food-query-parser';
+import { parseFoodQuery } from './food-query-parser';
 import {
   COMPANY_WORDS,
   FoodVocabulary,
@@ -1331,11 +1331,16 @@ export class FoodService implements OnModuleInit {
 
     // 1) Parse natural-language quantity/unit out of the query so users can
     //    type "6oz chicken breast" and get usable results.
-    const parsed = parseFoodQuery(rawQ);
-    const q = await this.plainSize(parsed.foodName || rawQ);
-
-    // 2) The caller's own custom foods: per request, never cached.
-    const ownPromise = this.searchLocalDB(q, 10, viewerId);
+    // 2) The caller's own custom foods: per request, never cached. FOOD-PORTION-WORDS-BE: a count behind the first word is
+    //    read as an amount, unless a food of theirs is found with it ("Wings 10 pcs").
+    const [typed, counted] = [parseFoodQuery(rawQ, false), parseFoodQuery(rawQ)];
+    const named =
+      typed.foodName === counted.foodName
+        ? []
+        : await this.searchLocalDB(typed.foodName, 10, viewerId);
+    const parsed = named.length ? typed : counted;
+    const q = parsed.foodName || rawQ;
+    const ownPromise = named.length ? named : this.searchLocalDB(q, 10, viewerId);
 
     // CHAIN-FOODS-BE: a typed restaurant chain is answered from its own menu, and no outside service is asked.
     const chain = chainAnswer(rawQ);
@@ -1396,32 +1401,6 @@ export class FoodService implements OnModuleInit {
       parsed_unit: parsed.unit,
       ...(corrected !== undefined ? { corrected_query: corrected } : {}),
     };
-  }
-
-  /**
-   * FOOD-PORTION-WORDS-BE: "medium banana" is searched as "banana" and does not find a medium hot banana pepper: a typed size
-   * is left out when the catalog holds no food with it, and its best one without it is that food ("large eggs" and "small
-   * curd cottage cheese" stay as they are, and so does "small salad", whose best one is a dressing). A catalog the database
-   * refuses changes nothing.
-   */
-  private async plainSize(text: string): Promise<string> {
-    const plain = withoutSize(text);
-    if (plain === null) return text;
-    try {
-      const [sized, [best]] = await Promise.all(
-        [text, plain].map(async (query) => {
-          const { rows, whole } = await this.searchCatalog(query, 1, null);
-          return whole ? rows : [];
-        }),
-      );
-      const food = words(plain);
-      const isFood = best?.name
-        .split(',')
-        .some((p) => sameWords(words(p).slice(-food.length), food));
-      return !sized.length && isFood ? plain : text;
-    } catch {
-      return text;
-    }
   }
 
   /**
