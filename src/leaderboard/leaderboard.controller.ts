@@ -84,8 +84,9 @@ export class LeaderboardController {
    * When enabled=false: removes the user from the leaderboard immediately
    * and clears their cached score. Their display name is also cleared.
    *
-   * When enabled=true and displayName is omitted: the service derives
-   * "{firstName} {lastInitial}." from the user's profile.
+   * When enabled=true and displayName is omitted: a name kept from an earlier
+   * coach stays; without one the row reads "{firstName} {lastInitial}." from the
+   * user's profile.
    */
   @Post('opt-in')
   @HttpCode(HttpStatus.OK)

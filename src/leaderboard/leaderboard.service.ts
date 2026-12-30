@@ -16,11 +16,16 @@
 //     Derivation parses the single `name` column: first token = first name,
 //     last token = last name (initial only). "Sarah Connor" → "Sarah C."
 //   * A configured name passes the community content filter (Apple 1.2):
-//     refused with 422 on save, and never shown to peers if it fails later.
+//     refused with 422 on save, and shown as "Member" if it fails later
+//     (board-name.ts).
 //   * Only opted-in users appear; opt-out hides the row for all peers.
 //   * Scope is the requesting user's coach roster only — never platform-wide.
-//   * People in a block with the requester (either way) and people banned from
-//     the coach's community are taken out before anyone is ranked.
+//   * People in a block with the requester (either way), people removed or
+//     banned from the coach's community and archived clients are taken out
+//     before anyone is ranked. Who is one of the last three reads the own row.
+//   * The row of another person carries the key of the row (board-row-key.ts).
+//   * With a new coach sharing starts off; the chosen name is kept
+//     (trigger "User_leaderboard_off_with_new_coach", 20270502015500).
 //
 // Caching:
 //   * Per-user combined scores are cached in memory for SCORE_TTL_MS (1 hour).
@@ -30,10 +35,11 @@
 
 import { Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
-import { bannedAmong } from '../community/community-ban';
-import { winModerationWorkspaceId } from '../community/community-wins.policy';
+import { removedFromWorkspace, winModerationWorkspaceId } from '../community/community-wins.policy';
 import { checkCommunityText } from '../community/safety/community-content-filter';
 import { inBlockWith } from '../messaging/block-pair';
+import { boardName } from './board-name';
+import { boardRowKey } from './board-row-key';
 
 /**
  * 422 body for a display name the community content filter refuses. Same
@@ -69,6 +75,7 @@ interface ScoreCacheEntry {
 
 export interface LeaderboardEntry {
   rank: number;
+  /** The requester's own id on their row; the key of the row on every other (board-row-key.ts). */
   userId: string;
   displayName: string;
   combinedScore: number;
@@ -138,12 +145,14 @@ export class LeaderboardService {
         id: true,
         name: true,
         coach_id: true,
+        archived_at: true,
         show_on_leaderboard: true,
         leaderboard_display_name: true,
       },
     });
     // No coach assigned — empty board (not an error).
     if (!requester || !requester.coach_id) return empty;
+    const coachId = requester.coach_id;
 
     // Explicit opt-in state from the DB field — never inferred from list membership.
     const requesterIsOptedIn = requester.show_on_leaderboard;
@@ -151,7 +160,7 @@ export class LeaderboardService {
     // All clients under the same coach.
     const rosterMembers = await this.prisma.user.findMany({
       where: {
-        coach_id: requester.coach_id,
+        coach_id: coachId,
         deleted_at: null,
       },
       select: {
@@ -159,14 +168,16 @@ export class LeaderboardService {
         name: true,
         show_on_leaderboard: true,
         leaderboard_display_name: true,
+        archived_at: true,
       },
     });
 
     // Everyone who shares, as this requester may see them.
     const sharing = await this.visibleTo(
       requesterId,
-      requester.coach_id,
+      coachId,
       rosterMembers.filter((m) => m.show_on_leaderboard),
+      !!requester.archived_at,
     );
     const listed = withCount && !requesterIsOptedIn ? [] : sharing;
 
@@ -177,7 +188,7 @@ export class LeaderboardService {
       const score = await this.getCachedScore(member.id);
       scored.push({
         userId: member.id,
-        displayName: this.resolveDisplayName(member),
+        displayName: boardName(member),
         score,
       });
     }
@@ -208,13 +219,14 @@ export class LeaderboardService {
       prevScore = item.score;
 
       const nightly = this.nightlyScores.get(item.userId);
+      const isRequester = item.userId === requesterId;
       entries.push({
         rank,
-        userId: item.userId,
+        userId: isRequester ? requesterId : boardRowKey(requesterId, coachId, item.userId),
         displayName: item.displayName,
         combinedScore: item.score,
         weekDelta: nightly !== undefined ? item.score - nightly : null,
-        isRequester: item.userId === requesterId,
+        isRequester,
       });
     }
 
@@ -237,40 +249,71 @@ export class LeaderboardService {
 
   /**
    * CHALLENGE-LIST-BE: these people without those in a block with the
-   * requester, either way, and those banned from the coach's community. The
-   * requester keeps their own row, as on every community read.
+   * requester, either way, those removed or banned from the coach's community
+   * and those archived (LEADERBOARD-PRIVATE-BE). The requester keeps their own
+   * row, as on every community read, and it is the only one when they are
+   * removed, banned or archived themselves.
    */
-  private async visibleTo<T extends { id: string }>(
+  private async visibleTo<T extends { id: string; archived_at: Date | null }>(
     requesterId: string,
     coachId: string,
     people: T[],
+    requesterArchived: boolean,
   ): Promise<T[]> {
     const others = people.map((p) => p.id).filter((id) => id !== requesterId);
     const communityId = await winModerationWorkspaceId(this.prisma, coachId);
-    const [blocked, banned] = await Promise.all([
+    const [blocked, removed] = await Promise.all([
       inBlockWith(this.prisma, requesterId, others),
-      communityId ? bannedAmong(this.prisma, communityId, others) : new Set<string>(),
+      communityId
+        ? removedFromWorkspace(this.prisma, communityId, [requesterId, ...others])
+        : new Set<string>(),
     ]);
-    return people.filter((p) => !blocked.has(p.id) && !banned.has(p.id));
+    const ownRowOnly = requesterArchived || removed.has(requesterId);
+    return people.filter(
+      (p) =>
+        p.id === requesterId ||
+        !(ownRowOnly || p.archived_at || blocked.has(p.id) || removed.has(p.id)),
+    );
   }
 
   /**
    * Opt a user in or out of the leaderboard.
    * Clears the cache on opt-out so a stale score is never served.
+   *
+   * LEADERBOARD-PRIVATE-BE: who starts to share and sends no name shares under
+   * the name they had with an earlier coach, and keeps it when the start is sent
+   * again (`leaderboard_name_kept`, set by the trigger). Who shares already under
+   * a name chosen since, and sends none, clears it.
    */
   async setOptIn(userId: string, enabled: boolean, displayName?: string): Promise<void> {
     if (enabled && !checkCommunityText(displayName).allowed) {
       throw new UnprocessableEntityException(LEADERBOARD_NAME_REJECTED);
     }
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        show_on_leaderboard: enabled,
-        leaderboard_display_name: enabled ? (displayName?.trim() ?? null) : null,
-      },
-    });
+    const name = displayName?.trim() || null;
+    let starts = false;
+    if (enabled) {
+      const { count } = await this.prisma.user.updateMany({
+        where: { id: userId, show_on_leaderboard: false },
+        data: {
+          show_on_leaderboard: true,
+          ...(name ? { leaderboard_display_name: name, leaderboard_name_kept: false } : {}),
+        },
+      });
+      starts = count > 0;
+    }
+    if (!starts) {
+      await this.prisma.user.updateMany({
+        where: { id: userId, ...(enabled && !name ? { leaderboard_name_kept: false } : {}) },
+        data: {
+          show_on_leaderboard: enabled,
+          leaderboard_display_name: enabled ? name : null,
+          leaderboard_name_kept: false,
+        },
+      });
+    }
 
-    if (!enabled) {
+    // A nightly count from before is nothing to compare a new start with.
+    if (!enabled || starts) {
       this.scoreCache.delete(userId);
       this.nightlyScores.delete(userId);
     }
@@ -387,31 +430,5 @@ export class LeaderboardService {
       streakRate * W_STREAK;
 
     return Math.round(raw * 100);
-  }
-
-  // ─── Helpers ───────────────────────────────────────────────────────────────
-
-  /**
-   * Derives a safe display name from the user record.
-   * Priority:
-   *   1. leaderboard_display_name (explicitly set by user)
-   *   2. "{first token} {last-token initial}." derived from `name`
-   *   3. "Member" (fallback when name is blank)
-   *
-   * The derivation never exposes the full name — only "Sarah C." style.
-   * This matches the Phase 7C privacy doctrine: no full name without consent.
-   */
-  private resolveDisplayName(member: {
-    name: string;
-    leaderboard_display_name: string | null;
-  }): string {
-    const chosen = member.leaderboard_display_name?.trim();
-    // A name saved before the filter (or before a term was added) never reaches peers.
-    if (chosen && checkCommunityText(chosen).allowed) return chosen;
-    const parts = (member.name ?? '').trim().split(/\s+/).filter(Boolean);
-    if (parts.length === 0) return 'Member';
-    const first = parts[0];
-    const lastInitial = parts.length > 1 ? parts[parts.length - 1][0] : '';
-    return lastInitial ? `${first} ${lastInitial}.` : first;
   }
 }

@@ -240,14 +240,24 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
 - Reuses the existing `UserBlock` table (one block list per user, the same
   list coach-client messaging already honours).
 - `GET /community/blocks`, `POST /community/blocks { user_id }` (idempotent),
-  `DELETE /community/blocks/:userId`.
+  `DELETE /community/blocks/:userId`. `user_id` is a user id, or the caller's
+  own key of a row of `GET /me/leaderboard` (`src/leaderboard/README.md`); the
+  answer names the one that was sent, and any other key is a 404 like an unknown
+  id.
+- A block made from the board is listed under the name the board showed, with the
+  key of the row as its `user_id` (`blockedId` in `GET /users/blocks`); the
+  `DELETE` route of each list takes back what the list gave. One row for a pair:
+  a block by a user id stays as it is when the same person is blocked from the
+  board, and the other way round it is listed by the user id from then on. All
+  of it is in `src/messaging/user-block.ts`; what a block does never asks how it
+  was made.
 - A block is **two-way** (owner-approved copy: "If you block someone, they can
   no longer see your posts or message you, and they are not told"). The
   blocker no longer sees anything the blocked user authored, and the blocked
   user no longer sees anything the blocker authored, on every member-facing
   read surface: Hall posts, post comments and replies, cohort messages (list
   and by id), DMs, challenge comments and leaderboard rows, voice notes (list
-  and by id), the cohort roster, the workout leaderboard, wins, search, the
+  and by id), the cohort roster, the leaderboard, wins, search, the
   Today card (pinned post, event, challenge), reaction counts, and
   coach-authored lessons, events and challenges (a coach can block a member,
   and coach messaging blocks share the `UserBlock` row in either direction).
@@ -281,10 +291,11 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
   `community.block.not_found`, `community.block.workspace_coach`,
   `community.dm.blocked_by_you`).
 - Client privacy: other members see first names (roster, posts, comments,
-  block list, workout leaderboard, wins). In a space open to all of the
-  coach's clients (`visibility: 'clients'`), and in that coach's Hall posts,
-  wins and leaderboard, the coach reads full names and is read by the full
-  name; clients read each other's first names (`fullNamesFor`: the one rule).
+  block list, wins, a challenge's leaderboard). In a space open to all of the
+  coach's clients (`visibility: 'clients'`), and in that coach's Hall posts and
+  wins, the coach reads full names and is read by the full name; clients read
+  each other's first names (`fullNamesFor`: the one rule). The workout
+  leaderboard has names of its own (`src/leaderboard/README.md`).
   A message's words hold "@" and the first name where they name a person, also
   when the sender picked a full name (`inFirstNames`); each reader is given them
   with the name they may see (`inReadersNames`); `mentions[].name` is
