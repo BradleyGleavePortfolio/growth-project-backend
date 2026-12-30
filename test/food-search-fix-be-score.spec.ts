@@ -205,7 +205,8 @@ describe('FOOD-SEARCH-FIX-BE U6: the 100 food-score rows ask what e7bc67f1 asks 
   }, 120_000);
 });
 
-// The first result (name | brand) e7bc67f1 gives for each recorded row (read by running this case there).
+// The first result (name | brand) e7bc67f1 gives for each recorded row (read by running this case there). CHAIN-FOODS-BE:
+// the two rows that name Chick-fil-A and Subway start with the food of the chain's own menu since then.
 const BASE_FIRSTS: Record<string, string> = {
   eggs: 'Egg, whole, raw | ',
   bacon: 'Bacon, pan-fried | ',
@@ -301,11 +302,11 @@ const BASE_FIRSTS: Record<string, string> = {
   cauliflower: 'Cauliflower, raw | ',
   'big mac': "McDONALD'S, BIG MAC | ",
   'mcdonalds fries': "McDONALD'S, french fries | ",
-  'chick fil a sandwich': 'CHICK-FIL-A, chicken sandwich | ',
+  'chick fil a sandwich': 'Chick-fil-A Chicken Sandwich | Chick-fil-A',
   'taco bell taco': 'TACO BELL, Taco Salad | ',
   // FOOD-RANK-2-BE: a dish without a pack's barcode is no longer listed; USDA's row is the one food-score/foods.json names.
   'wendys daves single': "WENDY'S, DAVE'S Hot 'N Juicy 1/4 LB, single | ",
-  'subway turkey sub': 'SUBWAY, turkey breast sub on white bread with lettuce and tomato | ',
+  'subway turkey sub': 'Subway Oven-Roasted Turkey Sub, 6 inch | Subway',
   'pizza hut cheese pizza': 'PIZZA HUT 12" Cheese Pizza, Pan Crust | ',
   'kfc chicken strips': 'KFC, Crispy Chicken Strips | ',
 };

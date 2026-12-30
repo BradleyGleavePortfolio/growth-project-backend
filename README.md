@@ -209,6 +209,13 @@ keyed on its `usda:<fdcId>` tag, as the row the live USDA import stores, and
 prints `[release] USDA foods: <n> present, <m> added`. Like step 5 it never
 updates or deletes a row, and a food still missing fails the release.
 
+The menus of Chick-fil-A, Subway and Chipotle need no step: the search reads
+`prisma/data/chain-foods.jsonl` itself (`src/food/chain-foods.ts`), and a food
+of it is stored only when somebody logs it, under an id made of its numbers.
+To change a number, edit its line: the next release shows it, and a meal logged
+before keeps the old one. Never remove a line or change its `key`; the first
+line of the file holds the other rules.
+
 ### Required env
 
 `USDA_API_KEY` is **boot-required** (was previously `optional` and
