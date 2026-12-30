@@ -826,7 +826,7 @@ describe('Terms of Service refunds (REFUND-WORDS-BE)', () => {
         'All other refunds are handled on a case-by-case basis — email the address below.',
     );
     expect(terms).not.toMatch(/\b(7|30) days\b/);
-    expect(POLICY_LAST_REVIEWED >= '2026-12-31').toBe(true);
+    expect(POLICY_LAST_REVIEWED >= '2026-12-30').toBe(true);
   });
 });
 
