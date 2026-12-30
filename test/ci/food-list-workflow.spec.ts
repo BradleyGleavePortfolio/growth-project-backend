@@ -144,7 +144,7 @@ describe('food-list.yml: a load takes the list of a look on main', () => {
       { GH_TOKEN: 't', GH_REPO: 'o/r', RUN: '12' },
       `case "$*" in
         'api repos/o/r/actions/runs/12') cat run.json ;;
-        'api repos/o/r/compare/main...${HEAD}') echo '${commit}' ;;
+        'api repos/o/r/compare/refs/heads/main...${HEAD}') echo '${commit}' ;;
         *) exit 1 ;;
       esac`,
       { 'run.json': typeof run === 'string' ? run : JSON.stringify(run) },
@@ -157,7 +157,7 @@ describe('food-list.yml: a load takes the list of a look on main', () => {
       expect([r.status, r.log, r.summary]).toEqual([0, 'The list is from a look on main.\n', '']);
       expect(r.calls).toEqual([
         'api repos/o/r/actions/runs/12',
-        `api repos/o/r/compare/main...${HEAD}`,
+        `api repos/o/r/compare/refs/heads/main...${HEAD}`,
       ]);
     },
   );

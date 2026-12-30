@@ -116,7 +116,7 @@ jobs:
           [ -n "${run}" ] || stop "${silent}"
           head=$(jq -er 'select(.path == ".github/workflows/food-list.yml" and .head_branch == "main" and
             .event == "workflow_dispatch" and .status == "completed" and .conclusion == "success") | .head_sha' <<< "${run}" 2>/dev/null) || stop "${other}"
-          commit=$(gh api "repos/${GH_REPO}/compare/main...${head}" 2>/dev/null) || commit=""
+          commit=$(gh api "repos/${GH_REPO}/compare/refs/heads/main...${head}" 2>/dev/null) || commit=""
           [ -n "${commit}" ] || stop "${silent}"
           jq -e '.status == "behind" or .status == "identical"' <<< "${commit}" > /dev/null 2>&1 || stop "${other}"
           echo "The list is from a look on main."
