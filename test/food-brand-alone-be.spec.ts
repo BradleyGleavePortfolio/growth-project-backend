@@ -122,6 +122,14 @@ const COATING: Food = [
   8,
   [312, 12.5, 62.5, 0],
 ];
+const CHIPS: Food = [
+  '0196852648023',
+  'Old Bay Seasoning Bagel Chips',
+  'Old Bay',
+  '7 pieces (35 g)',
+  35,
+  [343, 14.3, 62.9, 4.3],
+];
 const PRETZEL: Food = [
   '0810163740473',
   'French\u2019s Mustard',
@@ -142,7 +150,8 @@ const MUSTARD: Food = ['0041500013978', 'Mustard', "French's", '1 tsp (6 g)', 6,
 
 describe.each(['off', 'list'] as const)('FOOD-BRAND-ALONE-BE, rows of %s', (from) => {
   it('"old bay": what the brand makes comes before a food flavored with it', async () => {
-    expect(await firstOf('old bay', [TUNA, COATING], from)).toEqual([COATING[1], 'Old Bay']);
+    const rows = [TUNA, COATING, CHIPS];
+    expect(await firstOf('old bay', rows, from)).toEqual([COATING[1], 'Old Bay']);
   });
 
   it.each(['frenchs mustard', "french's mustard", 'french\u2019s mustard'])(
@@ -173,12 +182,16 @@ describe('FOOD-BRAND-ALONE-BE: the brand as the first part of the name', () => {
       35,
       [571, 22.9, 20, 45.7],
     ];
-    const rows = [seeds, TUNA, SEASONING];
+    const rows = [seeds, TUNA, COATING, CHIPS, SEASONING];
     expect(await firstOf('old bay', rows, 'usda')).toEqual([SEASONING[1], SEASONING[2]]);
   });
 });
 
 describe('FOOD-BRAND-ALONE-BE: what stays as it is', () => {
+  it('one row alone does not make what is typed a brand: "old bay"', async () => {
+    expect((await search('old bay', [TUNA, COATING], 'off'))[0].name).toBe('Old Bay Tuna');
+  });
+
   it('a first row named just as typed: "sun chips"', async () => {
     const rows: Food[] = [
       ['0028400046046', 'Sun Chips', '', '100 g', 100, [500, 7.1, 66.7, 21.4]],
