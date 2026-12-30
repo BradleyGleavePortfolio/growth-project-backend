@@ -1496,8 +1496,6 @@ i ate too much and my stomach hurts
 too much turkey, belly hurts lol
 I had stomach pain for three days, gone since Thursday
 the pain in my stomach was terrible on Sunday but it passed
-My stomach hurt so bad during the exam
-My stomach hurt for three days when I changed my protein powder
 My lips are swollen from the cold wind on my run
 `,
   eating_disorder_risk: `
