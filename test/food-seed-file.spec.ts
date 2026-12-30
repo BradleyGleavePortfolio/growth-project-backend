@@ -29,7 +29,8 @@ const KNOWN_EXCEPTIONS: Record<string, string> = {};
 const label = (f: SeedFood) => (f.brand === null ? f.name : `${f.name} (${f.brand})`);
 const atwater = (f: SeedFood) => 4 * f.protein_g + 4 * f.carbs_g + 9 * f.fat_g;
 const overKcal = (list: SeedFood[]) => list.filter((f) => f.calories > 900).map(label);
-const overGrams = (list: SeedFood[]) => list.filter((f) => f.protein_g > 100 || f.carbs_g > 100 || f.fat_g > 100).map(label);
+const overGrams = (list: SeedFood[]) =>
+  list.filter((f) => f.protein_g > 100 || f.carbs_g > 100 || f.fat_g > 100).map(label);
 const energyOff = (list: SeedFood[]) =>
   list
     .filter((f) => !(foodKey(f.name, f.brand) in KNOWN_EXCEPTIONS))
@@ -57,9 +58,16 @@ describe('prisma/data/seed-foods.json — the built-in foods (F3)', () => {
         !(f.serving_size_grams > 0) ||
         typeof f.food_category !== 'string' ||
         f.food_category === '' ||
-        !(f.tags === undefined || (Array.isArray(f.tags) && f.tags.every((t) => typeof t === 'string'))) ||
-        ![f.calories, f.protein_g, f.carbs_g, f.fat_g].every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0) ||
-        ![f.fiber_g, f.sugar_g].every((n) => n === null || (typeof n === 'number' && Number.isFinite(n) && n >= 0)),
+        !(
+          f.tags === undefined ||
+          (Array.isArray(f.tags) && f.tags.every((t) => typeof t === 'string'))
+        ) ||
+        ![f.calories, f.protein_g, f.carbs_g, f.fat_g].every(
+          (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0,
+        ) ||
+        ![f.fiber_g, f.sugar_g].every(
+          (n) => n === null || (typeof n === 'number' && Number.isFinite(n) && n >= 0),
+        ),
     );
     expect(bad.map(label)).toEqual([]);
   });
@@ -87,7 +95,9 @@ describe('prisma/data/seed-foods.json — the built-in foods (F3)', () => {
     // 10 g protein, 10 g carbs, 10 g fat = 170 kcal: 205 is within 30% (51), 230 is 60 over and 35% over → named.
     const macro = { ...base, protein_g: 10, carbs_g: 10, fat_g: 10 };
     expect(energyOff([{ ...macro, calories: 205 }])).toEqual([]);
-    expect(energyOff([{ ...macro, calories: 230 }])).toEqual([`${label(base)}: 230 kcal vs 170.0 from macros`]);
+    expect(energyOff([{ ...macro, calories: 230 }])).toEqual([
+      `${label(base)}: 230 kcal vs 170.0 from macros`,
+    ]);
     // Small foods use the 40 kcal floor: 4 g carbs = 16 kcal, 50 kcal is 34 over → passes; 60 is 44 over → named.
     const small = { ...base, protein_g: 0, carbs_g: 4, fat_g: 0 };
     expect(energyOff([{ ...small, calories: 50 }])).toEqual([]);
@@ -134,13 +144,17 @@ describe('seed-built-in-foods — the row the release step writes (F1)', () => {
       search_aliases: [],
       nutrient_basis: 'PER_100G',
     });
-    expect(seedFoodRow({ ...sample, tags: undefined }).tags).toEqual(['category:Fruits and Fruit Juices', 'seed:common-foods']);
+    expect(seedFoodRow({ ...sample, tags: undefined }).tags).toEqual([
+      'category:Fruits and Fruit Juices',
+      'seed:common-foods',
+    ]);
   });
 
   it('never sets an owner, id, barcode or source on the row (shared catalog only)', () => {
     for (const f of foods) {
       const row: Record<string, unknown> = seedFoodRow(f);
-      for (const k of ['id', 'created_by_user_id', 'created_by', 'barcode', 'source', 'source_id']) expect(row).not.toHaveProperty(k);
+      for (const k of ['id', 'created_by_user_id', 'created_by', 'barcode', 'source', 'source_id'])
+        expect(row).not.toHaveProperty(k);
     }
   });
 
@@ -169,7 +183,7 @@ describe('seed-built-in-foods — the row the release step writes (F1)', () => {
     expect(foodKey('Oats', null)).not.toBe(foodKey('Oats', ' '));
   });
 
-  it('the SQL whitespace class is exactly JavaScript\'s \\s, so the SQL filter and the key fold alike', () => {
+  it("the SQL whitespace class is exactly JavaScript's \\s, so the SQL filter and the key fold alike", () => {
     const cls = new RegExp(FOLD_SPACES);
     const differ: number[] = [];
     for (let c = 0; c < 0x10000; c += 1) {
@@ -180,13 +194,17 @@ describe('seed-built-in-foods — the row the release step writes (F1)', () => {
   });
 
   it('refuses a seed file naming one food twice in different case or spacing', () => {
-    expect(() => parseSeedFoods(JSON.stringify([sample, { ...sample, name: ' BANANA,  RAW' }]))).toThrow(/twice/);
+    expect(() =>
+      parseSeedFoods(JSON.stringify([sample, { ...sample, name: ' BANANA,  RAW' }])),
+    ).toThrow(/twice/);
   });
 
   it('prints a failure as one deploy-log line, whatever the error looks like', () => {
-    expect(oneLine(new Error('\nInvalid `tx.foodItem.createMany()` invocation:\n\n\n  ERROR: refused\n'))).toBe(
-      'Invalid `tx.foodItem.createMany()` invocation: | ERROR: refused',
-    );
+    expect(
+      oneLine(
+        new Error('\nInvalid `tx.foodItem.createMany()` invocation:\n\n\n  ERROR: refused\n'),
+      ),
+    ).toBe('Invalid `tx.foodItem.createMany()` invocation: | ERROR: refused');
     expect(oneLine('plain')).toBe('plain');
     expect(oneLine(new Error('x'.repeat(900)))).toHaveLength(801);
   });
@@ -208,32 +226,62 @@ describe('compiled copy — what the runtime image runs (F1, F4)', () => {
   it('tsconfig.food-seed.json emits only the step, at the path release.sh and the Dockerfile name', () => {
     expect(error).toBeUndefined();
     expect(parsed.errors).toEqual([]);
-    // FOOD-USDA-BE: release step 6's loader is the second (and only other) script the copy carries.
-    expect(parsed.fileNames.map((f) => relative(ROOT, f))).toEqual(['scripts/seed-built-in-foods.ts', 'scripts/load-usda-foods.ts']);
-    const usda = ts.getOutputFileNames(parsed, join(ROOT, 'scripts/load-usda-foods.ts'), false).find((f) => f.endsWith('.js'));
+    // FOOD-USDA-BE: release step 6's loader is the second script the copy carries. LIST-LOAD-BE: the food list's button is the third
+    // (and only other) one; no release step runs it.
+    expect(parsed.fileNames.map((f) => relative(ROOT, f))).toEqual([
+      'scripts/seed-built-in-foods.ts',
+      'scripts/load-usda-foods.ts',
+      'scripts/brand-foods/button.ts',
+    ]);
+    expect(readFileSync(join(ROOT, 'scripts/release.sh'), 'utf8')).not.toContain('brand-foods');
+    const usda = ts
+      .getOutputFileNames(parsed, join(ROOT, 'scripts/load-usda-foods.ts'), false)
+      .find((f) => f.endsWith('.js'));
     expect(relative(ROOT, usda ?? '')).toBe('dist/food-seed/scripts/load-usda-foods.js');
-    const js = ts.getOutputFileNames(parsed, join(ROOT, 'scripts/seed-built-in-foods.ts'), false).find((f) => f.endsWith('.js'));
+    const js = ts
+      .getOutputFileNames(parsed, join(ROOT, 'scripts/seed-built-in-foods.ts'), false)
+      .find((f) => f.endsWith('.js'));
     expect(relative(ROOT, js ?? '')).toBe('dist/food-seed/scripts/seed-built-in-foods.js');
-    expect(readFileSync(join(ROOT, 'scripts/release.sh'), 'utf8')).toContain('dist/food-seed/scripts/seed-built-in-foods.js');
+    expect(readFileSync(join(ROOT, 'scripts/release.sh'), 'utf8')).toContain(
+      'dist/food-seed/scripts/seed-built-in-foods.js',
+    );
   });
 
   it('compiles with no errors, and the compiled step refuses to run without DIRECT_URL or with an empty file', () => {
     const out = mkdtempSync(join(tmpdir(), 'food-seed-'));
     const program = ts.createProgram(parsed.fileNames, { ...parsed.options, outDir: out });
     expect(program.emit().emitSkipped).toBe(false);
-    expect(ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'))).toEqual([]);
+    expect(
+      ts
+        .getPreEmitDiagnostics(program)
+        .map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')),
+    ).toEqual([]);
     const js = join(out, 'scripts', 'seed-built-in-foods.js');
-    const env = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? tmpdir(), NODE_PATH: join(ROOT, 'node_modules') };
+    const env = {
+      PATH: process.env.PATH ?? '',
+      HOME: process.env.HOME ?? tmpdir(),
+      NODE_PATH: join(ROOT, 'node_modules'),
+    };
 
-    const noUrl = spawnSync('node', [js, join(ROOT, SEED_FILE)], { cwd: ROOT, env, encoding: 'utf8' });
+    const noUrl = spawnSync('node', [js, join(ROOT, SEED_FILE)], {
+      cwd: ROOT,
+      env,
+      encoding: 'utf8',
+    });
     expect(noUrl.status).toBe(1);
     expect(noUrl.stdout).toContain('[release] built-in foods FAILED: DIRECT_URL is not set');
 
     const empty = join(out, 'empty.json');
     writeFileSync(empty, '[]');
-    const r = spawnSync('node', [js, empty], { cwd: ROOT, env: { ...env, DIRECT_URL: 'postgresql://127.0.0.1:1/none' }, encoding: 'utf8' });
+    const r = spawnSync('node', [js, empty], {
+      cwd: ROOT,
+      env: { ...env, DIRECT_URL: 'postgresql://127.0.0.1:1/none' },
+      encoding: 'utf8',
+    });
     expect(r.status).toBe(1);
-    expect(r.stdout).toContain('[release] built-in foods FAILED: seed file is not a non-empty JSON array of foods');
+    expect(r.stdout).toContain(
+      '[release] built-in foods FAILED: seed file is not a non-empty JSON array of foods',
+    );
 
     const noFile = spawnSync('node', [js], { cwd: ROOT, env, encoding: 'utf8' });
     expect(noFile.status).toBe(1);
