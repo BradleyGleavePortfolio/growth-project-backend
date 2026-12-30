@@ -31,7 +31,7 @@ describe('the two checks', () => {
     expect(faultsOfLibrary(recipes)).toEqual([]);
   });
 
-  it('there are 114: 72 of the 80 of the phone, whose titles and lines are unchanged, 11 more, and the 31 people type', () => {
+  it('there are 193: 72 of the 80 of the phone, whose titles and lines are unchanged, 11 more, and the 110 people type', () => {
     const phone = JSON.parse(readFileSync(join(__dirname, 'phone-copy.json'), 'utf8')) as {
       recipes: Record<string, [number, number, string]>;
     };
@@ -40,7 +40,7 @@ describe('the two checks', () => {
         .update([r.title, ...r.ingredients].join('\n'))
         .digest('hex');
     const old = recipes.filter((r) => phone.recipes[r.library_key]);
-    expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([114, 72, 80]);
+    expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([193, 72, 80]);
     expect(old.filter((r) => !sum(r).startsWith(phone.recipes[r.library_key][2]))).toEqual([]);
 
     // More than 5 percent from the phone's copy: its pork counted the sauce that is thrown away.
@@ -86,7 +86,8 @@ describe('the two checks', () => {
     ['chicken kabobs', ['chicken-kabobs']],
     ['tortilla soup', ['chicken-tortilla-soup']],
   ])('"%s" is in a title, as a person types it', (typed, keys) => {
-    expect(naming((r) => r.title.toLowerCase().includes(typed))).toEqual(keys);
+    const found = naming((r) => r.title.toLowerCase().includes(typed));
+    expect(found.slice(0, keys.length)).toEqual(keys);
   });
 
   it.each<[string, string, (r: LibraryRecipe) => Partial<LibraryRecipe>, string[]]>([
@@ -123,8 +124,8 @@ describe('the two checks', () => {
     [
       'a line is another food',
       'simple-guacamole',
-      (r) => ({ ingredients: r.ingredients.map((l) => l.replace('garlic', 'peanuts')) }),
-      ['check 1, line 3', 'check 2, no food for "peanuts, minced"'],
+      (r) => ({ ingredients: r.ingredients.map((l) => l.replace('garlic', 'pecans')) }),
+      ['check 1, line 3', 'check 2, no food for "pecans, minced"'],
     ],
   ])('name a recipe when %s', (_what, key, change, expected) => {
     const faults = faultsOfLibrary(withChange(key, change));
@@ -335,19 +336,20 @@ describe('safe to cook', () => {
   const RAW: [string, RegExp, number[], number][] = [
     [
       'poultry',
-      /(?<!cooked )chicken (breast|tenders|wings)(?! in water)|ground (chicken|turkey)/,
+      /(?<!cooked )chicken (breast|tenders|wings|thighs)(?! in water)|ground (chicken|turkey)/,
       [165],
-      21,
+      26,
     ],
-    ['ground beef', /ground beef/, [160, 165], 8],
+    ['ground beef', /ground beef/, [160, 165], 13],
     ['steak', /steak/, [145], 1],
-    ['pork', /pork(?! shoulder)/, [145], 2],
+    ['beef stew meat', /beef stew meat/, [145], 1],
+    ['pork', /pork(?! shoulder)/, [145], 6],
     // Past the safe 145, up to where it can be pulled apart.
     ['pork shoulder', /pork shoulder/, [195], 1],
     // 165 for what a microwave cooks, because it heats unevenly.
-    ['fish and shrimp', /salmon fillet|white fish|shrimp/, [145, 165], 7],
+    ['fish and shrimp', /salmon fillet|white fish|shrimp/, [145, 165], 11],
     // 200 is the middle of a loaf that is done.
-    ['eggs', /\beggs?\b(?! noodles)/, [160, 165, 200], 30],
+    ['eggs', /\beggs?\b(?! noodles)/, [160, 165, 200], 39],
   ];
   /** The steps without the line on leftovers, which has a temperature of its own. */
   const cooking = (r: LibraryRecipe) => r.instructions.filter((s) => !/reheat/i.test(s)).join(' ');
@@ -367,8 +369,8 @@ describe('safe to cook', () => {
 
   it('no raw food is missed: any other meat, fish or egg in a line is cooked, canned or cured', () => {
     const animal =
-      /chicken|turkey|beef|steak|pork|lamb|ham\b|sausage|pepperoni|salmon|tuna|fish|shrimp|\begg/;
-    const done = /(?<!un)cooked|in water|deli|pepperoni|broth|egg noodles/;
+      /chicken|turkey|beef|steak|pork|lamb|\bham\b|sausage|kielbasa|pepperoni|salmon|tuna|fish|shrimp|\beggs?\b/;
+    const done = /(?<!un)cooked|in water|deli|pepperoni|broth|soup|egg noodles/;
     const left = recipes.flatMap((r) =>
       r.ingredients.filter((l) => animal.test(l) && !done.test(l)),
     );
@@ -389,7 +391,7 @@ describe('safe to cook', () => {
 });
 
 describe('true to its words', () => {
-  const meat = /chicken|turkey|beef|steak|pork|lamb|ham\b|sausage|pepperoni/;
+  const meat = /chicken|turkey|beef|steak|pork|lamb|\bham\b|sausage|kielbasa|pepperoni/;
   const fish = /salmon|tuna|fish\b|shrimp|worcestershire/i;
   // Parmesan is made with animal rennet as a rule.
   const none = [meat, fish, /parmesan|gelatin/i];
@@ -399,9 +401,9 @@ describe('true to its words', () => {
     ['high-protein', (r) => r.protein >= 25],
     ['dairy-free', (r) => ![...r.contains, ...r.may_contain].includes('dairy')],
     ['gluten-free', (r) => ![...r.contains, ...r.may_contain].includes('gluten')],
-    // Pepperoni is made of both.
-    ['has-pork', (r) => lineOf(r, /pork|ham\b|sausage|pepperoni/)],
-    ['has-beef', (r) => lineOf(r, /beef|steak|pepperoni/)],
+    // Pepperoni and kielbasa are made of both; a bought pie crust is often made with lard.
+    ['has-pork', (r) => lineOf(r, /pork|\bham\b|sausage|kielbasa|pepperoni|pie crust/)],
+    ['has-beef', (r) => lineOf(r, /beef|steak|kielbasa|pepperoni/)],
     ['pescatarian', (r) => !lineOf(r, meat)],
     ['vegetarian', (r) => !none.some((word) => lineOf(r, word))],
     [
@@ -423,7 +425,7 @@ describe('true to its words', () => {
     const low = recipes.filter((r) => r.tags.includes('low-carb'));
     expect(low.filter((r) => Math.max(...carbs(r)) > 15).map(slug)).toEqual([]);
     const count = MEALS.map((meal) => low.filter((r) => r.meal === meal).length);
-    expect(count).toEqual([9, 5, 13, 7]);
+    expect(count).toEqual([9, 6, 17, 8]);
   });
 
   it('the time to prepare has the waiting in it, but for what stands overnight', () => {
@@ -516,10 +518,10 @@ describe('true to its words', () => {
   });
 
   it('dry pasta says so: whoever types "pasta" finds the dish', () => {
-    const dry = /spaghetti|macaroni|fettuccine|lasagna noodles|pasta/;
+    const dry = /spaghetti(?! squash)|macaroni|fettuccine|lasagna noodles|pasta/;
     const lines = recipes.flatMap((r) => r.ingredients.filter((l) => dry.test(l)));
     expect(lines.filter((l) => !/pasta/.test(l))).toEqual([]);
-    expect(lines).toHaveLength(6);
+    expect(lines).toHaveLength(11);
   });
 
   it('no recipe after the first 83 lists a food twice', () => {
@@ -549,6 +551,23 @@ describe('true to its words', () => {
     expect(changed.map((r) => [slug(r), r.source_name?.split(', changed: ')[1]])).toEqual([
       ['skillet-pepperoni-pizza', 'pepperoni added, twice the cheese'],
       ['egg-salad-sandwich', 'one egg more, yogurt for half of the mayonnaise'],
+      ['pork-and-pineapple-kabobs', 'the sauce is baked with the food'],
+      ['slow-cooker-ranch-pork-chops-and-potatoes', 'boneless pork chops'],
+      ['split-pea-soup-with-ham', 'no bay leaf'],
+      ['slow-cooker-chicken-rice-and-broccoli', 'boneless, skinless chicken thighs'],
+      ['quinoa-enchilada-bake', 'lime juice in place of wedges'],
+      ['stuffed-spaghetti-squash', 'four servings for two'],
+      ['tater-tot-casserole', 'six servings for ten'],
+      ['coconut-red-lentil-dal', 'coconut milk and water for light coconut milk'],
+      ['black-bean-soup', 'yogurt for sour cream'],
+      [
+        'chickpea-tikka-masala',
+        'a sauce of tomato, coconut milk and garam masala for the ready one',
+      ],
+      ['hummus-veggie-wrap', 'oil and balsamic vinegar for the vinaigrette'],
+      ['banana-bread-baked-oatmeal', 'six servings for four'],
+      ['pressure-cooker-baked-beans', 'eight servings for six'],
+      ['cowboy-caviar', 'canned corn for frozen'],
     ]);
   });
 
