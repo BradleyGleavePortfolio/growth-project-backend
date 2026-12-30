@@ -72,7 +72,9 @@ the ones before it gave neither the 911 nor the 988 reply:
 
 1. The shared lists (`src/ai/ai-crisis-router.ts`) and the everyday words of their signs
    (`src/roman/guardrails/everyday-emergency.ts`).
-2. The same with common misspellings put right ("hart attack", "suicdal", "tounge").
+2. The same with common misspellings put right ("hart attack", "suicdal", "tounge"). "Kill my
+   self" and "kill my-self" get what "kill myself" gets in step 1, about training too; "hurt my
+   self" counts only at the end of a sentence.
 3. More ways to say that a person gives up: the 988 reply.
 4. More signs of an emergency by points: the 911 reply.
 

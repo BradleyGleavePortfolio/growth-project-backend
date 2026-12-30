@@ -436,6 +436,11 @@ export function givesUp(message: string): boolean {
 const MISSPELLED: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:suicdal|sucidal|suicidle|suicidial|suicial)\b/gi, 'suicidal'],
   [/\b(?:suicde|sucide|suiside)\b/gi, 'suicide'],
+  // "Kill my self" is read by main's rule for "kill myself", its answer for training too. "My self-doubt" is another word.
+  [
+    /\b(kill(?:ing|ed|s)?) m[yie][- ]?s(?:el|le)f\b(?![- ](?:doubt|esteem|confiden|worth|image|respect|love|care|pity|hat|loath|sabotag|disciplin|control|critic|judg|talk|belie|aware|conscious|assur|relian|motivat|destruct|defeat|impos|limit|indulg|compassion|accept|improve)\w*)/gi,
+    '$1 myself',
+  ],
   // "I don't want to hurt my self" is what a beginner asks about form.
   [
     /(?<!\b(?:(?:don'?t|do not|didn'?t|not|never) (?:want(?:ing)? to |wanna |trying to )|without |(?:scared|afraid) of )(?:hurt|injur)(?:e|ing)? )\bmy self(?=\s*(?:[.!?;]|$))/gi,
