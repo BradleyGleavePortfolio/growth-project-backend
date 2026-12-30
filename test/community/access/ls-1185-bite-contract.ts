@@ -143,7 +143,9 @@ export function mutationTurnsRed(name: string, file: string, before: string, aft
   try {
     let mutated = original.replace(before, after);
     if (name === 'registered removed-message words exposed') {
-      mutated = mutated.replace('body: m.deleted_at ? null : m.body,', 'body: m.body,');
+      const hidden = 'body: m.deleted_at || m.body === null ? null : named.body,';
+      expect(mutated.includes(hidden)).toBe(true);
+      mutated = mutated.replace(hidden, 'body: m.body,');
     }
     writeFileSync(runtime, mutated);
     const result = runContract(root);

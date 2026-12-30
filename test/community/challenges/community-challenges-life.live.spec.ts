@@ -164,7 +164,10 @@ describeLive('a challenge begins, ends and is over (live DB)', () => {
   });
 
   /** One more space of Sam's, with a row for each of these people. */
-  async function group(visibility: 'members' | 'public', rows: string[]): Promise<string> {
+  async function group(
+    visibility: 'members' | 'public' | 'clients',
+    rows: string[],
+  ): Promise<string> {
     const { id } = await prisma.communityCohort.create({
       data: { workspace_id: ws, name: 'Another group', visibility, status: 'active' },
     });
@@ -591,6 +594,21 @@ describeLive('a challenge begins, ends and is over (live DB)', () => {
       const off = await challenge({ [kim]: 7 }, { leaderboard_enabled: false });
       await share(kim, off);
       expect((await board(sam, off)).body).toMatchObject({ available: false, rows: [] });
+    });
+
+    it('in a space open to all clients the coach reads full names on it, a client the first name of the others', async () => {
+      const everyone = await group('clients', []);
+      try {
+        const id = await challenge({ [kim]: 7, [maya]: 11 }, { cohort_id: everyone });
+        await share(kim, id);
+        await share(maya, id);
+        const names = async (who: string) =>
+          (await board(who, id)).body.rows.map((r: { name: string }) => r.name);
+        expect(await names(sam)).toEqual(['Maya Ostrom', 'Kim Ostrom']);
+        expect(await names(kim)).toEqual(['Maya', 'Kim']);
+      } finally {
+        await prisma.communityCohort.delete({ where: { id: everyone } });
+      }
     });
   });
 
