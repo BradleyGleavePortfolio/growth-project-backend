@@ -29,6 +29,8 @@ function rosterRow(id: string, name: string) {
     archived_at: null,
     created_at: day('2026-09-01'),
     deletion_token_hash: 'hash-secret',
+    full_name_shown: true,
+    full_name_coach_id: 'an-earlier-coach',
     deletion_token_expires_at: day('2026-12-01'),
     expo_push_token: 'ExponentPushToken[secret]',
     profile: { id: `p-${id}`, current_weight_lbs: 180, injuries: ['knee'] },
@@ -157,6 +159,8 @@ describe('GET /coach/clients roster activity (UX-COACHLOOKUP-124)', () => {
       expect(r).not.toHaveProperty('deletion_token_hash');
       expect(r).not.toHaveProperty('deletion_token_expires_at');
       expect(r).not.toHaveProperty('expo_push_token');
+      expect(r).not.toHaveProperty('full_name_shown'); // NAMES-OPT-IN
+      expect(r).not.toHaveProperty('full_name_coach_id');
       expect(r).toEqual(expect.objectContaining({ name: expect.any(String), email: expect.any(String), archived_at: null }));
     }
   });

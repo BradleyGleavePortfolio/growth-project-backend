@@ -30,7 +30,13 @@ type WeightLogRow = Prisma.WeightLogGetPayload<Record<string, never>>;
 type CheckInRow = Prisma.CheckInGetPayload<Record<string, never>>;
 
 // UX-COACHLOOKUP-124: user columns the roster never sends to the coach app.
-type RosterHiddenField = 'deletion_token_hash' | 'deletion_token_expires_at' | 'expo_push_token';
+type RosterHiddenField =
+  | 'deletion_token_hash'
+  | 'deletion_token_expires_at'
+  | 'expo_push_token'
+  // NAMES-OPT-IN: a client's answer, and the coach it was given for, who can be an earlier one.
+  | 'full_name_shown'
+  | 'full_name_coach_id';
 
 type CoachClientRow = Prisma.UserGetPayload<{ select: typeof COACH_CLIENT_ROW }>;
 
@@ -292,6 +298,8 @@ export class CoachService {
         deletion_token_hash: _hash,
         deletion_token_expires_at: _expires,
         expo_push_token: _push,
+        full_name_shown: _shown,
+        full_name_coach_id: _shownFor,
         ...rest
       } = row as T & Partial<Record<RosterHiddenField, unknown>>;
       const slices: Array<string | null> = [
