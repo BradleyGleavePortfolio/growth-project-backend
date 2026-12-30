@@ -1144,8 +1144,11 @@ unreadable in Sentry.
 
 When only the image did not get ready on Fly's build machine, nothing is
 released yet, and the step builds it once more by itself on GitHub's machine; it
-says so, and what the log says after that is about the second try. It never tries
-again once the release command has begun, or when the stage is not known.
+says so, and what the log says before that is about the first try, what comes
+after it about the second. It never tries again once the release command has
+begun, or when the stage is not known. After each stage a second fixed sentence
+("What flyctl said: ...") names the kind of reason, for example a refused token
+or a lost connection to the build machine.
 
 ### 11.4. Recovery — what to do if a release_command fails
 

@@ -233,12 +233,16 @@ const DENIED = '42501';
       expect(await status(chat.getOne(user('N'), reply.id))).toBe(404);
       expect(await status(chat.getOne(user('X'), reply.id))).toBe(404);
       expect(await status(chat.list(user('X'), space.mem, {}))).toBe(404);
-      // A space open to all of A's clients shows full names (#C6-NAMES-EVERYWHERE); N reads it there too.
+      // In a space open to all of A's clients N reads Vera by first name and the coach by full name; A reads both.
       const ann = (await chat.send(user('V'), space.ann, 'Thanks', undefined, parentOf.ann))
         .message;
       expect((await chat.getOne(user('N'), ann.id)).message).toMatchObject({
-        sender: { name: 'Vera Lane', is_coach: false },
+        sender: { name: 'Vera', is_coach: false },
         parent: { sender_name: 'Ada Stone', snippet: 'Plan for ann', gone: false },
+      });
+      expect((await chat.getOne(user('A'), ann.id)).message).toMatchObject({
+        sender: { name: 'Vera Lane', is_coach: false },
+        parent: { sender_name: 'Ada Stone' },
       });
       expect(await status(chat.getOne(user('X'), ann.id))).toBe(404);
     });
@@ -311,7 +315,7 @@ const DENIED = '42501';
       expect(await listed('N')).toContain(root.id);
       expect(await quoteOf('N', 'open', reply.id)).toMatchObject({
         gone: false,
-        sender_name: 'Olive Reed',
+        sender_name: 'Olive',
         snippet: 'New squat best',
       });
       await prisma.communityWorkspaceBan.create({

@@ -7,9 +7,9 @@
  *    the IP address of the device that sends each app event. The backend
  *    client (posthog-node) defaults disableGeoip to true and sends
  *    $geoip_disable, so server events carry no location.
- *  - PRIVACY-COMMUNITY-NAMES (#C6-MEMBER-NAMES, #C6-NAMES-EVERYWHERE): in a
- *    space open to all of a coach's clients, the other clients see full names
- *    (src/community/member-display-name.ts FULL_NAME_VISIBILITY, fullNamesFor).
+ *  - PRIVACY-COMMUNITY-NAMES: other members see a client's first name in every
+ *    space, the client's coach the full name (src/community/community-space-access.ts
+ *    fullNamesFor); the workout leaderboard shows the name chosen for it.
  *  - PRIVACY-DELETE-NAV: the coach button is "Delete my account".
  */
 import { readFileSync } from 'fs';
@@ -46,8 +46,8 @@ const terms = visibleText(renderTrustPage('terms'));
 const GEOIP =
   'product analytics events and screen views linked to your account ID, with an approximate location (country, region, city, postal area, time zone and the rough coordinates of that area) that PostHog, the analytics provider, works out from the IP address of the device that sends them';
 
-const FULL_NAMES =
-  'If you are in a space open to all of your coach’s clients, your coach’s other clients see your full name: on that space’s member list, next to your posts and comments there and in your coach’s main community feed, and next to your shared wins and leaderboard entry.';
+const NAMES =
+  'Other members see your first name; your coach sees your full name. On the workout leaderboard, other people see the name you chose for it, or your first name and last initial if you chose none.';
 
 const CLIENT_CAN =
   'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes.';
@@ -73,14 +73,12 @@ describe('PRIVACY-PAGES (agent 160)', () => {
 
   it('PRIVACY-COMMUNITY-NAMES: both privacy pages say who sees a full name and what a client can do', () => {
     expect(FULL_NAME_VISIBILITY).toBe('clients');
-    expect(COMMUNITY_VISIBILITY_TEXT).toContain(
-      'In most spaces, other members see your first name.',
-    );
-    expect(COMMUNITY_VISIBILITY_TEXT).toContain(FULL_NAMES);
+    expect(COMMUNITY_VISIBILITY_TEXT).toContain(NAMES);
     expect(Reflect.get(trust, 'COMMUNITY_DELETE_TEXT')).toContain(CLIENT_CAN);
     expect(COMMUNITY_VISIBILITY_TEXT).toContain(PUBLIC_LINK);
     for (const text of [privacy, health]) {
-      expect(text).toContain(FULL_NAMES);
+      expect(text).toContain(NAMES);
+      expect(text).not.toContain('see your full name:');
       expect(text).toContain(CLIENT_CAN);
       expect(text).not.toContain('can see your display name');
     }
