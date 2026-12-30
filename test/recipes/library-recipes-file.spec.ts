@@ -31,7 +31,7 @@ describe('the two checks', () => {
     expect(faultsOfLibrary(recipes)).toEqual([]);
   });
 
-  it('there are 92: the 80 of the phone, whose titles and lines are unchanged, and 12 new ones', () => {
+  it('there are 108: the 80 of the phone, whose titles and lines are unchanged, 12 more, and the 16 people type', () => {
     const phone = JSON.parse(readFileSync(join(__dirname, 'phone-copy.json'), 'utf8')) as {
       recipes: Record<string, [number, number, string]>;
     };
@@ -40,7 +40,7 @@ describe('the two checks', () => {
         .update([r.title, ...r.ingredients].join('\n'))
         .digest('hex');
     const old = recipes.filter((r) => phone.recipes[r.library_key]);
-    expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([92, 80, 80]);
+    expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([108, 80, 80]);
     expect(old.filter((r) => !sum(r).startsWith(phone.recipes[r.library_key][2]))).toEqual([]);
 
     // More than 5 percent from the phone's copy. Its fried rice counted "bell pepper, onion and carrot" as broccoli,
@@ -54,6 +54,27 @@ describe('the two checks', () => {
       ['pork-fried-rice', 399, 26.3],
       ['roast-pork-chimichurri', 220, 24.1],
     ]);
+  });
+
+  // RECIPES-MORE-BE: what a person types, and the dish that must stand there under that name.
+  it.each([
+    ['pizza', ['skillet-pepperoni-pizza', 'cheese-pizza']],
+    ['burger', ['classic-cheeseburger']],
+    ['chicken breast', ['baked-chicken-breast']],
+    ['omelette', ['ham-and-cheese-omelette']],
+    ['spaghetti', ['spaghetti-with-meat-sauce']],
+    ['mac and cheese', ['baked-mac-and-cheese']],
+    ['lasagna', ['beef-lasagna']],
+    ['steak', ['pan-seared-steak']],
+    ['chicken alfredo', ['chicken-alfredo']],
+    ['chicken parmesan', ['chicken-parmesan']],
+    ['burrito bowl', ['chicken-burrito-bowl']],
+    ['caesar salad', ['chicken-caesar-salad']],
+    ['grilled cheese', ['grilled-cheese-sandwich']],
+    ['banana bread', ['banana-bread']],
+    ['brownies', ['fudgy-cocoa-brownies']],
+  ])('"%s" is in a title, as a person types it', (typed, keys) => {
+    expect(naming((r) => r.title.toLowerCase().includes(typed))).toEqual(keys);
   });
 
   it.each<[string, string, (r: LibraryRecipe) => Partial<LibraryRecipe>, string[]]>([
@@ -211,6 +232,13 @@ describe('a word nobody looked up', () => {
     ['1 cup cooked brown rice (195 g), in white sauce', 'dairy'],
     ['1/4 cup nut butter (60 g)', 'tree_nuts'],
     ['1 can onion soup (300 g)', 'gluten'],
+    ...['spaghetti', 'macaroni', 'fettuccine', 'lasagna noodles', 'hamburger buns'].map(
+      besideRice('gluten'),
+    ),
+    ...['macaroni', 'spaghetti', 'hamburger buns', 'cocoa powder'].map(besideRice('eggs')),
+    ...['pepperoni', 'hamburger buns', 'cocoa powder'].map(besideRice('soy')),
+    ...['pepperoni', 'evaporated milk', 'cream cheese', 'ricotta'].map(besideRice('dairy')),
+    ...['cocoa powder'].flatMap((food) => ['peanuts', 'tree_nuts'].map((c) => besideRice(c)(food))),
   ])('%s: its allergen is found, or the line is named', (line, code) => {
     const found = read(line);
     if (typeof found !== 'string')
@@ -268,6 +296,8 @@ describe('the shape of the file', () => {
     ['a number as a word', { protein: '20' }, ['protein']],
     ['no servings', { servings: 0 }, ['servings']],
     ['no source', { source_name: '' }, ['source_name']],
+    ['a page of no book', { source_name: null }, ['source_name']],
+    ['a book without the page', { source_page: null }, ['source_page']],
     ['a picture', { image_url: 'https://example.com/a.jpg' }, ['its fields']],
   ])('refuses %s', (_what, change, why) => {
     const named = 'library_key' in change ? change.library_key || 'recipe 1' : key;
@@ -291,14 +321,15 @@ describe('safe to cook', () => {
       'poultry',
       /(?<!cooked )chicken (breast|tenders)(?! in water)|ground (chicken|turkey)/,
       [165],
-      14,
+      18,
     ],
-    ['ground beef', /ground beef/, [160, 165], 4],
+    ['ground beef', /ground beef/, [160, 165], 7],
+    ['steak', /steak/, [145], 1],
     ['pork', /pork/, [145], 3],
     ['lamb', /lamb/, [145], 1],
     // 165 for what a microwave cooks, because it heats unevenly.
     ['fish and shrimp', /salmon fillet|white fish|shrimp/, [145, 165], 7],
-    ['eggs', /\beggs?\b(?! noodles)/, [160, 165], 19],
+    ['eggs', /\beggs?\b(?! noodles)/, [160, 165], 25],
   ];
   /** The steps without the line on leftovers, which has a temperature of its own. */
   const cooking = (r: LibraryRecipe) => r.instructions.filter((s) => !/reheat/i.test(s)).join(' ');
@@ -311,21 +342,22 @@ describe('safe to cook', () => {
   });
 
   it('no raw food is missed: any other meat, fish or egg in a line is cooked, canned or cured', () => {
-    const animal = /chicken|turkey|beef|pork|lamb|ham\b|sausage|salmon|tuna|fish|shrimp|\begg/;
-    const done = /cooked|in water|deli|broth|egg noodles/;
+    const animal =
+      /chicken|turkey|beef|steak|pork|lamb|ham\b|sausage|pepperoni|salmon|tuna|fish|shrimp|\begg/;
+    const done = /(?<!un)cooked|in water|deli|pepperoni|broth|egg noodles/;
     const left = recipes.flatMap((r) =>
       r.ingredients.filter((l) => animal.test(l) && !done.test(l)),
     );
     expect(left.filter((l) => !RAW.some(([, word]) => word.test(l)))).toEqual([]);
   });
 
-  it('pork and lamb rest for at least 3 minutes', () => {
+  it('pork, lamb and steak rest for at least 3 minutes', () => {
     const rested = /\brest for (3|5|10) minutes/i;
-    expect(naming((r) => lineOf(r, /pork|lamb/) && !rested.test(cooking(r)))).toEqual([]);
+    expect(naming((r) => lineOf(r, /pork|lamb|steak/) && !rested.test(cooking(r)))).toEqual([]);
   });
 
   it('what keeps for days says how many, and hot food how to warm it', () => {
-    const keeps = /\bkeeps? (\d+) (days|weeks) in|in the fridge for up to 3 days|closed jar/;
+    const keeps = /\bkeeps? (\d+) (days|weeks) in|in the fridge for up to 3 days|closed (jar|box)/;
     expect(
       naming((r) => r.tags.includes('meal-prep') && !keeps.test(r.instructions.join(' '))),
     ).toEqual([]);
@@ -333,7 +365,7 @@ describe('safe to cook', () => {
 });
 
 describe('true to its words', () => {
-  const meat = /chicken|turkey|beef|pork|lamb|ham\b|sausage/;
+  const meat = /chicken|turkey|beef|steak|pork|lamb|ham\b|sausage|pepperoni/;
   const fish = /salmon|tuna|fish\b|shrimp|worcestershire/i;
   // Parmesan is made with animal rennet as a rule.
   const none = [meat, fish, /parmesan|gelatin/i];
@@ -343,8 +375,9 @@ describe('true to its words', () => {
     ['high-protein', (r) => r.protein >= 25],
     ['dairy-free', (r) => ![...r.contains, ...r.may_contain].includes('dairy')],
     ['gluten-free', (r) => ![...r.contains, ...r.may_contain].includes('gluten')],
-    ['has-pork', (r) => lineOf(r, /pork|ham\b|sausage/)],
-    ['has-beef', (r) => lineOf(r, /beef/)],
+    // Pepperoni is made of both.
+    ['has-pork', (r) => lineOf(r, /pork|ham\b|sausage|pepperoni/)],
+    ['has-beef', (r) => lineOf(r, /beef|steak|pepperoni/)],
     ['pescatarian', (r) => !lineOf(r, meat)],
     ['vegetarian', (r) => !none.some((word) => lineOf(r, word))],
     [
@@ -366,7 +399,7 @@ describe('true to its words', () => {
     const low = recipes.filter((r) => r.tags.includes('low-carb'));
     expect(low.filter((r) => Math.max(...carbs(r)) > 15).map(slug)).toEqual([]);
     const count = MEALS.map((meal) => low.filter((r) => r.meal === meal).length);
-    expect(count).toEqual([8, 5, 7, 7]);
+    expect(count).toEqual([9, 5, 9, 7]);
   });
 
   it('the time to prepare has the waiting in it, but for what stands overnight', () => {
@@ -417,13 +450,24 @@ describe('true to its words', () => {
     );
   });
 
-  it('every source is one of the six books that library-recipes.sources.md names', () => {
-    const sources = readFileSync(join(DATA, 'library-recipes.sources.md'), 'utf8');
-    const books = [...new Set(recipes.map((r) => r.source_name))];
-    expect(books).toHaveLength(6);
-    const by = ', US Department of Veterans Affairs';
-    expect(books.filter((b) => !b.endsWith(by) || !sources.includes(b.replace(by, '')))).toEqual(
-      [],
-    );
+  const sources = readFileSync(join(DATA, 'library-recipes.sources.md'), 'utf8');
+
+  it('every source is one of the seven books that library-recipes.sources.md names, with as many recipes', () => {
+    const by = /, (US Department of Veterans Affairs|National Heart, Lung, and Blood Institute)$/;
+    const books = new Map<string, number>();
+    for (const { source_name: book } of recipes)
+      if (book !== null) books.set(book, (books.get(book) ?? 0) + 1);
+    expect(books.size).toBe(7);
+    const named = ([book, count]: [string, number]) =>
+      new RegExp(`^\\| ${book.replace(by, '')} +\\| ${count} +\\|`, 'm').test(sources);
+    expect([...books].filter((b) => !by.test(b[0]) || !named(b))).toEqual([]);
+  });
+
+  it('a recipe without a book is one of our own, and the sources say so by its title', () => {
+    const own = recipes.filter((r) => r.source_name === null).map((r) => r.title);
+    const section = /\n## Our own recipes\n([^]*?)\n## /.exec(sources)?.[1] ?? '';
+    const listed = [...section.matchAll(/^- (.+?):/gm)].map(([, title]) => title);
+    expect(listed).toEqual(own);
+    expect(own).toHaveLength(14);
   });
 });
