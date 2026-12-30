@@ -70,13 +70,13 @@ const CHILI = [
         },
       })
       .then((r) => r.id);
-  const meal = (name: string, items?: unknown, recipe_id?: string, coach_id = C) =>
+  const meal = (name: string, items?: unknown, recipe_id?: string, coach_id: string = C) =>
     prisma.mealTemplate
       .create({
         data: { coach_id, name, recipe_id, ...NUMBERS, items: stub<Prisma.InputJsonValue>(items) },
       })
       .then((t) => t.id);
-  const plan = (slots: [string, string][], coach_id = C) =>
+  const plan = (slots: [string, string][], coach_id: string = C) =>
     prisma.dailyMealPlan
       .create({
         data: {
@@ -93,7 +93,13 @@ const CHILI = [
         include: { slots: { orderBy: { order: 'asc' } } },
       })
       .then((p) => ({ id: p.id, slots: p.slots.map((s) => s.id) }));
-  const give = (plan_id: string, client_id: string, from: string, until?: string, coach = C) =>
+  const give = (
+    plan_id: string,
+    client_id: string,
+    from: string,
+    until?: string,
+    coach: string = C,
+  ) =>
     prisma.dailyMealPlanAssignment.create({
       data: {
         daily_meal_plan_id: plan_id,
