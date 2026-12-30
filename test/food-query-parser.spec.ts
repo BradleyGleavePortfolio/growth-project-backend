@@ -1,4 +1,41 @@
-import { parseFoodQuery } from '../src/food/food-query-parser';
+import { amountInFront, parseFoodQuery, servingsCounted } from '../src/food/food-query-parser';
+
+describe('amountInFront and servingsCounted', () => {
+  it.each([
+    ['steak 8oz', '8oz steak'],
+    ['ground beef 1 1/2 lb.', '1 1/2 lb. ground beef'],
+    ['Eggs 2', '2 Eggs'],
+    ['Half of an avocado', '1/2 avocado'],
+    ['a quarter of a cheesecake', '1/4 cheesecake'],
+    ['twelve grapes', '12 grapes'],
+    ['steak', null],
+    ['2 eggs', null],
+    ['v8', null],
+    ['2 5', null],
+    ['half and half', null],
+    ['7up 2', '2 7up'],
+    ['93/7 ground beef 4 oz', '4 oz 93/7 ground beef'],
+    ['milk 2%', null],
+    ['anchovies', null],
+    ['', null],
+  ])('"%s" with its amount in front is %s', (typed, front) => {
+    expect(amountInFront(typed)).toBe(front);
+  });
+
+  it.each([
+    [2, 'slice', '1 slice', 2],
+    [4, 'slice', '2 slices (16g)', 2],
+    [2, 'slice', '1 PAN FRIED SLICE', 2],
+    [6, 'piece', '3 PCS', 2],
+    [2, 'slice', '1 medium slice', 2],
+    [6, 'piece', '4 pieces', 1.5],
+    [2, 'slice', '1 cup slices', undefined],
+    [2, 'slice', '1 piece', undefined],
+    [2, 'slice', '56 g', undefined],
+  ])('%s x %s of "%s" is %s servings', (count, unit, serving, servings) => {
+    expect(servingsCounted(count, unit, serving)).toBe(servings);
+  });
+});
 
 describe('parseFoodQuery', () => {
   it('parses "6oz chicken breast"', () => {
@@ -48,6 +85,16 @@ describe('parseFoodQuery', () => {
       foodName: 'rice',
     });
     expect(parseFoodQuery('100g rice').unit).toBe('g');
+  });
+
+  it('reads pounds as ounces and kilos as grams', () => {
+    const beef = { foodName: 'ground beef', unit: 'oz' };
+    expect(parseFoodQuery('1/2 lb ground beef')).toEqual({ ...beef, quantity: 8 });
+    expect(parseFoodQuery('2lbs ground beef')).toEqual({ ...beef, quantity: 32 });
+    expect(parseFoodQuery('1 1/2 pounds ground beef')).toEqual({ ...beef, quantity: 24 });
+    expect(parseFoodQuery('0.5 kg rice')).toEqual({ quantity: 500, unit: 'g', foodName: 'rice' });
+    expect(parseFoodQuery('1.1 kilos rice').quantity).toBe(1100);
+    expect(parseFoodQuery('1/4 pounder with cheese').unit).toBeUndefined();
   });
 
   it('returns just the food name when no quantity is present', () => {

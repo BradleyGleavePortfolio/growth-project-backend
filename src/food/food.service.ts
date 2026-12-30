@@ -28,7 +28,7 @@ import {
   zeroTyped,
 } from './food-brand-list';
 import { volumeWeightsFor } from './food-density';
-import { parseFoodQuery } from './food-query-parser';
+import { amountInFront, parseFoodQuery, servingsCounted } from './food-query-parser';
 import {
   COMPANY_WORDS,
   FoodVocabulary,
@@ -199,7 +199,8 @@ export interface FoodResult {
   label_serving?: boolean;
   /**
    * FOOD-PLAIN-WORDS-BE: how many of this row's own portions the typed words mean: 2 for "2 eggs" on "1 large (50g)", and
-   * 2 for "croissant" on "1 oz". Only on the first food of a plain everyday word (plain-foods.ts).
+   * 2 for "croissant" on "1 oz". Only on the first food of a plain everyday word (plain-foods.ts), and with a typed count
+   * of slices or pieces on the other foods that are counted by them.
    */
   typed_servings?: number;
 }
@@ -1280,7 +1281,12 @@ export class FoodService implements OnModuleInit {
    * own custom foods, never another person's. The search cache holds shared
    * results only; the caller's own foods are read per request.
    */
-  async search(query: string, limit: number, viewerId: string): Promise<FoodSearchResponse> {
+  async search(
+    query: string,
+    limit: number,
+    viewerId: string,
+    isFirst = true,
+  ): Promise<FoodSearchResponse> {
     const rawQ = (query || '').trim();
     // FIX-1343-1: a limit that is not a number reads as the default, so no search is kept empty for everybody.
     if (!Number.isFinite(limit)) limit = SHARED_ANSWER_ROWS;
@@ -1314,10 +1320,16 @@ export class FoodService implements OnModuleInit {
     // 2) The caller's own custom foods: per request, never cached. FOOD-PORTION-WORDS-BE: a count behind the first word is
     //    read as an amount, unless a food of theirs is found with it ("Wings 10 pcs").
     // FOOD-PLAIN-WORDS-BE: so are a number and a size in front of a plain everyday food ("2 eggs", "1 medium banana").
-    const [typed, counted] = [parseFoodQuery(rawQ, false), parseFoodQuery(rawQ)];
+    const typed = parseFoodQuery(rawQ, false);
+    let counted = parseFoodQuery(rawQ);
     // CHAIN-FOODS-BE: a typed restaurant chain is answered from its own menu, and no outside service is asked.
     const chain = chainAnswer(rawQ);
-    const plain = chain ? null : plainFood(counted.foodName, counted);
+    let plain = chain ? null : plainFood(counted.foodName, counted);
+    // FOOD-WORDS-SMALL-BE: "steak 8oz", "eggs 2" and "two eggs" are read as "8oz steak" and "2 eggs".
+    const inFront = chain || plain ? null : amountInFront(rawQ);
+    const moved = inFront ? parseFoodQuery(inFront) : null;
+    if (moved) plain = plainFood(moved.foodName, moved);
+    if (moved && plain) counted = moved;
     const food = plain?.word ?? counted.foodName;
     const named =
       typed.foodName === food ? [] : await this.searchLocalDB(typed.foodName, 10, viewerId);
@@ -1384,9 +1396,9 @@ export class FoodService implements OnModuleInit {
       const ahead = at < 0 ? results : results.slice(0, at);
       // Their own food of that very name stands before it, wherever the order above has it.
       const theirs = own.filter((item) => nameOf(item.name) === nameOf(everyday.word));
-      const lead = [...theirs, ...ahead.filter((item) => !theirs.some((t) => t.id === item.id))];
+      let lead = [...theirs, ...ahead.filter((item) => !theirs.some((t) => t.id === item.id))];
       const placed = new Set([...lead.map((item) => item.id), first.id, `usda_${everyday.row}`]);
-      const rest = results.filter((item) => !placed.has(item.id));
+      let rest = results.filter((item) => !placed.has(item.id));
       const { grams = 0, counted: isCounted } = everyday;
       const portions = grams / Number(first.serving_size_grams);
       const near = Math.round(portions * 4) / 4;
@@ -1394,6 +1406,15 @@ export class FoodService implements OnModuleInit {
       if (grams && isCounted && /^(piece|slice)?$/.test(unit ?? '')) {
         // A typed number or size: so many portions of this food, or its weight where they are no whole or quarter ones.
         if (fits) first.typed_servings = near;
+        if (fits && unit) {
+          // The typed slices are the first food's weight now: each other food that is counted by the slice keeps them.
+          const [count, what] = [Number(quantity), unit];
+          const counts = (item: FoodResult) => ({
+            ...item,
+            typed_servings: servingsCounted(count, what, item.serving_description),
+          });
+          [lead, rest] = [lead.map(counts), rest.map(counts)];
+        }
         if (fits || !named.length) {
           quantity = fits ? undefined : Math.round(grams * 10) / 10;
           unit = fits ? undefined : 'g';
@@ -1403,6 +1424,28 @@ export class FoodService implements OnModuleInit {
         first.typed_servings = fits ? near : Math.round(portions * 100) / 100;
       }
       results.splice(0, results.length, ...[...lead, first, ...rest].slice(0, limit));
+    }
+    // FOOD-WORDS-SMALL-BE: any other food with such an amount and its unit is searched once more with it in front when
+    // the text as typed has no amount and finds nothing ("kirkland chicken breast 4 oz"). Few grams of a bar or a shake
+    // are its protein ("quest bar 20g"), and a large weight is the pack ("kirkland almonds 3 lb"): then the food opens
+    // with its own serving.
+    if (
+      isFirst &&
+      !results.length &&
+      inFront &&
+      moved?.unit &&
+      !plain &&
+      typed.quantity === undefined
+    ) {
+      const { quantity = 0, unit: typedUnit, foodName } = moved;
+      const isProtein = quantity <= 50 && /\b(protein|whey|bars?|shakes?)\b/i.test(foodName);
+      const mostOunces = /^[\d\s./]+(lb|pound)/i.test(inFront) ? 35 : 64;
+      const isAmount =
+        typedUnit === 'g'
+          ? !isProtein && quantity <= 1000
+          : typedUnit !== 'oz' || quantity <= mostOunces;
+      const again = await this.search(isAmount ? inFront : foodName, limit, viewerId, false);
+      return { ...again, query: rawQ };
     }
 
     return {
