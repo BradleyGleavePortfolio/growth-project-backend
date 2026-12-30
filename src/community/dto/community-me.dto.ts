@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FullNameChoiceSchema } from '../full-name-choice';
 
 export const CommunityNotifyLevelSchema = z.enum(['live', 'digest', 'quiet']);
 export type CommunityNotifyLevel = z.infer<typeof CommunityNotifyLevelSchema>;
@@ -60,6 +61,8 @@ export const CommunityMeResponseSchema = z
     // deleted are exactly its two default spaces and he has written nothing in it. Absent otherwise (read it as false),
     // so every other /me answer stays as it was.
     first_run: z.literal(true).optional(),
+    // NAMES-OPT-IN: what a client answered to "Show my full name"; absent when there is nothing to choose.
+    full_name_choice: FullNameChoiceSchema.optional(),
   })
   .strict();
 

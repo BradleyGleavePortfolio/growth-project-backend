@@ -25,8 +25,7 @@ import { NotificationKind } from '../../notifications/notification-kind';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { PrismaService } from '../../prisma.service';
 import { isBannedFromWorkspace } from '../community-ban';
-import { COACH_ROLES, fullNamesFor, readersNow } from '../community-space-access';
-import { memberName } from '../member-display-name';
+import { COACH_ROLES, readersNow } from '../community-space-access';
 import { mentionsOn } from '../messages/community-message-mentions';
 import { CommunityRealtimeService } from '../realtime/community-realtime.service';
 import { notifySettingOf, spaceUnreadCounts } from '../space-reads/community-space-reads.service';
@@ -36,7 +35,7 @@ import {
   spacePushOn,
   type SpacePushReader,
 } from './space-push-policy';
-import { quietThreadStates } from './space-push-still-due';
+import { quietThreadStates, senderNameNow } from './space-push-still-due';
 
 export interface HighAlertAllowance {
   reach: number;
@@ -220,7 +219,7 @@ export class CommunitySpacePushService implements OnModuleInit {
       for (const p of pushes) {
         const from =
           p.kind === 'reply' || p.kind === 'mention'
-            ? await this.nameIn(cohortId, m.workspace_id, m.sender_id, p.userId)
+            ? await senderNameNow(this.prisma, p.userId, cohortId, m.sender_id)
             : undefined;
         void this.notifications.sendPush({
           user_id: p.userId,
@@ -248,22 +247,6 @@ export class CommunitySpacePushService implements OnModuleInit {
         `space push skipped: message=${messageId} error=${err instanceof Error ? err.name : 'unknown'}`,
       );
     }
-  }
-
-  /** #168-14: the sender's name as `viewerId` sees it in the space (memberName); undefined when none is stored. */
-  private async nameIn(
-    cohortId: string,
-    workspaceId: string,
-    senderId: string,
-    viewerId: string,
-  ): Promise<string | undefined> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: senderId },
-      select: { name: true },
-    });
-    if (!user?.name?.trim()) return undefined;
-    const full = await fullNamesFor(this.prisma, viewerId, workspaceId, [[cohortId, senderId]]);
-    return memberName(user.name, full(cohortId, senderId));
   }
 
   /** `threadId`: for a reply, the message it replies to (replies are one level deep, so the thread's first).

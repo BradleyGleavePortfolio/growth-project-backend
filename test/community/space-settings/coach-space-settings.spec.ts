@@ -109,6 +109,7 @@ describe('COACH-SPACE-SETTINGS-BE 1: the two setup spaces are stored default spa
   });
 
   it('the space reads carry is_default_space and replies_enabled beside the unchanged is_default', () => {
+    const standing = { starts_at: null, ends_at: null, notify_mode: 'all' };
     const row = {
       id: SPACE,
       workspace_id: WS,
@@ -123,6 +124,7 @@ describe('COACH-SPACE-SETTINGS-BE 1: the two setup spaces are stored default spa
       parent_id: null,
       sort_order: 1,
       package_ids: [],
+      ...standing,
     };
     expect(
       CommunityCohortListResponseSchema.safeParse({ feature_flag_state: 'enabled', cohorts: [row] })
@@ -152,6 +154,7 @@ describe('COACH-SPACE-SETTINGS-BE 1: the two setup spaces are stored default spa
       pinned: null,
       created_at: new Date().toISOString(),
       my_membership: null,
+      ...standing,
     };
     expect(CommunityCohortResponseSchema.safeParse(one).success).toBe(false);
     expect(
@@ -524,7 +527,10 @@ describe('COACH-SPACE-SETTINGS-BE 4: first_run on GET /community/me', () => {
     // With the member-DM switch on, a client's /me also asks which communities she could keep a thread with a coach
     // she left in (formerCoachDms): none here, a client who never moved.
     const service = new CommunityService(
-      stub({ communityMembership: { findMany: jest.fn(async () => []) } }),
+      stub({
+        communityMembership: { findMany: jest.fn(async () => []) },
+        user: { findUnique: jest.fn(async () => null) }, // NAMES-OPT-IN: nothing to choose
+      }),
       stub<CommunityRepository>(repo),
       safetyWithBlocks(),
     );

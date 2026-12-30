@@ -18,12 +18,15 @@ import { describeFailure } from '../../observability/log-pii';
 import { COACH_ALERTS_SERVICE } from '../../ptm/ptm-recompute.service';
 import { classifySafety } from '../../roman/guardrails/safety-router';
 import { checkCommunityText } from './community-content-filter';
-import { memberFirstName } from '../member-display-name';
+import { MEMBER_NAME_FALLBACK, memberFirstName } from '../member-display-name';
 import { SUPPORT_EMAIL } from '../../public-pages/trust-pages.html';
 import { winModerationWorkspaceId } from '../community-wins.policy';
 import { type RowPlace, rowsByAuthorsWhoStay } from '../community-space-access';
 import { type CommunitySafetyType, leadersOf } from '../space-safety-alerts';
 import { clientsAmong } from '../community-public-row';
+import { boardName } from '../../leaderboard/board-name';
+import { personOfBoardRow } from '../../leaderboard/board-row-key';
+import { type BoardRow, blockAsListed, liftBlock, placeBlock } from '../../messaging/user-block';
 import {
   COMMUNITY_MODERATION_NOTICE_KIND,
   type ModerationNoticeView,
@@ -490,21 +493,46 @@ export class CommunitySafetyService {
    * target, the relation of app.community_dm_former_client (20270502011600
    * migration.sql:71-72), read here as not clientOf (community-public-row.ts),
    * so the block closes the DM thread they kept with that coach both ways.
+   *
+   * `askedId` is a user id, or the caller's own key of a row of the board
+   * (LEADERBOARD-PRIVATE-BE); the answer names the one that was sent. By a key
+   * the block keeps the name the row shows; a person who stopped sharing since
+   * the page was read has no row, so "Member".
    */
   async block(
     viewer: { id: string },
-    targetUserId: string,
+    askedId: string,
   ): Promise<{ blocked_user_id: string; blocked: true }> {
-    if (viewer.id === targetUserId) {
+    if (viewer.id === askedId) {
       throw new BadRequestException(BLOCK_SELF);
     }
-    const target = await this.prisma.user.findUnique({
-      where: { id: targetUserId },
-      select: { id: true, deleted_at: true },
-    });
+    const byId = (id: string) =>
+      this.prisma.user.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          deleted_at: true,
+          name: true,
+          show_on_leaderboard: true,
+          leaderboard_display_name: true,
+        },
+      });
+    let row: BoardRow | undefined;
+    let target = await byId(askedId);
+    if (!target) {
+      const personId = await personOfBoardRow(this.prisma, viewer.id, askedId);
+      target = personId ? await byId(personId) : null;
+      row = target
+        ? {
+            key: askedId.toLowerCase(),
+            name: target.show_on_leaderboard ? boardName(target) : MEMBER_NAME_FALLBACK,
+          }
+        : undefined;
+    }
     if (!target || target.deleted_at) {
       throw new NotFoundException(BLOCK_NOT_FOUND);
     }
+    const targetUserId = target.id;
     if (
       !(await this.sharesWorkspace(viewer.id, targetUserId)) &&
       !(await this.sharesWinsCircle(viewer.id, targetUserId))
@@ -527,24 +555,17 @@ export class CommunitySafetyService {
         throw new ForbiddenException(BLOCK_WORKSPACE_COACH);
       }
     }
-    await this.prisma.userBlock.upsert({
-      where: {
-        UserBlock_pair_key: { blocker_id: viewer.id, blocked_id: targetUserId },
-      },
-      update: {},
-      create: { blocker_id: viewer.id, blocked_id: targetUserId },
-    });
-    return { blocked_user_id: targetUserId, blocked: true };
+    await placeBlock(this.prisma, viewer.id, targetUserId, row);
+    return { blocked_user_id: askedId, blocked: true };
   }
 
+  /** `askedId` as in block(). */
   async unblock(
     viewer: { id: string },
-    targetUserId: string,
+    askedId: string,
   ): Promise<{ blocked_user_id: string; blocked: false }> {
-    await this.prisma.userBlock.deleteMany({
-      where: { blocker_id: viewer.id, blocked_id: targetUserId },
-    });
-    return { blocked_user_id: targetUserId, blocked: false };
+    await liftBlock(this.prisma, viewer.id, askedId);
+    return { blocked_user_id: askedId, blocked: false };
   }
 
   async listBlocks(viewer: { id: string }): Promise<{
@@ -555,17 +576,18 @@ export class CommunitySafetyService {
       orderBy: { created_at: 'desc' },
       select: {
         blocked_id: true,
+        board_key: true,
+        board_name: true,
         created_at: true,
         blocked: { select: { name: true } },
       },
     });
     return {
-      blocks: rows.map((r) => ({
-        user_id: r.blocked_id,
+      blocks: rows.map((r) => {
         // Client privacy: other members see first names only.
-        name: memberFirstName(r.blocked?.name),
-        blocked_at: r.created_at.toISOString(),
-      })),
+        const { id, name } = blockAsListed(r, memberFirstName(r.blocked?.name));
+        return { user_id: id, name, blocked_at: r.created_at.toISOString() };
+      }),
     };
   }
 
