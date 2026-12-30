@@ -1,9 +1,9 @@
 # Where the recipes of the app come from
 
-`library-recipes.json` holds 257 recipes. 184 come from six cookbooks of the US Department of Veterans Affairs (VA),
+`library-recipes.json` holds 287 recipes. 184 come from six cookbooks of the US Department of Veterans Affairs (VA),
 Nutrition and Food Services, 23 from single pages of the same office, and 17 from two books of the National Heart, Lung,
 and Blood Institute (NHLBI). They are works of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30.
-The other 33 are our own.
+The other 63 are our own.
 
 ## Why we may use them
 
@@ -178,14 +178,16 @@ One rule for foods that are made alike, in `library-recipes.foods.json` and agai
 - Pesto holds tree nuts and dairy: peanuts, eggs, soy. Of 70 labels, 13 name egg, 9 soy and 8 peanuts.
 - Cornflakes hold gluten from malt: soy, named by 7 of 42 labels. Cornmeal: soy and gluten; 2 of 13 labels name soy.
 - Cocoa: peanuts, tree nuts, dairy, eggs, soy, gluten. Chocolate chips hold soy and may hold the rest but eggs.
-- Broth, deli meat, pepperoni, sausage, kielbasa, taco and fajita seasoning, tortilla chips, tater tots: dairy, soy,
+- Broth, deli meat, bacon, pepperoni, sausage, kielbasa, taco and fajita seasoning, tortilla chips, tater tots: dairy, soy,
   gluten.
 - Condensed cream soups hold dairy, soy and gluten.
 - Mixes and ready sweets, as most of their labels print them: buttermilk pancake mix holds dairy, eggs, soy and gluten
   and may hold tree nuts; vanilla wafers hold dairy, eggs, soy and gluten and may hold peanuts, tree nuts and sesame;
   instant pudding mix may hold dairy, soy and gluten; whipped topping holds dairy and may hold soy.
 - Fresh tortellini and wonton wrappers hold egg and gluten and may hold soy. Smoked turkey is taken like deli meat.
-- Cheese in blocks, slices or shreds: nothing beside its dairy.
+- Whey protein powder holds dairy and may hold peanuts, tree nuts, eggs, soy and gluten: such powders are filled beside
+  each other in every flavor. No label was counted, so the wide list stands.
+- Cheese in blocks, slices, shreds or crumbles: nothing beside its dairy.
 
 A warning goes in when one label in ten or more names it, and for lentils, seeds and nuts when one in fifteen does: the
 labels there are few, and a warning that nobody typed in is missing in the count. Looked at the same way and left as
@@ -236,6 +238,36 @@ null, so the app names no source under them.
 - Coleslaw: coleslaw mix, mayonnaise, vinegar, mustard
 - Roasted Vegetables: zucchini, bell peppers, onion, cherry tomatoes, balsamic vinegar
 - Apple Crisp: apples, oats, flour, brown sugar, butter
+- Chocolate Banana Protein Shake: milk, whey protein powder, banana, peanut butter, cocoa
+- Hard-Boiled Eggs: eggs, salt, pepper
+- Avocado Toast with Eggs: bread, avocado, two fried eggs
+- Egg and Ham Breakfast Sandwich: English muffin, two eggs, ham, cheddar
+- Cottage Cheese Protein Pancakes: cottage cheese, oats, eggs, blueberries
+- Whole Wheat Waffles: whole wheat flour, eggs, milk, butter, yogurt, berries
+- Blueberry Muffins: two flours, yogurt, oil, blueberries
+- Hash Browns: potatoes, oil
+- Roast Chicken with Potatoes and Carrots: a whole chicken, potatoes, carrots, onion
+- Baked Chicken Thighs: boneless thighs, oil, spices, lemon juice
+- Chicken Tacos: chicken breast, spices, tomatoes, avocado, corn tortillas
+- Teriyaki Chicken: chicken thighs, soy sauce, honey, ginger, brown rice
+- Oven Barbecue Chicken: chicken breast, spices, barbecue sauce
+- Chicken Tikka Masala: chicken breast in yogurt, tomato sauce, garam masala, cream, brown rice
+- Buffalo Chicken Dip: cooked chicken, cream cheese, yogurt, hot sauce, cheddar, celery
+- Turkey Burgers: ground turkey, onion, buns, a sauce of yogurt and mustard
+- Spaghetti and Meatballs: beef, breadcrumbs, Parmesan, canned tomatoes, spaghetti
+- Beef Stroganoff: top sirloin, mushrooms, broth, sour cream, egg noodles
+- Beef Tacos: beef, spices, tomato sauce, cheddar, corn tortillas
+- Slow Cooker Pot Roast: chuck roast, potatoes, carrots, onion, broth
+- Steak Fajitas: top sirloin, bell peppers, onion, corn tortillas, salsa
+- Egg Roll in a Bowl: ground turkey, coleslaw mix, ginger, soy sauce
+- Salmon Rice Bowl: salmon, brown rice, edamame, cucumber, a soy and honey dressing
+- Shrimp Stir-Fry: shrimp, broccoli, bell pepper, carrots, a soy sauce, brown rice
+- Shrimp Tacos: shrimp, mango, cabbage, yogurt, corn tortillas
+- Baked Ziti: pasta, beef, canned tomatoes, ricotta, mozzarella
+- Minestrone: onion, carrots, celery, zucchini, tomatoes, white beans, macaroni
+- Chicken Cobb Salad: cooked chicken, eggs, bacon, avocado, blue cheese, romaine
+- Sweet Potato Fries: sweet potatoes, cornstarch, oil
+- Tofu Stir-Fry: tofu, broccoli, bell pepper, edamame, a soy sauce, brown rice
 
 Looked at and not used: recipes on MedlinePlus that come from FoodHero.org (Oregon State University, a state body with
 rights of its own), and the "Deliciously Healthy" books of the NHLBI, whose recipes an outside chef wrote.

@@ -31,7 +31,7 @@ describe('the two checks', () => {
     expect(faultsOfLibrary(recipes)).toEqual([]);
   });
 
-  it('there are 257: 69 of the 80 of the phone, whose titles and lines are unchanged, 11 more, and the 177 people type', () => {
+  it('there are 287: 69 of the 80 of the phone, whose titles and lines are unchanged, 11 more, and the 207 people type', () => {
     const phone = JSON.parse(readFileSync(join(__dirname, 'phone-copy.json'), 'utf8')) as {
       recipes: Record<string, [number, number, string]>;
     };
@@ -40,7 +40,7 @@ describe('the two checks', () => {
         .update([r.title, ...r.ingredients].join('\n'))
         .digest('hex');
     const old = recipes.filter((r) => phone.recipes[r.library_key]);
-    expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([257, 69, 80]);
+    expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([287, 69, 80]);
     expect(old.filter((r) => !sum(r).startsWith(phone.recipes[r.library_key][2]))).toEqual([]);
 
     // More than 5 percent from the phone's copy: its pork counted the sauce that is thrown away.
@@ -85,6 +85,35 @@ describe('the two checks', () => {
     ['salmon foil', ['salmon-foil-packets']],
     ['chicken kabobs', ['chicken-kabobs']],
     ['tortilla soup', ['chicken-tortilla-soup']],
+    ['protein shake', ['chocolate-banana-protein-shake']],
+    ['hard-boiled eggs', ['hard-boiled-eggs']],
+    ['avocado toast', ['avocado-toast-with-eggs']],
+    ['breakfast sandwich', ['egg-and-ham-breakfast-sandwich']],
+    ['protein pancakes', ['cottage-cheese-protein-pancakes']],
+    ['waffles', ['whole-wheat-waffles']],
+    ['blueberry muffins', ['blueberry-muffins']],
+    ['hash browns', ['hash-browns']],
+    ['roast chicken', ['roast-chicken-with-potatoes-and-carrots']],
+    ['chicken thighs', ['baked-chicken-thighs']],
+    ['chicken tacos', ['chicken-tacos']],
+    ['teriyaki chicken', ['teriyaki-chicken']],
+    ['barbecue chicken', ['barbecue-chicken-potato', 'oven-barbecue-chicken']],
+    ['chicken tikka masala', ['chicken-tikka-masala']],
+    ['buffalo chicken dip', ['buffalo-chicken-dip']],
+    ['turkey burgers', ['turkey-burgers']],
+    ['spaghetti and meatballs', ['spaghetti-and-meatballs']],
+    ['stroganoff', ['beef-stroganoff']],
+    ['beef tacos', ['beef-tacos']],
+    ['pot roast', ['slow-cooker-pot-roast']],
+    ['steak fajitas', ['steak-fajitas']],
+    ['egg roll', ['egg-roll-in-a-bowl']],
+    ['shrimp stir-fry', ['shrimp-stir-fry']],
+    ['shrimp tacos', ['shrimp-tacos']],
+    ['baked ziti', ['baked-ziti']],
+    ['minestrone', ['minestrone']],
+    ['cobb salad', ['chicken-cobb-salad']],
+    ['sweet potato fries', ['sweet-potato-fries']],
+    ['tofu stir-fry', ['tofu-stir-fry']],
   ])('"%s" is in a title, as a person types it', (typed, keys) => {
     const found = naming((r) => r.title.toLowerCase().includes(typed));
     expect(found.slice(0, keys.length)).toEqual(keys);
@@ -184,6 +213,7 @@ describe('the two checks', () => {
       '38 percent of a wing is bone: baked-buffalo-chicken-wings',
       'a quarter is left in the bag: roast-pork-chimichurri',
       'a third of a drumstick is bone: air-fryer-chicken-drumsticks',
+      'about a third of a whole chicken is bone: roast-chicken-with-potatoes-and-carrots',
       'half is left in the bag: baked-balsamic-tofu',
       'the beans without the pods: garlic-edamame',
       expect.stringContaining('the juice of the wedges: '),
@@ -338,20 +368,20 @@ describe('safe to cook', () => {
   const RAW: [string, RegExp, number[], number][] = [
     [
       'poultry',
-      /(?<!cooked )chicken (breast|tenders|wings|thighs|drumsticks)(?! in water)|ground (chicken|turkey)/,
+      /(?<!cooked )chicken (breast|tenders|wings|thighs|drumsticks)(?! in water)|ground (chicken|turkey)|whole chicken/,
       [165],
-      35,
+      43,
     ],
-    ['ground beef', /ground beef/, [160, 165], 15],
-    ['steak', /steak/, [145], 2],
+    ['ground beef', /ground beef/, [160, 165], 18],
+    ['steak', /steak/, [145], 4],
     ['beef in pieces', /beef (stew meat|eye of round)/, [145], 2],
     ['pork', /pork(?! shoulder)/, [145], 6],
     // Past the safe 145, up to where it can be pulled apart.
-    ['pork shoulder', /pork shoulder/, [195], 1],
+    ['pork shoulder and chuck roast', /pork shoulder|chuck roast/, [195], 2],
     // 165 for what a microwave cooks, because it heats unevenly.
-    ['fish and shrimp', /salmon fillet|white fish|\bcod\b|tilapia|shrimp/, [145, 165], 13],
+    ['fish and shrimp', /salmon fillet|white fish|\bcod\b|tilapia|shrimp/, [145, 165], 16],
     // 200 is the middle of a loaf that is done.
-    ['eggs', /\beggs?\b(?! noodles)/, [160, 165, 200], 55],
+    ['eggs', /\beggs?\b(?! noodles)/, [160, 165, 200], 64],
   ];
   /** The steps without the line on leftovers, which has a temperature of its own. */
   const cooking = (r: LibraryRecipe) => r.instructions.filter((s) => !/reheat/i.test(s)).join(' ');
@@ -371,7 +401,7 @@ describe('safe to cook', () => {
 
   it('no raw food is missed: any other meat, fish or egg in a line is cooked, canned or cured', () => {
     const animal =
-      /chicken|turkey|beef|steak|pork|lamb|\bham\b|sausage|kielbasa|pepperoni|salmon|tuna|fish|\bcod\b|tilapia|shrimp|\beggs?\b/;
+      /chicken|turkey|beef|steak|pork|bacon|lamb|\bham\b|sausage|kielbasa|pepperoni|salmon|tuna|fish|\bcod\b|tilapia|shrimp|\beggs?\b/;
     const done = /(?<!un)cooked|in water|deli|smoked turkey|pepperoni|broth|soup|egg noodles/;
     const left = recipes.flatMap((r) =>
       r.ingredients.filter((l) => animal.test(l) && !done.test(l)),
@@ -393,7 +423,7 @@ describe('safe to cook', () => {
 });
 
 describe('true to its words', () => {
-  const meat = /chicken|turkey|beef|steak|pork|lamb|\bham\b|sausage|kielbasa|pepperoni/;
+  const meat = /chicken|turkey|beef|steak|pork|bacon|lamb|\bham\b|sausage|kielbasa|pepperoni/;
   const fish = /salmon|tuna|fish\b|\bcod\b|tilapia|shrimp|worcestershire/i;
   // Parmesan is made with animal rennet as a rule, and pesto holds it.
   const none = [meat, fish, /parmesan|pesto|gelatin/i];
@@ -404,7 +434,7 @@ describe('true to its words', () => {
     ['dairy-free', (r) => ![...r.contains, ...r.may_contain].includes('dairy')],
     ['gluten-free', (r) => ![...r.contains, ...r.may_contain].includes('gluten')],
     // Pepperoni and kielbasa are made of both; a bought pie crust is often made with lard.
-    ['has-pork', (r) => lineOf(r, /pork|\bham\b|sausage|kielbasa|pepperoni|pie crust/)],
+    ['has-pork', (r) => lineOf(r, /pork|bacon|\bham\b|sausage|kielbasa|pepperoni|pie crust/)],
     ['has-beef', (r) => lineOf(r, /beef|steak|kielbasa|pepperoni/)],
     ['pescatarian', (r) => !lineOf(r, meat)],
     ['vegetarian', (r) => !none.some((word) => lineOf(r, word))],
@@ -427,7 +457,7 @@ describe('true to its words', () => {
     const low = recipes.filter((r) => r.tags.includes('low-carb'));
     expect(low.filter((r) => Math.max(...carbs(r)) > 15).map(slug)).toEqual([]);
     const count = MEALS.map((meal) => low.filter((r) => r.meal === meal).length);
-    expect(count).toEqual([10, 8, 24, 16]);
+    expect(count).toEqual([10, 9, 26, 18]);
   });
 
   it('the time to prepare has the waiting in it, but for what stands overnight', () => {
@@ -586,7 +616,7 @@ describe('true to its words', () => {
     ]);
     for (const alike of [
       ['low-sodium beef broth', 'low-sodium chicken broth', 'low-sodium vegetable broth'],
-      ['deli ham', 'deli turkey', 'pepperoni', 'turkey breakfast sausage'],
+      ['deli ham', 'deli turkey', 'pepperoni', 'cooked bacon', 'turkey breakfast sausage'],
       ['taco seasoning', 'fajita seasoning'],
       ['whole wheat tortilla', 'whole wheat tortillas'],
       ['cheddar', 'shredded cheddar', 'shredded mozzarella', 'part-skim ricotta', 'cottage cheese'],
@@ -600,7 +630,8 @@ describe('true to its words', () => {
         const said: string[] = [...r.contains, ...r.may_contain];
         return lineOf(r, line) && !codes.every((c) => said.includes(c));
       });
-    const pasta = /pasta|spaghetti(?! squash)|macaroni|fettuccine|lasagna noodles|couscous/;
+    const pasta =
+      /pasta|\bziti\b|spaghetti(?! squash)|macaroni|fettuccine|lasagna noodles|couscous/;
     expect(missing(pasta, ['eggs', 'soy', 'gluten'])).toEqual([]);
     expect(missing(/egg noodles/, ['eggs', 'soy', 'gluten'])).toEqual([]);
     expect(missing(/lentils/, ['soy', 'gluten'])).toEqual([]);
@@ -625,7 +656,18 @@ describe('true to its words', () => {
     const dry = /spaghetti(?! squash)|macaroni|fettuccine|lasagna noodles|tortellini|pasta/;
     const lines = recipes.flatMap((r) => r.ingredients.filter((l) => dry.test(l)));
     expect(lines.filter((l) => !/pasta/.test(l))).toEqual([]);
-    expect(lines).toHaveLength(14);
+    expect(lines).toHaveLength(17);
+  });
+
+  it('a can or bag that is not drained weighs what it prints', () => {
+    const lines = recipes.flatMap((r) => r.ingredients);
+    const packed = lines.flatMap((line) => {
+      const [, count, grams, ounces] =
+        /^(\d+) (?:can|bag|jar)s? .*\((\d+) g\).*?, ([\d.]+) oz/.exec(line) ?? [];
+      return !count || /drained/.test(line) ? [] : [{ line, off: +grams / (+count * +ounces) }];
+    });
+    expect(packed.length).toBeGreaterThan(20);
+    expect(packed.filter(({ off }) => off < 27 || off > 30).map(({ line }) => line)).toEqual([]);
   });
 
   it('no recipe after the first 80 lists a food twice', () => {
@@ -720,6 +762,6 @@ describe('true to its words', () => {
     const section = /\n## Our own recipes\n([^]*?)\n## /.exec(sources)?.[1] ?? '';
     const listed = [...section.matchAll(/^- (.+?):/gm)].map(([, title]) => title);
     expect(listed).toEqual(own);
-    expect(own).toHaveLength(33);
+    expect(own).toHaveLength(63);
   });
 });
