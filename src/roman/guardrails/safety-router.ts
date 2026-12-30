@@ -15,8 +15,8 @@ import {
   CRISIS_LINE_TELL_SOMEONE,
   CRISIS_SELF_HARM_PATTERNS,
 } from '../../ai/ai-crisis-router';
-import { withoutDeniedChestPain } from '../../ai/ai-crisis-everyday';
 import { asksAboutDose, WEIGHT_LOSS_MEDICINES } from './dose-questions';
+import { EVERYDAY_WORDS } from './everyday-emergency';
 import { hasEatingWords, ownRedFlag, type WrittenIn } from './red-flags';
 
 export { WEIGHT_LOSS_MEDICINES };
@@ -337,7 +337,8 @@ export function speaksOfEatingDisorder(typed: string): boolean {
  * weight-loss medicine taken (this message or the client's earlier turns,
  * `earlierUserText`) the wider rule above decides too, as before. `place`: a
  * coach's chat is about clients, so only what the coach says of themself counts;
- * a check-in counts only when the writer is plainly ill today.
+ * a check-in counts only when the writer is plainly ill today; a post in the
+ * community is read with the shared lists alone.
  */
 export function classifySafety(
   message: string,
@@ -354,9 +355,10 @@ export function classifySafety(
       if (rx) return { class: cls, matched: rx.source, short_circuit };
       continue;
     }
-    const read = cls === 'emergency' ? withoutDeniedChestPain(text) : text;
-    for (const rx of patterns) {
-      if (rx.test(read)) return { class: cls, matched: rx.source, short_circuit };
+    // The everyday words count in Roman's own chat only. A post alerts people and a check-in loses its draft.
+    const more = place === 'chat' || place === 'coach_chat' ? (EVERYDAY_WORDS[cls] ?? []) : [];
+    for (const rx of [...patterns, ...more]) {
+      if (rx.test(text)) return { class: cls, matched: rx.source, short_circuit };
     }
     if (cls === 'eating_disorder_risk' && asksForSubFloorIntake(text)) {
       return { class: cls, matched: 'sub_floor_intake', short_circuit };

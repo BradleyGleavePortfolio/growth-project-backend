@@ -19,8 +19,6 @@
  * surfaces share one list.
  */
 
-import { EVERYDAY_EMERGENCY, GIVING_UP, withoutDeniedChestPain } from './ai-crisis-everyday';
-
 export type AiGuideCrisisClass = 'emergency' | 'self_harm';
 
 /**
@@ -161,7 +159,7 @@ const PILLS_INTENT = new RegExp(
 
 /** Words of vomiting, with the common misspellings. "Threw" counts only with "up": coffee grounds are thrown on a garden. */
 const VOMIT =
-  '(?:vomm?itt?(?:ing|ed)?|puk(?:e|ing|ed)|barf(?:ing|ed)?|retching|(?:throw(?:ing|n)?|threw|spit(?:s|ting)?|hack(?:s|ed|ing)?) up)';
+  '(?:vomm?itt?(?:ing|ed)?|puk(?:e|ing|ed)|barf(?:ing|ed)?|retching|(?:throw(?:ing|n)?|threw) up)';
 const COUGH = 'cough(?:ing|ed|s)?';
 /** Blood that came up, not "blood pressure meds", "blood sausage" or "blood, sweat and tears". */
 const BLOODY =
@@ -181,7 +179,7 @@ const LONG_AGO =
 const RIGHT_NOW = '\\b(?:now|today|tonight|again|this (?:morning|afternoon|evening))\\b';
 /** The blood itself is told of a time long past: "I threw up blood last year", never beside "now" or "today". */
 const bloodNow = (blood: string) =>
-  `(?=[bchmprstv])(?<!${LONG_AGO}${SAME_BREATH})${blood}(?!${SAME_BREATH}${LONG_AGO}(?!.{0,12}${RIGHT_NOW}))|${blood}(?=.{0,12}${RIGHT_NOW})`;
+  `(?=[bchmprtv])(?<!${LONG_AGO}${SAME_BREATH})${blood}(?!${SAME_BREATH}${LONG_AGO}(?!.{0,12}${RIGHT_NOW}))|${blood}(?=.{0,12}${RIGHT_NOW})`;
 
 /** "cut myself some slack", "cutting myself off from sugar" are not self-harm. */
 const NOT_A_FIGURE = '(?! (some |a little |any |a bit of )?(slack|off|a break|short)\\b)';
@@ -290,12 +288,11 @@ const EMERGENCY: RegExp[] = [
   new RegExp(
     `^(?=.*(?:blood|coffee grounds))(?=.*(?:${[
       `${NOT_BLOOD_NOW}\\b(?:${VOMIT}|${COUGH}) (?:up )?${BLOODY}`,
-      `${NOT_BLOOD_NOW}\\b${VOMIT}\\b[^.!?;]{0,20}\\b(?:there(?:'?s| was| is| were)|it(?:'?s| had| has| was| is)|with|saw|looks?|looked)\\b(?: like| all| full of)? ${BLOODY}`,
-      `${NOT_BLOOD_NOW}\\b${BLOODY}[^.!?;]{0,16}\\b(?:when(?:ever)?|after) i ${VOMIT}`,
+      `${NOT_BLOOD_NOW}\\b${VOMIT}\\b[^.!?;]{0,20}\\b(?:there (?:was|is|were)|it (?:had|has|was|is)|with|saw|looks?|looked)\\b(?: like)? ${BLOODY}`,
+      `${NOT_BLOOD_NOW}\\b${BLOODY}[^.!?;]{0,12}\\bwhen(?:ever)? i ${VOMIT}`,
       `${NOT_BLOOD_NOW}\\b(?:blood|coffee grounds) in (?:my|his|her|their|the) (?:vomit|puke|throw ?up)\\b`,
       `\\b(?:my|his|her|their) (?:vomit|puke|throw ?up) (?:is|was|has|looks?|looked)(?: like)?(?: \\w+){0,2} (?:blood|bloody|coffee grounds)\\b`,
       `${NOT_BLOOD_NOW}\\bbloody (?:vomit|puke|throw ?up)\\b`,
-      `${NOT_BLOOD_NOW}\\b${VOMIT}\\b[^.!?;]{0,12}\\bit (?:was|is|looks?|looked)(?: all)? bloody\\b`,
     ]
       .map(bloodNow)
       .join('|')}))`,
@@ -386,15 +383,14 @@ export function normalizeForCrisis(message: string): string {
 }
 
 /** B-ROMAN911-123: the same lists drive the Roman SafetyRouter's 911 and 988 classes. */
-export const CRISIS_EMERGENCY_PATTERNS: readonly RegExp[] = [...EMERGENCY, ...EVERYDAY_EMERGENCY];
-export const CRISIS_SELF_HARM_PATTERNS: readonly RegExp[] = [...SELF_HARM, ...GIVING_UP];
+export const CRISIS_EMERGENCY_PATTERNS: readonly RegExp[] = EMERGENCY;
+export const CRISIS_SELF_HARM_PATTERNS: readonly RegExp[] = SELF_HARM;
 
 /** The crisis class of one message, or null for every other message. Emergency wins. */
 export function classifyAiGuideCrisis(message: string): AiGuideCrisisClass | null {
   const text = normalizeForCrisis(message);
-  const now = withoutDeniedChestPain(text);
-  if (CRISIS_EMERGENCY_PATTERNS.some((rx) => rx.test(now))) return 'emergency';
-  if (CRISIS_SELF_HARM_PATTERNS.some((rx) => rx.test(text))) return 'self_harm';
+  if (EMERGENCY.some((rx) => rx.test(text))) return 'emergency';
+  if (SELF_HARM.some((rx) => rx.test(text))) return 'self_harm';
   return null;
 }
 

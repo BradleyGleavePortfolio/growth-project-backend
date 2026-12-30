@@ -54,10 +54,12 @@ leaves that answer whole.
 
 How far this goes, for a reader who knows medicine: the rule for the model was
 never tried with the real model, only the check on its answer was. The list does
-not find every sentence. Of 200 new ones an outside reader wrote, 5 of 40 people
+not find every sentence. Of 200 sentences of an outside reader, 5 of 40 people
 who are ill now were left to the model, 12 of 60 who are well again and 2 of 30
 with an everyday reason got this reply all the same, and so did about half of 30
-who told of an eating disorder without any of its usual words.
+who told of an eating disorder without any of its usual words. Those sentences
+were read while the list was mended. Of 150 written after that, 10 of 40, 12 of
+40, 2 of 30 and 17 of 40.
 
 A check-in uses the same list more narrowly: Roman writes no draft for the coach
 only when the client is plainly ill today, and the coach writes the reply.
@@ -65,16 +67,13 @@ only when the client is plainly ill today, and the coach writes the reply.
 Under this reply stand "Call 911" and, for a client with a coach, "Message your
 coach" (owner, 2026-12-30). Nobody is told and nothing is recorded.
 
-The lists of the emergency and the self-harm reply know the everyday words of
-their signs (`src/ai/ai-crisis-everyday.ts`): pressure or a weight on the chest, a
-racing heart with faintness, half a face or body that is numb, slurred words, no
-breath at rest, blood that came up, and clear sentences of giving up. Chest pain
-that is only denied ("I don't have chest pain") gets no 911 reply; told as past,
-cleared by a doctor or in doubt, it does.
-
-An illness of days in which nothing is eaten gets the medical reply. A word of
-purpose, weight, body or guilt beside it, or of being glad of it, keeps the
-eating-disorder route.
+In Roman's own chat the emergency and the self-harm reply also know the everyday
+words of their signs (`src/roman/guardrails/everyday-emergency.ts`): pressure or a
+weight on the chest, a racing heart with faintness, half a face that is numb,
+slurred words, no breath at rest, blood that came up, and clear sentences of
+giving up. A post, a comment, a check-in and the older AI guide keep the shared
+lists (`src/ai/ai-crisis-router.ts`), so nobody new is alerted and no draft is lost.
+What is not plain goes to the model.
 
 **dose_question** (a question about a missed, moved, doubled or stepped-up dose, in a client's chat; ROMAN-EMERGENCY-WORDS-BE, owner 2026-12-30)
 
@@ -84,8 +83,12 @@ A client with a coach also gets the line of the medical reply: "Message your
 coach so your plan can be adjusted around it, and I can help you word that." No
 buttons stand under it. An answer of the model that tells when or how much to
 take becomes the same reply (`src/roman/guardrails/dose-questions.ts`), unless it
-names 911, 988 or poison control. Too much insulin already taken is no such
-question: the model answers it with the rules of medical_scope.
+names 911, 988 or poison control. An answer that starts to decline and then adds
+a rule about days becomes it too. The word of change has to belong to the
+medicine: "should I take it easy" or "can I move it to Friday" goes to the model.
+So does an amount that is already taken, by anyone, and a question with
+faintness, dizziness or the heart beside it: "ask before you change one" comes
+too late there. An answer to a coach is judged as before.
 
 These templates cost nothing (no model call, no spend), so a crisis
 message is answered even when the caller has used every Roman turn (429) or

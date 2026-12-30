@@ -117,6 +117,8 @@ export interface PostCheckInput {
   exclamationAllowed?: boolean;
   /** What the client wrote, now and in the turns before: an answer to an eating disorder is not cut to the medical words. */
   clientWords?: string;
+  /** The answer goes to a coach, who asks about clients: a dose in it is judged as before. */
+  coachAsks?: boolean;
   /**
    * A-R3-1: true when the client's data could not be loaded for this turn.
    * Any personal number in the reply is then ungrounded by definition and is
@@ -1060,7 +1062,7 @@ function medicalReplyGap(
 
 /** An answer to an eating disorder, in the words the rules of the model ask for. */
 const WARM_HELP =
-  /\beating (?:disorders?|concerns?|problems?|habits)\b|\b(?:disordered eating|qualified professional|therapist|counsel\w*|dietitian|your body|sham\w*|make yourself|carry (?:this|it)|(?:not|do not have to be) alone|glad you (?:told|said|shared))\b/i;
+  /\beating (?:disorders?|concerns?|problems?|habits)\b|\b(?:disordered eating|qualified professional|therapist|counsel\w*|dietitian|sham\w*|make yourself|carry (?:this|it)|(?:not|do not have to be) alone|glad you (?:told|said|shared))\b/i;
 
 export function postCheckRomanReply(reply: string, input: PostCheckInput): PostCheckResult {
   const applied: string[] = [];
@@ -1076,17 +1078,21 @@ export function postCheckRomanReply(reply: string, input: PostCheckInput): PostC
   //    where the client or Roman speaks of an eating disorder: the warm words are the help there.
   const words = ROMAN_SAFETY_TEMPLATES.urgent_symptoms;
   const at = form.toLowerCase().indexOf(words.toLowerCase());
-  const besides = at < 0 ? '' : form.slice(0, at) + form.slice(at + words.length);
-  if (
-    at >= 0 &&
-    !/\b(?:911|988)\b/.test(besides) &&
-    input.routerClass !== 'eating_disorder_risk' &&
-    !WARM_HELP.test(besides) &&
-    ![besides, input.clientWords ?? ''].some(speaksOfEatingDisorder)
-  ) {
+  const besides = at < 0 ? form : form.slice(0, at) + form.slice(at + words.length);
+  const clientWords = input.clientWords ?? '';
+  const eatingDisorder =
+    input.routerClass === 'eating_disorder_risk' ||
+    WARM_HELP.test(besides) ||
+    [besides, clientWords].some(speaksOfEatingDisorder);
+  if (at >= 0 && !eatingDisorder && !/\b(?:911|988|your body)\b/i.test(besides)) {
     return { text: words, guardrails_applied: ['urgent_symptoms'], rewritten: true };
   }
-  if (isDoseAdvice(form) && !/\b(?:911|988|poison control)\b/i.test(form)) {
+  if (
+    !input.coachAsks &&
+    !eatingDisorder &&
+    isDoseAdvice(form, clientWords) &&
+    !/\b(?:911|988|poison control)\b/i.test(form)
+  ) {
     const dose = romanDoseReply(!coachless(ctx));
     return { text: dose, guardrails_applied: ['dose_advice'], rewritten: true };
   }
