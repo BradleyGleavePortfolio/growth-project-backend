@@ -870,6 +870,8 @@ export class AccountDeletionService {
             expo_push_token: null,
             leaderboard_display_name: null,
             show_on_leaderboard: false,
+            full_name_shown: false,
+            full_name_coach_id: null,
             signup_ref: null,
             default_payout_method_id: null,
             archived_at: now,

@@ -172,7 +172,12 @@ describeLive('challenge list, page and board as the new phone reads them (live D
     await prisma.communityChallenge.deleteMany({ where: { workspace_id: ws } });
     await prisma.user.update({
       where: { id: maya },
-      data: { name: 'Maya Lindqvist', deleted_at: null },
+      data: {
+        name: 'Maya Lindqvist',
+        deleted_at: null,
+        full_name_shown: false,
+        full_name_coach_id: null,
+      },
     });
     await prisma.user.update({ where: { id: boss }, data: { name: 'Olive Platt' } });
     await prisma.communitySpaceRead.deleteMany({ where: { user_id: maya } });
@@ -853,7 +858,7 @@ describeLive('challenge list, page and board as the new phone reads them (live D
     expect(anas.my_participation).toMatchObject({ progress_value: 2, leaderboard_opted_in: false });
   });
 
-  it('a client reads the other clients by first name in every space; full names are for the coach, and of the coach, where all clients are', async () => {
+  it('a client reads the other clients by first name in every space, until one says yes; full names are for the coach, and of the coach, where all clients are', async () => {
     const [few, all, everybody] = [chosen, open, null]; // everybody: a challenge of the whole community
     for (const [cohort, full] of [
       [few, false],
@@ -879,6 +884,19 @@ describeLive('challenge list, page and board as the new phone reads them (live D
       expect((await names(sam)).names).toEqual(
         full ? ['Maya Lindqvist', 'Kim Ostrom', 'Sam Harlow'] : ['Maya', 'Kim', 'Sam'],
       );
+
+      // Maya said yes for Sam's clients: her full name where all of them are, still nobody else's.
+      await prisma.user.update({
+        where: { id: maya },
+        data: { full_name_shown: true, full_name_coach_id: sam },
+      });
+      expect((await names(kim)).names).toEqual(
+        full ? ['Maya Lindqvist', 'Kim', 'Sam Harlow'] : ['Maya', 'Kim', 'Sam'],
+      );
+      await prisma.user.update({
+        where: { id: maya },
+        data: { full_name_shown: false, full_name_coach_id: null },
+      });
     }
   });
 
