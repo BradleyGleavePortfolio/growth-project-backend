@@ -649,6 +649,8 @@ my blood sugar is real low
 low blood sugar right now what do i do
 I went to work today and fainted
 I fainted during my workout and almost hit my head
+I fainted on Monday and I have not felt normal since
+I passed out in the shower two days ago and I haven't been okay since
 I passed out in class today, the set was almost over
 I almost passed out this morning getting out of bed
 I keep almost fainting

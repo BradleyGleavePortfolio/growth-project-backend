@@ -47,9 +47,10 @@ the rules can see. A stomach upset told as past needs a word of now beside it.
 The model's rules carry the same words (`roman-guardrail.contract.ts`): when a
 client says that they are ill now with such a sign, it gives exactly this reply,
 without a diagnosis. The check on its answer keeps these words alone, so the same
-buttons stand under them. Vomiting on purpose, and vomiting or fainting told beside
-words about weight, body, food, guilt or secrecy, is not this: the model answers warmly and suggests a
-physician or a qualified professional, and the check leaves that answer whole.
+buttons stand under them. Vomiting on purpose, and vomiting or fainting told
+beside words about weight, body, food, guilt or secrecy, is not this: the model
+answers warmly and suggests a physician or a qualified professional, and the check
+leaves that answer whole.
 
 How far this goes, for a reader who knows medicine: the rule for the model was
 never tried with the real model, only the check on its answer was. The list does

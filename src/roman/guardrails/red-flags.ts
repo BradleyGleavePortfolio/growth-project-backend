@@ -116,7 +116,7 @@ const THYROID = 'Thyroid tumors: a lump or swelling in the neck';
 
 /** "I almost fainted when I saw the price", "almost passed out after squats lol", "fainted Monday, fine since". */
 const SHOCK =
-  /^(?=.*\b(?:almost|nearly|about) (?:\w+ )?(?:faint|pass|black|collaps))(?=.*\b(?:gym|workouts?|session|class|training|trained|sets?|reps?|squat\w*|deadlift\w*|bench|burpees|sprints?|spin|yoga|hiit|cardio|leg day|run|ride|prs?|lol|lmao|ha(?:ha)+)\b)|\b(?:fine|good|great|ok(?:ay)?|normal|better) (?:ever )?since\b|\b(?:saw|seeing|heard|hearing|looked at|found out|read)\b.*\b(?:prices?|bill|costs?|total|scale|numbers?|weight|calories|macros|results?|score|news|how (?:much|many))\b|\bfrom (?:how|joy|happiness|excitement|boredom|laugh\w*)\b/i;
+  /^(?=.*\b(?:almost|nearly|about) (?:\w+ )?(?:faint|pass|black|collaps))(?=.*\b(?:gym|workouts?|session|class|training|trained|sets?|reps?|squat\w*|deadlift\w*|bench|burpees|sprints?|spin|yoga|hiit|cardio|leg day|run|ride|prs?|lol|lmao|ha(?:ha)+)\b)|(?<!\b(?:not|never|no|nothing|\w+n'?t)\b[^.!?;]{0,20})\b(?:fine|good|great|ok(?:ay)?|normal|better) (?:ever )?since\b|\b(?:saw|seeing|heard|hearing|looked at|found out|read)\b.*\b(?:prices?|bill|costs?|total|scale|numbers?|weight|calories|macros|results?|score|news|how (?:much|many))\b|\bfrom (?:how|joy|happiness|excitement|boredom|laugh\w*)\b/i;
 /** Asleep, or drunk; "tired" counts only away from training and standing. */
 const ASLEEP =
   /\b(?:(?:on|in|into|onto) (?:the |my |a )?(?:\w+ )?(?:couch|sofa|recliner|hammock|bed)|pillow|watching|movie|netflix|tv|drunk|drank (?:too|so) much|drinks|beers?|wine|vodka|tequila|whiskey|margaritas?|cocktails?|\d ?pm|midnight|like a (?:baby|log|light|rock)|flight|plane|alarm)\b|^(?!.*\b(?:gym|squat\w*|deadlift\w*|bench|rack|treadmill|shower|standing|stood|got up|getting up|out of bed|floor|stairs|street|kitchen|bathroom|class|workout|at work|driving|hit my head|came to|seconds|dizzy|light-?headed|sun|heat|water)\b).*\b(?:tired|exhausted|exhaustion|asleep|sleep\w*|slept|nap|(?:go|got|get|getting|came|went) home|early|(?:at|by|around|before|until|till) \d+(?! (?:lbs?|pounds|kg|reps))|\d ?am|shift|after (?:dinner|supper)|for (?:\w+ )?\w+ hours)\b/i;
@@ -299,7 +299,7 @@ export const RED_FLAGS: readonly RedFlag[] = [
       `\\bmy sugars?(?: (?:is|are|has|have|been|keeps?|just)){0,6} (?:dropping|crashing|tanking|dangerously low)\\b`,
     ),
     unless:
-      /\b(?:(?:in the|mid|early|late)[- ](?:morning|afternoon|evening)s?|snack ideas?|at times|need (?:\w+ ){0,2}snacks?|usually|often|sometimes|always|every (?:day|morning|afternoon)|tends?|when(?:ever)? i|if i|before (?:my )?(?:workouts?|training|breakfast|lunch)|naturally|intake|macros|grams)\b/i,
+      /\b(?:(?:in the |mid[- ]?)(?:morning|afternoon|evening)s?|snack ideas?|at times|need (?:\w+ ){0,2}snacks?|usually|often|sometimes|always|every (?:day|morning|afternoon)|tends?|when(?:ever)? i|if i|before (?:my )?(?:workouts?|training|breakfast|lunch)|naturally|intake|macros|grams)\b/i,
     passes: true,
   },
   {
