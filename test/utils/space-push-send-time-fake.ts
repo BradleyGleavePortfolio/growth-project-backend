@@ -12,7 +12,10 @@ type Msg = {
 };
 type Where = Record<string, unknown>;
 
-export function spaceAtSendTime(db: { $queryRaw: (sql: TemplateStringsArray, ...v: unknown[]) => unknown }, kind = 'announcement') {
+export function spaceAtSendTime(
+  db: { $queryRaw: (sql: TemplateStringsArray, ...v: unknown[]) => unknown },
+  kind = 'announcement',
+) {
   const s = {
     messages: [] as Msg[],
     blocks: [] as Array<{ blocker_id: string; blocked_id: string }>,
@@ -20,7 +23,10 @@ export function spaceAtSendTime(db: { $queryRaw: (sql: TemplateStringsArray, ...
     bans: new Set<string>(),
     /** people app.community_can_access refuses (not in the space, or banned from its community) */
     shut: new Set<string>(),
-    reads: {} as Record<string, { notify_mode: string | null; silenced_until: Date | null; left_at?: Date | null }>,
+    reads: {} as Record<
+      string,
+      { notify_mode: string | null; silenced_until: Date | null; left_at?: Date | null }
+    >,
     /** LEAVE-MUTE-PUSH: community_thread_prefs, `${user}:${first message}` -> 'muted' | 'left' | 'followed' (FR-1168) */
     threads: {} as Record<string, string>,
     unread: 1,
@@ -31,35 +37,52 @@ export function spaceAtSendTime(db: { $queryRaw: (sql: TemplateStringsArray, ...
     helpers: new Set<string>(),
   };
   const stays = (w: string, c: string, a: string) =>
-    (!(a in s.coachOf) || s.coachOf[a] === 'coach' || s.publicSpaces.has(c) || s.helpers.has(a)) && !s.bans.has(`${w}:${a}`);
+    (!(a in s.coachOf) || s.coachOf[a] === 'coach' || s.publicSpaces.has(c) || s.helpers.has(a)) &&
+    !s.bans.has(`${w}:${a}`);
   const matches = (m: Msg, w: Where) =>
-    Object.entries(w).every(([k, v]) => (k === 'deleted_at' ? !m.deleted_at : (m as Record<string, unknown>)[k] === v || !(k in m)));
+    Object.entries(w).every(([k, v]) =>
+      k === 'deleted_at' ? !m.deleted_at : (m as Record<string, unknown>)[k] === v || !(k in m),
+    );
   const blocked = (o: { blocker_id: string; blocked_id: string }) =>
     s.blocks.some((b) => b.blocker_id === o.blocker_id && b.blocked_id === o.blocked_id);
   const overlay = {
     communityMessage: {
-      findFirst: jest.fn(async ({ where }: { where: Where }) => s.messages.find((m) => matches(m, where)) ?? null),
+      findFirst: jest.fn(
+        async ({ where }: { where: Where }) => s.messages.find((m) => matches(m, where)) ?? null,
+      ),
     },
     userBlock: {
-      count: jest.fn(async ({ where }: { where: { OR: Array<{ blocker_id: string; blocked_id: string }> } }) =>
-        where.OR.filter(blocked).length,
+      count: jest.fn(
+        async ({ where }: { where: { OR: Array<{ blocker_id: string; blocked_id: string }> } }) =>
+          where.OR.filter(blocked).length,
       ),
     },
     communitySpaceRead: {
-      findFirst: jest.fn(async ({ where }: { where: { user_id: string } }) => s.reads[where.user_id] ?? null),
+      findFirst: jest.fn(
+        async ({ where }: { where: { user_id: string } }) => s.reads[where.user_id] ?? null,
+      ),
     },
     communityCohort: { findUnique: jest.fn(async () => ({ kind })) },
     communityThreadPref: {
-      findFirst: jest.fn(async ({ where }: { where: { user_id: string; thread_message_id: string; state?: { in: readonly string[] } } }) => {
-        const state = s.threads[`${where.user_id}:${where.thread_message_id}`];
-        return state && (!where.state || where.state.in.includes(state)) ? { state } : null;
-      }),
+      findFirst: jest.fn(
+        async ({
+          where,
+        }: {
+          where: { user_id: string; thread_message_id: string; state?: { in: readonly string[] } };
+        }) => {
+          const state = s.threads[`${where.user_id}:${where.thread_message_id}`];
+          return state && (!where.state || where.state.in.includes(state)) ? { state } : null;
+        },
+      ),
     },
     $queryRaw: jest.fn(async (sql: TemplateStringsArray, ...v: unknown[]) => {
       const text = sql.join('?');
       if (text.includes('community_can_access')) {
         const [spaces, people] = v as [string[], string[]];
-        return spaces.map((c, i) => [c, people[i]]).filter(([, u]) => !s.shut.has(u)).map(([c, u]) => ({ k: `${c}:${u}` }));
+        return spaces
+          .map((c, i) => [c, people[i]])
+          .filter(([, u]) => !s.shut.has(u))
+          .map(([c, u]) => ({ k: `${c}:${u}` }));
       }
       if (text.includes('community_space_reads')) {
         return (v[v.length - 1] as string[]).map((c) => ({ c, n: s.unread }));
