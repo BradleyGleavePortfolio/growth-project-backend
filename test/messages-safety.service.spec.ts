@@ -6,11 +6,7 @@
 // idempotency, the unique-constraint behaviour, and the cross-cutting
 // filter on listThread / unread counts without spinning up a real DB.
 
-import {
-  BadRequestException,
-  ForbiddenException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { MessagesSafetyService } from '../src/messages-safety/messages-safety.service';
 import { MessagingService } from '../src/messaging/messaging.service';
@@ -54,7 +50,10 @@ function makePrisma() {
   let seq = 0;
   const newId = () => `id-${++seq}`;
 
-  function match<T extends Record<string, unknown>>(row: T, where: Record<string, unknown>): boolean {
+  function match<T extends Record<string, unknown>>(
+    row: T,
+    where: Record<string, unknown>,
+  ): boolean {
     if (!where) return true;
     for (const [k, v] of Object.entries(where)) {
       if (k === 'OR') {
@@ -99,184 +98,298 @@ function makePrisma() {
     _reports: reports,
     _blocks: blocks,
     user: {
-      findUnique: jest.fn(async ({ where, select }: { where: { id: string }; select?: Record<string, boolean> }) => {
-        const row = users.find((u) => u.id === where.id);
-        if (!row) return null;
-        if (select) {
-          const out: Record<string, unknown> = {};
-          for (const k of Object.keys(select)) if (select[k]) out[k] = (row as Record<string, unknown>)[k];
-          return out;
-        }
-        return { ...row };
-      }),
-      findFirst: jest.fn(async ({ where, select }: { where: Record<string, unknown>; select?: Record<string, boolean> }) => {
-        const row = users.find((u) => match(u as unknown as Record<string, unknown>, where));
-        if (!row) return null;
-        if (select) {
-          const out: Record<string, unknown> = {};
-          for (const k of Object.keys(select)) if (select[k]) out[k] = (row as Record<string, unknown>)[k];
-          return out;
-        }
-        return { ...row };
-      }),
+      findUnique: jest.fn(
+        async ({ where, select }: { where: { id: string }; select?: Record<string, boolean> }) => {
+          const row = users.find((u) => u.id === where.id);
+          if (!row) return null;
+          if (select) {
+            const out: Record<string, unknown> = {};
+            for (const k of Object.keys(select))
+              if (select[k]) out[k] = (row as Record<string, unknown>)[k];
+            return out;
+          }
+          return { ...row };
+        },
+      ),
+      findFirst: jest.fn(
+        async ({
+          where,
+          select,
+        }: {
+          where: Record<string, unknown>;
+          select?: Record<string, boolean>;
+        }) => {
+          const row = users.find((u) => match(u as unknown as Record<string, unknown>, where));
+          if (!row) return null;
+          if (select) {
+            const out: Record<string, unknown> = {};
+            for (const k of Object.keys(select))
+              if (select[k]) out[k] = (row as Record<string, unknown>)[k];
+            return out;
+          }
+          return { ...row };
+        },
+      ),
     },
     coachMessage: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
         const row = messages.find((m) => m.id === where.id);
         return row ? { ...row } : null;
       }),
-      findMany: jest.fn(async ({ where, orderBy, take }: { where?: Record<string, unknown>; orderBy?: { created_at: 'asc' | 'desc' }; take?: number }) => {
-        let rows = messages.filter((m) => match(m, where ?? {}));
-        if (orderBy?.created_at === 'desc') {
-          rows = rows.slice().sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
-        }
-        if (take) rows = rows.slice(0, take);
-        return rows.map((r) => ({ ...r }));
-      }),
-      groupBy: jest.fn(async ({ by, where, _min }: { by: string[]; where: Record<string, unknown>; _count: Record<string, boolean>; _min?: Record<string, boolean> }) => {
-        const rows = messages.filter((m) => match(m, where));
-        const buckets = new Map<string, typeof rows>();
-        for (const r of rows) {
-          const key = String((r as Record<string, unknown>)[by[0]] ?? '__null__');
-          if (!buckets.has(key)) buckets.set(key, []);
-          buckets.get(key)!.push(r);
-        }
-        return Array.from(buckets.entries()).map(([key, list]) => ({
-          [by[0]]: key === '__null__' ? null : key,
-          _count: { _all: list.length },
-          // NEEDS-YOU-BE: oldest row in the group when asked.
-          ...(_min?.created_at
-            ? { _min: { created_at: new Date(Math.min(...list.map((r) => r.created_at.getTime()))) } }
-            : {}),
-        }));
-      }),
+      findMany: jest.fn(
+        async ({
+          where,
+          orderBy,
+          take,
+        }: {
+          where?: Record<string, unknown>;
+          orderBy?: { created_at: 'asc' | 'desc' };
+          take?: number;
+        }) => {
+          let rows = messages.filter((m) => match(m, where ?? {}));
+          if (orderBy?.created_at === 'desc') {
+            rows = rows.slice().sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
+          }
+          if (take) rows = rows.slice(0, take);
+          return rows.map((r) => ({ ...r }));
+        },
+      ),
+      groupBy: jest.fn(
+        async ({
+          by,
+          where,
+          _min,
+        }: {
+          by: string[];
+          where: Record<string, unknown>;
+          _count: Record<string, boolean>;
+          _min?: Record<string, boolean>;
+        }) => {
+          const rows = messages.filter((m) => match(m, where));
+          const buckets = new Map<string, typeof rows>();
+          for (const r of rows) {
+            const key = String((r as Record<string, unknown>)[by[0]] ?? '__null__');
+            if (!buckets.has(key)) buckets.set(key, []);
+            buckets.get(key)!.push(r);
+          }
+          return Array.from(buckets.entries()).map(([key, list]) => ({
+            [by[0]]: key === '__null__' ? null : key,
+            _count: { _all: list.length },
+            // NEEDS-YOU-BE: oldest row in the group when asked.
+            ...(_min?.created_at
+              ? {
+                  _min: {
+                    created_at: new Date(Math.min(...list.map((r) => r.created_at.getTime()))),
+                  },
+                }
+              : {}),
+          }));
+        },
+      ),
       count: jest.fn(async ({ where }: { where: Record<string, unknown> }) => {
         return messages.filter((m) => match(m, where)).length;
       }),
     },
     messageReport: {
-      findUnique: jest.fn(async ({ where, select }: { where: { MessageReport_reporter_message_key: { reporter_id: string; message_id: string } }; select?: Record<string, boolean> }) => {
-        const k = where.MessageReport_reporter_message_key;
-        const row = reports.find((r) => r.reporter_id === k.reporter_id && r.message_id === k.message_id);
-        if (!row) return null;
-        if (select) {
-          const out: Record<string, unknown> = {};
-          for (const kk of Object.keys(select)) if (select[kk]) out[kk] = (row as Record<string, unknown>)[kk];
-          return out;
-        }
-        return { ...row };
-      }),
-      create: jest.fn(async ({ data, select }: { data: Record<string, unknown>; select?: Record<string, boolean> }) => {
-        // Enforce the unique constraint on (reporter_id, message_id) — the
-        // real schema indexes this pair and surfaces P2002 on duplicate
-        // insert, which the service catches and re-reads.
-        const dupe = reports.find(
-          (r) => r.reporter_id === data.reporter_id && r.message_id === data.message_id,
-        );
-        if (dupe) {
-          throw new Prisma.PrismaClientKnownRequestError(
-            'Unique constraint failed on (reporter_id, message_id)',
-            { code: 'P2002', clientVersion: 'test' },
+      findUnique: jest.fn(
+        async ({
+          where,
+          select,
+        }: {
+          where: {
+            MessageReport_reporter_message_key: { reporter_id: string; message_id: string };
+          };
+          select?: Record<string, boolean>;
+        }) => {
+          const k = where.MessageReport_reporter_message_key;
+          const row = reports.find(
+            (r) => r.reporter_id === k.reporter_id && r.message_id === k.message_id,
           );
-        }
-        const row = {
-          id: newId(),
-          reporter_id: data.reporter_id as string,
-          message_id: data.message_id as string,
-          coach_id: (data.coach_id as string | undefined) ?? null,
-          client_id: (data.client_id as string | undefined) ?? null,
-          reason: data.reason as string,
-          details: (data.details as string | null | undefined) ?? null,
-          status: (data.status as string | undefined) ?? 'pending',
-          action: null,
-          reviewed_at: null,
-          reviewed_by_admin_id: null,
-          created_at: new Date(),
-        };
-        reports.push(row);
-        if (select) {
-          const out: Record<string, unknown> = {};
-          for (const k of Object.keys(select)) if (select[k]) out[k] = (row as Record<string, unknown>)[k];
-          return out;
-        }
-        return { ...row };
-      }),
+          if (!row) return null;
+          if (select) {
+            const out: Record<string, unknown> = {};
+            for (const kk of Object.keys(select))
+              if (select[kk]) out[kk] = (row as Record<string, unknown>)[kk];
+            return out;
+          }
+          return { ...row };
+        },
+      ),
+      create: jest.fn(
+        async ({
+          data,
+          select,
+        }: {
+          data: Record<string, unknown>;
+          select?: Record<string, boolean>;
+        }) => {
+          // Enforce the unique constraint on (reporter_id, message_id) — the
+          // real schema indexes this pair and surfaces P2002 on duplicate
+          // insert, which the service catches and re-reads.
+          const dupe = reports.find(
+            (r) => r.reporter_id === data.reporter_id && r.message_id === data.message_id,
+          );
+          if (dupe) {
+            throw new Prisma.PrismaClientKnownRequestError(
+              'Unique constraint failed on (reporter_id, message_id)',
+              { code: 'P2002', clientVersion: 'test' },
+            );
+          }
+          const row = {
+            id: newId(),
+            reporter_id: data.reporter_id as string,
+            message_id: data.message_id as string,
+            coach_id: (data.coach_id as string | undefined) ?? null,
+            client_id: (data.client_id as string | undefined) ?? null,
+            reason: data.reason as string,
+            details: (data.details as string | null | undefined) ?? null,
+            status: (data.status as string | undefined) ?? 'pending',
+            action: null,
+            reviewed_at: null,
+            reviewed_by_admin_id: null,
+            created_at: new Date(),
+          };
+          reports.push(row);
+          if (select) {
+            const out: Record<string, unknown> = {};
+            for (const k of Object.keys(select))
+              if (select[k]) out[k] = (row as Record<string, unknown>)[k];
+            return out;
+          }
+          return { ...row };
+        },
+      ),
     },
     userBlock: {
-      findUnique: jest.fn(async ({ where, select }: { where: { UserBlock_pair_key: { blocker_id: string; blocked_id: string } }; select?: Record<string, boolean> }) => {
-        const k = where.UserBlock_pair_key;
-        const row = blocks.find((b) => b.blocker_id === k.blocker_id && b.blocked_id === k.blocked_id);
-        if (!row) return null;
-        if (select) {
-          const out: Record<string, unknown> = {};
-          for (const kk of Object.keys(select)) if (select[kk]) out[kk] = (row as Record<string, unknown>)[kk];
-          return out;
-        }
-        return { ...row };
-      }),
+      findUnique: jest.fn(
+        async ({
+          where,
+          select,
+        }: {
+          where: { UserBlock_pair_key: { blocker_id: string; blocked_id: string } };
+          select?: Record<string, boolean>;
+        }) => {
+          const k = where.UserBlock_pair_key;
+          const row = blocks.find(
+            (b) => b.blocker_id === k.blocker_id && b.blocked_id === k.blocked_id,
+          );
+          if (!row) return null;
+          if (select) {
+            const out: Record<string, unknown> = {};
+            for (const kk of Object.keys(select))
+              if (select[kk]) out[kk] = (row as Record<string, unknown>)[kk];
+            return out;
+          }
+          return { ...row };
+        },
+      ),
       findFirst: jest.fn(async ({ where }: { where: Record<string, unknown> }) => {
         return blocks.find((b) => match(b, where)) ?? null;
       }),
-      findMany: jest.fn(async ({ where, orderBy, select }: { where: Record<string, unknown>; orderBy?: { created_at: 'asc' | 'desc' }; select?: Record<string, unknown> }) => {
-        let rows = blocks.filter((b) => match(b, where));
-        if (orderBy?.created_at === 'desc') {
-          rows = rows.slice().sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
-        }
-        if (!select) return rows.map((r) => ({ ...r }));
-        return rows.map((r) => {
-          const out: Record<string, unknown> = {};
-          for (const [k, v] of Object.entries(select)) {
-            if (v === true) {
-              out[k] = (r as Record<string, unknown>)[k];
-              continue;
-            }
-            if (v && typeof v === 'object' && k === 'blocked') {
-              const sel = (v as { select?: Record<string, boolean> }).select ?? (v as Record<string, boolean>);
-              const user = users.find((u) => u.id === r.blocked_id);
-              if (!user) {
-                out[k] = null;
+      findMany: jest.fn(
+        async ({
+          where,
+          orderBy,
+          select,
+        }: {
+          where: Record<string, unknown>;
+          orderBy?: { created_at: 'asc' | 'desc' };
+          select?: Record<string, unknown>;
+        }) => {
+          let rows = blocks.filter((b) => match(b, where));
+          if (orderBy?.created_at === 'desc') {
+            rows = rows.slice().sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
+          }
+          if (!select) return rows.map((r) => ({ ...r }));
+          return rows.map((r) => {
+            const out: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(select)) {
+              if (v === true) {
+                out[k] = (r as Record<string, unknown>)[k];
                 continue;
               }
-              const sub: Record<string, unknown> = {};
-              for (const [sk, sv] of Object.entries(sel)) {
-                if (sv) sub[sk] = (user as Record<string, unknown>)[sk];
+              if (v && typeof v === 'object' && k === 'blocked') {
+                const sel =
+                  (v as { select?: Record<string, boolean> }).select ??
+                  (v as Record<string, boolean>);
+                const user = users.find((u) => u.id === r.blocked_id);
+                if (!user) {
+                  out[k] = null;
+                  continue;
+                }
+                const sub: Record<string, unknown> = {};
+                for (const [sk, sv] of Object.entries(sel)) {
+                  if (sv) sub[sk] = (user as Record<string, unknown>)[sk];
+                }
+                out[k] = sub;
               }
-              out[k] = sub;
+            }
+            return out;
+          });
+        },
+      ),
+      create: jest.fn(
+        async ({
+          data,
+          select,
+        }: {
+          data: { blocker_id: string; blocked_id: string };
+          select?: Record<string, boolean>;
+        }) => {
+          // Enforce the (blocker_id, blocked_id) unique constraint so the
+          // service's P2002 catch path is exercised end-to-end.
+          const dupe = blocks.find(
+            (b) => b.blocker_id === data.blocker_id && b.blocked_id === data.blocked_id,
+          );
+          if (dupe) {
+            throw new Prisma.PrismaClientKnownRequestError(
+              'Unique constraint failed on (blocker_id, blocked_id)',
+              { code: 'P2002', clientVersion: 'test' },
+            );
+          }
+          const row = {
+            id: newId(),
+            blocker_id: data.blocker_id,
+            blocked_id: data.blocked_id,
+            created_at: new Date(),
+          };
+          blocks.push(row);
+          if (select) {
+            const out: Record<string, unknown> = {};
+            for (const k of Object.keys(select))
+              if (select[k]) out[k] = (row as Record<string, unknown>)[k];
+            return out;
+          }
+          return { ...row };
+        },
+      ),
+      updateMany: jest.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: Record<string, unknown>;
+          data: Record<string, unknown>;
+        }) => {
+          const hit = blocks.filter((b) => match(b, where));
+          for (const b of hit) Object.assign(b, data);
+          return { count: hit.length };
+        },
+      ),
+      deleteMany: jest.fn(
+        async ({ where }: { where: { blocker_id: string; blocked_id: string } }) => {
+          const before = blocks.length;
+          for (let i = blocks.length - 1; i >= 0; i--) {
+            if (
+              blocks[i].blocker_id === where.blocker_id &&
+              blocks[i].blocked_id === where.blocked_id
+            ) {
+              blocks.splice(i, 1);
             }
           }
-          return out;
-        });
-      }),
-      create: jest.fn(async ({ data, select }: { data: { blocker_id: string; blocked_id: string }; select?: Record<string, boolean> }) => {
-        // Enforce the (blocker_id, blocked_id) unique constraint so the
-        // service's P2002 catch path is exercised end-to-end.
-        const dupe = blocks.find(
-          (b) => b.blocker_id === data.blocker_id && b.blocked_id === data.blocked_id,
-        );
-        if (dupe) {
-          throw new Prisma.PrismaClientKnownRequestError(
-            'Unique constraint failed on (blocker_id, blocked_id)',
-            { code: 'P2002', clientVersion: 'test' },
-          );
-        }
-        const row = { id: newId(), blocker_id: data.blocker_id, blocked_id: data.blocked_id, created_at: new Date() };
-        blocks.push(row);
-        if (select) {
-          const out: Record<string, unknown> = {};
-          for (const k of Object.keys(select)) if (select[k]) out[k] = (row as Record<string, unknown>)[k];
-          return out;
-        }
-        return { ...row };
-      }),
-      deleteMany: jest.fn(async ({ where }: { where: { blocker_id: string; blocked_id: string } }) => {
-        const before = blocks.length;
-        for (let i = blocks.length - 1; i >= 0; i--) {
-          if (blocks[i].blocker_id === where.blocker_id && blocks[i].blocked_id === where.blocked_id) {
-            blocks.splice(i, 1);
-          }
-        }
-        return { count: before - blocks.length };
-      }),
+          return { count: before - blocks.length };
+        },
+      ),
     },
   };
 }
@@ -426,6 +539,22 @@ describe('MessagesSafetyService — blocks', () => {
     expect(again.unblocked).toBe(true);
   });
 
+  it('a block made from the board: listed as it was shown, lifted by its key, and the audit knows the person', async () => {
+    await svc.blockUser('a', 'b');
+    Object.assign(prisma._blocks[0], { board_key: 'the-key', board_name: 'JB' });
+    expect(await svc.listBlocks('a')).toMatchObject([{ blockedId: 'the-key', displayName: 'JB' }]);
+    const audit = auditStub();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    svc = new MessagesSafetyService(prisma as any, audit as any, analyticsStub() as any);
+    expect(await svc.unblockUser('a', 'the-key')).toEqual({
+      blockedUserId: 'the-key',
+      unblocked: true,
+    });
+    expect(prisma._blocks).toHaveLength(0);
+    expect(audit.write).toHaveBeenCalledTimes(1);
+    expect(audit.write.mock.calls[0][0]).toMatchObject({ actorId: 'a', targetUserId: 'b' });
+  });
+
   it('listBlocks returns display names + iso timestamps', async () => {
     await svc.blockUser('a', 'b');
     const rows = await svc.listBlocks('a');
@@ -443,7 +572,13 @@ describe('MessagesSafetyService — blocks', () => {
     expect(JSON.stringify(rows)).not.toContain('Q Member');
   });
 
-  it('listBlocks keeps a blocked coach\'s profile name', async () => {
+  it('listBlocks shows "Member" for a blocked client whose saved name is an address', async () => {
+    prisma._users.push({ id: 'c', role: 'student', coach_id: null, name: 'carol@example.test' });
+    await svc.blockUser('a', 'c');
+    expect((await svc.listBlocks('a'))[0].displayName).toBe('Member');
+  });
+
+  it("listBlocks keeps a blocked coach's profile name", async () => {
     prisma._users.push({ id: 'd', role: 'coach', coach_id: null, name: 'Dana Coachname' });
     await svc.blockUser('a', 'd');
     const rows = await svc.listBlocks('a');
@@ -641,13 +776,11 @@ describe('MessagingService — fail-closed block enforcement on send', () => {
     await safety.blockUser('client-1', 'coach-1');
 
     const messagesBefore = prisma._messages.length;
-    await expect(
-      svc.sendAsCoach('coach-1', 'client-1', { body: 'hello' }),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svc.sendAsCoach('coach-1', 'client-1', { body: 'hello' })).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
 
-    expect(
-      (prisma.coachMessage as unknown as { create: jest.Mock }).create,
-    ).not.toHaveBeenCalled();
+    expect((prisma.coachMessage as unknown as { create: jest.Mock }).create).not.toHaveBeenCalled();
     expect(prisma._messages.length).toBe(messagesBefore);
     expect(supabaseStub.pingChat).not.toHaveBeenCalled();
     expect(messageReceived.emit).not.toHaveBeenCalled();
@@ -656,12 +789,10 @@ describe('MessagingService — fail-closed block enforcement on send', () => {
   it('sendAsCoach throws ForbiddenException when coach has blocked the client (symmetric)', async () => {
     await safety.blockUser('coach-1', 'client-1');
 
-    await expect(
-      svc.sendAsCoach('coach-1', 'client-1', { body: 'hello' }),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(
-      (prisma.coachMessage as unknown as { create: jest.Mock }).create,
-    ).not.toHaveBeenCalled();
+    await expect(svc.sendAsCoach('coach-1', 'client-1', { body: 'hello' })).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect((prisma.coachMessage as unknown as { create: jest.Mock }).create).not.toHaveBeenCalled();
     expect(supabaseStub.pingChat).not.toHaveBeenCalled();
     expect(messageReceived.emit).not.toHaveBeenCalled();
   });
@@ -670,13 +801,11 @@ describe('MessagingService — fail-closed block enforcement on send', () => {
     await safety.blockUser('coach-1', 'client-1');
 
     const messagesBefore = prisma._messages.length;
-    await expect(
-      svc.sendAsClient('client-1', { body: 'hi back' }),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svc.sendAsClient('client-1', { body: 'hi back' })).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
 
-    expect(
-      (prisma.coachMessage as unknown as { create: jest.Mock }).create,
-    ).not.toHaveBeenCalled();
+    expect((prisma.coachMessage as unknown as { create: jest.Mock }).create).not.toHaveBeenCalled();
     expect(prisma._messages.length).toBe(messagesBefore);
     expect(supabaseStub.pingChat).not.toHaveBeenCalled();
     expect(messageReceived.emit).not.toHaveBeenCalled();
@@ -685,12 +814,10 @@ describe('MessagingService — fail-closed block enforcement on send', () => {
   it('sendAsClient throws ForbiddenException when client has blocked the coach (symmetric)', async () => {
     await safety.blockUser('client-1', 'coach-1');
 
-    await expect(
-      svc.sendAsClient('client-1', { body: 'hi back' }),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(
-      (prisma.coachMessage as unknown as { create: jest.Mock }).create,
-    ).not.toHaveBeenCalled();
+    await expect(svc.sendAsClient('client-1', { body: 'hi back' })).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect((prisma.coachMessage as unknown as { create: jest.Mock }).create).not.toHaveBeenCalled();
     expect(supabaseStub.pingChat).not.toHaveBeenCalled();
     expect(messageReceived.emit).not.toHaveBeenCalled();
   });
@@ -883,14 +1010,12 @@ describe('MessagesSafetyService — concurrent double-submit idempotency', () =>
   });
 
   it('reportMessage: non-P2002 Prisma errors still surface (the catch is narrow)', async () => {
-    (prisma.messageReport as unknown as { create: jest.Mock }).create = jest.fn(
-      async () => {
-        throw new Prisma.PrismaClientKnownRequestError('connection lost', {
-          code: 'P1001',
-          clientVersion: 'test',
-        });
-      },
-    );
+    (prisma.messageReport as unknown as { create: jest.Mock }).create = jest.fn(async () => {
+      throw new Prisma.PrismaClientKnownRequestError('connection lost', {
+        code: 'P1001',
+        clientVersion: 'test',
+      });
+    });
 
     await expect(
       svc.reportMessage('client-1', { messageId: 'msg-1', reason: 'spam' }),

@@ -2065,7 +2065,11 @@ export class DataExportService {
   private async _streamAuditLogs(userId: string): Promise<unknown[]> {
     try {
       // AuditLog uses target_user_id (FK to User) not target_id (free-form resource id)
-      return this._streamAll('auditLog', { target_user_id: userId });
+      // A block stays silent everywhere, also in the data export.
+      return this._streamAll('auditLog', {
+        target_user_id: userId,
+        NOT: { action: { startsWith: 'safety.' } },
+      });
     } catch {
       return [];
     }

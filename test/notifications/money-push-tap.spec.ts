@@ -37,7 +37,9 @@ const LIST = { root: 'ClientsStack', screen: 'NotificationCenter' };
 const TAP = { actionScreen: 'NotificationCenter' };
 /** The push data at main (7f566a59): what a row queued before the deploy holds. */
 const AT_MAIN = (verdict: string) => ({ type: 'money_check', verdict });
-const ALL_OFF: PhoneFlags = Object.fromEntries(Object.keys(ALL_ON).map((k) => [k, false])) as unknown as PhoneFlags;
+const ALL_OFF: PhoneFlags = Object.fromEntries(
+  Object.keys(ALL_ON).map((k) => [k, false]),
+) as unknown as PhoneFlags;
 
 type Outcome = 'ok' | 'drift' | 'fail';
 
@@ -53,7 +55,10 @@ function purchases(outcome: Outcome) {
         failed: 0,
         outcomes: [
           { purchase_id: 'pu-1', status: 'ok' as const },
-          { purchase_id: 'pu-2', status: outcome === 'drift' ? ('drift' as const) : ('ok' as const) },
+          {
+            purchase_id: 'pu-2',
+            status: outcome === 'drift' ? ('drift' as const) : ('ok' as const),
+          },
         ],
         timedOut: false,
       };
@@ -79,7 +84,11 @@ function world(opts: { outcome?: Outcome; zone?: string; muted?: boolean } = {})
     ...outbox.db,
     notification: {
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        const row = { id: `n-${inbox.length + 1}`, created_at: new Date(clock.at.getTime()), ...data };
+        const row = {
+          id: `n-${inbox.length + 1}`,
+          created_at: new Date(clock.at.getTime()),
+          ...data,
+        };
         inbox.push(row);
         return row;
       }),
@@ -88,7 +97,9 @@ function world(opts: { outcome?: Outcome; zone?: string; muted?: boolean } = {})
     user: { ...outbox.db.user, findFirst: jest.fn(async () => ({ id: OWNER })) },
   };
   jest.spyOn(Expo, 'isExpoPushToken').mockReturnValue(true);
-  const sent = jest.fn(async (messages: unknown[]) => messages.map((_m, i) => ({ status: 'ok', id: `tap-${i}` })));
+  const sent = jest.fn(async (messages: unknown[]) =>
+    messages.map((_m, i) => ({ status: 'ok', id: `tap-${i}` })),
+  );
   class Clocked extends PushDeliveryService {
     protected now(): Date {
       return new Date(clock.at.getTime());
@@ -120,7 +131,19 @@ function world(opts: { outcome?: Outcome; zone?: string; muted?: boolean } = {})
     if (due > clock.at.getTime()) clock.at = new Date(due);
     return delivery.drain();
   };
-  return { clock, db, inbox, outbox, delivery, notifications, cron, status, tick, expo, sendWhenDue };
+  return {
+    clock,
+    db,
+    inbox,
+    outbox,
+    delivery,
+    notifications,
+    cron,
+    status,
+    tick,
+    expo,
+    sendWhenDue,
+  };
 }
 
 beforeAll(() => {
@@ -133,7 +156,13 @@ beforeEach(() => {
   delete process.env.RECONCILIATION_DAILY_ENABLED;
 });
 
-const RUNS: Array<{ name: string; outcome: Outcome; verdict: string; title: string; body: string }> = [
+const RUNS: Array<{
+  name: string;
+  outcome: Outcome;
+  verdict: string;
+  title: string;
+  body: string;
+}> = [
   {
     name: 'a clean run',
     outcome: 'ok',
@@ -158,12 +187,23 @@ const RUNS: Array<{ name: string; outcome: Outcome; verdict: string; title: stri
 ];
 
 describe('MONEY-TAP-BE: the money push carries the tap target the phone routes (red at main)', () => {
-  it.each(RUNS)('1. $name: the queued push data is exactly { type, verdict, actionScreen }', async (run) => {
-    const w = world({ outcome: run.outcome });
-    await expect(w.tick()).resolves.toMatchObject({ ran: true, verdict: run.verdict, alerted: true });
-    expect(w.outbox.rows).toHaveLength(1);
-    expect(w.outbox.rows[0].data).toEqual({ type: 'money_check', verdict: run.verdict, actionScreen: 'NotificationCenter' });
-  });
+  it.each(RUNS)(
+    '1. $name: the queued push data is exactly { type, verdict, actionScreen }',
+    async (run) => {
+      const w = world({ outcome: run.outcome });
+      await expect(w.tick()).resolves.toMatchObject({
+        ran: true,
+        verdict: run.verdict,
+        alerted: true,
+      });
+      expect(w.outbox.rows).toHaveLength(1);
+      expect(w.outbox.rows[0].data).toEqual({
+        type: 'money_check',
+        verdict: run.verdict,
+        actionScreen: 'NotificationCenter',
+      });
+    },
+  );
 
   it.each(RUNS)(
     '2. $name: held for the owner night, then the Expo message carries that data with no kind key added',
@@ -179,7 +219,11 @@ describe('MONEY-TAP-BE: the money push carries the tap target the phone routes (
       expect(await w.sendWhenDue()).toBe(1);
       const messages = w.expo();
       expect(messages).toHaveLength(1);
-      expect(messages[0].data).toEqual({ type: 'money_check', verdict: run.verdict, actionScreen: 'NotificationCenter' });
+      expect(messages[0].data).toEqual({
+        type: 'money_check',
+        verdict: run.verdict,
+        actionScreen: 'NotificationCenter',
+      });
       expect(messages[0].data).not.toHaveProperty('kind');
     },
   );
@@ -192,64 +236,78 @@ describe('MONEY-TAP-BE: the money push carries the tap target the phone routes (
     expect(w.expo().map((m) => m.data)).toEqual([{ ...AT_MAIN('clean'), ...TAP }]);
   });
 
-  it.each(RUNS)("3. $name: the owner's device tap opens ClientsStack > NotificationCenter; main's data opens nothing", async (run) => {
-    const w = world({ outcome: run.outcome });
-    await w.tick();
-    await w.sendWhenDue();
-    const data = w.expo()[0].data as Record<string, unknown>;
-    // The owner account runs the coach app (phone RootNavigator.tsx:761-767): its taps use COACH_PUSH_ROUTES.
-    expect(devicePushTap('coach', data)).toEqual(LIST);
-    expect(devicePushTap('coach', data, ALL_OFF)).toEqual(LIST);
-    expect(devicePushTap('coach', AT_MAIN(run.verdict))).toBe('nothing');
-  });
+  it.each(RUNS)(
+    "3. $name: the owner's device tap opens ClientsStack > NotificationCenter; main's data opens nothing",
+    async (run) => {
+      const w = world({ outcome: run.outcome });
+      await w.tick();
+      await w.sendWhenDue();
+      const data = w.expo()[0].data as Record<string, unknown>;
+      // The owner account runs the coach app (phone RootNavigator.tsx:761-767): its taps use COACH_PUSH_ROUTES.
+      expect(devicePushTap('coach', data)).toEqual(LIST);
+      expect(devicePushTap('coach', data, ALL_OFF)).toEqual(LIST);
+      expect(devicePushTap('coach', AT_MAIN(run.verdict))).toBe('nothing');
+    },
+  );
 });
 
 describe('MONEY-TAP-BE: guards (green at main and with the fix)', () => {
-  it.each(RUNS)('4. $name: title, body, user, kind, dedupe key and context as at main', async (run) => {
-    const w = world({ outcome: run.outcome });
-    await w.tick();
-    const [row] = w.outbox.rows;
-    expect({
-      user_id: row.user_id,
-      kind: row.kind,
-      dedupe_key: row.dedupe_key,
-      collapse_key: row.collapse_key,
-      title: row.title,
-      body: row.body,
-      context: row.context,
-      urgent: row.urgent,
-    }).toEqual({
-      user_id: OWNER,
-      kind: NotificationKind.COACH_ALERT,
-      dedupe_key: `money_daily:${DAY}`,
-      collapse_key: `money_daily:${DAY}`,
-      title: run.title,
-      body: run.body,
-      context: { senderWords: true, passesMuteAll: true },
-      urgent: false,
-    });
-    await w.sendWhenDue();
-    const [message] = w.expo();
-    expect([message.to, message.title, message.body]).toEqual([TOKEN, run.title, run.body]);
-  });
+  it.each(RUNS)(
+    '4. $name: title, body, user, kind, dedupe key and context as at main',
+    async (run) => {
+      const w = world({ outcome: run.outcome });
+      await w.tick();
+      const [row] = w.outbox.rows;
+      expect({
+        user_id: row.user_id,
+        kind: row.kind,
+        dedupe_key: row.dedupe_key,
+        collapse_key: row.collapse_key,
+        title: row.title,
+        body: row.body,
+        context: row.context,
+        urgent: row.urgent,
+      }).toEqual({
+        user_id: OWNER,
+        kind: NotificationKind.COACH_ALERT,
+        dedupe_key: `money_daily:${DAY}`,
+        collapse_key: `money_daily:${DAY}`,
+        title: run.title,
+        body: run.body,
+        context: { senderWords: true, passesMuteAll: true },
+        urgent: false,
+      });
+      await w.sendWhenDue();
+      const [message] = w.expo();
+      expect([message.to, message.title, message.body]).toEqual([TOKEN, run.title, run.body]);
+    },
+  );
 
-  it.each(RUNS)('5. $name: the inbox row is as at main (no tap key in its payload)', async (run) => {
-    const w = world({ outcome: run.outcome });
-    await w.tick();
-    expect(w.inbox).toHaveLength(1);
-    const row = w.inbox[0];
-    expect([row.user_id, row.kind, row.body, row.channel]).toEqual([OWNER, NotificationKind.COACH_ALERT, run.body, 'inapp']);
-    expect(row.payload).toEqual({
-      type: 'money_check',
-      title: run.title,
-      verdict: run.verdict,
-      checked: run.outcome === 'fail' ? 0 : 2,
-      drift: run.outcome === 'drift' ? 1 : 0,
-      unknown: 0,
-      failed: 0,
-      day: DAY,
-    });
-  });
+  it.each(RUNS)(
+    '5. $name: the inbox row is as at main (no tap key in its payload)',
+    async (run) => {
+      const w = world({ outcome: run.outcome });
+      await w.tick();
+      expect(w.inbox).toHaveLength(1);
+      const row = w.inbox[0];
+      expect([row.user_id, row.kind, row.body, row.channel]).toEqual([
+        OWNER,
+        NotificationKind.COACH_ALERT,
+        run.body,
+        'inapp',
+      ]);
+      expect(row.payload).toEqual({
+        type: 'money_check',
+        title: run.title,
+        verdict: run.verdict,
+        checked: run.outcome === 'fail' ? 0 : 2,
+        drift: run.outcome === 'drift' ? 1 : 0,
+        unknown: 0,
+        failed: 0,
+        day: DAY,
+      });
+    },
+  );
 
   it('6. the status route reads the finished record as at main: on time with that day', async () => {
     const w = world();
@@ -264,13 +322,23 @@ describe('MONEY-TAP-BE: guards (green at main and with the fix)', () => {
   it('7. one push per UTC day: a second run the same day queues nothing new', async () => {
     const w = world();
     await w.tick();
-    await expect(w.tick(`${DAY}T15:00:00Z`, 'machine-b')).resolves.toEqual({ ran: false, reason: 'lock_held' });
-    // A second call of the same day's send (a retry inside one run) is the same dedupe key: still one row.
-    await w.notifications.pushToUser(OWNER, 'Money check: clean', 'x', { ...AT_MAIN('clean'), ...TAP }, undefined, {
-      kind: NotificationKind.COACH_ALERT,
-      passesMuteAll: true,
-      dedupeKey: `money_daily:${DAY}`,
+    await expect(w.tick(`${DAY}T15:00:00Z`, 'machine-b')).resolves.toEqual({
+      ran: false,
+      reason: 'lock_held',
     });
+    // A second call of the same day's send (a retry inside one run) is the same dedupe key: still one row.
+    await w.notifications.pushToUser(
+      OWNER,
+      'Money check: clean',
+      'x',
+      { ...AT_MAIN('clean'), ...TAP },
+      undefined,
+      {
+        kind: NotificationKind.COACH_ALERT,
+        passesMuteAll: true,
+        dedupeKey: `money_daily:${DAY}`,
+      },
+    );
     expect(w.outbox.rows).toHaveLength(1);
     await w.sendWhenDue();
     expect(w.expo()).toHaveLength(1);
@@ -286,16 +354,21 @@ describe('MONEY-TAP-BE: guards (green at main and with the fix)', () => {
     ]);
   });
 
-  it.each(RUNS)('8. $name: no user text and no other key: only type, verdict and actionScreen, each a fixed value', async (run) => {
-    const w = world({ outcome: run.outcome });
-    await w.tick();
-    const { data } = w.outbox.rows[0];
-    // No kind, link, params, counts or words: the keys are a subset of the three (main has the first two).
-    expect(Object.keys(data).filter((k) => !['type', 'verdict', 'actionScreen'].includes(k))).toEqual([]);
-    expect(data.type).toBe('money_check');
-    expect(data.verdict).toBe(run.verdict);
-    if ('actionScreen' in data) expect(data.actionScreen).toBe('NotificationCenter');
-  });
+  it.each(RUNS)(
+    '8. $name: no user text and no other key: only type, verdict and actionScreen, each a fixed value',
+    async (run) => {
+      const w = world({ outcome: run.outcome });
+      await w.tick();
+      const { data } = w.outbox.rows[0];
+      // No kind, link, params, counts or words: the keys are a subset of the three (main has the first two).
+      expect(
+        Object.keys(data).filter((k) => !['type', 'verdict', 'actionScreen'].includes(k)),
+      ).toEqual([]);
+      expect(data.type).toBe('money_check');
+      expect(data.verdict).toBe(run.verdict);
+      if ('actionScreen' in data) expect(data.actionScreen).toBe('NotificationCenter');
+    },
+  );
 
   it('2. a push queued before the deploy sends as stored: no key added, and its tap still opens nothing', async () => {
     const w = world({ zone: 'UTC' });
@@ -322,6 +395,7 @@ const PUSH_TO_USER_CALLERS = [
   'src/checkout/dunning-v2/dunning-v2.dispatcher.ts', // kind + actionScreen
   'src/checkout/payout-notice.service.ts', // deep_link (b#1247 "Found, not fixed")
   'src/checkout/reconciliation-daily.cron.ts', // this job: actionScreen
+  'src/checkout/unpaid-choice/unpaid-alert.service.ts', // kind + actionScreen (UNPAID-ALERT-BE)
   'src/coach/brief/coach-brief.scheduler.ts', // actionScreen + deep_link
   'src/community/notifications/community-notifications.service.ts', // kind (+ deepLink)
   'src/engagement/workout-reminder.service.ts', // kind + deep_link
@@ -341,7 +415,7 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe('MONEY-TAP-BE: the class', () => {
-  it('9. the pushToUser callers are the eleven in the class table (a new sender is classified before it lands)', () => {
+  it('9. the pushToUser callers are the twelve in the class table (a new sender is classified before it lands)', () => {
     const root = join(__dirname, '..', '..');
     const callers = sourceFiles(join(root, 'src'))
       .filter((f) => /\.pushToUser\(/.test(readFileSync(f, 'utf8')))

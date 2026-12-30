@@ -4,7 +4,7 @@
 
 <!-- prettier-ignore-start -->
 
-The notifications module holds the in-app notification inbox, push delivery, the email digests and per-user channel preferences. Most senders go through it: an emitter in `emitters/`, `NotificationsService.createNotification` or `NotificationsService.sendPush`, so the per-kind switches, Mute all and push quiet hours are applied there. A few senders write `Notification` rows with Prisma themselves (`checkout/plan-renewal/switch-tell.ts`, `onboarding/onboarding.service.ts`, `onboarding/flagged-join-alert.ts`, `community/safety/community-moderation-notices.ts`, `ai/gateway/materialisers/send-notification.materialiser.ts`, `nudges/coach-nudge-send.ts`), so the `createNotification` gate does not run for those rows.
+The notifications module holds the in-app notification inbox, push delivery, the email digests and per-user channel preferences. Most senders go through it: an emitter in `emitters/`, `NotificationsService.createNotification` or `NotificationsService.sendPush`, so the per-kind switches, Mute all and push quiet hours are applied there. A few senders write `Notification` rows with Prisma themselves (`checkout/plan-renewal/switch-tell.ts`, `onboarding/onboarding.service.ts`, `onboarding/flagged-join-alert.ts`, `community/safety/community-moderation-notices.ts`, `ai/gateway/materialisers/send-notification.materialiser.ts`, `nudges/coach-nudge-send.ts`), so the `createNotification` gate does not run for those rows. The two onboarding files' rows (a client flagged in their consultation) also have a phone notice, sent through `sendPush` after the commit (`pushFlaggedClientAlert`, note 1).
 Pushes sent with `NotificationsService.pushToUser` skip the `createNotification` gate too: it reads no preference itself and
 puts the push, with the sender's whole words, on the `PushDeliveryService` outbox with the route its caller names (Mute all alone
 when it names none); the outbox worker applies that route and quiet hours when it sends. Its callers read the settings themselves or not at all: the trial notice
@@ -79,12 +79,16 @@ sent on a kind that is not money (`context.passesMuteAll`, the `MUTE_ALL_PASS` f
 and drives every safety key and every money sender with Mute all on.
 
 - Note 1: a safety alert's push passes Mute all; it is urgent (sent at once, even in quiet hours) when its severity is `critical`
-  (the community's photo and text alerts, the only safety alerts; both are written `critical`). The coach payout notice
+  (the community's photo and text alerts; both are written `critical`). The third safety alert is a client flagged for extra care
+  in their consultation (`client_flagged`, `pushFlaggedClientAlert` in `onboarding/flagged-join-alert.ts`): always urgent, once per
+  client and coach, under the general `coach_alert` line, so the lock screen gives no reason. The coach payout notice
   (`checkout/payout-notice.service.ts`) and the Day 7 payment alert (`checkout/dunning-v2/dunning-v2.dispatcher.ts`) carry
   `MUTE_ALL_PASS`, so their pushes pass too. Refund and dispute alerts are in-app rows only. Every other coach alert push is muted.
   The payout notice also sends its email through `EmailService` without reading `coach_alert_email`.
   The daily money check (`checkout/reconciliation-daily.cron.ts`) sends the owner account one inbox row and one push a day,
   counts only, with `passesMuteAll`; `test/money-daily-reconciliation.spec.ts` drives it with Mute all on.
+  The daily alert about unpaid plans (`checkout/unpaid-choice/unpaid-alert.service.ts`, one inbox row made new each day and one push a
+  day until the coach has chosen or the client has paid) passes Mute all too; `test/rls/unpaid-alert-rls.spec.ts` drives it.
 - Note 2: these senders read the settings themselves, and since FR-1154 Mute all never stops their in-app row: `engagement/workout-reminder.service.ts`
   (the push obeys Mute all), `notifications/nudges/nudge-engine.service.ts` (push and email obey Mute all; a muted user with no
   in-app channel on is `suppressed_muted`) and `community/notifications/community-notifications.service.ts` (the push obeys Mute all; it writes its

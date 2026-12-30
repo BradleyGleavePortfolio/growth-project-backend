@@ -1,0 +1,69 @@
+# The big food list: how to put it in, and how to take it out
+
+The list holds the packaged foods of the United States from two public files: USDA Branded Foods (public domain) and Open
+Food Facts (Open Database License). About 880,000 foods, 300 MB. Food search reads it beside the live services. A button on
+GitHub puts it into the live database: nothing is installed, and no new key is needed. It uses `FLY_API_TOKEN`, which the
+environment `production-secrets` has already.
+
+**Before the first time:** the live server has to carry this page's version of the code, so the server is released first
+(Actions, "Fly Deploy", as always). Without that the button stops and says so.
+
+## With the button
+
+1. **Read the plan, once, before the first look.** Open <https://supabase.com/dashboard/org/_/billing> (in Supabase: the
+   organization that the app's project belongs to, then "Billing"). Under "Subscription Plan" it has to say Pro. The button
+   counts with the 8 GB of that plan and cannot see which one it is. Another plan: stop here and ask.
+2. **Look.** On GitHub open this repository, press "Actions" at the top, and on the left "Food List (operator)". Press "Run
+   workflow" on the right. Leave "Branch: main", `do` = look and the empty field as they are, and press the green button
+   "Run workflow". A look writes nothing. GitHub builds the list first: that takes about five minutes.
+3. **Approve.** When the list is built, a yellow box says that the run waits: press "Review deployments", tick
+   `production-secrets`, press "Approve and deploy".
+4. **Read.** When the run is green, scroll down on its page. Under "The list is built" stands how many foods the list holds,
+   and under "Food list (look)" one line begins with **it fits the 8 GB of the Pro plan**. Below that stands a long number:
+   the name of this list. Copy all of it. A list that does not fit makes the run red, and no long number stands there. When
+   the run is red, stop here: the table below says what to do.
+5. **Load.** Best late in the evening or early in the morning, not at a mealtime, when clients log their food. A load takes
+   about five minutes, and the food search is slower as long as it runs: in a trial one search in about 1,200 took longer
+   than the three seconds the app waits, and was answered without the list. "Run workflow" again with `do` = load, and paste
+   the long number into the field below it. A load takes the list of a look on main. After a minute the yellow box is there,
+   and under "The list of your look" stands how many foods it will put in. **Approve it only if you started this load
+   yourself and the number of foods is the one from your look**, as in step 3; else press "Reject". The last line begins with
+   "loaded" and says how many foods are in the database now.
+6. **Wait a day** before you judge the food search: it keeps an answer for 24 hours, so a search made before the load can
+   miss the new foods until then.
+
+**To take the list out:** "Run workflow" with `do` = take-back and an empty field, and approve. The last line says how many foods
+are out. It takes seconds. A food that a client logged keeps its numbers. The search can show foods of the list for 24
+hours more. A look and a load put it back.
+
+When a run is red, the last line of its summary says why:
+
+| It says                                                | What to do                                                                    |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| the live server did not answer                         | wait five minutes and start again; still so: tell the operator                |
+| the live server does not have this button yet          | release the server from `main`, then start again                              |
+| the list is not kept, with a reason                    | a public file has changed: tell the operator the line                         |
+| a load takes the list of a look on main                | look first, and copy the long number that this look gives                     |
+| GitHub does not know the run, or another list is named | copy the long number again, all of it, and start again                        |
+| another run holds the list                             | wait five minutes and look again: the look says what is there now             |
+| IT DOES NOT FIT                                        | nothing is written: tell the operator the line                                |
+| stopped, nothing written: any other reason             | the same                                                                      |
+| stopped, the database did not answer as it should      | look again with the same long number, then load again. Twice does no harm     |
+| nothing about a download, a build or a copy that broke | start again: a load is written whole or not at all, and a look writes nothing |
+
+## Good to know
+
+- A load is written whole or not at all. A second one of the same list changes nothing.
+- A load that was cut off in the middle, or whose machine was put to sleep, is ended by the database after a minute, and
+  nothing of it is written.
+- Only one run works at a time, and one that waits for its approval holds the next one back. Approve or reject a look that
+  nobody needs any more.
+- For a newer list, take the old one out first, then look and load. A load alone would leave in the foods that are gone from
+  the newer files.
+- The long number is the run of the look and the checksum of its list. GitHub keeps the list for 30 days; after that look
+  again without a number, which builds a new one.
+- "It fits" is worked out from the size of the database now, what the list takes, and the log the database keeps while it
+  writes, against nine tenths of the 8 GB that Supabase's Pro plan holds
+  (<https://supabase.com/docs/guides/platform/billing-on-supabase>, read 2026-12-30). The button cannot see which plan the
+  database has.
+- What the builder checks, and how a person reads its report, stands at the top of `scripts/brand-foods/build.py`.

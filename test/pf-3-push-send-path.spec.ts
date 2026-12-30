@@ -137,6 +137,18 @@ const SENDERS: Sender[] = [
     passesMuteAll: true,
   },
   {
+    id: 'UNPAID-ALERT-BE (a coach has unpaid plans to choose about)',
+    file: 'src/checkout/unpaid-choice/unpaid-alert.service.ts',
+    to: COACH,
+    route: {
+      kind: NotificationKind.COACH_ALERT,
+      passesMuteAll: true,
+      dedupeKey: 'unpaid_choice:pf3-coach:2026-10-06',
+    },
+    data: { kind: NotificationKind.COACH_ALERT, actionScreen: 'UnpaidChoices' },
+    passesMuteAll: true,
+  },
+  {
     id: 'KG-QH-CHURN',
     // NUDGE-REACH-BE: the churn send and POST /coach/clients/:id/nudges push here.
     file: 'src/nudges/coach-nudge-send.ts',

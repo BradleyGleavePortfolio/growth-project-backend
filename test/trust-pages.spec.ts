@@ -771,16 +771,20 @@ describe('community and leaderboard disclosure (B-PRIVACY-1, after b#747)', () =
     'Members of the community spaces you join can see your name and the posts, ' +
     'comments, reactions, shared wins, photos, voice notes and group messages you choose to share in those spaces. ' +
     'Other members see your first name; your coach sees your full name. ' +
+    'If you choose to show your full name, your coach’s other clients see it in spaces open to all of them, ' +
+    'in your coach’s main community feed and next to your shared wins. ' +
     'On the workout leaderboard, other people see the name you chose for it, or your first name ' +
-    'and last initial if you chose none. ' +
+    'and last initial if you chose none. On a challenge’s leaderboard, they see your name the ' +
+    'way it stands next to your posts. ' +
     'Messages sent directly to your coach are not group messages.';
   const canDelete =
     'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that ' +
     'you no longer see each other’s posts, comments, messages or voice notes. ';
   const leaderboard =
-    'If you opt in to a leaderboard, other clients assigned to the same coach can see your ' +
-    'name, rank and participation information, such as workout counts or a ' +
-    'habit-consistency score and its change. The habit score uses check-in, workout, meal-log ' +
+    'If you opt in to a leaderboard, the coach who runs it and the other people in that coach’s ' +
+    'community who can open it can see your name, rank and participation information, such as ' +
+    'workout counts, what you log in a challenge (for example sessions, steps or early nights), ' +
+    'or a habit-consistency score and its change. The habit score uses check-in, workout, meal-log ' +
     'and coach-message activity, not the content of your private messages. You can opt out to ' +
     'hide your leaderboard entry.';
 
@@ -826,7 +830,7 @@ describe('Terms of Service refunds (REFUND-WORDS-BE)', () => {
         'All other refunds are handled on a case-by-case basis — email the address below.',
     );
     expect(terms).not.toMatch(/\b(7|30) days\b/);
-    expect(POLICY_LAST_REVIEWED >= '2026-12-31').toBe(true);
+    expect(POLICY_LAST_REVIEWED >= '2026-12-30').toBe(true);
   });
 });
 

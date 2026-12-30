@@ -56,7 +56,7 @@ type Answer = Record<string, unknown> & {
     return { code, said };
   };
   const counts = (added: number, changed: number, same: number, gone: number, before: number) =>
-    `108 recipes in the file, ${added} new, ${changed} changed, ${same} the same, ` +
+    `111 recipes in the file, ${added} new, ${changed} changed, ${same} the same, ` +
     `${gone} withdrawn, ${before} withdrawn before`;
   /** The first line of a run, which names the database, and one line for every recipe that is new. */
   const database = (held: number) =>
@@ -109,6 +109,7 @@ type Answer = Record<string, unknown> & {
     await person('Sam');
     await person('Ana');
     for (const code of ALLERGEN_CODES) await person(code, [code]);
+    await person('Kosher', ['Kosher only']);
     const { library_key: _key, allergens_may_contain: _may, ...dish } = rowOf(file[0]);
     // Sam's own recipe has the title of one of ours.
     const own = {
@@ -167,7 +168,7 @@ type Answer = Record<string, unknown> & {
       0,
       [
         ...[database(1), ...allNew, withdrawn],
-        `[recipes] look, nothing written: ${counts(108, 0, 0, 1, 0)}`,
+        `[recipes] look, nothing written: ${counts(111, 0, 0, 1, 0)}`,
       ],
     ]);
     expect(await table()).toEqual(before);
@@ -198,16 +199,16 @@ type Answer = Record<string, unknown> & {
   it('two runs at once load every recipe once and withdraw the old one, and a third changes nothing', async () => {
     const before = await table();
     const both = await Promise.all([load('--confirm'), load('--confirm')]);
-    const again = [database(109), `[recipes] loaded: ${counts(0, 0, 108, 0, 1)}`];
+    const again = [database(112), `[recipes] loaded: ${counts(0, 0, 111, 0, 1)}`];
     expect(both.map(({ code }) => code)).toEqual([0, 0]);
     expect(both.map(({ said }) => said).sort((x, y) => x.length - y.length)).toEqual([
       again,
-      [database(1), ...allNew, withdrawn, `[recipes] loaded: ${counts(108, 0, 0, 1, 0)}`],
+      [database(1), ...allNew, withdrawn, `[recipes] loaded: ${counts(111, 0, 0, 1, 0)}`],
     ]);
-    expect(await ours()).toBe(108);
+    expect(await ours()).toBe(111);
 
     const loaded = await table();
-    expect(loaded).toHaveLength(before.length + 108);
+    expect(loaded).toHaveLength(before.length + 111);
     expect(await load('--confirm')).toEqual({ code: 0, said: again });
     // The same rows with the same ids and the same updated_at. Sam's is untouched, the old one only offered no more.
     expect(await table()).toEqual(loaded);
@@ -242,10 +243,10 @@ type Answer = Record<string, unknown> & {
     expect([code, said]).toEqual([
       0,
       [
-        database(108),
+        database(111),
         `[recipes] new: ${second.library_key}, ${second.title}`,
         `[recipes] changed: ${first.library_key}, ${first.title} (${what.join(', ')})`,
-        `[recipes] loaded: ${counts(1, 1, 106, 0, 1)}`,
+        `[recipes] loaded: ${counts(1, 1, 109, 0, 1)}`,
       ],
     ]);
     const mended = await db.recipe.findUniqueOrThrow({ where });
@@ -397,7 +398,7 @@ type Answer = Record<string, unknown> & {
     const read = new Map(list.body.map((r) => [r.library_key, r]));
     expect(keys.filter((key) => !read.has(key))).toEqual([]);
 
-    for (const r of [file[0], file[107]]) {
+    for (const r of [file[0], file[110]]) {
       const one = await get<Answer>('Ana', `/recipes/${read.get(r.library_key)?.id}`);
       expect(one.status).toBe(200);
       expect(one.body).toMatchObject({
@@ -416,6 +417,28 @@ type Answer = Record<string, unknown> & {
     }
   });
 
+  it('Kosher only: over the weeks the guide suggests every other dish, none with pork, shellfish, or meat and dairy', async () => {
+    const fits = file.filter(
+      (r) =>
+        r.tags.includes('meal-prep') &&
+        !r.tags.includes('has-pork') &&
+        ![...r.contains, ...r.may_contain].includes('shellfish') &&
+        (r.tags.includes('pescatarian') || !r.contains.includes('dairy')),
+    );
+    const prep = new PrepGuideService(prisma);
+    const kosher = { id: people.get('Kosher') ?? '', role: 'student' as const, coach_id: null };
+    const seen = new Set<string | null>();
+    for (let week = 0; week * 3 < fits.length + 3; week += 1) {
+      const monday = new Date(Date.UTC(2026, 11, 21 + 7 * week)).toISOString().slice(0, 10);
+      const guide = await prep.getWeeklyPrepGuide(kosher, monday);
+      expect(guide.source).toBe('suggested');
+      guide.recipes.forEach((r) => seen.add(r.library_key));
+    }
+    expect([...seen].sort()).toEqual(fits.map((r) => r.library_key).sort());
+    expect(seen).not.toContain('tgp/beef-lasagna');
+    expect(file.find((r) => r.library_key === 'tgp/beef-lasagna')?.tags).toContain('meal-prep');
+  });
+
   it.each(ALLERGEN_CODES)(
     'a client allergic to %s reads none that holds it or may',
     async (code) => {
@@ -424,7 +447,7 @@ type Answer = Record<string, unknown> & {
       expect(status).toBe(200);
       const read = body.flatMap((r) => (keys.includes(r.library_key ?? '') ? [r.library_key] : []));
       expect(read.sort()).toEqual(safe.map((r) => r.library_key).sort());
-      expect(safe.length).toBeLessThan(108);
+      expect(safe.length).toBeLessThan(file.length);
       expect(safe.length).toBeGreaterThan(0);
 
       const hidden = file.find((r) => !safe.includes(r));

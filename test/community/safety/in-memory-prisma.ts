@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { Prisma } from '@prisma/client';
 
 /**
  * Minimal in-memory stand-in for the Prisma delegates the community services
@@ -520,6 +521,16 @@ export class InMemoryPrisma {
         // The primary key, as Postgres holds it.
         if (a.data?.id !== undefined && rows().some((r) => r.id === a.data!.id))
           throw Object.assign(new Error(`${name}.create: id taken`), { code: 'P2002' });
+        // UserBlock_pair_key: one row for a pair.
+        const { blocker_id, blocked_id } = a.data ?? {};
+        if (
+          name === 'userBlock' &&
+          rows().some((r) => r.blocker_id === blocker_id && r.blocked_id === blocked_id)
+        )
+          throw new Prisma.PrismaClientKnownRequestError('userBlock.create: pair taken', {
+            code: 'P2002',
+            clientVersion: 'test',
+          });
         return this.project(name, this.seed(name, a.data ?? {}), a.select);
       },
       update: async (a = {}) => {

@@ -493,7 +493,7 @@ function isCoachesOwn(text: string, sentence: string, said: string): boolean {
 }
 
 /** Where the words were written: a person's chat with Roman, a coach's chat with Roman, or a check-in a coach reads. */
-export type WrittenIn = 'chat' | 'coach_chat' | 'check_in';
+export type WrittenIn = 'chat' | 'coach_chat' | 'check_in' | 'post';
 
 // ─── rule 3: now, or over ────────────────────────────────────────────────────
 

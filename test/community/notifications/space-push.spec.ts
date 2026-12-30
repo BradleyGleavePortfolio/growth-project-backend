@@ -258,7 +258,7 @@ describe('SC-PUSH service', () => {
     communityMessage: { findFirst: jest.fn(), count: jest.fn() },
     communityCohort: { findUnique: jest.fn(), findUniqueOrThrow: jest.fn(), findMany: jest.fn() },
     communityWorkspaceBan: { findFirst: jest.fn() },
-    user: { findUnique: jest.fn() },
+    user: { findUnique: jest.fn(), findMany: jest.fn() },
     communityWorkspace: { findUnique: jest.fn() },
     userBlock: { findMany: jest.fn() },
     communitySpaceRead: { findMany: jest.fn() },
@@ -283,7 +283,7 @@ describe('SC-PUSH service', () => {
       high_alert: false,
       deleted_at: null,
     });
-    prisma.communityCohort.findUnique.mockResolvedValue({ name: 'Team' });
+    prisma.communityCohort.findUnique.mockResolvedValue({ name: 'Team', workspace_id: 'w' });
     prisma.communityCohort.findUniqueOrThrow.mockResolvedValue({ kind: 'announcement' }); // an Announcements space defaults to All (#167-8)
     // readersNow, then one unread count per reader on All
     // mockReset: clearAllMocks keeps an unused once-queue from the test before.
@@ -300,6 +300,7 @@ describe('SC-PUSH service', () => {
     prisma.communityWorkspaceBan.findFirst.mockResolvedValue(null);
     prisma.communityCohort.findMany.mockResolvedValue([]); // no all-clients space: first names
     prisma.user.findUnique.mockResolvedValue({ name: 'Sam Rivers' });
+    prisma.user.findMany.mockResolvedValue([]); // NAMES-OPT-IN: nobody said yes
   });
   afterAll(() => delete process.env.FEATURE_COMMUNITY_SPACE_PUSH);
 
@@ -396,15 +397,17 @@ describe('SC-PUSH service', () => {
       expect(JSON.stringify(calls)).not.toContain('Rivers');
     });
 
-    it('in a space open to all of the coach\'s clients: the coach by full name, a client by first name; "Someone" when no name is stored', async () => {
+    it('in a space open to all of the coach\'s clients: the coach by full name, a client by first name until a yes; "Someone" when no name is stored, or an address', async () => {
       // The viewer and the sender are in the all-clients space; the sender is its coach, or one of the clients.
-      for (const [coach_id, from] of [
-        [S, 'Sam Rivers'],
-        ['another coach', 'Sam'],
-      ]) {
+      for (const [coach_id, yes, from] of [
+        [S, [], 'Sam Rivers'],
+        ['another coach', [], 'Sam'],
+        ['another coach', [{ id: S }], 'Sam Rivers'],
+      ] as const) {
         sendPush.mockClear();
         replyTo('a');
         prisma.communityCohort.findMany.mockResolvedValue([{ id: 'c1', workspace: { coach_id } }]);
+        prisma.user.findMany.mockResolvedValue(yes);
         prisma.$queryRaw.mockReset().mockImplementation(async (sql: TemplateStringsArray) => {
           const text = sql.join('?');
           if (text.includes('community_space_reads')) return [{ c: 'c1', n: 1 }];
@@ -417,22 +420,24 @@ describe('SC-PUSH service', () => {
         expect(sendPush.mock.calls[0][0].context.spacePush.from).toBe(from);
       }
 
-      sendPush.mockClear();
-      replyTo('a');
-      prisma.user.findUnique.mockResolvedValue({ name: '  ' });
-      prisma.$queryRaw
-        .mockReset()
-        .mockResolvedValueOnce([{ id: S }, { id: 'a' }])
-        .mockResolvedValue([{ c: 'c1', n: 1 }]);
-      await svc.messageStored('m2');
-      expect(sendPush.mock.calls[0][0].context.spacePush).toEqual({
-        kind: 'reply',
-        unread: 1,
-        space: 'Team',
-        cohortId: 'c1',
-        messageId: 'm2',
-        senderId: S,
-      });
+      for (const name of ['  ', 'sam@example.test']) {
+        sendPush.mockClear();
+        replyTo('a');
+        prisma.user.findUnique.mockResolvedValue({ name });
+        prisma.$queryRaw
+          .mockReset()
+          .mockResolvedValueOnce([{ id: S }, { id: 'a' }])
+          .mockResolvedValue([{ c: 'c1', n: 1 }]);
+        await svc.messageStored('m2');
+        expect(sendPush.mock.calls[0][0].context.spacePush).toEqual({
+          kind: 'reply',
+          unread: 1,
+          space: 'Team',
+          cohortId: 'c1',
+          messageId: 'm2',
+          senderId: S,
+        });
+      }
     });
 
     it('mute modes: Mute low still gets the reply, Mute all (or a running silence) gets nothing', async () => {

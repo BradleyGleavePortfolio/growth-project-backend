@@ -6,6 +6,7 @@ import { CoachCodeToolsService } from './coach-code-tools.service';
 import { InviteCodesController } from './invite-codes.controller';
 import { InviteCodesService } from './invite-codes.service';
 import { InviteGrantModule } from '../invite-grant/invite-grant.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { PackagesModule } from '../packages/packages.module';
 import { ThrottlerModule } from '../throttler/throttler.module';
 
@@ -19,8 +20,16 @@ import { ThrottlerModule } from '../throttler/throttler.module';
 // subscription state when redeeming a coach invite. PackagesModule gives
 // TrialUsageService for the paid join's quote (JOINQUOTE). ConnectModule (it
 // imports nothing) gives ConnectService for `share_needs_get_paid`.
+// NotificationsModule: the phone notice of a flagged client's join (FLAG-PUSH-BE).
 @Module({
-  imports: [BillingModule, ConnectModule, InviteGrantModule, PackagesModule, ThrottlerModule],
+  imports: [
+    BillingModule,
+    ConnectModule,
+    InviteGrantModule,
+    NotificationsModule,
+    PackagesModule,
+    ThrottlerModule,
+  ],
   controllers: [InviteCodesController, CoachCodeToolsController],
   providers: [InviteCodesService, CoachCodeToolsService],
   exports: [InviteCodesService],

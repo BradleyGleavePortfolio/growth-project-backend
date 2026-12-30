@@ -132,12 +132,22 @@ const TEMPLATES: Record<string, LockScreenCopy> = {
   },
 };
 
+/**
+ * FLAG-PUSH-BE (#CABO-E20): the safety key of a client flagged for extra care in
+ * their consultation. Not a CoachAlert type: its one sender is
+ * pushFlaggedClientAlert (src/onboarding/flagged-join-alert.ts).
+ */
+export const CLIENT_FLAGGED_ALERT = 'client_flagged';
+
 // FR-1152 (#172-5) and #DYN-E66: the lock-screen line of the community's two
 // safety alerts (no name, no message), keyed by alert type. The title stays the
 // coach-alert title. The stored alert text is the same line.
+// FLAG-PUSH-BE: a flagged client has the general coach-alert line, so the lock
+// screen gives no reason.
 export const SAFETY_ALERT_PUSH_BODY: Readonly<Record<string, string>> = {
   community_photo_safety: 'Urgent safety alert for one of your clients. Open TGP to see details.',
   community_text_safety: 'Urgent safety alert for one of your clients. Open TGP to see details.',
+  [CLIENT_FLAGGED_ALERT]: TEMPLATES[NotificationKind.COACH_ALERT].body,
 };
 
 // Owner 57d: the coach's inbox row for the same alerts (no name, no message).
@@ -163,6 +173,14 @@ export function safetyAlertTap(alertId: string): {
   actionParams: { alertId: string };
 } {
   return { actionScreen: COACH_SAFETY_ALERT_SCREEN, actionParams: { alertId } };
+}
+
+/** The tap of a flagged client's note and push: that client's consultation answers (ids only). */
+export function flaggedClientTap(clientId: string): {
+  actionScreen: string;
+  actionParams: { clientId: string };
+} {
+  return { actionScreen: 'ClientConsultation', actionParams: { clientId } };
 }
 
 /** A coach alert's inbox row and push open its client: this link plus the client id. */

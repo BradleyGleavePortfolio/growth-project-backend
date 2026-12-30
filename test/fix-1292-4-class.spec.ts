@@ -327,34 +327,39 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
     const a = await s.search(typed);
 
     expect(named(a)).toEqual(correctedTo(corrected));
-    expect(s.asked).toEqual({ usda: [typed, corrected], branded: [], off: [typed, corrected] });
+    // FOOD-SECOND-TRY-BE: Open Food Facts is asked once more after its first refusal, and no third time.
+    const refused = p.typed[1] === REFUSED ? typed : p.corrected[1] === REFUSED ? corrected : null;
+    const off = [typed, corrected].flatMap((words) => (words === refused ? [words, words] : words));
+    expect(s.asked).toEqual({ usda: [typed, corrected], branded: [], off });
     expect(a.results).toHaveLength(p.rows);
     expect(shown(a.results[0])).toBe(p.first);
     expect(a.results.filter(isFairlife)).toHaveLength(p.fairlife);
     const lead = a.results.findIndex((r) => !isFairlife(r));
     expect(lead === -1 ? a.results.length : lead).toBe(p.lead);
     expect(a.results.filter((r) => TYPED_USDA.has(r.id))).toHaveLength(p.typedUsda);
-    // KT-13: the repeat asks nothing when the answer was cached, and asks again (4 more) when it was not.
+    // KT-13: the repeat asks nothing when the answer was cached, and asks all of it again when it was not.
+    const asked = s.all().length;
     await s.search(typed);
-    expect(s.all()).toHaveLength(p.cached ? 4 : 8);
+    expect(s.all()).toHaveLength(p.cached ? asked : 2 * asked);
   });
 });
 
 // Guards (OR-1217-4): USDA refusing his typed words answers them as typed, 2 requests, not cached; green before and after.
 describe('FIX-1292-4 guards: USDA refusing his typed words', () => {
-  it.each<[string, Answer, number]>([
-    ['F6, Open Food Facts answering: one fairlife row', offTyped, 1],
-    ['F7, Open Food Facts 503: nothing', REFUSED, 0],
-  ])('%s, as typed, 2 requests, not cached', async (_path, off, fairlife) => {
+  it.each<[string, Answer, number, number]>([
+    ['F6, Open Food Facts answering: one fairlife row, as typed, 2 requests', offTyped, 1, 2],
+    // FOOD-SECOND-TRY-BE: 3 with the second try.
+    ['F7, Open Food Facts 503: nothing, as typed, 3 requests', REFUSED, 0, 3],
+  ])('%s, not cached', async (_path, off, fairlife, asked) => {
     const s = setup({
       usda: () => RATE_LIMITED(),
       off: (words) => (words === shake.typed ? off() : []),
     });
     const a = await s.search(shake.typed);
     expect(named(a)).toEqual(asTyped);
-    expect(s.all()).toEqual([shake.typed, shake.typed]);
+    expect(s.all()).toEqual(Array(asked).fill(shake.typed));
     expect(a.results.filter(isFairlife)).toHaveLength(fairlife);
     await s.search(shake.typed);
-    expect(s.all()).toHaveLength(4);
+    expect(s.all()).toHaveLength(2 * asked);
   });
 });

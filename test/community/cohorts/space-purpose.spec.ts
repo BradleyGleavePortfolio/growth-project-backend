@@ -13,6 +13,9 @@ const WS = '11111111-1111-4111-8111-111111111111';
 const SPACE = '22222222-2222-4222-8222-222222222222';
 const PURPOSE = 'Morning check-ins and weekly wins for the 6am group.';
 
+// CHALLENGE-LIST-BE: both reads say when a space runs (null when not set) and how loud it is for the caller.
+const STANDING = { starts_at: null, ends_at: null, notify_mode: 'mute_low' };
+
 const row = (extra: object) => ({
   id: SPACE,
   workspace_id: WS,
@@ -29,6 +32,7 @@ const row = (extra: object) => ({
   parent_id: null, // COMMUNITY-LAYERS-BE: every list row carries its section (or null) and its order
   sort_order: 0,
   package_ids: null, // COACH-LIST-PACKAGE-IDS-BE: every list row carries its package ids (null to a member)
+  ...STANDING,
   ...extra,
 });
 
@@ -48,6 +52,7 @@ const detail = (extra: object) => ({
   pinned: null, // CHAT-PIN-BE: every space says its pin, or null
   created_at: '2026-01-01T00:00:00.000Z',
   my_membership: null,
+  ...STANDING,
   ...extra,
 });
 

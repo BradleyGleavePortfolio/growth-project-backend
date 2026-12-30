@@ -3,6 +3,7 @@ import {
   type NotificationKindValue,
 } from '../../src/notifications/notification-kind';
 import {
+  CLIENT_FLAGGED_ALERT,
   SAFETY_ALERT_PUSH_BODY,
   type PushContext,
 } from '../../src/notifications/push/lock-screen-copy';
@@ -252,6 +253,16 @@ export interface ImportWithoutSend {
 }
 
 export const IMPORTS_WITHOUT_SEND: ImportWithoutSend[] = [
+  {
+    file: 'src/onboarding/onboarding.service.ts',
+    name: 'NotificationsService',
+    why: 'FLAG-PUSH-BE: hands it to pushFlaggedClientAlert (src/onboarding/flagged-join-alert.ts, registered), which pushes',
+  },
+  {
+    file: 'src/invite-codes/invite-codes.service.ts',
+    name: 'NotificationsService',
+    why: 'FLAG-PUSH-BE: hands it to pushFlaggedClientAlert (src/onboarding/flagged-join-alert.ts, registered), which pushes',
+  },
   {
     file: 'src/coach/command-center/churn-intervention.service.ts',
     name: 'NotificationsService',
@@ -565,6 +576,22 @@ export const SENDERS: SenderRow[] = [
       'not driven here (reconciliation world); test/money-daily-reconciliation.spec.ts drives it',
   },
   {
+    file: 'src/checkout/unpaid-choice/unpaid-alert.service.ts',
+    fn: 'UnpaidAlertService.tell',
+    via: ['createNotification', 'pushToUser'],
+    kinds: ['coach_alert'],
+    sends: 'inapp + push (pushToUser)',
+    muteAll: {
+      does: 'passes',
+      why: 'money, as the Day 7 alert: pushToUser route with passesMuteAll (README note 1)',
+    },
+    quietHours: QH_OUTBOX,
+    mute: NO_MUTE,
+    blockBan: NO_ACTOR,
+    recipient: 'the coach who has clients with an unpaid plan to choose about (once a day)',
+    covered: 'not driven here (dunning world); test/rls/unpaid-alert-rls.spec.ts drives it',
+  },
+  {
     file: 'src/checkout/plan-renewal/plan-renewal.service.ts',
     fn: 'PlanRenewalService.advance',
     via: ['sendPush'],
@@ -853,10 +880,10 @@ export const SENDERS: SenderRow[] = [
   },
   // ── Community ─────────────────────────────────────────────────────────────────────────────────
   COMMUNITY_VIA_RELAY(
-    'CommunityChallengesService.updateProgress',
+    'CommunityChallengesService.celebrate',
     'src/community/challenges/community-challenges.service.ts',
     'community_challenge_milestone',
-    'the participant who reached the milestone',
+    'the participant who reached the goal, by a log or by a goal the coach lowered',
     { does: 'n/a', why: "the participant's own progress" },
   ),
   COMMUNITY_VIA_RELAY(
@@ -1190,10 +1217,10 @@ export const SENDERS: SenderRow[] = [
     fn: 'alertCoachOfFlaggedJoinTx',
     via: ['notificationRow'],
     kinds: ['coach_alert'],
-    sends: 'inapp (Prisma row, never a push)',
+    sends: 'inapp (Prisma row); its phone notice is pushFlaggedClientAlert, after the commit',
     muteAll: {
       does: 'passes',
-      why: 'safety alert: in-app, never a push; Mute all never stops a row (owner #168-18, #171-3)',
+      why: 'safety alert: the in-app row; Mute all never stops a row (owner #168-18, #171-3)',
     },
     quietHours: QH_ROW,
     mute: NO_MUTE,
@@ -1202,14 +1229,40 @@ export const SENDERS: SenderRow[] = [
     covered: ROW_NOT_DRIVEN,
   },
   {
+    file: 'src/onboarding/flagged-join-alert.ts',
+    fn: 'pushFlaggedClientAlert',
+    via: ['sendPush'],
+    kinds: ['coach_alert'],
+    sends: 'push (the phone notice of the two rows above and below; once per client and coach)',
+    muteAll: {
+      does: 'passes',
+      why: 'a safety alert (context.safetyAlert client_flagged, owner #168-18)',
+    },
+    quietHours: { does: 'passes', why: 'always urgent, like a critical safety alert' },
+    mute: NO_MUTE,
+    blockBan: { does: 'n/a', why: 'a safety alert about a client must reach their coach' },
+    recipient: 'the coach who got the note',
+    funnel: [
+      {
+        kind: NotificationKind.COACH_ALERT,
+        context: { safetyAlert: CLIENT_FLAGGED_ALERT },
+        urgent: true,
+        muteAll: 'passes',
+        quietHours: 'passes',
+        note: 'a client flagged for extra care',
+      },
+    ],
+    covered: 'funnel table here; test/flagged-client-push.spec.ts',
+  },
+  {
     file: 'src/onboarding/onboarding.service.ts',
     fn: 'OnboardingService.completeOnce',
     via: ['notificationRow'],
     kinds: ['coach_alert'],
-    sends: 'inapp (Prisma row, never a push)',
+    sends: 'inapp (Prisma row); its phone notice is pushFlaggedClientAlert, after the commit',
     muteAll: {
       does: 'passes',
-      why: 'safety alert: in-app, never a push; Mute all never stops a row (owner #168-18, #171-3)',
+      why: 'safety alert: the in-app row; Mute all never stops a row (owner #168-18, #171-3)',
     },
     quietHours: QH_ROW,
     mute: NO_MUTE,
