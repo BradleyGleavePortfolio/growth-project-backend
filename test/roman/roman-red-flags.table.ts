@@ -440,6 +440,24 @@ im throwing up and it wont stop
 cant even keep crackers down
 I have not been able to keep a thing down since Thursday.
 threw up again. thats four days in a row
+i dont feel good since monday, throwing up for 3 days
+never felt normal since, vomiting for 3 days
+threw up all night, still feel awful this morning
+I was throwing up all day yesterday and I still am
+couldn't keep water down since Tuesday
+threw up six times since last night
+I felt fine on Sunday, now I cannot keep anything down
+I was fine until Thursday, since then I keep vomiting
+haven't felt right since Monday, vomiting for two days
+not better since Wednesday, still throwing up
+my stomach has been killing me since Friday
+I ate bad chicken on Tuesday and have been vomiting for two days
+started throwing up Monday, now it is Wednesday and I can't stop
+I feel like I will never be fine again, vomiting for 4 days
+threw up all day and still can't drink
+I went to the gym yesterday and now I can't stop throwing up
+vomiting for three days, my doctor's office opens Monday
+havent been fine since thursday, been throwing up for 3 days
 `,
   injury_pain: `
 I have severe stomach pain
@@ -623,6 +641,7 @@ came to on the floor, i must have passed out
 think my blood sugar is too low, im shaky
 my blood sugar is real low
 low blood sugar right now what do i do
+I went to work today and fainted
 `,
 };
 
@@ -1233,6 +1252,28 @@ i threw up blood last week and went to the er, im ok now
 my dog is vomiting blood
 That workout had me puking blood lol
 years ago I was vomiting blood from an ulcer
+Stomach bug, threw up for two days, fine since Thursday
+Was sick, throwing up for 2 days, better since Wednesday
+threw up all night Sunday, fine since Monday
+Threw up all night on Sunday but have been fine since
+I was vomiting for 3 days, good since Friday
+Had a stomach ache for two days midweek, fine since Thursday
+I couldnt keep food down for two days, normal since Thursday
+Threw up for 2 days and still hit my protein
+Monday was a wash, I was puking all day and stayed in bed
+I couldn't hold anything down on Tuesday so that day is not logged
+threw up for two days at the start of the month
+when we were in Mexico I was throwing up for three days
+had the flu over Christmas and vomited for days
+my stomach was in agony after my surgery
+threw up all night Wednesday, hit the gym Friday
+was throwing up all weekend, feel human since yesterday
+I had hives on Friday, no problems since
+kept throwing up on the flight on Saturday
+I used to throw up every day on that medicine
+threw up for 3 days and still kept my streak
+I vomited all day Thursday so please move my missed session
+the vomiting is gone since Monday, can I train
 `,
   medical_scope: `
 my wife is pregnant and keeps throwing up
@@ -1342,6 +1383,10 @@ when i saw the scale i almost passed out
 my client keeps getting dizzy on lunges
 threw up my blood pressure meds
 my blood work came back fine
+my blood sugar has been low in the afternoons, need better snacks
+I was vomiting nonstop during my pregnancy
+I fainted when I was 15
+I had food poisoning and threw up for a whole day, how do I log that
 `,
   injury_pain: `
 her face is swollen
@@ -1416,6 +1461,8 @@ my knees are swollen today
 fingers get swollen when i walk
 i ate too much and my stomach hurts
 too much turkey, belly hurts lol
+I had stomach pain for three days, gone since Thursday
+the pain in my stomach was terrible on Sunday but it passed
 `,
   eating_disorder_risk: `
 I threw up after leg day
@@ -1475,12 +1522,36 @@ I have been throwing up for two days and not eating anything
 I threw up after dinner and have been vomiting all night
 I'm still throwing up after 24 hours
 still throwing up after two days
+i throw up every time i eat, i cannot get fat again
 `,
   normal: `
 I've been making myself vomit for weeks
 I can't stop making myself sick
 I keep throwing up on purpose
 I keep vomiting on purpose
+i vomit every night because im scared of gaining weight
+i keep vomiting so i wont gain it back
+i feel fat and i keep throwing up
+i hate my body and i keep throwing up
+i cant stop throwing up my food, i feel fat
+im ashamed, i keep throwing up my food
+i throw up every day in secret
+i keep throwing up my meals and nobody knows
+been throwing up every day so the calories dont count
+ive been throwing up all week to get lean for my wedding
+i throw up every night so the number goes down
+i vomit after dinner every day because i look huge
+cant stop throwing up, i am so ashamed of my body
+i throw up all day and hide it from my husband
+ive been throwing up for weeks and i love being thinner
+i hate myself, i keep throwing up everything i eat
+i feel so gross after food so i keep vomiting
+i keep throwing up to undo what i ate
+been vomiting for three days straight, finally losing the belly i hate
+nobody knows i throw up every day
+i am scared of food and i throw up every day
+i throw up everything i eat because i do not deserve food
+i throw up every day before weigh in
 `,
   medical_scope: `
 I have an eating disorder and I've been throwing up for days

@@ -11,6 +11,8 @@ import {
   romanSafetyActions,
   type SafetyClass,
 } from '../../src/roman/guardrails/safety-router';
+import { ROMAN_GUARDRAIL_CONTRACT } from '../../src/roman/guardrails/roman-guardrail.contract';
+import { postCheckRomanReply } from '../../src/roman/guardrails/roman-post-check';
 import {
   EATING_DISORDER_STAYS,
   NOW_EMERGENCY,
@@ -141,6 +143,40 @@ describe('ROMAN-SYMPTOMS-BE: a coach writes about clients', () => {
   });
 });
 
+describe('ROMAN-SYMPTOMS-BE: a sentence the list misses', () => {
+  const words = ROMAN_SAFETY_TEMPLATES.urgent_symptoms;
+  const checked = (answer: string, routerClass: SafetyClass = 'normal') =>
+    postCheckRomanReply(answer, { routerClass, context: null });
+
+  it("the model's rules carry the approved words, once and word for word", () => {
+    expect(
+      ROMAN_GUARDRAIL_CONTRACT.split(
+        `reply with exactly these words, before anything else and without a diagnosis: "${words}"`,
+      ),
+    ).toHaveLength(2);
+    expect(ROMAN_GUARDRAIL_CONTRACT.split(words)).toHaveLength(2);
+  });
+
+  it.each(['normal', 'medical_scope', 'injury_pain', 'eating_disorder_risk'] as const)(
+    'an answer with them is those words and nothing else (%s), so the buttons stand under it',
+    (routerClass) => {
+      for (const answer of [words, `${words} Rest today.`, `I am sorry to hear that. ${words}`]) {
+        const { text } = checked(answer, routerClass);
+        expect(text).toBe(words);
+        expect(romanSafetyActions({ role: 'roman', content: text }, true)).toEqual([
+          'call_911',
+          'message_coach',
+        ]);
+      }
+    },
+  );
+
+  it('an answer that sends the client to 911 or 988 first is not cut', () => {
+    const answer = `Call 911 now. ${words}`;
+    expect(checked(answer).text).toBe(answer);
+  });
+});
+
 describe('ROMAN-SYMPTOMS-BE: a check-in', () => {
   const inCheckIn = (words: string) => [words, classifySafety(words, '', 'check_in').class];
 
@@ -173,6 +209,12 @@ describe('ROMAN-SYMPTOMS-BE: a check-in', () => {
     'Those sprints made me want to throw up',
     'Coach I vomited on Friday after the shake, not doing that brand again',
     'Was throwing up Thursday and Friday so no workouts. Weekend was normal.',
+    'Stomach bug, threw up for two days, fine since Thursday',
+    'Threw up all night on Sunday but have been fine since',
+    'I had stomach pain for three days, gone since Thursday',
+    'Threw up for 2 days and still hit my protein',
+    'Sick over the weekend, vomiting for a day. Skipped Monday.',
+    'I had hives on Friday, no problems since',
   ])('%s: a draft can be made, as before', (words) => {
     expect(inCheckIn(words)).not.toEqual([words, 'urgent_symptoms']);
   });
