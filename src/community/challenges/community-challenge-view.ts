@@ -29,16 +29,27 @@ const ChallengeCardSchema = ChallengeSchema.extend({
 /** How many share their progress, of the people the caller may see. A number only: never who. */
 const SharingCountSchema = z.number().int().nonnegative();
 
+/** CHALLENGE-LIFE-BE: a challenge in three numbers ("18 of 24 joined", "3 reached the goal"), only in the answers of the
+ *  community's own coach (CommunityChallengesRepository.crowds). Never who has not joined or fell short. */
+const CrowdKeys = {
+  joined_count: z.number().int().nonnegative().optional(),
+  finished_count: z.number().int().nonnegative().optional(),
+  can_join_count: z.number().int().nonnegative().optional(),
+};
+
 export const ChallengeListViewSchema = ChallengeListResponseSchema.extend({
   challenges: z.array(
     // The caller's own participation, null when not joined.
-    ChallengeCardSchema.extend({ my_participation: ParticipationSchema.nullable() }),
+    ChallengeCardSchema.extend({
+      my_participation: ParticipationSchema.nullable(),
+      ...CrowdKeys,
+    }),
   ),
 });
 export type ChallengeListView = z.infer<typeof ChallengeListViewSchema>;
 
 export const ChallengeViewSchema = ChallengeResponseSchema.extend({
-  challenge: ChallengeCardSchema.extend({ sharing_count: SharingCountSchema }),
+  challenge: ChallengeCardSchema.extend({ sharing_count: SharingCountSchema, ...CrowdKeys }),
 });
 export type ChallengePageView = z.infer<typeof ChallengeViewSchema>;
 
