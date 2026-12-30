@@ -9,7 +9,10 @@ import { clientCadencePayload, clientClock, hasDay, isText, planPiece } from './
 import { SHIPPED_STATUSES } from './drop-status';
 import { isBlocked, leftToDispatcher } from './text-gate';
 import { attachPaidJoinTx, countPaidJoinTx } from '../invite-codes/join-package';
-import { alertCoachOfFlaggedJoinTx } from '../onboarding/flagged-join-alert';
+import {
+  alertCoachOfFlaggedJoinTx,
+  pushFlaggedClientAlert,
+} from '../onboarding/flagged-join-alert';
 import { moveToHouseCoachTx } from '../checkout/plan-renewal/house-join';
 import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
 import { describeFailure } from '../observability/log-pii';
@@ -225,6 +228,10 @@ export class PurchaseFanoutService {
     { clientId: string; cancelled: MoveCancelledSession[] }
   >();
 
+  // FLAG-PUSH-BE — the flag note this purchase's join wrote in the tx; its
+  // phone notice goes out after commit (flushAlerts).
+  private readonly pendingFlagPushes = new Map<string, { coachId: string; clientId: string }>();
+
   constructor(
     @Optional() private readonly resolvers?: AssignableAssetResolverRegistry,
     @Optional() private readonly alertHook?: DripAlertDispatchHook,
@@ -270,7 +277,7 @@ export class PurchaseFanoutService {
         // lock can attach a client the coach had removed, but it is no new join.
         if (!fannedOutBefore && tx.clientPurchase)
           await countPaidJoinTx(tx, purchase.id, ctx.clientId, ctx.coachId);
-        await alertCoachOfFlaggedJoinTx(tx, ctx.clientId, ctx.coachId);
+        await this.noteFlaggedJoinTx(tx, purchase.id, ctx.clientId, ctx.coachId);
       }
       // HOUSE-JOIN-BE — a client whose plan ended bought TGP's house coach's
       // package through the renewal door: now that it is paid, they move.
@@ -278,7 +285,7 @@ export class PurchaseFanoutService {
       // b#1131 LO B2 (owner 61a): the move made the house coach the client's
       // coach, so a flagged consultation alerts them once (a replay moves
       // nothing: cancelled is null).
-      if (cancelled) await alertCoachOfFlaggedJoinTx(tx, ctx.clientId, ctx.coachId);
+      if (cancelled) await this.noteFlaggedJoinTx(tx, purchase.id, ctx.clientId, ctx.coachId);
       if (cancelled?.length)
         this.pendingMoveCancels.set(purchase.id, { clientId: ctx.clientId, cancelled });
     }
@@ -575,6 +582,17 @@ export class PurchaseFanoutService {
     }
   }
 
+  /** Owner 61a: the note for a flagged client's new coach; its phone notice waits for the commit. */
+  private async noteFlaggedJoinTx(
+    tx: TxOrPrisma,
+    purchaseId: string,
+    clientId: string,
+    coachId: string,
+  ): Promise<void> {
+    if (await alertCoachOfFlaggedJoinTx(tx, clientId, coachId))
+      this.pendingFlagPushes.set(purchaseId, { coachId, clientId });
+  }
+
   /**
    * Fire-and-forget alert dispatch for drops materialised inline at
    * checkout. MUST be called AFTER the outer $transaction commits;
@@ -609,6 +627,10 @@ export class PurchaseFanoutService {
     // post-commit lights up both buyer (drip-released, PR-10) and coach
     // (coach-new-purchase, PR-15A) sides without a new call site.
     this.flushCoachNewPurchaseAlert(purchaseId);
+    const flag = this.pendingFlagPushes.get(purchaseId);
+    this.pendingFlagPushes.delete(purchaseId);
+    if (flag && this.prisma)
+      void pushFlaggedClientAlert(this.prisma, this.notifications, flag.coachId, flag.clientId);
     const moved = this.pendingMoveCancels.get(purchaseId);
     this.pendingMoveCancels.delete(purchaseId);
     // The client's purchase made the move, so the client is the actor.
@@ -765,6 +787,7 @@ export class PurchaseFanoutService {
   discardPendingAlerts(purchaseId: string): void {
     this.pendingAlerts.delete(purchaseId);
     this.pendingMoveCancels.delete(purchaseId);
+    this.pendingFlagPushes.delete(purchaseId);
     // PR-15A — discard the coach-new-purchase bucket together with the
     // drip-released bucket so a rolled-back+retried Stripe event does
     // not double-alert. The DripResolverMarker row in the rolled-back

@@ -6,11 +6,13 @@ import { redactObject } from '../src/observability/log-redaction';
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { ConflictException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import { isLockConflict, OnboardingService } from '../src/onboarding/onboarding.service';
 import { parseFixture } from '../src/onboarding/consultation-programs';
-import type { PrismaService } from '../src/prisma.service';
-import type { WorkoutBuilderService } from '../src/workout-builder/workout-builder.service';
+import { NotificationsService } from '../src/notifications/notifications.service';
+import { PrismaService } from '../src/prisma.service';
+import { WorkoutBuilderService } from '../src/workout-builder/workout-builder.service';
 import { SubCoachScopeService } from '../src/sub-coach/sub-coach-scope.service';
 import {
   CONSULT_CONSENT_V3_TEXT_SHA256,
@@ -19,6 +21,8 @@ import {
 import { macroRawFromAnswers, type Answers } from '../src/onboarding/consultation-answers';
 import { computeMacros, resolveMacroInputs } from '../src/macros/macro-calculator';
 import { FLOOR_CASES, FLOOR_CASE_WEIGHT_LBS } from './_fixtures/calorie-floor-cases';
+import { NY_NIGHT, coachPhone, expectFlagNotice, settle } from './support/coach-phone';
+import { whereMatches } from './utils/notification-where';
 
 const fx = parseFixture(
   readFileSync(join(__dirname, '..', 'seed', 'clinic-programs.v1.json'), 'utf8'),
@@ -2667,5 +2671,106 @@ describe('STORE-E4: a ticked one-box agreement records the plan renewal offers y
     ).rejects.toThrow();
     expect(upsert).not.toHaveBeenCalled();
     expect(w.intakes).toHaveLength(0);
+  });
+});
+
+// FLAG-PUSH-BE (#CABO-E20): the coach also hears about a yes on their phone, when the client finishes the
+// consultation. The joins (yes first, coach later) are in flagged-client-push.spec.ts.
+describe('a yes at sign-up also reaches the phone of the client’s coach', () => {
+  const YES = { ...COMPLETE, P4: 'yes' };
+  type Phone = Parameters<typeof coachPhone>[0];
+
+  async function world(
+    o: Partial<Phone> & { answers?: Record<string, unknown>; client?: string } = {},
+  ) {
+    const { answers = YES, client = 'client-1', ...rest } = o;
+    const phone = coachPhone({ coachId: 'coach-1', clients: ['client-1'], ...rest });
+    const w = makeWorld();
+    addHouseSet(w);
+    Object.assign(w.prisma.notification, {
+      findMany: async ({ where, take }: { where: unknown; take?: number }) =>
+        w.notifications.filter((n) => whereMatches(n, where)).slice(0, take),
+    });
+    // Through Nest, so a service that is not handed the notices fails here.
+    const module = await Test.createTestingModule({
+      providers: [
+        OnboardingService,
+        { provide: PrismaService, useValue: w.prisma },
+        { provide: WorkoutBuilderService, useValue: w.builder },
+        { provide: NotificationsService, useValue: phone.notifications },
+      ],
+    }).compile();
+    const svc = module.get(OnboardingService);
+    await w.consentThenSave(client, { version: 'consult-v1', answers }, NOW);
+    return { ...w, phone, complete: () => svc.complete(client, NOW) };
+  }
+
+  it('the note and one phone notice, which opens the same page; a replay sends no second', async () => {
+    const w = await world();
+    const first = await w.complete();
+    expect(w.notifications).toHaveLength(1);
+    const messages = await w.phone.messages();
+    expectFlagNotice(messages, 'client-1');
+    const { actionScreen, actionParams } = w.notifications[0].payload as Row;
+    expect(messages[0].data).toMatchObject({ actionScreen, actionParams });
+    expect(await w.complete()).toEqual(first);
+    expect(await w.phone.messages()).toHaveLength(1);
+  });
+
+  it('no yes: no note and no phone notice', async () => {
+    const w = await world({ answers: COMPLETE });
+    await w.complete();
+    expect(w.notifications).toEqual([]);
+    expect(await w.phone.messages()).toEqual([]);
+  });
+
+  it('no coach yet: nobody is told now', async () => {
+    const w = await world({ client: 'loner' });
+    await w.complete();
+    await settle();
+    expect(w.phone.outbox).toEqual([]);
+  });
+
+  it('Mute all and quiet hours do not stop it', async () => {
+    const w = await world({ prefs: { muted: true }, at: NY_NIGHT });
+    await w.complete();
+    expectFlagNotice(await w.phone.messages(), 'client-1');
+  });
+
+  it('a completion that is rolled back sends nothing; the next try sends one', async () => {
+    const w = await world();
+    w.prisma.clientOnboardingIntakeRevision.create.mockRejectedValueOnce(new Error('boom'));
+    await expect(w.complete()).rejects.toThrow('boom');
+    await settle();
+    expect(w.phone.outbox).toEqual([]);
+    await w.complete();
+    expect(await w.phone.messages()).toHaveLength(1);
+  });
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('push stack down'))],
+    ['never answers', () => new Promise<never>(() => undefined)],
+  ])('the push stack %s: the client is through and the note stays', async (_how, sendPush) => {
+    const w = await world();
+    const spy = jest.spyOn(w.phone.notifications, 'sendPush').mockImplementation(sendPush);
+    expect((await w.complete()).program).toMatchObject({ key: 'steady-foundations' });
+    await settle();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(w.notifications).toHaveLength(1);
+    expect(w.intakes[0].completed_at).toEqual(NOW);
+  });
+
+  it('the push provider fails, or the coach has no device: the same', async () => {
+    const down = async () => {
+      throw new Error('provider down');
+    };
+    for (const o of [{ provider: down }, { token: null }]) {
+      const w = await world(o);
+      await w.complete();
+      await w.phone.messages();
+      expect(w.notifications).toHaveLength(1);
+      expect(w.phone.outbox).toHaveLength(1);
+      expect(w.intakes[0].completed_at).toEqual(NOW);
+    }
   });
 });

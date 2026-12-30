@@ -44,7 +44,11 @@ import {
   acceptedCoachSharingNotice,
   grantCoachSharingAtJoinTx,
 } from '../consent/coach-sharing-notice';
-import { alertCoachOfFlaggedJoinTx } from '../onboarding/flagged-join-alert';
+import { NotificationsService } from '../notifications/notifications.service';
+import {
+  alertCoachOfFlaggedJoinTx,
+  pushFlaggedClientAlert,
+} from '../onboarding/flagged-join-alert';
 import { TrialUsageService } from '../packages/trials/trial-usage.service';
 import { joinCoachFor } from '../packages/coach-selling';
 import { packageQuote, quoteEach, resumableAttempts } from '../checkout/checkout.service';
@@ -474,6 +478,8 @@ export class InviteCodesService {
     @Optional() private readonly grants?: InviteGrantService,
     // JOINQUOTE — the paid join's quote; absent (legacy wiring) = no quote.
     @Optional() private readonly trials?: TrialUsageService,
+    // FLAG-PUSH-BE: the phone notice of a flagged join; absent (legacy wiring) = the note alone.
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   // Generates a human-friendly `TGP-XXXXXXX` code. Retries on the (astronomically
@@ -1172,6 +1178,7 @@ export class InviteCodesService {
     const inviteCodeRowId = target.kind === 'row' ? target.rowId : null;
     let result: AttachResult;
     let joinGrant = null as GrantOutcome | null;
+    let flagged = false;
     try {
       result = await this.prisma.$transaction(async (tx) => {
         // Everything that can refuse runs on a fresh in-transaction read
@@ -1230,7 +1237,7 @@ export class InviteCodesService {
         });
         // Owner 61a: a client flagged in their consultation before they had a
         // coach; this coach (only) gets one in-app alert, with this attach.
-        await alertCoachOfFlaggedJoinTx(tx, userId, coachId);
+        flagged = await alertCoachOfFlaggedJoinTx(tx, userId, coachId);
         // B-PACKAGE-135 — the free package, in this transaction: no grant, no attach.
         if (plan && this.grants) {
           joinGrant = await this.grants.grantForJoinTx(tx, {
@@ -1270,6 +1277,8 @@ export class InviteCodesService {
       }
       throw err;
     }
+    // FLAG-PUSH-BE: the attach committed; nothing here waits for the phone notice.
+    if (flagged) void pushFlaggedClientAlert(this.prisma, this.notifications, coachId, userId);
 
     // Partner C01 — legacy wiring: a bound code grants its package AFTER the
     // attach committed. With a plan the grant committed with the attach.
