@@ -67,11 +67,8 @@ function trend(): MetricTrend {
 function built(): BuiltPrompt {
   return {
     metricKey: WearableMetricType.HRV_MS,
-    promptText:
-      "Sarah's HRV has dropped 15% over the last 14 days — consider checking in.",
-    sources: [
-      { sampleId: SAMPLE_ID, metricKey: WearableMetricType.HRV_MS, observedValue: 85 },
-    ],
+    promptText: "Sarah's HRV has dropped 15% over the last 14 days — consider checking in.",
+    sources: [{ sampleId: SAMPLE_ID, metricKey: WearableMetricType.HRV_MS, observedValue: 85 }],
   };
 }
 
@@ -133,9 +130,7 @@ function build(overrides?: {
   const generator = {
     computeTrend: jest
       .fn()
-      .mockResolvedValue(
-        overrides?.trendResult === undefined ? trend() : overrides.trendResult,
-      ),
+      .mockResolvedValue(overrides?.trendResult === undefined ? trend() : overrides.trendResult),
     build: jest.fn().mockReturnValue(built()),
   };
   const insights = {
@@ -203,9 +198,7 @@ describe('WearablePromptsService.generate', () => {
       'coach',
     );
     expect(res.generated).toHaveLength(0);
-    expect(res.skipped).toEqual([
-      { metricKey: WearableMetricType.HRV_MS, reason: 'no_consent' },
-    ]);
+    expect(res.skipped).toEqual([{ metricKey: WearableMetricType.HRV_MS, reason: 'no_consent' }]);
     expect(repo.createPromptWithSources).not.toHaveBeenCalled();
   });
 
@@ -229,9 +222,7 @@ describe('WearablePromptsService.generate', () => {
       clientId: CLIENT_ID,
       metricKey: WearableMetricType.HRV_MS,
     });
-    expect(res.skipped).toEqual([
-      { metricKey: WearableMetricType.HRV_MS, reason: 'cooldown' },
-    ]);
+    expect(res.skipped).toEqual([{ metricKey: WearableMetricType.HRV_MS, reason: 'cooldown' }]);
     expect(repo.createPromptWithSources).not.toHaveBeenCalled();
   });
 
@@ -242,9 +233,7 @@ describe('WearablePromptsService.generate', () => {
       clientId: CLIENT_ID,
       metricKey: WearableMetricType.HRV_MS,
     });
-    expect(res.skipped).toEqual([
-      { metricKey: WearableMetricType.HRV_MS, reason: 'cooldown' },
-    ]);
+    expect(res.skipped).toEqual([{ metricKey: WearableMetricType.HRV_MS, reason: 'cooldown' }]);
   });
 
   it('persists a prompt that records the REAL sample id (audit trail)', async () => {
@@ -280,9 +269,7 @@ describe('WearablePromptsService.generate', () => {
       clientId: CLIENT_ID,
       metricKey: WearableMetricType.HRV_MS,
     });
-    expect(res.skipped).toEqual([
-      { metricKey: WearableMetricType.HRV_MS, reason: 'no_signal' },
-    ]);
+    expect(res.skipped).toEqual([{ metricKey: WearableMetricType.HRV_MS, reason: 'no_signal' }]);
     expect(repo.createPromptWithSources).not.toHaveBeenCalled();
   });
 
@@ -337,17 +324,13 @@ describe('WearablePromptsService coach-only writes', () => {
     // Repo's coach-scoped UPDATE ... WHERE matched zero rows AND no coach-owned
     // row exists → NotFound (existence never leaks).
     repo.markDismissed.mockRejectedValueOnce(new NotFoundException());
-    await expect(service.dismiss(coach, PROMPT_ID)).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    await expect(service.dismiss(coach, PROMPT_ID)).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('404s act-on when the prompt is foreign / non-existent (repo throws — never 403)', async () => {
     const { service, repo } = build();
     repo.markActedOn.mockRejectedValueOnce(new NotFoundException());
-    await expect(service.actOn(coach, PROMPT_ID)).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    await expect(service.actOn(coach, PROMPT_ID)).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('dismiss is idempotent — returns the already-dismissed row unchanged', async () => {

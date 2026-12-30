@@ -76,9 +76,9 @@ describe('WearablePromptsRepository.markDismissed / markActedOn (F5 RLS-safe)', 
     prisma.communityWearablePrompt.updateMany.mockResolvedValue({ count: 0 });
     prisma.communityWearablePrompt.findFirst.mockResolvedValue(null); // not coach-owned
     const repo = new WearablePromptsRepository(prisma as never);
-    await expect(
-      repo.markDismissed(PROMPT_ID, COACH_ID, new Date()),
-    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(repo.markDismissed(PROMPT_ID, COACH_ID, new Date())).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
   });
 
   it('dismiss: already-dismissed prompt -> idempotent return of the existing row', async () => {
@@ -115,8 +115,8 @@ describe('WearablePromptsRepository.markDismissed / markActedOn (F5 RLS-safe)', 
     prisma.communityWearablePrompt.updateMany.mockResolvedValue({ count: 0 });
     prisma.communityWearablePrompt.findFirst.mockResolvedValue(null);
     const repo = new WearablePromptsRepository(prisma as never);
-    await expect(
-      repo.markActedOn(PROMPT_ID, COACH_ID, new Date()),
-    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(repo.markActedOn(PROMPT_ID, COACH_ID, new Date())).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
   });
 });

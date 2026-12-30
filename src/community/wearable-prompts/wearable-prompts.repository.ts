@@ -148,10 +148,7 @@ export class WearablePromptsRepository {
   }
 
   /** Fetch one prompt scoped to the coach (coach-only read). */
-  async findOneForCoach(
-    promptId: string,
-    coachId: string,
-  ): Promise<PromptWithSources | null> {
+  async findOneForCoach(promptId: string, coachId: string): Promise<PromptWithSources | null> {
     return this.prisma.communityWearablePrompt.findFirst({
       where: { id: promptId, coachId },
       include: { sources: true },
@@ -168,11 +165,7 @@ export class WearablePromptsRepository {
    * never leaks, never a 403); an already-dismissed prompt → idempotent return of
    * the existing row with its original dismissedAt (no re-stamp).
    */
-  async markDismissed(
-    promptId: string,
-    coachId: string,
-    at: Date,
-  ): Promise<PromptWithSources> {
+  async markDismissed(promptId: string, coachId: string, at: Date): Promise<PromptWithSources> {
     const res = await this.prisma.communityWearablePrompt.updateMany({
       where: { id: promptId, coachId, dismissedAt: null },
       data: { dismissedAt: at },
@@ -192,11 +185,7 @@ export class WearablePromptsRepository {
    * sources. Same RLS-safe coachId re-assert + 404-not-403 + idempotent
    * semantics as markDismissed.
    */
-  async markActedOn(
-    promptId: string,
-    coachId: string,
-    at: Date,
-  ): Promise<PromptWithSources> {
+  async markActedOn(promptId: string, coachId: string, at: Date): Promise<PromptWithSources> {
     const res = await this.prisma.communityWearablePrompt.updateMany({
       where: { id: promptId, coachId, actedOnAt: null },
       data: { actedOnAt: at },

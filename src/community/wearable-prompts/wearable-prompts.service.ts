@@ -20,10 +20,7 @@ import {
   type PromptMetricKey,
   WEARABLE_INSIGHTS_CONSENT_SCOPE,
 } from './wearable-prompts.dto';
-import {
-  type PromptWithSources,
-  WearablePromptsRepository,
-} from './wearable-prompts.repository';
+import { type PromptWithSources, WearablePromptsRepository } from './wearable-prompts.repository';
 
 const FORBIDDEN = {
   error: 'forbidden',
@@ -39,7 +36,6 @@ const FORBIDDEN = {
 export const CLOCK = Symbol('WearablePromptsClock');
 export type Clock = () => Date;
 export const defaultClock: Clock = () => new Date();
-
 
 /**
  * v3-4 wearable-aware coaching prompts (COACH-ONLY).
@@ -125,12 +121,7 @@ export class WearablePromptsService {
       }
 
       // (5) Trend.
-      const trend = await this.generator.computeTrend(
-        body.clientId,
-        coach.id,
-        metric,
-        now,
-      );
+      const trend = await this.generator.computeTrend(body.clientId, coach.id, metric, now);
       if (!trend) {
         skipped.push({ metricKey: metric, reason: 'no_signal' });
         continue;
@@ -154,10 +145,7 @@ export class WearablePromptsService {
         });
         generated.push(this.toView(prompt));
       } catch (e) {
-        if (
-          e instanceof Prisma.PrismaClientKnownRequestError &&
-          e.code === 'P2002'
-        ) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
           // Concurrent insert won the cooldown race — treat as cooldown skip.
           skipped.push({ metricKey: metric, reason: 'cooldown' });
           continue;
@@ -188,10 +176,7 @@ export class WearablePromptsService {
     });
   }
 
-  async dismiss(
-    coach: Pick<User, 'id' | 'role'>,
-    promptId: string,
-  ): Promise<PromptView> {
+  async dismiss(coach: Pick<User, 'id' | 'role'>, promptId: string): Promise<PromptView> {
     // Single atomic, coach-scoped write (RLS-safe coachId re-assert; PR #399 F5).
     // The repo maps a non-existent / foreign prompt to a 404 (never 403, never
     // leaks existence) and returns the fresh row with sources for the view.
@@ -199,10 +184,7 @@ export class WearablePromptsService {
     return this.toView(fresh);
   }
 
-  async actOn(
-    coach: Pick<User, 'id' | 'role'>,
-    promptId: string,
-  ): Promise<PromptView> {
+  async actOn(coach: Pick<User, 'id' | 'role'>, promptId: string): Promise<PromptView> {
     const fresh = await this.repo.markActedOn(promptId, coach.id, this.clock());
     return this.toView(fresh);
   }
@@ -210,9 +192,7 @@ export class WearablePromptsService {
   // ── internals ─────────────────────────────────────────────────────────────
 
   private metricsFor(body: GeneratePromptsBody): PromptMetricKey[] {
-    return body.metricKey
-      ? [body.metricKey]
-      : [...PROMPT_METRIC_ALLOWLIST];
+    return body.metricKey ? [body.metricKey] : [...PROMPT_METRIC_ALLOWLIST];
   }
 
   private finalize(
@@ -221,19 +201,12 @@ export class WearablePromptsService {
     coachId: string,
     workspaceId: string,
   ): GenerateResponse {
-    if (
-      generated.length > 0 &&
-      process.env.FEATURE_COMMUNITY_TELEMETRY === 'true'
-    ) {
-      this.analytics.capture(
-        coachId,
-        COMMUNITY_TELEMETRY_EVENTS.wearablePromptGenerated,
-        {
-          workspace_id: workspaceId,
-          generated_count: generated.length,
-          skipped_count: skipped.length,
-        },
-      );
+    if (generated.length > 0 && process.env.FEATURE_COMMUNITY_TELEMETRY === 'true') {
+      this.analytics.capture(coachId, COMMUNITY_TELEMETRY_EVENTS.wearablePromptGenerated, {
+        workspace_id: workspaceId,
+        generated_count: generated.length,
+        skipped_count: skipped.length,
+      });
     }
     this.logger.log({
       event: 'community_wearable_prompts_generated',
