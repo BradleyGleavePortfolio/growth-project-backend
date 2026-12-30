@@ -42,7 +42,7 @@ function indexFirst(file: string): boolean {
   const open = openSync(file, 'r');
   const head = Buffer.alloc(16);
   try {
-    for (let at = 0; readSync(open, head, 0, 16, at) >= 8;) {
+    for (let at = 0; readSync(open, head, 0, 16, at) >= 8; ) {
       const kind = head.toString('latin1', 4, 8);
       if (kind === 'moov' || kind === 'mdat') return kind === 'moov';
       const size = head.readUInt32BE(0);
