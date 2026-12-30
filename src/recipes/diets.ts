@@ -35,7 +35,17 @@ export function dietRecipesWhere(
   const diet = DIET_TAGS.find((tag) => saved.has(tag));
   if (diet) fits.push({ tags: { has: diet } });
   if (has(NO_PORK)) fits.push({ NOT: { tags: { has: 'has-pork' } } });
-  if (has(KOSHER)) fits.push({ NOT: { allergens: { has: 'shellfish' } } });
+  if (has(KOSHER)) {
+    fits.push({ NOT: { allergens: { has: 'shellfish' } } });
+    // No meat with dairy: without meat, or without dairy, or only a brand may add the dairy.
+    fits.push({
+      OR: [
+        { tags: { has: 'pescatarian' } },
+        { NOT: { allergens: { has: 'dairy' } } },
+        { allergens_may_contain: { has: 'dairy' } },
+      ],
+    });
+  }
   if (has(['no beef'])) fits.push({ NOT: { tags: { has: 'has-beef' } } });
   return fits;
 }

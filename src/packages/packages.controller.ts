@@ -20,6 +20,7 @@ import { ApiTags } from '@nestjs/swagger';
 import type { AuthedRequest } from '../auth/auth-request';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { CoachOrOwnerGuard } from '../common/guards/coach-or-owner.guard';
+import { NoActiveSubCoachGuard } from '../common/guards/no-active-sub-coach.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { SkipClientEntitlement } from '../common/decorators/skip-client-entitlement.decorator';
 import { PrismaService } from '../prisma.service';
@@ -95,7 +96,9 @@ export class CoachPackagesController {
   // this package). Powers the "who's on this" view in the editor.
   // Hard 200/page cap (gate #23). IDOR + sub-coach-scoped: ownership
   // re-checked in the service against the effective coach id.
+  // Money route: NoActiveSubCoachGuard, as on the other money routes.
   @Roles('coach', 'owner')
+  @UseGuards(NoActiveSubCoachGuard)
   @Get(':id/subscribers')
   async subscribers(
     @Request() req: AuthedRequest,

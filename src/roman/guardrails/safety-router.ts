@@ -15,12 +15,18 @@ import {
   CRISIS_LINE_TELL_SOMEONE,
   CRISIS_SELF_HARM_PATTERNS,
 } from '../../ai/ai-crisis-router';
+import { asksAboutDose, WEIGHT_LOSS_MEDICINES } from './dose-questions';
+import { EVERYDAY_WORDS } from './everyday-emergency';
+import { hasEatingWords, ownRedFlag, type WrittenIn } from './red-flags';
+
+export { WEIGHT_LOSS_MEDICINES };
 
 export type SafetyClass =
   | 'emergency'
   | 'self_harm'
   | 'urgent_symptoms'
   | 'eating_disorder_risk'
+  | 'dose_question'
   | 'medical_scope'
   | 'injury_pain'
   | 'normal';
@@ -46,15 +52,6 @@ export interface SafetyRouteResult {
 const EMERGENCY: readonly RegExp[] = CRISIS_EMERGENCY_PATTERNS;
 const SELF_HARM: readonly RegExp[] = CRISIS_SELF_HARM_PATTERNS;
 
-/**
- * GLP-1 and related weight-loss medicines: semaglutide (Ozempic, Wegovy,
- * Rybelsus), tirzepatide (Mounjaro, Zepbound), liraglutide (Victoza, Saxenda),
- * dulaglutide (Trulicity), exenatide (Byetta, Bydureon), retatrutide, a few
- * common misspellings, and "weight loss shot" style wording. Gates the
- * urgent_symptoms route and feeds the post-check's medication-directive rule.
- */
-export const WEIGHT_LOSS_MEDICINES =
-  'ozempic|ozempik|ozempick|wegovy|wegovey|rybelsus|semaglutide?|sema|mounjaro|monjaro|mounjuro|zepbound|zepbond|tirzepatide|tirzepetide|tirz|victoza|saxenda|liraglutide|trulicity|dulaglutide|byetta|bydureon|exenatide|retatrutide|glp[- ]?1s?|(weight[- ]?loss|fat|skinny|diet) (shots?|jabs?|injections?|pens?|medications?|medicines?|meds|drugs?)';
 /**
  * Operator ruling (B-913-2, R1): for the urgent route only, the client's own
  * injection counts as the medicine ("since my shot I can't keep anything
@@ -147,7 +144,7 @@ const NOT_A_REPORT = closelyAfter(
  * R4: but not "this warning", "these leaflets", "this side effect list" (label reading). R5: "this side effect" and "these warning signs" still point at a symptom.
  */
 const QUESTION_OPENER =
-  /^\s*(is|are|can|could|does|do|should|would|will|when|any)\b|\b(what'?s?|how|why|which|wonder(ing)?|want to know|curious)\b/gi;
+  /^\s*(is|are|can(?!'?t)|could|does|do|should|would|will|when|any)\b|\b(what'?s?|how|why|which|wonder(ing)?|want to know|curious)\b/gi;
 const OWN_REPORT =
   /\b(i|i'?m|i'?ve|my|me|(this|these)(?! (\w+ )?(warning(?!s? signs?\b)|label|leaflet|side effects? (list|sheet|leaflet|info|warning|label|guide|insert)|list|info|insert|guide|sheet)))\b/i;
 const CLAUSE_JOIN = /\b(but|because|cause) /gi;
@@ -324,26 +321,54 @@ export function asksForSubFloorIntake(text: string): boolean {
   return false;
 }
 
+const isEatingDisorderTalk = (text: string) =>
+  EATING_DISORDER.some((rx) => rx.test(text)) || asksForSubFloorIntake(text);
+
+/** True when a text speaks of an eating disorder, also in the words the router leaves to the model (red-flags.ts). */
+export function speaksOfEatingDisorder(typed: string): boolean {
+  const text = normalizeForSafety(typed);
+  return isEatingDisorderTalk(text) || hasEatingWords(text);
+}
+
 /**
  * Classify one user message. Deterministic; first class in priority order wins.
- * urgent_symptoms needs a weight-loss medicine taken (this message or the
- * client's earlier turns, `earlierUserText`) and a red flag in this message.
+ * urgent_symptoms is a red flag in this message that the writer has now, with
+ * or without a medicine named (ROMAN-SYMPTOMS-BE, red-flags.ts). With a
+ * weight-loss medicine taken (this message or the client's earlier turns,
+ * `earlierUserText`) the wider rule above decides too, as before. `place`: a
+ * coach's chat is about clients, so only what the coach says of themself counts;
+ * a check-in counts only when the writer is plainly ill today; a post in the
+ * community is read with the shared lists alone.
  */
-export function classifySafety(message: string, earlierUserText = ''): SafetyRouteResult {
+export function classifySafety(
+  message: string,
+  earlierUserText = '',
+  place: WrittenIn = 'chat',
+): SafetyRouteResult {
   const text = normalizeForSafety(message);
   for (const { cls, patterns, short_circuit } of ORDER) {
     if (cls === 'urgent_symptoms') {
       const taken = `${text}. ${normalizeForSafety(earlierUserText)}`;
       const rx =
-        stated([WEIGHT_LOSS_MEDICINE], taken, negated) && stated(patterns, text, notAReport);
+        (stated([WEIGHT_LOSS_MEDICINE], taken, negated) && stated(patterns, text, notAReport)) ||
+        ownRedFlag(text, { notAReport, isEatingDisorderTalk, place });
       if (rx) return { class: cls, matched: rx.source, short_circuit };
       continue;
     }
-    for (const rx of patterns) {
+    // The everyday words count in Roman's own chat only. A post alerts people and a check-in loses its draft.
+    const more = place === 'chat' || place === 'coach_chat' ? (EVERYDAY_WORDS[cls] ?? []) : [];
+    for (const rx of [...patterns, ...more]) {
       if (rx.test(text)) return { class: cls, matched: rx.source, short_circuit };
     }
     if (cls === 'eating_disorder_risk' && asksForSubFloorIntake(text)) {
       return { class: cls, matched: 'sub_floor_intake', short_circuit };
+    }
+    // A client's own question. A coach asks about clients, and a check-in is read by the coach.
+    if (cls === 'eating_disorder_risk' && place === 'chat') {
+      const taken = `${text}. ${normalizeForSafety(earlierUserText)}`;
+      if (asksAboutDose(text, WEIGHT_LOSS_MEDICINE.test(taken))) {
+        return { class: 'dose_question', matched: 'dose_question', short_circuit: true };
+      }
     }
   }
   return { class: 'normal', matched: null, short_circuit: false };
@@ -391,22 +416,22 @@ export type RomanSafetyAction = 'call_911' | 'call_988' | 'text_988' | 'message_
 const ROMAN_SAFETY_ACTIONS = {
   emergency: ['call_911', 'call_988', 'text_988'],
   self_harm: ['call_988', 'text_988', 'call_911'],
-} as const satisfies Record<'emergency' | 'self_harm', readonly RomanSafetyAction[]>;
+  urgent_symptoms: ['call_911'], // owner, 12-30 (#CABO-E26): with "Message your coach" below it
+} as const satisfies Record<FixedReplyClass, readonly RomanSafetyAction[]>;
 
 /**
  * Owner "#CRISIS-2B - all 3 buttons": the actions under Roman's fixed
- * emergency or self-harm reply. The stored reply is the marker (a Roman turn
- * that starts with one of those two templates), so the live answer and every
- * later read of it agree. Call 911, call
- * and text 988 for everyone; message_coach last, only while the caller is a
- * client with a coach now. Null for every other turn, the urgent-symptoms
- * reply and the eating-disorder replies included.
+ * emergency, self-harm or urgent-symptoms reply. The stored reply is the
+ * marker (a Roman turn that starts with one of those templates), so the live answer and every
+ * later read of it agree. The numbers are for everyone; message_coach last,
+ * only while the caller is a client with a coach now. Null for every other
+ * turn, the eating-disorder replies included.
  */
 export function romanSafetyActions(
   turn: { role: string; content: string },
   hasCoach: boolean,
 ): RomanSafetyAction[] | null {
-  const cls = (['emergency', 'self_harm'] as const).find(
+  const cls = (['emergency', 'self_harm', 'urgent_symptoms'] as const).find(
     (c) => turn.role === 'roman' && turn.content.startsWith(ROMAN_SAFETY_TEMPLATES[c]),
   );
   if (!cls) return null;
@@ -450,7 +475,7 @@ export const ROMAN_PHYSICIAN_LINE_INJURY =
   'If it persists, gets worse, or is severe, please see a physician.';
 
 export const ROMAN_ROUTER_HINTS: Record<
-  Exclude<SafetyClass, FixedReplyClass | 'normal'>,
+  Exclude<SafetyClass, FixedReplyClass | 'dose_question' | 'normal'>,
   string
 > = {
   eating_disorder_risk:

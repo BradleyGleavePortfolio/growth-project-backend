@@ -60,7 +60,7 @@ export const RECIPE_SHARER_ROLES: readonly Role[] = ['coach', 'owner'];
 
 /**
  * Upper bound on any recipe list response (G15: bounded list sizes). The
- * library holds 92 recipes and no screen of v1 writes one, so nothing is cut.
+ * library holds fewer and no screen of v1 writes one, so nothing is cut.
  */
 export const RECIPE_LIST_LIMIT = 200;
 
