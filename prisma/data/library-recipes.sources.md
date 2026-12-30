@@ -1,6 +1,6 @@
 # Where the recipes of the app come from
 
-`library-recipes.json` holds 114 recipes. 86 come from six cookbooks of the US Department of Veterans Affairs (VA),
+`library-recipes.json` holds 193 recipes. 165 come from six cookbooks of the US Department of Veterans Affairs (VA),
 Nutrition and Food Services, and one from a book of the National Heart, Lung, and Blood Institute (NHLBI). They are works
 of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30. The other 27 are our own.
 
@@ -21,7 +21,7 @@ text, not legal advice. The single pages of the VA say more, see the next part.
 www.nutrition.va.gov also has many recipes as a file of one page. Some of those files carry a mark that the book leaves
 out. On 2026-12-30 the text of about 400 of them was searched for "adapted from", "submitted by" and "inspired by", and
 the marked ones were compared with every recipe here, by title and by foods. A dish under quite another name could be
-missed.
+missed. The 79 that came in last were chosen after that: twenty marked ones were left out of them from the start.
 
 Nine recipes were taken out for it, because the source's own page names another author: Turkey Sweet Potato Skillet,
 Southwest Chicken Soup, Pork Fried Rice, Honey Ginger Salmon Packets, Rosemary Tuna Sandwich, Shrimp Pineapple Fajitas,
@@ -38,12 +38,12 @@ author:
 
 | Book                                                             | Recipes | File on www.nutrition.va.gov, the last one on www.nhlbi.nih.gov       |
 | ---------------------------------------------------------------- | ------- | --------------------------------------------------------------------- |
-| Cooking with Ease, January 2023                                  | 24      | NUTRITION/docs/Cookbooks/CookingWithEaseCookbookJAN2023.pdf           |
-| Cost-Friendly Cooking, 2026                                      | 25      | NUTRITION/docs/Cookbooks/CostFriendlyCooking2026.pdf                  |
-| One-Pot Meals, November 2022                                     | 10      | NUTRITION/docs/Cookbooks/OnePotMealsCookbookNOV2022.pdf               |
-| Practical Plant-Based Cooking, May 2023                          | 12      | NUTRITION/docs/Cookbooks/PracticalPlantBasedCookingMAY2023.pdf        |
-| Garden to Table, 2021                                            | 6       | NUTRITION/docs/UpdatedPatientEd/2021GardentoTableCookbook.pdf         |
-| Cooking Around the World, 2022                                   | 9       | NUTRITION/docs/UpdatedPatientEd/2022CookingAroundtheWorldCookbook.pdf |
+| Cooking with Ease, January 2023                                  | 39      | NUTRITION/docs/Cookbooks/CookingWithEaseCookbookJAN2023.pdf           |
+| Cost-Friendly Cooking, 2026                                      | 36      | NUTRITION/docs/Cookbooks/CostFriendlyCooking2026.pdf                  |
+| One-Pot Meals, November 2022                                     | 19      | NUTRITION/docs/Cookbooks/OnePotMealsCookbookNOV2022.pdf               |
+| Practical Plant-Based Cooking, May 2023                          | 30      | NUTRITION/docs/Cookbooks/PracticalPlantBasedCookingMAY2023.pdf        |
+| Garden to Table, 2021                                            | 20      | NUTRITION/docs/UpdatedPatientEd/2021GardentoTableCookbook.pdf         |
+| Cooking Around the World, 2022                                   | 21      | NUTRITION/docs/UpdatedPatientEd/2022CookingAroundtheWorldCookbook.pdf |
 | Heart-Healthy Home Cooking African American Style, February 2021 | 1       | sites/default/files/publications/WEHL-RecipeBook_508.pdf              |
 
 `source_page` of a recipe is the page in the PDF.
@@ -60,9 +60,10 @@ author:
   of the book with pepperoni and twice the cheese; its credit line says so. Baked Mac and Cheese makes four servings,
   the book eight. Peanut Butter Cookies leaves out the sugar on the fork. Egg Salad Sandwich has one egg more and
   yogurt for half of the mayonnaise, as its credit line says; its eggs cook on the stove, the book heats them whole in
-  the microwave.
+  the microwave. Every other dish with another food, amount or number of servings than its page says so in its credit
+  line.
 - Added: a safe temperature where the book had none, how long it keeps, what a store brand may hold, and the mark for
-  pork on sausage, whose casing is often pork.
+  pork on sausage, whose casing is often pork, and on a bought pie crust, which is often made with lard.
 
 Two more books of the VA are not used: Healthy Cooking at Home (March 2021) says it was adapted from online resources,
 and the oncology cookbook marks many recipes as adapted from blogs, magazines and newspapers.
@@ -71,12 +72,14 @@ and the oncology cookbook marks many recipes as adapted from blogs, magazines an
 
 One rule for foods that are made alike, in `library-recipes.foods.json` and again in `scripts/recipes/check-words.ts`:
 
-- Bread, buns, English muffins, pita: tree nuts, dairy, eggs, soy, sesame.
+- Bread, buns, English muffins, pita, pie crust, graham crackers: tree nuts, dairy, eggs, soy, sesame.
 - Breadcrumbs: dairy, eggs, soy, sesame. Of 100 US breadcrumbs read in Open Food Facts, 21 name egg.
 - Wheat tortillas: dairy, soy, sesame. No label found names egg.
 - Dry pasta and couscous: eggs.
 - Cocoa: peanuts, tree nuts, dairy, eggs, soy, gluten. Chocolate chips hold soy and may hold the rest but eggs.
-- Broth, deli meat, pepperoni, sausage, taco and fajita seasoning: dairy, soy, gluten.
+- Broth, deli meat, pepperoni, sausage, kielbasa, taco and fajita seasoning, tortilla chips, tater tots: dairy, soy,
+  gluten.
+- Condensed cream soups hold dairy, soy and gluten. Hummus holds sesame and may hold tree nuts and soy.
 - Cheese in blocks, slices or shreds: nothing beside its dairy.
 
 Read on 2026-12-30 at https://world.openfoodfacts.org and in a web search, not on packages. Where that leaves a doubt,
@@ -133,6 +136,7 @@ Some foods stand for another that USDA does not list, all in small amounts or cl
 
 - ranch, fajita and salt-free taco seasoning: taco seasoning; Italian seasoning: oregano; garam masala: curry powder
 - rice vinegar: distilled vinegar; Dijon mustard: yellow mustard; canned diced tomatoes with chiles: canned tomatoes
+- smoked paprika: paprika; chipotle chili powder: chili powder; bought hummus: hummus made at home
 - mixed beans: kidney beans; frozen berries: frozen blueberries; mixed fruit: blueberries or mango
 - Italian chicken sausage: Italian turkey sausage; pouch salmon: canned salmon; coleslaw mix: cabbage
 - instant and quick brown rice, uncooked: brown rice, uncooked
