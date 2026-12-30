@@ -1033,7 +1033,8 @@ const SEARCH_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 // their carbohydrate, so a v5 answer (which may show the one and hide the other) is never served. v7
 // (FOOD-SEARCH-FIX-BE): an answer holds the correction, brand order and label servings, so a v6 answer is never served.
 // v8 (BRAND-FOODS-BE): an answer holds the brand list's foods and always SHARED_ANSWER_ROWS rows.
-const SEARCH_CACHE_KEY_PREFIX = 'food:search:v8:';
+// v9 (FOOD-RANK-BE): which rows an answer holds follows the new order, so a v8 answer (cut in the old one) is not served.
+const SEARCH_CACHE_KEY_PREFIX = 'food:search:v9:';
 /**
  * BRAND-FOODS-BE: the rows a kept answer holds, GET /foods/search's own default. The cache key holds only the words, so
  * a 20-row search must not leave 20 rows for the next 50-row one; search() cuts to the caller's own limit.
