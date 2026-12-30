@@ -186,6 +186,8 @@ jobs:
       # This repo is public, so this run log is public. When a release_command
       # or health check fails, flyctl prints production app output, so its
       # output goes to a runner-only file that is never printed or uploaded.
+      # Only fixed sentences about it are printed: whether the build went on
+      # without Sentry, and at which stage a failed deploy broke.
       - name: Deploy to Fly
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
@@ -204,7 +206,13 @@ jobs:
             --build-arg SENTRY_ORG="${SENTRY_ORG}" \
             --build-arg SENTRY_PROJECT="${SENTRY_PROJECT}" \
             --build-secret sentry_auth_token="${SENTRY_AUTH_TOKEN}" > "${RUNNER_TEMP}/flyctl-deploy.log" 2>&1 || rc=$?
+          if grep -qaE '\[sentry\] WARNING: sourcemaps not uploaded \((new|upload|finalize)\), the build goes on' "${RUNNER_TEMP}/flyctl-deploy.log" 2>/dev/null; then
+            echo "Sentry did not take the sourcemaps of this release; the build went on without them."
+          fi
           if [ "${rc}" -ne 0 ]; then
+            if ! bash scripts/ci/deploy-failure-stage.sh "${RUNNER_TEMP}/flyctl-deploy.log" 2>/dev/null; then
+              echo "Where it broke: not known."
+            fi
             echo "::error::flyctl deploy failed (exit ${rc}). Its output can hold production logs, so it is not shown in this public log. Read the logs privately in the Fly dashboard or with fly logs -a ${FLY_APP} --no-tail from an authorized terminal; see docs/deploy-runbook.md 11.3 and 11.4."
             exit "${rc}"
           fi

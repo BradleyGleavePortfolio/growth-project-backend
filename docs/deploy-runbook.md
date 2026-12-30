@@ -1134,6 +1134,14 @@ The `FAIL` banner is printed by an EXIT/ERR trap; a process killed
 outright (SIGKILL/OOM, release machine destroyed) prints nothing — in that
 case Fly's release status is the only signal.
 
+When the "Deploy to Fly" step of the `Fly Deploy` workflow fails, its public
+log says in one fixed sentence ("Where it broke: ...") whether it was the image
+build (with the number of the Dockerfile step), sending the image, the release
+command, or the machines and their health check; flyctl's own output stays
+hidden. "Sentry did not take the sourcemaps of this release" is only a warning:
+the image was built without them, and stack traces of that release stay
+unreadable in Sentry.
+
 ### 11.4. Recovery — what to do if a release_command fails
 
 1. Read the `[release] ❌ FAIL` block in `fly logs`. It contains the failing
