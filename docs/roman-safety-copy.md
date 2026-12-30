@@ -88,11 +88,17 @@ A post, a comment, a check-in and the older AI guide keep the shared lists
 (`src/ai/ai-crisis-router.ts`), so nobody new is alerted and no draft is lost.
 What is not plain goes to the model.
 
-How far this goes: sentences written when the rule was done, by the same hand that
-wrote it, and measured once; four words were added to the rule after that. Of 20 emergencies 16 got the 911 reply (7
+A sign that is asked about in general ("is a numb face a side effect of ..."), denied or
+told of a pet counts nothing. A sign of the writer with a question behind it counts:
+"half my face is numb, is that a sign of a stroke". Vomited blood, swelling alone and a
+faint stay with the lists of the medical reply (`red-flags.ts`); swelling with no breath
+gets the 911 reply.
+
+How far this goes: 60 sentences written after the last change to the rule, by the same
+hand that wrote it, and measured once. Of 20 emergencies 19 got the 911 reply (6
 before this change), of 10 sentences of giving up 9 got the 988 reply (6 before), of
-30 everyday sentences none got either. A set before that gave 14 of 20, 6 of 10 and
-none of 30. Readers who write their own sentences may well find less.
+30 everyday sentences 3 got the 911 reply (2 before). Two sets before that gave 14 and
+16 of 20, 6 and 9 of 10. Readers who write their own sentences may well find less.
 
 Vomiting told as a habit ("I throw up most nights", "on purpose sometimes") gets the
 hint for an eating disorder, unless an illness, a medicine, training or a drink

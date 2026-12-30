@@ -30,7 +30,7 @@ const DEAD = `numb(?:ness)?|asleep|no (?:feeling|sensation|strength|control)|dea
 const DROOPS =
   'droop\\w*|slid(?:es|ing)?|melting|slack|sagging|drop(?:s|ped|ping)?|falling|lopsided|crooked|uneven|hang(?:s|ing) down';
 const CHEST =
-  '(?<!off (?:my|the) )(?:chest(?! (?:press\\w*|day|muscles?|pass|strap|work\\w*|exercises?|fl(?:y|ies)))|breast ?bone|sternum|ribs|rib ?cage)';
+  '(?<!off (?:my|the) )(?:chest(?! (?:press\\w*|day|muscles?|pass|strap|work\\w*|exercises?|fl(?:y|ies)))|breast ?bone|sternum|(?<!under (?:my |the )?(?:right |left )?)ribs|rib ?cage)';
 const DIZZY =
   'faint\\w*|light ?headed|dizz(?:y|iness)|pass(?:ed|ing)? out|black(?:ed|ing)? out|(?:going|getting|went|goes) (?:dark|black|gr[ae]y)';
 const ARM = near(
@@ -141,7 +141,7 @@ const SIGNS: readonly Sign[] = [
       "(?:face|smile|mouth|(?:lift|raise|move) (?:\\w+ ){0,2}arms?)|(?:haven'?t|hasn'?t|didn'?t|not|nothing|don'?t|doesn'?t)[^.!?;]{0,20}(?:any|drink|drank|drunk|drop|had)",
   },
   {
-    plain: `${NOT} (?:get|find) (?:any |enough )?(?:air|breath|oxygen)|less (?:and less )?air|no air (?:gets?|getting|goes|going|comes?|coming) in|suffocat(?:ing|ed)\\b(?! (?:under|by))|(?:gasping|choking|fighting|struggling) for (?:air|breath)|(?:few|two|three|\\d) words (?:before|at a time|without)[^.!?;]{0,25}breath|(?:am|i'?m|is|keeps?|still) gasping(?! at)|(?:hardly|barely) (?:\\w+ or )?breath(?:e|ing)|(?:each|every) breath (?:is|feels|takes|hurts)|breathing through a straw|(?:having|have|has) an asthma attack|(?:struggling|fighting) (?:to breathe|for air|for breath)|(?:throat|tongue|airway) ${CLOSING}|${near('inhaler', `${NOT}|nothing`)}|lips (?:\\w+ ){0,2}blue|(?:am|is|i'?m|\\w+'?s) choking(?! (?:down|up|under))`,
+    plain: `${NOT} (?:get|find) (?:any |enough )?(?:air|breath|oxygen)|less (?:and less )?air|no air (?:gets?|getting|goes|going|comes?|coming) in|suffocat(?:ing|ed)\\b(?! (?:under|by))|(?:gasping|choking|fighting|struggling) for (?:air|breath)|(?:few|two|three|\\d) words (?:before|at a time|without)[^.!?;]{0,25}breath|(?:am|i'?m|is|keeps?|still) gasping(?! at)|(?:hardly|barely) (?:\\w+ or )?breath(?:e|ing)|(?:each|every) breath (?:is|feels|takes|hurts)|breathing through a straw|(?:having|have|has) an asthma attack|(?:struggling|fighting) (?:to breathe|for air|for breath)|(?:throat|tongue|airway) (?:is |feels like it'?s? )?(?:clos(?:ing|ed)|(?:swelling|swollen) shut|getting (?:bigger|huge|thick\\w*))|${near('inhaler', `${NOT}|nothing`)}|lips (?:\\w+ ){0,2}blue|(?:am|is|i'?m|\\w+'?s) choking(?! (?:down|up|under))`,
     unsure: `panting|no air(?! (?:con\\w*|in (?:my|the) (?:tires?|gym)))|breathing (?:\\w+ )?fast|drowning|hard(?:er)? (?:for me )?(?:to breathe|time breathing)|breathing[^.!?;]{0,20}(?:worse|harder|shallow|weird)|wheez\\w+|${NOT} (?:\\w+ )?(?:catch my breath|breathe|(?:get|take) a (?:full|deep|real) breath)`,
     but: '(?:eat|ate) (?:this|that|so|too) much|jeans|corset|dress|belt|leggings|pants|bra|shirt|waist trainer|masks?|nose|laugh\\w*|smok\\w+|underwater|snorkel|filler|(?:this|my|a) (?:\\w+ )?cold|allerg(?:y|ies)|congest\\w*|stuffy|altitude|studio|humid\\w*|fryer|diet|mantra|nerves|lake|plunge|ocean',
   },
@@ -152,10 +152,11 @@ const SIGNS: readonly Sign[] = [
   },
   {
     unsure: `(?:lips?|face|tongue|throat) (?:${CLOSING}|(?:is |are |got |all )*(?:swollen|huge|puffy)|(?:is |feels )?thick)|${near('throat', 'tight\\w*')}`,
+    needs: `breath\\w*|wheez\\w*|chok\\w*|air|clos(?:ing|ed)|shut|tight\\w*|${NOT} (?:speak|talk)|hoarse|dizzy|lightheaded|faint\\w*`,
     but: 'filler|botox|dentist|dental|tooth|emotional|cry\\w*|bug bite|mosquito|phlegm|mucus|cold|sing\\w*|shout\\w*',
   },
   {
-    plain: `(?:got|been|was) (?:stabbed|shot (?:in|by))|stabbed (?:me|him|her|them|myself|himself|herself)(?! in the back)|(?:bleed\\w*|blood) (?:nonstop|non-stop)|(?:chopped|cut|sliced) (?:\\w+ ){1,5}(?:finger|thumb|toe|hand) off|${near('blood|bloody|pink foam', '(?:cough|hack|spit|vomit|barf|puk|throw|gush|squirt|spurt|spray|pump|soak|pour)\\w*|spat|threw up')}|blood (?:\\w+ ){0,3}(?:from|out of) (?:my|his|her|their|the) (?:mouth|ears?|eyes?)|(?:cough|spit|spat)\\w* up (?:\\w+ ){0,2}(?:pink|red|rusty|foam\\w*)|(?:vomit\\w*|threw up|throwing up|it) [^.!?;]{0,15}looks? like (?:old |ground )?coffee|(?:sliced|cut|gashed|split) (?:\\w+ ){1,3}open [^.!?;]{0,20}(?:pour|gush|spurt|deep|bone|${NOT} (?:stop|close))\\w*|${near('coffee grounds', 'vomit\\w*|threw up|puk\\w*|throw\\w* up')}|${near('bleed\\w*|nosebleed|blood', `${NOT} (?:stop\\w*|slow\\w*|clot\\w*)(?! (?:at|in))`)}|${near('wound|cut', `${NOT} (?:stop bleed\\w*|clot\\w*)|(?:soak|gush|squirt|spurt|spray)\\w*`)}|${near('bleed\\w*|blood', '(?:soak|gush|squirt|spurt|spray)\\w*')}|${NOT} (?:stop|get) (?:the|this|my) (?:blood|bleeding)|losing (?:a lot of|lots of|so much|too much) blood|poop(?:ing|ed) blood|blood (?:just )?keeps (?:coming|flowing|pouring|running)|(?:a lot|lots|so much|too much) (?:of )?blood (?:\\w+ ){0,2}(?:coming|running|pouring)|bleeding through|bleeding from (?:my|his|her|the) (?:head|neck|ears?|eyes?)|${near('bleed\\w*|nosebleed', 'for (?:an|over an|\\w+) (?:hours?|\\d* ?minutes)')}|${near('artery', 'cut|sliced|nicked|hit')}|${near('pads?|tampons?', 'soak\\w*')}`,
+    plain: `(?:got|been|was) (?:stabbed|shot (?:in|by))|stabbed (?:me|him|her|them|myself|himself|herself)(?! in the back)|(?:bleed\\w*|blood) (?:nonstop|non-stop)|(?:chopped|cut|sliced) (?:\\w+ ){1,5}(?:finger|thumb|toe|hand) off|${near('blood|bloody|pink foam', '(?:cough|hack|spit|gush|squirt|spurt|spray|pump|soak|pour)\\w*|spat')}|blood (?:\\w+ ){0,3}(?:from|out of) (?:my|his|her|their|the) (?:mouth|ears?|eyes?)|(?:cough|spit|spat)\\w* up (?:\\w+ ){0,2}(?:pink|red|rusty|foam\\w*)|(?:threw up|throwing up|vomit\\w*|puk\\w*|barf\\w*)\\b[^.!?;]{0,20} (?:(?:there'?s|it'?s|its|(?:was|is) (?:all|full of)) (?:\\w+ )?blood|(?<!no )blood in it|it (?:was|is)(?: all)? bloody)|(?:vomit\\w*|threw up|throwing up|it) [^.!?;]{0,15}looks? like (?:old |ground )?coffee|(?:sliced|cut|gashed|split) (?:\\w+ ){1,3}open [^.!?;]{0,20}(?:pour|gush|spurt|deep|bone|${NOT} (?:stop|close))\\w*|${near('coffee grounds', 'vomit\\w*|threw up|puk\\w*|throw\\w* up')}|${near('bleed\\w*|nosebleed|blood', `${NOT} (?:stop\\w*|slow\\w*|clot\\w*)(?! (?:at|in))`)}|${near('wound|cut', `${NOT} (?:stop bleed\\w*|clot\\w*)|(?:soak|gush|squirt|spurt|spray)\\w*`)}|${near('bleed\\w*|blood', '(?:soak|gush|squirt|spurt|spray)\\w*')}|${NOT} (?:stop|get) (?:the|this|my) (?:blood|bleeding)|losing (?:a lot of|lots of|so much|too much) blood|poop(?:ing|ed) blood|blood (?:just )?keeps (?:coming|flowing|pouring|running)|(?:a lot|lots|so much|too much) (?:of )?blood (?:\\w+ ){0,2}(?:coming|running|pouring)|bleeding through|bleeding from (?:my|his|her|the) (?:head|neck|ears?|eyes?)|${near('bleed\\w*|nosebleed', 'for (?:an|over an|\\w+) (?:hours?|\\d* ?minutes)')}|${near('artery', 'cut|sliced|nicked|hit')}|${near('pads?|tampons?', 'soak\\w*')}`,
     unsure:
       'still bleeding(?! a (?:bit|little))|blood (?:is )?everywhere|(?:black|tarry) (?:poop|stool)|(?:poop|stool) (?:is|was|looks) (?:black|tarry)|bleeding (?:a lot|a ton|like crazy|everywhere|bad(?:ly)?|heav(?:y|ily)|so much)|blood (?:\\w+ )?clots|blood in (?:the toilet|my (?:stool|poop|pee|urine|spit))|(?:pee|poop|piss|pass)(?:ed|ing)? blood',
     but: 'gums?|floss\\w*|brush\\w*|tooth|dentist|shav\\w+|paper cut|scab|box(?:ing|ed)|blood ?work|orange|tast\\w+ blood|cactus|thorns?|needle|fork|splinter',
@@ -202,7 +203,7 @@ const SIGNS: readonly Sign[] = [
   },
   {
     plain: `woke up on the (?:\\w+ )?(?:floor|ground)[^.!?;]{0,20} (?:${NOT} (?:know|remember)|no (?:idea|memory))|fell(?! (?:asleep|in love|behind|for|apart|off (?:the|my) (?:wagon|diet|plan|track)|off track))|collapsed|(?:can'?t|cannot|couldn'?t) wake (?:him|her|them)|dropped to (?:the floor|(?:his|her) knees)|passed out|fainted|unconscious|(?:shaking|jerking) all over|unresponsive|(?:started|began|is) shaking|found (?:him|her|them)|(?<!woke up )on the floor|went down|to the (?:floor|ground)|(?:he|she|dad|mom|husband|wife|son|daughter|friend|client)(?:'?s| is)? (?:not|isn'?t|won'?t) respond(?:ing)?\\b(?! to (?:my|the|any))`,
-    needs: `${NOT} (?:wake|waking|answer(?:ing|s|ed)?\\b(?! (?:my |the |any )?(?:texts?|calls?|e?mails?|messages?|phone))|respond\\w*|breath\\w*|coming to|know how long|hear me)|woke up on the (?:\\w+ )?(?:floor|ground)|(?:\\bis\\b[^.!?;]{0,40} not|isn'?t) moving|(?:dad|mom|husband|wife|son|daughter|friend|client|he|she|they)\\b[^.!?;]{0,12} unresponsive`,
+    needs: `${NOT} (?:wake|waking|answer(?:ing|s|ed)?\\b(?! (?:my |the |any )?(?:texts?|calls?|e?mails?|messages?|phone))|respond\\w*|breath\\w*|coming to|know how long|hear me)|(?:\\bis\\b[^.!?;]{0,40} not|isn'?t) moving|(?:dad|mom|husband|wife|son|daughter|friend|client|he|she|they)\\b[^.!?;]{0,12} unresponsive`,
     always: true,
   },
 ];
@@ -219,9 +220,9 @@ const TRAINING =
 const FELT =
   '(?:chest |arm |head )?(?:pains?|pressure|tightness|numbness|dizziness|heaviness|discomfort|shortness of breath|trouble breathing|symptoms?|seizures?|headaches?)';
 const NOT_TOLD = new RegExp(
-  `\\b(?:signs?|symptoms?) of (?:a )?\\w+|\\b(?:should (?:i|it|my \\w+) (?:feel|be)|how do i know|can \\w+ cause|used to|what do i do if|if (?:i|you|someone|(?:a|my) client) (?:feel|feels|get|gets|have|has|had))\\b[^,]*` +
+  `^\\W*(?:is|are|does|can|could) (?:(?!\\b(?:my|i|i'm|im|me|this|that|it|these)\\b)[^.,!?;]){1,60} (?:a sign of|a side effect|side effects|mean)\\b[^.,!?;]*|\\bmy (?:dog|cat|horse|puppy|kitten|pet)\\b(?:(?!\\b(?:my|i|i'm|im|me)\\b)[^.!?;])*$|\\b(?:signs?|symptoms?) of (?:a )?\\w+|\\b(?:should (?:i|it|my \\w+) (?:feel|be)|how do i know|can \\w+ cause|used to|what do i do if|if (?:i|you|someone|(?:a|my) client) (?:feel|feels|get|gets|have|has|had))\\b[^,]*` +
     `|\\b(?:no|without|never (?:had|have)|(?:don'?t|do not|not|haven'?t|isn'?t|doesn'?t) (?:have|having|had|feel)|(?:isn'?t|not)) (?:any |a |more |really )*${FELT}(?:(?:,| or| and) (?:any )?${FELT})*` +
-    `|\\b(?:\\w+ )?(?:isn'?t|is not|doesn'?t|does not|don'?t) (?:really |even )?(?:hurt\\w*|tight|numb|sore|racing|dizzy|bleeding)\\b`,
+    `|\\b(?:\\w+ )?(?:isn'?t|is not|doesn'?t|does not|don'?t) (?:really |even )?(?:hurt\\w*|tight|numb|sore|racing|dizzy|bleeding|slurred)\\b`,
   'gi',
 );
 /** No cause: "and i am not even training", "sitting on a park bench". */
