@@ -1,0 +1,196 @@
+/**
+ * FOOD-SPEED-BE: a search whose first row is the typed food waits for Open Food Facts for a moment only, and one that
+ * holds every typed word in some row does not wait for its second try. What comes late is kept for the next search. A
+ * search without such a row waits as before.
+ *
+ * The vocabulary is the release catalog (prisma/data). Every answer of the two services is a TEST ROW in the service's own
+ * answer shape. No live call, no real key.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { PrismaService } from '../src/prisma.service';
+import { FoodSearchResponse, FoodService } from '../src/food/food.service';
+import { parseUsdaFoods, usdaFoodRow } from '../scripts/load-usda-foods';
+import { parseSeedFoods, seedFoodRow } from '../scripts/seed-built-in-foods';
+import { stub } from './utils/trial-fakes';
+
+const DATA = join(__dirname, '..', 'prisma', 'data');
+const MEMBER = '00000000-0000-0000-0000-0000000025d2';
+type Json = Record<string, unknown>;
+
+const release = [
+  ...parseSeedFoods(readFileSync(join(DATA, 'seed-foods.json'), 'utf8')).map((f) => seedFoodRow(f)),
+  ...parseUsdaFoods(readFileSync(join(DATA, 'usda-foods.jsonl.gz'))).map((f) => usdaFoodRow(f)),
+].map((r) => ({ name: r.name, brand_or_restaurant: r.brand_or_restaurant ?? null }));
+
+let fdc = 992601000;
+/** TEST ROW: a USDA food as FoodData Central's search answers, numbers per 100 g. */
+const usdaRow = (description: string, brandOwner?: string, kcal = 300): Json => ({
+  fdcId: ++fdc,
+  description,
+  dataType: brandOwner ? 'Branded' : 'SR Legacy',
+  ...(brandOwner ? { brandOwner } : {}),
+  foodNutrients: [
+    { nutrientName: 'Energy', unitName: 'KCAL', value: kcal },
+    { nutrientName: 'Protein', unitName: 'G', value: kcal && 10 },
+    { nutrientName: 'Carbohydrate, by difference', unitName: 'G', value: kcal && 20 },
+    { nutrientName: 'Total lipid (fat)', unitName: 'G', value: kcal && 20 },
+  ],
+});
+let barcode = 9912601000000;
+/** TEST ROW: an Open Food Facts product as its search answers. */
+const offRow = (product_name: string, brands: string): Json => ({
+  code: String(++barcode),
+  product_name,
+  brands,
+  nutriments: {
+    'energy-kcal_100g': 300,
+    proteins_100g: 10,
+    carbohydrates_100g: 20,
+    fat_100g: 20,
+  },
+});
+
+const LATE_MS = 2000;
+/**
+ * Open Food Facts answers after LATE_MS: with rows, with a refusal (a status), or not at all (an error). With `refusedFirst`
+ * it refuses its first request at once.
+ */
+function setup(usda: Json[], off: Json[] | number | Error, late = LATE_MS, refusedFirst = false) {
+  const asked = { usda: [] as string[], off: [] as string[] };
+  let answered = 0;
+  jest.spyOn(global, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'api.nal.usda.gov') {
+      asked.usda.push(url.searchParams.get('query') ?? '');
+      return new Response(JSON.stringify({ foods: usda }));
+    }
+    asked.off.push(url.searchParams.get('search_terms') ?? '');
+    if (refusedFirst && asked.off.length === 1) return new Response('', { status: 503 });
+    await new Promise((resolve) => setTimeout(resolve, late));
+    answered++;
+    if (off instanceof Error) throw off;
+    if (typeof off === 'number') return new Response('<!DOCTYPE html>', { status: off });
+    return new Response(JSON.stringify({ products: off }));
+  });
+  const none = { $queryRaw: async () => [], $executeRawUnsafe: async () => 0 };
+  const prisma = {
+    ...none,
+    $transaction: async (run: (tx: typeof none) => unknown) => run(none),
+    foodItem: { findMany: async () => release },
+  };
+  const service = new FoodService(stub<PrismaService>(prisma));
+  const search = async (q: string) => {
+    const from = Date.now();
+    const answer = stub<FoodSearchResponse>(await service.search(q, 25, MEMBER));
+    // Whether it came before Open Food Facts answered: a slow machine makes the time no measure.
+    const early = answered === 0;
+    return { names: answer.results.map((r) => r.name), ms: Date.now() - from, early, answer };
+  };
+  return { asked, search };
+}
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const env = process.env.USDA_API_KEY;
+const unhandled: unknown[] = [];
+const note = (why: unknown) => unhandled.push(why);
+beforeEach(() => {
+  process.env.USDA_API_KEY = 'test-key';
+  unhandled.length = 0;
+  process.on('unhandledRejection', note);
+});
+afterEach(() => {
+  process.off('unhandledRejection', note);
+  jest.restoreAllMocks();
+  if (env === undefined) delete process.env.USDA_API_KEY;
+  else process.env.USDA_API_KEY = env;
+});
+
+describe('FOOD-SPEED-BE: the typed food is at hand and Open Food Facts is late', () => {
+  it.each([
+    ['whole milk', 'Milk, whole, 3.25% fat', undefined],
+    ['silk oat milk', 'OAT MILK', 'Silk'],
+  ])('"%s" is answered before it, and is whole at the next search', async (typed, name, brand) => {
+    const s = setup([usdaRow(name, brand)], [offRow('Another One', 'Silk')]);
+    const first = await s.search(typed);
+    expect([first.names, first.early]).toEqual([[name], true]);
+    await pause(LATE_MS);
+    const next = await s.search(typed);
+    expect(next.names).toEqual([name, 'Another One']);
+    expect(s.asked.off).toEqual([typed]);
+  });
+
+  it('an answer in time is waited for', async () => {
+    const s = setup([usdaRow('Milk, whole, 3.25% fat')], [offRow('Another One', 'Silk')], 200);
+    expect((await s.search('whole milk')).names).toEqual(['Milk, whole, 3.25% fat', 'Another One']);
+  });
+
+  it.each([
+    ['a refusal', 503],
+    ['an error', new Error('connection lost')],
+  ])(
+    '%s that comes late harms nobody, is not kept, and the next search asks again',
+    async (_what, off) => {
+      const s = setup([usdaRow('Milk, whole, 3.25% fat')], off);
+      const first = await s.search('whole milk');
+      expect([first.names, first.early]).toEqual([['Milk, whole, 3.25% fat'], true]);
+      await pause(2 * LATE_MS + 800);
+      expect(unhandled).toEqual([]);
+      const asked = s.asked.off.length;
+      expect((await s.search('whole milk')).names).toEqual(['Milk, whole, 3.25% fat']);
+      expect(s.asked.off.length).toBeGreaterThan(asked);
+    },
+  );
+});
+
+describe('FOOD-SPEED-BE: Open Food Facts refuses for the moment', () => {
+  it('a row holds every typed word: the second try fills the next answer, and nobody waits for it', async () => {
+    const s = setup([usdaRow('OAT MILK CREAMER', 'Silk')], [offRow('Skyr', 'Silk')], LATE_MS, true);
+    const first = await s.search('silk oat milk');
+    expect([first.names, first.early]).toEqual([['OAT MILK CREAMER'], true]);
+    await pause(LATE_MS + 700);
+    expect((await s.search('silk oat milk')).names.sort()).toEqual(['OAT MILK CREAMER', 'Skyr']);
+    expect(s.asked.off).toHaveLength(2);
+  });
+
+  it('no row holds every typed word: its second try is waited for', async () => {
+    const s = setup([usdaRow('OAT DRINK', 'Silk')], [offRow('Skyr', 'Siggis')], LATE_MS, true);
+    const { names, ms } = await s.search('siggis skyr');
+    expect([names[0], ms >= LATE_MS]).toEqual(['Skyr', true]);
+  });
+});
+
+describe('FOOD-SPEED-BE: without the typed food at hand the search waits as before', () => {
+  it.each([
+    ['no row', 'siggis skyr', [], ['Skyr']],
+    [
+      'another food of the brand',
+      'silk oat milk',
+      [usdaRow('OAT MILK CREAMER', 'Silk')],
+      ['Skyr', 'OAT MILK CREAMER'],
+    ],
+    [
+      'a dish made with it',
+      'whole milk',
+      [usdaRow('Pudding, made with whole milk')],
+      ['Pudding, made with whole milk', 'Skyr'],
+    ],
+    [
+      'the food of another brand',
+      'silk oat milk',
+      [usdaRow('OAT MILK', 'Planet Oat')],
+      ['OAT MILK', 'Skyr'],
+    ],
+    ['a row of 0 kcal', 'silk oat milk', [usdaRow('OAT MILK', 'Silk', 0)], ['OAT MILK', 'Skyr']],
+  ])('%s: "%s"', async (_what, typed, usda, names) => {
+    const s = setup(usda, [offRow('Skyr', 'Siggis')]);
+    const { names: found, ms } = await s.search(typed);
+    expect([[...found].sort(), ms >= LATE_MS - 50]).toEqual([[...names].sort(), true]);
+  });
+
+  it('a misspelled word: the rows of Open Food Facts say first which word is a brand', async () => {
+    const s = setup([usdaRow('Cheese, cottage')], []);
+    const { answer, ms } = await s.search('cottage chese');
+    expect([answer.corrected_query, ms >= LATE_MS - 50]).toEqual(['cottage cheese', true]);
+  });
+});

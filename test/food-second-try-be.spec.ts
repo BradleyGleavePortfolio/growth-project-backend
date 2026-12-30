@@ -116,9 +116,11 @@ describe('FOOD-SECOND-TRY-BE: Open Food Facts is asked once more after a refusal
 
   it('a row of USDA holds every typed word: nobody waits for a second try', async () => {
     const s = setup({ usda: () => [usdaRow('Milk, whole, 3.25% fat')], off: () => 503 });
-    const from = Date.now();
     expect(names(await s.search('whole milk'))).toEqual(['Milk, whole, 3.25% fat']);
-    expect([s.asked.off, Date.now() - from < 400]).toEqual([['whole milk'], true]);
+    // FOOD-SPEED-BE: it is asked all the same, for the next search.
+    expect(s.asked.off).toEqual(['whole milk']);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(s.asked.off).toEqual(['whole milk', 'whole milk']);
   });
 
   it.each([429, 404])('a %s is no refusal for a moment: asked once', async (status) => {
