@@ -462,6 +462,19 @@ describe('what stays as it was', () => {
     },
   );
 
+  it.each([
+    ['steak 8oz', 'Steak 8oz'],
+    ['two eggs', 'Two eggs and toast'],
+    ['half chicken', 'Half chicken'],
+  ])('"%s": their own "%s" stays first, without an amount', async (typed, own) => {
+    const answer = await search(typed, { own: [own] });
+    expect([names(answer)[0], answer.results[0].typed_servings, answer.parsed_quantity]).toEqual([
+      own,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it('a row without calories never comes first, and without the row the answer is the old one', async () => {
     const old = await search('rice', { change: () => null });
     expect(names(old)[0]).not.toBe('Rice, white, long-grain, cooked');
