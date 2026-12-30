@@ -5,6 +5,7 @@
  * Facts), USDA and Open Food Facts answer with the rows given or refuse. The Coke and the 0 kcal cases are in
  * test/brand-foods-search.spec.ts.
  */
+import { typedStores } from '../src/food/food-stores';
 import { FoodService, FoodSearchResponse } from '../src/food/food.service';
 import type { PrismaService } from '../src/prisma.service';
 
@@ -60,6 +61,7 @@ const NAMES = [
   'Yogurt, greek, plain, strawberry, honey. Hummus, original, roasted red pepper, garlic. Pretzels',
   'Water, sparkling. Tea, green. Market pantry foods. Beverages, soda, cola. Latte, love, powder',
   'Pie, cherry. Cake, rice. Candies, almond joy. Pickles. Sauce, hot. Mustard. Root beer. Day, core',
+  'Cereal, almonds. Tuna. Tortilla chips. Apple. Dressing, dip, dill. Cobb salad, turkey. Lobster. Macaroni, cheese',
 ];
 async function search(typed: string, o: Given): Promise<FoodSearchResponse> {
   const $queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -377,6 +379,9 @@ describe('FOOD-RANK-BE: a plant drink is read as a milk, and shown as it is writ
     ['kirkland almondmilk', 'Almond Non-Dairy Beverage, Unsweetened', 'Kirkland Signature'],
     ['oatly oat milk', 'Oat Beverage', 'Oatly'],
     ['silk soy milk', 'Soymilk', 'Silk'],
+    ['silk coconut milk', 'Coconut Beverage', 'Silk'],
+    ['silk cashew milk', 'Cashew Non-Dairy Beverage', 'Silk'],
+    ['northpeak rice milk', 'Rice Beverage', 'Northpeak'],
   ])('"%s" starts with "%s" of %s', async (typed, name, brand) => {
     const list: Food[] = [
       ['off:1', 'Milk Chocolate Almonds, Oat and Soy', brand],
@@ -440,5 +445,256 @@ describe('FOOD-RANK-BE: what started right still does', () => {
       list: [['off:1', 'Almond Milk', '365']],
     });
     expect(results[0].id).toBe('mine');
+  });
+});
+
+/** A row of the two sources: its calories in 100 g, and its portion (none: 100 g). */
+const real = (
+  id: string,
+  name: string,
+  brand: string | null,
+  kcal: number,
+  portion?: string,
+): Food => [
+  id,
+  name,
+  brand,
+  {
+    calories: kcal,
+    protein_g: 0,
+    carbs_g: 0,
+    fat_g: kcal / 9,
+    ...(portion
+      ? {
+          serving_description: portion,
+          serving_size_grams: parseFloat(/[\d.]+(?= ?(g|ml))/.exec(portion)![0]),
+        }
+      : bare),
+  },
+];
+
+/** Fix round 1. The rows are real ones of Open Food Facts US (2026-12-24) and of USDA's Branded download (2026-10-29). */
+describe('FOOD-RANK-BE: a food that has 0 kcal for real is no version without calories', () => {
+  it.each<[string, Food[]]>([
+    [
+      'tabasco',
+      [
+        real('0011210001473', 'Tabasco Sauce', 'Tabasco', 0),
+        real(
+          '0895557001651',
+          'Tabasco, spicy chocolate, spicy',
+          'Tabasco, The Chocolate Traveler Inc.',
+          538,
+          '13 g',
+        ),
+      ],
+    ],
+    [
+      'old bay',
+      [
+        real('0070328820505', 'Old Bay Seasoning', 'Old Bay', 0, '1/4 tsp (0.6 g)'),
+        real('0048000013804', 'Old Bay Tuna', 'Chicken of the Sea', 114, '1 packet (35 g)'),
+      ],
+    ],
+    [
+      'cholula hot sauce',
+      [
+        real('0049733000109', 'Chipotle Hot Sauce', 'Cholula', 0, '1 tsp (5 ml)'),
+        real(
+          '0858488007666',
+          'Cholula Hot Sauce Tortilla Chips',
+          'Xochitl',
+          494,
+          '18 chips (28 g)',
+        ),
+      ],
+    ],
+    [
+      'topo chico',
+      [
+        real('0021136010350', 'Topo Chico', null, 0),
+        real(
+          '0021136011579',
+          'Topo Chico, Carbonated Beverage, Apple',
+          'Cia. Topo Chico S.A.',
+          49,
+          '237 ml',
+        ),
+      ],
+    ],
+    [
+      'walden farms ranch',
+      [
+        real('0072457371064', 'Ranch Dressing', 'Walden Farms', 0),
+        real(
+          '0681131355070',
+          'COBB SALAD WITH TURKEY & BACON with Walden Farms Ranch dressing',
+          'MARKETSIDE',
+          165,
+        ),
+      ],
+    ],
+    [
+      '365 pickles',
+      [
+        real('0099482516758', 'Whole Dill Pickles', '365 Whole Foods', 0),
+        real('0099482540128', 'Pickle Dressing & Dip', '365', 267, '2 tbsp (30 ml)'),
+      ],
+    ],
+  ])('"%s" starts with it', async (typed, off) => {
+    expect((await names(typed, { off }))[0]).toBe(off[0][1]);
+  });
+
+  it('the version without calories lets the foods of its brand pass, and no other', async () => {
+    const off = [
+      real('1', 'Diet cherry soda', 'Northpeak', 0, '355 ml'),
+      real('2', 'Northpeak cherry soda deluxe', null, 380, '100 ml'),
+      real('3', 'Cherry soda deluxe elite', 'Northpeak', 42, '355 ml'),
+    ];
+    expect(await names('northpeak cherry soda', { off })).toEqual([
+      off[2][1],
+      off[0][1],
+      off[1][1],
+    ]);
+  });
+
+  it('typed by the word that says so, it gives way to the same food only', async () => {
+    const off = [
+      real('1', 'Max cola', 'Northpeak', 0, '355 ml'),
+      real('2', 'Max cola with cherry', 'Northpeak', 42, '355 ml'),
+    ];
+    expect((await names('northpeak max cola', { off }))[0]).toBe('Max cola');
+  });
+});
+
+describe('FOOD-RANK-BE: of the foods of a typed brand', () => {
+  it.each<[string, string, Food, Food]>([
+    [
+      'a word that describes names no other food',
+      'great value almond milk',
+      real(
+        '2755521',
+        'Great Value Original Unsweetened Almond Milk, Half Gallon, 64 fl oz',
+        'Great Value',
+        13,
+        '240 g',
+      ),
+      real('0194346528431', 'Milk Chocolate Almonds', 'Great Value', 567, '14 pieces (30 g)'),
+    ],
+    [
+      'a word that describes names no other food',
+      'fairlife milk',
+      real('0856312002758', 'Ultra-Filtered Milk', 'Fairlife', 33, '1 cup (240 ml)'),
+      real('0811620402040', 'Strawberry Milk', 'Fairlife', 60, '1 bottle (414 ml)'),
+    ],
+    [
+      'a word that describes names no other food',
+      'kirkland water',
+      real('0096619507320', 'Purified Water', 'Kirkland', 0, '237 ml'),
+      real('0096619506897', 'Coconut Water', 'Kirkland Signature', 18, '330 g'),
+    ],
+    [
+      'the small one waits',
+      'triscuit crackers',
+      real(
+        '0044000810986',
+        'Original Crackers With Sea Salt',
+        'Triscuit',
+        429,
+        '6 crackers (28 g)',
+      ),
+      real('0066721026279', 'Triscuit Minis Crackers', 'Triscuit', 400, '30 g'),
+    ],
+    [
+      'the food is read behind a first part that is only the brand',
+      '365 pretzels',
+      real(
+        '2397499',
+        '365 EVERYDAY VALUE, SOURDOUGH PRETZELS',
+        'Whole Foods Market, Inc.',
+        393,
+        '28 g',
+      ),
+      real(
+        '0099482540753',
+        'Hummus with Pretzels',
+        '365 Whole Foods Market',
+        266,
+        '1 container (128 g)',
+      ),
+    ],
+    [
+      '"&" is "and"',
+      'whole foods macaroni and cheese',
+      real(
+        '2466053',
+        'CLASSIC FOUR MACARONI & CHEESE',
+        '365 WHOLE FOODS MARKET, Whole Foods Market, Inc.',
+        352,
+        '71 g',
+      ),
+      real('05726729', 'Lobster Macaroni And Cheese Dip', 'Whole Foods', 194, '1 portion (113 g)'),
+    ],
+    [
+      'the row of the brand waits for none that only has the brand in its name',
+      'northpeak shake',
+      real('1', 'Northpeak Shake', 'Northpeak', 46, '1 carton (330 ml)'),
+      real('2', 'Northpeak Shake', null, 149, '235 g'),
+    ],
+  ])('%s: "%s"', async (_what, typed, right, other) => {
+    for (const rows of [
+      [right, other],
+      [other, right],
+    ])
+      for (const given of [
+        { off: rows },
+        { list: rows.map(([id, ...f]): Food => [`off:${id}`, ...f]) },
+      ])
+        expect((await search(typed, given)).results[0].calories).toBe(right[3]?.calories);
+  });
+
+  it('of two rows of one name and brand the one nearest the other rows of that name is first', async () => {
+    const list = [
+      real('off:0099482439903', 'Whole milk', '365 Everyday Value', 88, '1 cup (240 ml)'),
+      real('off:0099482434878', 'Whole Milk', '365 Everyday Value', 62, '1 cup (240 ml)'),
+      real('off:4730015701222', 'Whole Milk', '365 Organic', 63),
+      real('usda-branded:1882797', 'WHOLE MILK', '365 WHOLE FOODS MARKET', 62, '1 cup (240 ml)'),
+    ];
+    for (const typed of ['365 whole milk', '365 milk'])
+      expect((await search(typed, { list })).results[0].id).toBe('off_0099482434878');
+  });
+
+  it('a portion that is the whole pack is none: "365 peanut butter"', async () => {
+    const list = [
+      real('off:0040080443298', 'Peanut butter', '365 everyday value', 42, '454 g'),
+      real('off:19214276', 'Peanut Butter Creamy', '365 Everyday Value', 563, '2 tbsp (32 g)'),
+    ];
+    expect((await names('365 peanut butter', { list }))[0]).toBe(list[1][1]);
+  });
+
+  it.each(['cokes', '2 cokes'])('"%s" starts with a Coke that has its calories', async (typed) => {
+    const list = [
+      real('usda-branded:2743960', 'Coca-Cola Can, 12 fl oz', 'Coca-Cola', 39, '1 Can (355 ml)'),
+      real('usda-branded:1', 'Diet Coke Bottle, 2 Liters', 'Diet Coke', 0, '12 fl oz (355 ml)'),
+    ];
+    expect((await names(typed, { list }))[0]).toBe(list[0][1]);
+  });
+
+  it('a nickname counts from three letters on', () => {
+    expect(typedStores('co')).toEqual([]);
+    expect(typedStores('cok').map((s) => s.store.brand)).toEqual(['Coca-Cola']);
+  });
+
+  it('a word of the trade names no other food, unless it is typed', async () => {
+    const trade: Food[] = [
+      ['1', 'Garlic hummus', 'Northpeak', cup],
+      ['2', 'Everyday Value Market Brand Hummus', 'Northpeak', cup],
+    ];
+    expect((await names('northpeak hummus', { off: trade }))[0]).toBe(trade[1][1]);
+    const plain: Food[] = [
+      ['off:1', 'Yogurt Plain', 'Northpeak', cup],
+      ['off:2', 'Plain Yogurt', 'Northpeak', bare],
+    ];
+    expect((await names('northpeak plain yogurt', { list: plain }))[0]).toBe(plain[1][1]);
   });
 });
