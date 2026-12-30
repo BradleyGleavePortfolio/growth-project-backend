@@ -152,6 +152,51 @@ export class CommunityRepository {
     return def?.id === cohort.id;
   }
 
+  /**
+   * CHALLENGE-LIST-BE: isDefaultCohort and the member count (membersNow) for a whole list of spaces, in two reads
+   * however many spaces there are. The people of a space are the ones membersNow finds: whom app.community_can_access
+   * lets in now (the coach, the coach's clients and people with a row in the community are the only candidates), without
+   * those who left it and without a coach whose role was taken away. MATERIALIZED: else Postgres asks the access rule
+   * for each candidate before it drops the repeats, ten times too often in a big community.
+   * test/community/challenges/community-challenge-view.live.spec.ts holds the two together.
+   */
+  async spaceFacts(
+    cohorts: ReadonlyArray<{ id: string; workspace_id: string }>,
+  ): Promise<(cohortId: string) => { is_default: boolean; member_count: number }> {
+    if (cohorts.length === 0) return () => ({ is_default: false, member_count: 0 });
+    const [communities, counts] = await Promise.all([
+      this.prisma.communityWorkspace.findMany({
+        where: { id: { in: [...new Set(cohorts.map((c) => c.workspace_id))] } },
+        select: {
+          cohorts: {
+            where: DEFAULT_SPACE.where,
+            orderBy: [...DEFAULT_SPACE.orderBy],
+            take: 1,
+            select: { id: true },
+          },
+        },
+      }),
+      this.prisma.$queryRaw<{ c: string; n: number }[]>`
+        WITH s AS (SELECT c."id", c."workspace_id", w."coach_id" FROM "community_cohorts" c
+                   JOIN "community_workspaces" w ON w."id" = c."workspace_id"
+                   WHERE c."id" = ANY(${cohorts.map((c) => c.id)}::uuid[])),
+        p AS MATERIALIZED (SELECT s."id" AS "c", s."coach_id" AS "u" FROM s
+              UNION SELECT s."id", u."id" FROM s JOIN "User" u ON u."coach_id" = s."coach_id"
+              UNION SELECT s."id", m."user_id" FROM s
+                JOIN "community_memberships" m ON m."workspace_id" = s."workspace_id")
+        SELECT p."c"::text AS "c", count(*)::int AS "n" FROM p
+        WHERE app.community_can_access(p."c", p."u", false)
+          AND NOT EXISTS (SELECT 1 FROM "community_space_reads" r
+            WHERE r."cohort_id" = p."c" AND r."user_id" = p."u" AND r."left_at" IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM s JOIN "User" u ON u."id" = s."coach_id"
+            WHERE s."id" = p."c" AND u."id" = p."u" AND u."role" NOT IN ('coach', 'owner'))
+        GROUP BY p."c"`,
+    ]);
+    const defaults = new Set(communities.flatMap((w) => w.cohorts.map((c) => c.id)));
+    const members = new Map(counts.map((r) => [r.c, r.n]));
+    return (id) => ({ is_default: defaults.has(id), member_count: members.get(id) ?? 0 });
+  }
+
   async findWorkspaceById(workspaceId: string) {
     return this.prisma.communityWorkspace.findUnique({
       where: { id: workspaceId },

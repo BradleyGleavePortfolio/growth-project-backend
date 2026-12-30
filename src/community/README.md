@@ -30,6 +30,51 @@ names it after that. Nothing is renamed by itself.
   `suggested_name` is on the coach's own answer alone: the business name
   (`coach_profile.business_name`) when it would pass as a name, else null.
 
+## Challenges, as the new pages read them (CHALLENGE-LIST-BE)
+
+The phone version in the store reads the challenge answers strictly: one key it
+does not know and the page fails. So the keys below go out only on a request
+with the header `x-client-challenge-view: 2`
+(`challenges/community-challenge-view.ts`); without it the answers are the ones
+before. A later key of a challenge answer goes behind the same header.
+
+- `GET /community/workspaces/:workspaceId/challenges` — each challenge gains
+  `my_participation` (the `participation` of one challenge, or null when the
+  caller has not joined), `created_by { first_name, is_coach }` (`first_name`
+  null when none is saved) and `space { id, name }` (null for a challenge of the
+  whole community). The number of reads is the same for any number of challenges.
+- `GET /community/challenges/:challengeId` — `challenge` gains `created_by`,
+  `space` and `sharing_count`.
+- `GET /community/challenges/:challengeId/leaderboard` — the answer gains
+  `sharing_count`, also when `available` is false, and each row `name` and
+  `avatar_url`, by the rule of the space's chat (`fullNamesFor`: a first name; in
+  a space open to all of the coach's clients that coach reads full names and is
+  read by the full name; null when no name is saved).
+- `sharing_count` is how many people share their progress, of those the caller
+  may see: nobody in a block with the caller, and only who takes part now. It is
+  the length of the board. A person who does not share is told this number and
+  never a row or a name.
+- Who takes part now is one rule, `challenges/community-challenge-people.ts`,
+  with and without the header: whoever may enter the challenge's space and has
+  not left it. Off the board and not counted are people who left the space, whom
+  the coach took out of it, whose package for it ended, who are banned, who have
+  another coach now (but in a public space), and closed accounts. An archived
+  space keeps the people it had at the archive (in a package space: who still
+  had a package then). Whoever joined can always stop sharing
+  (`PUT .../leaderboard-opt-in` with `opted_in: false`), also when the space is
+  closed to them.
+- `GET /me/leaderboard` (`src/leaderboard/README.md`) takes the same header.
+
+With and without the header: `rank` is the place on the whole board and runs on
+from page to page. Equal totals stand in the order in which they were reached:
+`last_logged_at` moves when the total goes up (it is kept with two decimals), so
+saving the same or a lower number again moves nobody.
+
+`GET /community/cohorts` and `GET /community/cohorts/:cohortId` say, without a
+header, when a space runs (`starts_at`, `ends_at`, null when not set) and how
+loud it is for the caller now: `notify_mode` is `all`, `mute_low` or `mute_all`,
+the `effective_mode` of `GET /community/cohorts/:cohortId/notifications`.
+
 ## The events list (EVENTS-PAGE-BE)
 
 `GET /community/workspaces/:workspaceId/events?limit&before&cohort_id&state`:
@@ -378,6 +423,10 @@ their own (`user.role === 'owner'`, a membership row), which do not change.
   first-name privacy, reactions, Today, and a regression guard that
   enumerates every community GET route from Nest metadata and fails when one
   is neither block-filtered nor exempt with a written reason.
+- `test/community/challenges/community-challenge-view.live.spec.ts` — the
+  challenge answers with and without `x-client-challenge-view: 2`, the places
+  over the pages, `sharing_count`, and the dates and notify mode of the spaces,
+  on a real database (CI job `community-live-tests`).
 - `test/community/safety/community-safety-copy.spec.ts` — pins the
   owner-approved guidelines, the 24-hour commitment, the report reasons and
   the default safety contact byte for byte.
