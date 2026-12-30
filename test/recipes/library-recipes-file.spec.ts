@@ -439,7 +439,7 @@ describe('true to its words', () => {
     const waits = recipes.filter((r) => !r.tags.includes('overnight') && minutes(r) > 0);
     expect(waits.length).toBeGreaterThanOrEqual(5);
     expect(waits.filter((r) => r.prep_time_min <= minutes(r)).map(slug)).toEqual([]);
-    // Preparing and cooking together, as the books count them.
+    // Preparing and cooking together, with the longest time of every step.
     const total = (key: string) =>
       recipes.filter((r) => slug(r) === key).map((r) => r.prep_time_min + r.cook_time_min);
     expect(
@@ -449,23 +449,34 @@ describe('true to its words', () => {
         'mediterranean-lentil-salad',
         'slow-cooker-salsa-chicken',
       ].flatMap(total),
-    ).toEqual([85, 55, 70, 205]);
+    ).toEqual([85, 65, 80, 270]);
   });
 
-  it('from the 97th on, the printed minutes hold the longest time that the steps name', () => {
-    /** Words that are no time of the day of cooking, or a time inside another one. */
+  it('the printed minutes hold the longest time that the steps name, one after the other', () => {
+    /** A time of another day, or one that runs beside or inside another. */
     const beside =
       /\b(keeps?|leftovers|reheat|every|meanwhile|for the last)\b|^while |minutes left|for up to/i;
-    const longest = (r: LibraryRecipe) =>
+    const heat =
+      /\b(bake|boil|broil|brown|cook|grill|heat|melts?|microwave|rests?|roast|sit|simmer|stir|warm(?! water))\b/i;
+    const longest = (r: LibraryRecipe, word: RegExp) =>
       r.instructions
         .flatMap((step) => step.split('. '))
-        .filter((s) => !beside.test(s))
-        .flatMap((s) => [...s.replace(/, or .*/, '').matchAll(/(\d+)(?: to (\d+))? (min|hour)/g)])
-        .reduce((sum, [, a, b, unit]) => sum + Number(b ?? a) * (unit === 'hour' ? 60 : 1), 0);
-    const printed = (r: LibraryRecipe) => r.prep_time_min + r.cook_time_min;
-    const cooked = recipes.slice(96).filter((r) => longest(r) > 0 && !r.tags.includes('overnight'));
-    expect(cooked.length).toBeGreaterThan(70);
-    expect(cooked.filter((r) => longest(r) > printed(r)).map(slug)).toEqual([]);
+        .filter((s) => word.test(s) && !beside.test(s))
+        .flatMap((s) => {
+          const times = s.replace(/, or .*/, '').matchAll(/(\d+)(?: to (\d+))? (min|hour)/g);
+          const sides = /on each side/.test(s) ? 2 : 1;
+          return [...times].map(
+            ([, a, b, unit]) => sides * Number(b ?? a) * (unit === 'hour' ? 60 : 1),
+          );
+        })
+        .reduce((sum, minutes) => sum + minutes, 0);
+    const day = recipes.filter((r) => !r.tags.includes('overnight'));
+    expect(naming((r) => longest(r, /./) > 0).length).toBeGreaterThan(140);
+    const all = (r: LibraryRecipe) => r.prep_time_min + r.cook_time_min;
+    expect(day.filter((r) => longest(r, /./) > all(r)).map(slug)).toEqual([]);
+    // At the stove, but for what is chilled, pressed or blended while preparing.
+    const stove = day.filter((r) => longest(r, heat) > r.cook_time_min);
+    expect(stove.map(slug)).toEqual([]);
   });
 
   it('promises no week where it keeps for days', () => {
@@ -515,11 +526,18 @@ describe('true to its words', () => {
     expect(same(...wheat, 'lasagna noodles', 'couscous')).toEqual(
       new Set([JSON.stringify({ contains: ['gluten'], may_contain: ['eggs', 'soy'] })]),
     );
-    // Lentils grow beside wheat; a mill that grinds flaxseed grinds nuts and soy too.
+    expect(table.foods['egg noodles'].may_contain).toEqual(['soy']);
+    // Lentils grow beside wheat and soy; a mill that grinds flaxseed grinds nuts and soy too.
     expect(same('lentils', 'green or brown lentils', 'red lentils')).toEqual(
-      new Set([JSON.stringify({ contains: [], may_contain: ['gluten'] })]),
+      new Set([JSON.stringify({ contains: [], may_contain: ['soy', 'gluten'] })]),
     );
-    expect(table.foods['ground flaxseed'].may_contain).toEqual(['tree_nuts', 'soy']);
+    expect(same('ground flaxseed', 'chia seeds')).toEqual(
+      new Set([JSON.stringify({ contains: [], may_contain: ['tree_nuts', 'soy'] })]),
+    );
+    // The almonds of the big US chains are packed beside milk, soy, sesame and wheat.
+    expect(table.foods['whole almonds'].may_contain).toEqual([
+      ...['peanuts', 'dairy', 'soy', 'sesame', 'gluten'],
+    ]);
     for (const alike of [
       ['low-sodium beef broth', 'low-sodium chicken broth', 'low-sodium vegetable broth'],
       ['deli ham', 'deli turkey', 'pepperoni', 'turkey breakfast sausage'],
@@ -530,7 +548,7 @@ describe('true to its words', () => {
       expect([alike[0], same(...alike).size]).toEqual([alike[0], 1]);
   });
 
-  it('every dish with dry pasta, lentils or ground flaxseed says what their labels name beside it', () => {
+  it('every dish with dry pasta, lentils, seeds or almonds says what their labels name beside it', () => {
     const missing = (line: RegExp, codes: string[]) =>
       naming((r) => {
         const said: string[] = [...r.contains, ...r.may_contain];
@@ -538,8 +556,10 @@ describe('true to its words', () => {
       });
     const pasta = /pasta|spaghetti(?! squash)|macaroni|fettuccine|lasagna noodles|couscous/;
     expect(missing(pasta, ['eggs', 'soy', 'gluten'])).toEqual([]);
-    expect(missing(/lentils/, ['gluten'])).toEqual([]);
-    expect(missing(/ground flaxseed/, ['tree_nuts', 'soy'])).toEqual([]);
+    expect(missing(/egg noodles/, ['eggs', 'soy', 'gluten'])).toEqual([]);
+    expect(missing(/lentils/, ['soy', 'gluten'])).toEqual([]);
+    expect(missing(/ground flaxseed|chia seeds/, ['tree_nuts', 'soy'])).toEqual([]);
+    expect(missing(/almonds/, ['peanuts', 'dairy', 'soy', 'sesame', 'gluten'])).toEqual([]);
   });
 
   it('a cup of shredded cheese weighs the same in every recipe', () => {

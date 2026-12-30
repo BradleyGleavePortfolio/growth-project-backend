@@ -396,26 +396,27 @@ const BAKED = 'bread|buns|pita|muffin|crust|cracker|(?<!corn )tortilla(?! chips)
 const BAKERY = 'bread(?!crumb)|buns|pita|muffin|crust|cracker';
 const PASTA =
   'pasta|spaghetti(?! squash)|chow mein|egg noodles|macaroni|fettuccine|lasagna|couscous';
-/** Seeds are shelled and bagged beside nuts. */
+/** Nuts and seeds are shelled, roasted and bagged beside each other and beside snacks. */
+const NUTS = 'almonds|cashew|pecan|pistachio';
 const SEEDS = '(sunflower|pumpkin) seeds';
 const SAUCES = 'chili beans|barbecue|sweet and sour|worcestershire|enchilada';
 const MAY_HOLD: Record<AllergenCode, RegExp> = {
-  peanuts: new RegExp(
-    `almond|walnut|pistachio|pecan|cashew|pesto|wafers|${SEEDS}|granola|cocoa|chocolate`,
-  ),
+  peanuts: new RegExp(`${NUTS}|almond milk|walnut|pesto|wafers|${SEEDS}|granola|cocoa|chocolate`),
   tree_nuts: new RegExp(
-    `${BAKERY}|${SEEDS}|pancake mix|wafers|peanut|hummus|coconut|granola|cocoa|chocolate|flaxseed`,
+    `${BAKERY}|${SEEDS}|pancake mix|wafers|peanut|hummus|coconut|granola|cocoa|chocolate|flaxseed|chia`,
   ),
-  dairy: new RegExp(`${MADE}|${BAKED}|wonton`),
-  eggs: new RegExp(`${BAKERY}|${PASTA}|breadcrumb|cocoa|dressing|soup mix|ranch`),
+  dairy: new RegExp(`${MADE}|${BAKED}|${NUTS}|${SEEDS}|wonton`),
+  eggs: new RegExp(
+    `${BAKERY}|${PASTA}|breadcrumb|cocoa|dressing|soup mix|ranch|pesto|cashew|pumpkin seeds`,
+  ),
   fish: /dressing|barbecue|seaweed/,
   shellfish: /seaweed/,
   soy: new RegExp(
-    `${MADE}|${BAKED}|${PASTA}|${SAUCES}|flaxseed|pesto|tortellini|wonton|whipped topping|cooking spray|peanut butter|hummus|mayonnaise|in water|cooked salmon|seaweed`,
+    `${MADE}|${BAKED}|${PASTA}|${SAUCES}|${NUTS}|${SEEDS}|lentil|flaxseed|chia|pesto|tortellini|wonton|cornflakes|cornmeal|whipped topping|cooking spray|peanut butter|hummus|mayonnaise|in water|cooked salmon|seaweed`,
   ),
-  sesame: new RegExp(`${BAKED}|wafers|seaweed|teriyaki|hoisin`),
+  sesame: new RegExp(`${BAKED}|almonds|cashew|${SEEDS}|wafers|seaweed|teriyaki|hoisin`),
   gluten: new RegExp(
-    `${MADE}|${SAUCES}|lentil|oats|cornmeal|granola|corn tortilla|tamari|furikake|miso`,
+    `${MADE}|${SAUCES}|${NUTS}|${SEEDS}|lentil|oats|cornmeal|granola|corn tortilla|tamari|furikake|miso`,
   ),
 };
 

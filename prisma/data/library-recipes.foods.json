@@ -775,7 +775,10 @@
     "banana": { "contains": [], "may_contain": [] },
     "bananas": { "contains": [], "may_contain": [] },
     "barbecue sauce": { "contains": [], "may_contain": ["fish", "soy", "gluten"] },
-    "basil pesto": { "contains": ["tree_nuts", "dairy"], "may_contain": ["peanuts", "soy"] },
+    "basil pesto": {
+      "contains": ["tree_nuts", "dairy"],
+      "may_contain": ["peanuts", "eggs", "soy"]
+    },
     "beef eye of round": { "contains": [], "may_contain": [] },
     "beef stew meat": { "contains": [], "may_contain": [] },
     "beef top sirloin steak": { "contains": [], "may_contain": [] },
@@ -817,7 +820,7 @@
     "cheddar": { "contains": ["dairy"], "may_contain": [] },
     "cheese tortellini": { "contains": ["dairy", "eggs", "gluten"], "may_contain": ["soy"] },
     "cherry tomatoes": { "contains": [], "may_contain": [] },
-    "chia seeds": { "contains": [], "may_contain": [] },
+    "chia seeds": { "contains": [], "may_contain": ["tree_nuts", "soy"] },
     "chicken breast": { "contains": [], "may_contain": [] },
     "chicken breast in water": { "contains": [], "may_contain": ["soy"] },
     "chicken drumsticks": { "contains": [], "may_contain": [] },
@@ -840,7 +843,7 @@
     "cooking spray": { "contains": [], "may_contain": ["soy"] },
     "corn": { "contains": [], "may_contain": [] },
     "corn tortillas": { "contains": [], "may_contain": ["gluten"] },
-    "cornflakes": { "contains": ["gluten"], "may_contain": [] },
+    "cornflakes": { "contains": ["gluten"], "may_contain": ["soy"] },
     "cornstarch": { "contains": [], "may_contain": [] },
     "cottage cheese": { "contains": ["dairy"], "may_contain": [] },
     "couscous": { "contains": ["gluten"], "may_contain": ["eggs", "soy"] },
@@ -941,7 +944,7 @@
     },
     "grated Parmesan": { "contains": ["dairy"], "may_contain": [] },
     "green olives": { "contains": [], "may_contain": [] },
-    "green or brown lentils": { "contains": [], "may_contain": ["gluten"] },
+    "green or brown lentils": { "contains": [], "may_contain": ["soy", "gluten"] },
     "ground allspice": { "contains": [], "may_contain": [] },
     "ground cardamom": { "contains": [], "may_contain": [] },
     "ground cinnamon": { "contains": [], "may_contain": [] },
@@ -973,7 +976,7 @@
     "lemon": { "contains": [], "may_contain": [] },
     "lemon juice": { "contains": [], "may_contain": [] },
     "lemon zest": { "contains": [], "may_contain": [] },
-    "lentils": { "contains": [], "may_contain": ["gluten"] },
+    "lentils": { "contains": [], "may_contain": ["soy", "gluten"] },
     "light sour cream": { "contains": ["dairy"], "may_contain": [] },
     "light whipped topping": { "contains": ["dairy"], "may_contain": ["soy"] },
     "lime": { "contains": [], "may_contain": [] },
@@ -1016,13 +1019,16 @@
     "peanut butter": { "contains": ["peanuts"], "may_contain": ["tree_nuts", "soy"] },
     "peanut oil": { "contains": ["peanuts"], "may_contain": [] },
     "pears": { "contains": [], "may_contain": [] },
-    "pecans": { "contains": ["tree_nuts"], "may_contain": ["peanuts"] },
+    "pecans": { "contains": ["tree_nuts"], "may_contain": ["peanuts", "dairy", "soy", "gluten"] },
     "pepperoni": { "contains": [], "may_contain": ["dairy", "soy", "gluten"] },
     "pineapple": { "contains": [], "may_contain": [] },
     "pineapple chunks in juice": { "contains": [], "may_contain": [] },
     "pineapple juice": { "contains": [], "may_contain": [] },
     "pinto beans": { "contains": [], "may_contain": [] },
-    "pistachios": { "contains": ["tree_nuts"], "may_contain": ["peanuts"] },
+    "pistachios": {
+      "contains": ["tree_nuts"],
+      "may_contain": ["peanuts", "dairy", "soy", "gluten"]
+    },
     "pitted black olives": { "contains": [], "may_contain": [] },
     "pitted kalamata olives": { "contains": [], "may_contain": [] },
     "plain lowfat yogurt": { "contains": ["dairy"], "may_contain": [] },
@@ -1033,14 +1039,17 @@
     "potatoes": { "contains": [], "may_contain": [] },
     "pumpkin pie spice": { "contains": [], "may_contain": [] },
     "pumpkin puree": { "contains": [], "may_contain": [] },
-    "pumpkin seeds": { "contains": [], "may_contain": ["peanuts", "tree_nuts"] },
+    "pumpkin seeds": {
+      "contains": [],
+      "may_contain": ["peanuts", "tree_nuts", "dairy", "eggs", "soy", "sesame", "gluten"]
+    },
     "quick-cooking brown rice": { "contains": [], "may_contain": [] },
     "quinoa": { "contains": [], "may_contain": [] },
     "raisins": { "contains": [], "may_contain": [] },
     "ranch seasoning mix": { "contains": ["dairy"], "may_contain": ["eggs", "soy", "gluten"] },
     "red enchilada sauce": { "contains": [], "may_contain": ["soy", "gluten"] },
     "red grapes": { "contains": [], "may_contain": [] },
-    "red lentils": { "contains": [], "may_contain": ["gluten"] },
+    "red lentils": { "contains": [], "may_contain": ["soy", "gluten"] },
     "red pepper flakes": { "contains": [], "may_contain": [] },
     "red wine vinegar": { "contains": [], "may_contain": [] },
     "reduced-fat cream cheese": { "contains": ["dairy"], "may_contain": [] },
@@ -1049,7 +1058,10 @@
     "rice noodles": { "contains": [], "may_contain": [] },
     "rice vinegar": { "contains": [], "may_contain": [] },
     "ripe mango": { "contains": [], "may_contain": [] },
-    "roasted unsalted cashews": { "contains": ["tree_nuts"], "may_contain": ["peanuts"] },
+    "roasted unsalted cashews": {
+      "contains": ["tree_nuts"],
+      "may_contain": ["peanuts", "dairy", "eggs", "soy", "sesame", "gluten"]
+    },
     "roasted unsalted peanuts": { "contains": ["peanuts"], "may_contain": ["tree_nuts"] },
     "rolled oats": { "contains": [], "may_contain": ["gluten"] },
     "romaine lettuce": { "contains": [], "may_contain": [] },
@@ -1072,7 +1084,10 @@
     "shredded reduced-fat cheddar": { "contains": ["dairy"], "may_contain": [] },
     "shrimp": { "contains": ["shellfish"], "may_contain": [] },
     "silken tofu": { "contains": ["soy"], "may_contain": [] },
-    "sliced almonds": { "contains": ["tree_nuts"], "may_contain": ["peanuts"] },
+    "sliced almonds": {
+      "contains": ["tree_nuts"],
+      "may_contain": ["peanuts", "dairy", "soy", "sesame", "gluten"]
+    },
     "sliced carrots": { "contains": [], "may_contain": [] },
     "sliced water chestnuts": { "contains": [], "may_contain": [] },
     "smoked paprika": { "contains": [], "may_contain": [] },
@@ -1091,7 +1106,10 @@
     "strawberry preserves": { "contains": [], "may_contain": [] },
     "strong coffee": { "contains": [], "may_contain": [] },
     "sugar": { "contains": [], "may_contain": [] },
-    "sunflower seeds": { "contains": [], "may_contain": ["peanuts", "tree_nuts"] },
+    "sunflower seeds": {
+      "contains": [],
+      "may_contain": ["peanuts", "tree_nuts", "dairy", "soy", "sesame", "gluten"]
+    },
     "sweet and sour sauce": { "contains": [], "may_contain": ["soy", "gluten"] },
     "sweet pickle relish": { "contains": [], "may_contain": [] },
     "sweet potato": { "contains": [], "may_contain": [] },
@@ -1128,7 +1146,10 @@
     "white beans": { "contains": [], "may_contain": [] },
     "white fish fillets": { "contains": ["fish"], "may_contain": [] },
     "white vinegar": { "contains": [], "may_contain": [] },
-    "whole almonds": { "contains": ["tree_nuts"], "may_contain": ["peanuts"] },
+    "whole almonds": {
+      "contains": ["tree_nuts"],
+      "may_contain": ["peanuts", "dairy", "soy", "sesame", "gluten"]
+    },
     "whole berry cranberry sauce": { "contains": [], "may_contain": [] },
     "whole grain bread": {
       "contains": ["gluten"],
@@ -1155,7 +1176,7 @@
     "whole wheat tortilla": { "contains": ["gluten"], "may_contain": ["dairy", "soy", "sesame"] },
     "whole wheat tortillas": { "contains": ["gluten"], "may_contain": ["dairy", "soy", "sesame"] },
     "wonton wrappers": { "contains": ["eggs", "gluten"], "may_contain": ["dairy", "soy"] },
-    "yellow cornmeal": { "contains": [], "may_contain": ["gluten"] },
+    "yellow cornmeal": { "contains": [], "may_contain": ["soy", "gluten"] },
     "yellow squash": { "contains": [], "may_contain": [] },
     "zucchini": { "contains": [], "may_contain": [] }
   },
