@@ -50,7 +50,7 @@ describe.each(ROUTES)('the way back into a checkout: %s', (route) => {
   it('the buyer gets the email with the link', async () => {
     const ask = open();
     await ask(route, BUYER);
-    await jest.mocked(world.recovery.mailRecoveryLink).mock.results.at(-1)?.value;
+    await world.mailed();
     expect(world.mails).toEqual([expect.objectContaining({ to: BUYER })]);
   });
 });

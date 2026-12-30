@@ -189,12 +189,13 @@ export function unfinishedCheckout(
   const box = mailbox(db, { CHECKOUT_RECOVERY_SECRET: 's'.repeat(48) });
   const recovery = new CheckoutRecoveryService(box.prisma, box.config, box.email);
   const mailing = jest.spyOn(recovery, 'mailRecoveryLink');
+  /** Waits for the emails that go out behind the answer. */
+  const mailed = () => Promise.all(mailing.mock.results.map((result) => result.value));
   return {
-    ...box,
-    recovery,
+    ...{ ...box, recovery, mailed },
     send: async (email = BUYER) => {
       const answer = await recovery.sendRecoveryLink(SHARE, email);
-      await mailing.mock.results.at(-1)?.value;
+      await mailed();
       return answer;
     },
   };
