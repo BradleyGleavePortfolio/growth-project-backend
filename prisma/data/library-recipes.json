@@ -383,7 +383,7 @@
     ],
     "tags": ["breakfast", "vegetarian", "pescatarian", "meal-prep", "overnight"],
     "contains": ["dairy"],
-    "may_contain": ["gluten"],
+    "may_contain": ["tree_nuts", "soy", "gluten"],
     "source_name": "Practical Plant-Based Cooking, May 2023, US Department of Veterans Affairs",
     "source_page": 32
   },
@@ -1351,7 +1351,7 @@
     ],
     "tags": ["lunch", "vegetarian", "vegan", "pescatarian", "dairy-free", "meal-prep"],
     "contains": [],
-    "may_contain": ["gluten"],
+    "may_contain": ["soy", "gluten"],
     "source_name": "Practical Plant-Based Cooking, May 2023, US Department of Veterans Affairs",
     "source_page": 72
   },
@@ -2914,9 +2914,9 @@
       "Cool before you eat. They crisp as they cool.",
       "They keep 5 days in a closed jar in the fridge."
     ],
-    "tags": ["snack", "vegetarian", "pescatarian", "gluten-free", "low-carb", "meal-prep"],
+    "tags": ["snack", "vegetarian", "pescatarian", "low-carb", "meal-prep"],
     "contains": ["tree_nuts", "dairy", "eggs"],
-    "may_contain": ["peanuts"],
+    "may_contain": ["peanuts", "soy", "gluten"],
     "source_name": "Practical Plant-Based Cooking, May 2023, US Department of Veterans Affairs",
     "source_page": 85
   },

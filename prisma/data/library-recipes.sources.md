@@ -96,15 +96,20 @@ One rule for foods that are made alike, in `library-recipes.foods.json` and agai
 - Breadcrumbs: dairy, eggs, soy, sesame. Of 100 US breadcrumbs read in Open Food Facts, 21 name egg.
 - Wheat tortillas: dairy, soy, sesame. No label found names egg.
 - Dry pasta and couscous: eggs, soy. Of 100 US dry pastas read there, 30 name egg and 18 soy.
-- Lentils, dried or canned: gluten. Of 68 labels that list lentils alone, 10 name wheat or gluten, 6 soy.
-- Ground flaxseed: tree nuts, soy. Of 16 labels, 4 name both.
+- Egg noodles hold egg and gluten: soy, like dry pasta.
+- Lentils, dried or canned: soy, gluten. Of 69 labels that list lentils alone, 10 name wheat or gluten, 6 soy.
+- Ground flaxseed and chia seeds: tree nuts, soy. Of 18 labels of flaxseed, 4 name both; of 60 of chia seeds, 5 name
+  tree nuts and 5 soy.
+- Almonds: peanuts, dairy, soy, gluten. Of 240 labels that list almonds alone, 26 name peanuts, 20 soy and 11 wheat;
+  among those that do are the house brands of the big US chains, and they name milk as well.
 - Cocoa: peanuts, tree nuts, dairy, eggs, soy, gluten. Chocolate chips hold soy and may hold the rest but eggs.
 - Broth, deli meat, pepperoni, sausage, taco and fajita seasoning: dairy, soy, gluten.
 - Cheese in blocks, slices or shreds: nothing beside its dairy.
 
-A warning goes in when one label in ten or more names it. Looked at the same way and left as they are: canned beans and
-chickpeas, quinoa, brown rice, chia seeds, hemp hearts, spices one by one, cocoa, broth, and rolled oats, which keep
-their gluten. Just under the line: soy on lentils, tree nuts on rolled oats (3 of 33) and on chia seeds (3 of 39).
+A warning goes in when one label in ten or more names it, and for lentils, seeds and nuts when one in fifteen does: the
+labels there are few, and a warning that nobody typed in is missing in the count. Looked at the same way and left as
+they are: canned beans and chickpeas, quinoa, brown rice, hemp hearts, walnuts (peanuts alone), spices one by one, cocoa,
+broth, and rolled oats, which keep their gluten (of 139 labels, 5 name tree nuts and 5 soy).
 
 A recipe has the tag `gluten-free` or `dairy-free` only when no food in it holds that or may hold it.
 
