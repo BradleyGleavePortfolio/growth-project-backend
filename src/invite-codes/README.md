@@ -167,6 +167,10 @@ CODE-PACKAGES-FOLLOWUP-BE); any other error, and a throw on `join.package` itsel
 `options`. `paidJoinAllowed` accepts any listed package (`isJoinOption`). Tests:
 `test/code-packages-pick-be.spec.ts`.
 
+REFUND-WORDS-BE: `join.package` and each option carry `description`, the coach's own words on the plan as saved
+(`null` without any), so that a client reads them, a refund rule with them, before paying. Only an account gets a
+`join`: the public preview, check and accept of a code never carry one. Tests: `test/code-packages-pick-be.spec.ts`.
+
 JOIN-LINK-FREE-BE: a client of this coach who enters the code again is never asked to pay for what is held. The
 answer is `already_attached: true`, `join.status: 'granted'` and the package held: a listed one first, else the
 oldest live one of this coach, also one the coach has archived, or a grant that waits for the agreement

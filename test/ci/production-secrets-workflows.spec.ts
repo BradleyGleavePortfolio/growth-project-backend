@@ -42,13 +42,17 @@ const MOVED: Record<string, string> = {
   'name-cleanup.yml': 'name-cleanup',
   'clips-load.yml': 'clips-load',
   'recipes-load.yml': 'recipes-load',
+  'food-list.yml': 'food-list',
 };
-// The bound job's exact if. The last four keep a main-only condition in front of the guard's.
+// LIST-LOAD-BE: a job that builds a public file before the approval. It reads no secret and binds no environment.
+const BEFORE: Record<string, string> = { 'food-list.yml': 'list' };
+// The bound job's exact if. The last five keep a main-only condition in front of the guard's.
 const BOUND_IF: Record<string, string> = {
   'house-seed.yml': `github.ref == 'refs/heads/main' && ${SUCCESS}`,
   'name-cleanup.yml': `github.ref == 'refs/heads/main' && ${SUCCESS}`,
   'clips-load.yml': `github.ref == 'refs/heads/main' && ${SUCCESS}`,
   'recipes-load.yml': `github.ref == 'refs/heads/main' && ${SUCCESS}`,
+  'food-list.yml': `github.ref == 'refs/heads/main' && ${SUCCESS} && needs.list.result == 'success'`,
 };
 
 const GUARD_JOB = {
@@ -81,7 +85,12 @@ const needsList = (j: Job): string[] =>
 describe('the production secrets, flag and shell workflows wait for the owner in production-secrets (ALM-D11 op 1)', () => {
   it.each(Object.entries(MOVED))('%s: the guard job first, then %s behind it', (file, bound) => {
     const wf = load(file);
-    expect(Object.keys(wf.jobs)).toEqual([GUARD_ID, bound]);
+    const before = BEFORE[file] ? [BEFORE[file]] : [];
+    expect(Object.keys(wf.jobs)).toEqual([GUARD_ID, ...before, bound]);
+    for (const id of before) {
+      expect(envName(wf.jobs[id])).toBeUndefined();
+      expect(JSON.stringify(wf.jobs[id])).not.toMatch(/secrets\.|flyctl/);
+    }
 
     // The guard: exactly this job, bound to no environment, no if, no continue-on-error, no secret.
     expect(wf.jobs[GUARD_ID]).toEqual(GUARD_JOB);
@@ -95,7 +104,7 @@ describe('the production secrets, flag and shell workflows wait for the owner in
     expect(job.environment).toBe(
       (wf.jobs[GUARD_ID].steps?.[1].env as Record<string, string>).REQUIRED_ENVIRONMENT,
     );
-    expect(job.needs).toBe(GUARD_ID);
+    expect(job.needs).toEqual(before.length > 0 ? [GUARD_ID, ...before] : GUARD_ID);
     expect(job.if).toBe(BOUND_IF[file] ?? SUCCESS);
 
     expect(wf.permissions).toEqual({ contents: 'read' });
@@ -132,8 +141,9 @@ describe('class: who can reach production credentials without the owner (every w
   it('every job that reads a secret the eight read is Fly Deploy, Fly Secrets List or behind the guard', () => {
     // The names the eight workflows read, from their own text.
     const eight = Object.keys(MOVED);
-    // The eight, name-cleanup.yml since 2026-12-22, clips-load.yml since 2026-12-27, recipes-load.yml since 2026-12-28.
-    expect(eight).toHaveLength(11);
+    // The eight, name-cleanup.yml since 2026-12-22, clips-load.yml since 2026-12-27, recipes-load.yml since 2026-12-28,
+    // food-list.yml since 2026-12-30.
+    expect(eight).toHaveLength(12);
     const names = new Set(
       // The two Stripe Connect address names (CONNECT-RETURN-URLS-BE) are checked with these, not counted.
       eight

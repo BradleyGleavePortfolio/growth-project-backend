@@ -59,6 +59,8 @@ describe('the lock-screen push', () => {
       community_photo_safety: URGENT_PUSH,
       // COMMUNITY-ALERT-BE (#DYN-E66): a client's community text, the same line.
       community_text_safety: URGENT_PUSH,
+      // FLAG-PUSH-BE: a client flagged in their consultation; the general line, so no reason shows.
+      client_flagged: plain.body,
     });
   });
 });
