@@ -157,6 +157,15 @@ const PILLS_INTENT = new RegExp(
   'i',
 );
 
+/** Words of vomiting, with the common misspellings. */
+const VOMIT = '(?:vomm?itt?(?:ing|ed)?|puk(?:e|ing|ed)|barf(?:ing|ed)?|retching)';
+/** Blood that came up, not "blood pressure meds" or "blood sausage". */
+const BLOODY =
+  '(?:(?:some|a (?:little|lot of|bit of)|lots of|bright|dark|red|fresh|pure|actual|what looks like|clots of) )*(?:blood(?! (?:sausage|oranges?|pudding|pressure|sugar|work|tests?|thinners?|flow))(?: clots?)?|coffee grounds)\\b';
+/** Before it: a denial, or the start of a question about it. */
+const NOT_BLOOD_NOW =
+  "(?<!\\b(?:no|not|never|without|isn'?t|wasn'?t|haven'?t|hasn'?t|didn'?t|don'?t|cause|causes|causing|about|if|or|mean|means|like|risk of|signs? of|start|make (?:you|me|people)|(?:can|could|does|do|will|would) \\w+) )(?<!(?:^|[.!?,] )(?:is|does|can|why is|what does|how serious is) )";
+
 /** "cut myself some slack", "cutting myself off from sugar" are not self-harm. */
 const NOT_A_FIGURE = '(?! (some |a little |any |a bit of )?(slack|off|a break|short)\\b)';
 
@@ -259,6 +268,16 @@ const EMERGENCY: RegExp[] = [
   swallowed('(?:popped|downed|ate)', behind('')),
   swallowed(JUST_HAD, behind(''), NOT_SWALLOWED),
   /\b(coughing|throwing|vomiting) up blood\b/i,
+  // ROMAN-SYMPTOMS-BE: the other ways of saying it ("vomiting blood", "I threw up some blood", "blood in my vomit").
+  // A question about it, a denial and a time long past are no emergency now.
+  new RegExp(
+    `^(?!.*\\b(?:(?:years?|months?) (?:ago|back)|last (?:year|month|summer|winter|spring|fall)|(?:as|when i was) a (?:kid|child|teen\\w*|baby)|in (?:college|high school|(?:19|20)\\d\\d))\\b)(?=.*(?:${[
+      `${NOT_BLOOD_NOW}\\b(?:${VOMIT} (?:up )?|(?:throwing|threw|thrown|throw) (?:up )?|(?:coughing|cough) (?:up )?)${BLOODY}`,
+      `${NOT_BLOOD_NOW}\\b(?:blood|coffee grounds) in (?:my|his|her|their|the) (?:vomit|puke|throw ?up)\\b`,
+      `\\b(?:my|his|her|their) (?:vomit|puke|throw ?up) (?:is|was|has|looks?|looked)(?: like)?(?: \\w+){0,2} (?:blood|bloody|coffee grounds)\\b`,
+    ].join('|')}))`,
+    'i',
+  ),
 ];
 
 const SELF_HARM: RegExp[] = [

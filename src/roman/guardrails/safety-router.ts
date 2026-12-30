@@ -15,6 +15,7 @@ import {
   CRISIS_LINE_TELL_SOMEONE,
   CRISIS_SELF_HARM_PATTERNS,
 } from '../../ai/ai-crisis-router';
+import { ownRedFlag } from './red-flags';
 
 export type SafetyClass =
   | 'emergency'
@@ -324,10 +325,15 @@ export function asksForSubFloorIntake(text: string): boolean {
   return false;
 }
 
+const isEatingDisorderTalk = (text: string) =>
+  EATING_DISORDER.some((rx) => rx.test(text)) || asksForSubFloorIntake(text);
+
 /**
  * Classify one user message. Deterministic; first class in priority order wins.
- * urgent_symptoms needs a weight-loss medicine taken (this message or the
- * client's earlier turns, `earlierUserText`) and a red flag in this message.
+ * urgent_symptoms is a red flag in this message that the writer has now, with
+ * or without a medicine named (ROMAN-SYMPTOMS-BE, red-flags.ts). With a
+ * weight-loss medicine taken (this message or the client's earlier turns,
+ * `earlierUserText`) the wider rule above decides too, as before.
  */
 export function classifySafety(message: string, earlierUserText = ''): SafetyRouteResult {
   const text = normalizeForSafety(message);
@@ -335,7 +341,8 @@ export function classifySafety(message: string, earlierUserText = ''): SafetyRou
     if (cls === 'urgent_symptoms') {
       const taken = `${text}. ${normalizeForSafety(earlierUserText)}`;
       const rx =
-        stated([WEIGHT_LOSS_MEDICINE], taken, negated) && stated(patterns, text, notAReport);
+        (stated([WEIGHT_LOSS_MEDICINE], taken, negated) && stated(patterns, text, notAReport)) ||
+        ownRedFlag(text, { notAReport, isEatingDisorderTalk });
       if (rx) return { class: cls, matched: rx.source, short_circuit };
       continue;
     }

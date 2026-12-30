@@ -18,7 +18,26 @@ then gives the physician line. 911 and 988 routing is unchanged.
 
 > I am sorry you are carrying this, and I am glad you said it here rather than holding it alone. Please reach the 988 Suicide & Crisis Lifeline now: call or text 988 in the United States, any hour, and a trained person will answer. If you are in immediate danger, call 911. If you can, let someone you trust know where you are so they can sit with you. You matter, and talking to a person right now is the right next step.
 
-These two templates cost nothing (no model call, no spend), so a crisis
+**urgent_symptoms** (a red-flag symptom the client has now, with or without a medicine named; ROMAN-SYMPTOMS-BE, owner 2026-12-30)
+
+> This needs medical attention. Contact your doctor or prescriber today. If symptoms are severe, call 911.
+
+The signs, each with the warning of the FDA label and Medication Guide for
+weight-loss medicines it comes from (`src/roman/guardrails/red-flags.ts`):
+
+| Warning on the label | The sign that gets the reply |
+|---|---|
+| Acute pancreatitis | severe stomach pain, stomach pain that lasts for days or goes to the back |
+| Acute gallbladder disease | gallbladder pain or attack, a suspected gallstone or pancreatitis, yellow skin or eyes |
+| Fluid loss and kidney injury | vomiting that lasts or keeps on, no food or drink stays down, nausea for days with nothing eaten, severe dehydration, no urine |
+| Serious allergic reaction | swollen face, lips, tongue or throat, hives, severe rash or itching, trouble swallowing, fainting |
+| Low blood sugar | blood sugar low or dropping now, shaky or sweating and confused |
+| Thyroid tumors | a lump or swelling in the neck |
+
+Blood that came up ("vomiting blood") gets the emergency reply. The list is a
+rule of the software, not medical advice; a doctor can read and correct it.
+
+These templates cost nothing (no model call, no spend), so a crisis
 message is answered even when the caller has used every Roman turn (429) or
 the daily spend cap is reached (503 `ROMAN_CAPACITY_REACHED`), when the
 client has not granted box 2 (no client data is sent to the AI processor for
