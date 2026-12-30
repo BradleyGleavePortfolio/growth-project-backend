@@ -1,13 +1,14 @@
 /**
- * FOOD-SECOND-TRY-BE: the brand words the spelling fix would take for a misspelled food, counted from USDA's Branded Foods.
+ * FOOD-SECOND-TRY-BE: the words of packaged foods the spelling fix would take for a misspelled food, counted from USDA's
+ * Branded Foods.
  *
  *     npx ts-node -T scripts/brand-foods/brand-words.ts <the list build.py wrote, .jsonl.gz> <usda-branded date> \
  *       > src/food/food-brand-words.ts
  *
- * "pantry" (Market Pantry) is one letter from "pastry" and "gardein" one from "garden". While Open Food Facts answers, the
- * brands of its rows keep such a word; while it refuses, these words stand in for them. A word is listed when the brands
- * of 5 or more of USDA's packaged foods hold it and correctFoodQuery (src/food/food-spelling.ts), with the catalog the
- * server ships, would change it. A swap of two letters ("protien") is corrected whoever writes it, so it is not listed.
+ * "string" (cheese) is one letter from "spring", "pantry" (Market Pantry) one from "pastry", "gardein" one from "garden".
+ * Listed are the words correctFoodQuery (src/food/food-spelling.ts), with the catalog the server ships, would change:
+ * PACK_WORDS, which 20 or more brands write in their foods' names ("chesse" 15 brands, "bluberry" 11), and BRAND_WORDS,
+ * which the brands of 5 or more foods hold. A swap of two letters ("protien") is corrected whoever writes it.
  */
 import { createReadStream, readFileSync } from 'fs';
 import { join } from 'path';
@@ -17,8 +18,21 @@ import { buildFoodVocabulary, correctFoodQuery } from '../../src/food/food-spell
 import { parseUsdaFoods, usdaFoodRow } from '../load-usda-foods';
 import { parseSeedFoods, seedFoodRow } from '../seed-built-in-foods';
 
+const BRANDS = 20;
 const FOODS = 5;
 const DATA = join(__dirname, '../../prisma/data');
+const wordsOf = (text: string) => new Set(text.toLowerCase().match(/\p{L}+/gu) ?? []);
+
+function constant(name: string, note: string, words: string[]): string {
+  const lines: string[] = [];
+  for (const word of words.sort()) {
+    const last = lines[lines.length - 1];
+    if (last === undefined || last.length + word.length + 1 > 92) lines.push(word);
+    else lines[lines.length - 1] = `${last} ${word}`;
+  }
+  const text = lines.map((line, i) => `    '${line}${i < lines.length - 1 ? ' ' : ''}'`);
+  return `/** ${note} */\nexport const ${name}: ReadonlySet<string> = new Set(\n  (\n${text.join(' +\n')}\n  ).split(' '),\n);\n`;
+}
 
 async function main(list: string, date: string): Promise<void> {
   const vocabulary = buildFoodVocabulary([
@@ -27,42 +41,38 @@ async function main(list: string, date: string): Promise<void> {
     ),
     ...parseUsdaFoods(readFileSync(join(DATA, 'usda-foods.jsonl.gz'))).map((f) => usdaFoodRow(f)),
   ]);
+  const writtenBy = new Map<string, Set<string>>();
   const foods = new Map<string, number>();
   const lines = createInterface({ input: createReadStream(list).pipe(createGunzip()) });
   for await (const line of lines) {
-    const row = JSON.parse(line) as { source_key?: string; brand?: string | null };
+    const row = JSON.parse(line) as { source_key?: string; name: string; brand?: string | null };
     if (!row.brand || !row.source_key?.startsWith('usda-branded:')) continue;
-    for (const word of new Set(row.brand.toLowerCase().match(/\p{L}+/gu) ?? []))
-      foods.set(word, (foods.get(word) ?? 0) + 1);
+    for (const word of wordsOf(row.name))
+      writtenBy.set(word, (writtenBy.get(word) ?? new Set()).add(row.brand.toLowerCase()));
+    for (const word of wordsOf(row.brand)) foods.set(word, (foods.get(word) ?? 0) + 1);
   }
-  const kept = [...foods]
-    .filter(([word, count]) => {
-      const heldBy = [{ name: '', brand_or_restaurant: word }];
-      return (
-        count >= FOODS &&
-        /^[a-z]+$/.test(word) &&
-        correctFoodQuery(word, vocabulary) !== null &&
-        correctFoodQuery(word, vocabulary, [], { heldBy }) === null
-      );
-    })
-    .map(([word]) => word)
-    .sort();
-  const text: string[] = [];
-  for (const word of kept) {
-    const last = text[text.length - 1];
-    if (last === undefined || last.length + word.length + 1 > 92) text.push(word);
-    else text[text.length - 1] = `${last} ${word}`;
-  }
-  process.stdout
-    .write(`// FOOD-SECOND-TRY-BE: counted and not chosen by scripts/brand-foods/brand-words.ts, from USDA's Branded Foods of ${date}
-// (public domain). Do not edit by hand.
-/** Words of brands that are one letter from a food's ("pantry", "gardein"), so the spelling fix would change them. */
-export const BRAND_WORDS: ReadonlySet<string> = new Set(
-  (
-${text.map((line, i) => `    '${line}${i < text.length - 1 ? ' ' : ''}'`).join(' +\n')}
-  ).split(' '),
-);
-`);
+  const changed = (word: string) =>
+    /^[a-z]+$/.test(word) &&
+    correctFoodQuery(word, vocabulary) !== null &&
+    correctFoodQuery(word, vocabulary, [], {
+      heldBy: [{ name: word, brand_or_restaurant: null }],
+    }) === null;
+  const pack = [...writtenBy].filter(([w, by]) => by.size >= BRANDS && changed(w)).map(([w]) => w);
+  const brand = [...foods].filter(([w, n]) => n >= FOODS && changed(w)).map(([w]) => w);
+  process.stdout.write(
+    "// FOOD-SECOND-TRY-BE: counted and not chosen by scripts/brand-foods/brand-words.ts, from USDA's Branded Foods of " +
+      `${date}\n// (public domain): words the spelling fix would change. Do not edit by hand.\n` +
+      constant(
+        'PACK_WORDS',
+        'Words 20 or more brands write in the names of their foods ("string" cheese, no "spring").',
+        pack,
+      ) +
+      constant(
+        'BRAND_WORDS',
+        'Words the brands of 5 or more foods hold ("gardein", no "garden").',
+        brand,
+      ),
+  );
 }
 
 void main(process.argv[2], process.argv[3]);

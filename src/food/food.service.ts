@@ -1156,6 +1156,9 @@ const SHARED_ANSWER_ROWS = 50;
 // R2's label "100 g", with a no-break space so the number and unit stay on one line.
 export const HUNDRED_GRAMS = '100\u00a0g';
 
+/** FOOD-SECOND-TRY-BE: how long after a refusal Open Food Facts is asked once more. */
+const OFF_SECOND_TRY_MS = 500;
+
 /** Throws on an upstream answer we must not keep; a 404 is "nothing found", as before. */
 function upstreamFailed(response: Response, source: string): void {
   if (!response.ok && response.status !== 404)
@@ -1418,7 +1421,7 @@ export class FoodService implements OnModuleInit {
     corrected?: string,
     // FIX-1292-4 (LO-1292-4 B1): in the corrected phase, the USDA and Open Food Facts rows the typed words found.
     // BRAND-FOODS-BE: and the brand list's.
-    typed?: { usda: FoodResult[]; off: FoodResult[]; list: BrandFood[] },
+    typed?: { usda: FoodResult[]; off: FoodResult[]; list: BrandFood[]; offRefused: boolean },
   ): Promise<SharedAnswer> {
     // FIX-1292-1 (F1): a search the vocabulary would correct asks for the typed words first (below).
     const candidate = corrected === undefined && correctFoodQuery(q, vocabulary, own) !== null;
@@ -1440,7 +1443,7 @@ export class FoodService implements OnModuleInit {
     let brandWords: string | null = null;
     // FIX-1292-2-R (F1): USDA refused or timed out the typed words (an answer, even an empty one, is not a refusal).
     let usdaRefused = false;
-    // FIX-1292-3 (F2): the same for Open Food Facts: only a swap is corrected then (food-spelling.ts correctFoodQuery).
+    // FOOD-SECOND-TRY-BE: the same for Open Food Facts: counted brand words stand in for its rows (food-spelling.ts).
     let offRefused = false;
     // FR-1212R1 (LS-1212 B1, LO-1212 B1): the catalog answers alone only when it also holds a row named for the food
     // itself; 40 rows made with it ("Bread, oatmeal", "Cookies, oatmeal") still ask USDA, as on main.
@@ -1460,7 +1463,7 @@ export class FoodService implements OnModuleInit {
       });
       const settled = await Promise.allSettled([
         this.searchUSDA(q, 20),
-        this.searchOpenFoodFacts(q, 20),
+        this.searchOpenFoodFacts(q, 20, !typed?.offRefused),
         ...(brandWords && !candidate ? [this.searchUSDA(brandWords, 20, 'Branded')] : []),
       ]);
       [usda, off, branded = []] = settled.map((r) => (r.status === 'fulfilled' ? r.value : []));
@@ -1513,6 +1516,7 @@ export class FoodService implements OnModuleInit {
           usda,
           off,
           list,
+          offRefused,
         });
       if (brandWords && !usdaRefused)
         branded = await this.searchUSDA(brandWords, 20, 'Branded').catch(() => {
@@ -1828,8 +1832,15 @@ export class FoodService implements OnModuleInit {
 
   /**
    * Search OpenFoodFacts API and map results to FoodResult shape.
+   *
+   * FOOD-SECOND-TRY-BE: it refuses many searches with a 503 and answers most of them half a second later (23 of 60 refused,
+   * 15 of those 23 then answered; 2026-12-30). So a refusal is asked once more, never a third time, within the same 10 s.
    */
-  private async searchOpenFoodFacts(query: string, limit: number = 20): Promise<FoodResult[]> {
+  private async searchOpenFoodFacts(
+    query: string,
+    limit: number = 20,
+    onceMore = true,
+  ): Promise<FoodResult[]> {
     const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=${Math.min(limit, 40)}`;
 
     const controller = new AbortController();
@@ -1837,10 +1848,16 @@ export class FoodService implements OnModuleInit {
 
     // A failure or timeout throws (R4): searchShared then skips the cache.
     try {
-      const response = await fetch(url, {
-        signal: controller.signal,
-        headers: { 'User-Agent': 'TheGrowthProject/1.0' },
-      });
+      const ask = () =>
+        fetch(url, {
+          signal: controller.signal,
+          headers: { 'User-Agent': 'TheGrowthProject/1.0' },
+        });
+      let response = await ask();
+      if (response.status === 503 && onceMore) {
+        await new Promise((resolve) => setTimeout(resolve, OFF_SECOND_TRY_MS));
+        response = await ask();
+      }
       upstreamFailed(response, 'OpenFoodFacts');
       if (!response.ok) return [];
 

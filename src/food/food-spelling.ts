@@ -8,6 +8,7 @@
 // apostrophe ("6oz", "2%", "o'brien's"), never. The known word has the same first letter and appears at least twice;
 // the most frequent wins, then A-Z. How often it changes a brand, and how many common misspellings it fixes, is
 // measured in the PR body (FOOD-SEARCH-FIX-BE).
+import { BRAND_WORDS, PACK_WORDS } from './food-brand-words';
 import { STORE_BRANDS, StoreBrand, storeBrandQuery, typedStores } from './food-stores';
 
 export interface VocabularyRow {
@@ -180,8 +181,9 @@ function sharedBrandWords(rows: readonly { brand_or_restaurant: string | null }[
  * `brandRows` hold (the Open Food Facts rows the typed words found), never their names.
  * FIX-1292-3 (F1, F2): `keptBy` is the member's own foods and curated rows (basic_food) only. A word `heldBy` (rows the
  * public typed: USDA Branded or Survey rows, stored imports) or two `brandRows` brands hold is kept from every
- * correction but a swap (swapCorrection), and so is every word while Open Food Facts refused the typed words
- * (`offRefused`), since no brand row is left to hold one.
+ * correction but a swap (swapCorrection). FOOD-SECOND-TRY-BE: so is a word many packs carry (PACK_WORDS: "string" cheese is
+ * no "spring"). While Open Food Facts refused the typed words (`offRefused`) no brand row is left to hold one, so the
+ * counted BRAND_WORDS do ("gardein" is no "garden"); any other word is corrected then as well.
  */
 export function correctFoodQuery(
   query: string,
@@ -204,8 +206,11 @@ export function correctFoodQuery(
   const pieces = query.toLowerCase().split(/\s+/).filter(Boolean);
   const fixed = pieces.map((piece) => {
     if (kept.has(foldWord(piece))) return piece;
-    const plain =
-      answered.offRefused || held.has(foldWord(piece)) ? null : correctWord(piece, vocab);
+    const isHeld =
+      held.has(foldWord(piece)) ||
+      PACK_WORDS.has(piece) ||
+      (answered.offRefused && BRAND_WORDS.has(piece));
+    const plain = isHeld ? null : correctWord(piece, vocab);
     return plain ?? swapCorrection(piece, vocab) ?? piece;
   });
   return fixed.some((w, i) => w !== pieces[i]) ? fixed.join(' ') : null;

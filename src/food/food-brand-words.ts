@@ -1,6 +1,16 @@
 // FOOD-SECOND-TRY-BE: counted and not chosen by scripts/brand-foods/brand-words.ts, from USDA's Branded Foods of 2026-10-29
-// (public domain). Do not edit by hand.
-/** Words of brands that are one letter from a food's ("pantry", "gardein"), so the spelling fix would change them. */
+// (public domain): words the spelling fix would change. Do not edit by hand.
+/** Words 20 or more brands write in the names of their foods ("string" cheese, no "spring"). */
+export const PACK_WORDS: ReadonlySet<string> = new Set(
+  (
+    'balanced barbeque better braided buttered cheesy cheeze cheezy chilli chocolat chocolatey ' +
+    'chocolaty cooker crawfish creamery easter enhancer farmer flavour flavoured freezer fresca ' +
+    'grande halved hearth italia italiano jalapeo loaves macarons marbled mexicana milled pantry ' +
+    'pastel peachy picked popper poppers powered ridged salame sauced scramble shapes shaved ' +
+    'simmer smokey snackers stickers sticky string stripes sunday tamarindo triple'
+  ).split(' '),
+);
+/** Words the brands of 5 or more foods hold ("gardein", no "garden"). */
 export const BRAND_WORDS: ReadonlySet<string> = new Set(
   (
     'abbots abeles advanced americana atlantica backer bailey bakeri bakerly balanced bandana ' +

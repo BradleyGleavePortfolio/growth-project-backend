@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PrismaService } from '../src/prisma.service';
-import { BRAND_WORDS } from '../src/food/food-brand-words';
+import { BRAND_WORDS, PACK_WORDS } from '../src/food/food-brand-words';
 import { FoodSearchResponse, FoodService } from '../src/food/food.service';
 import { buildFoodVocabulary, correctFoodQuery } from '../src/food/food-spelling';
 import { parseUsdaFoods, usdaFoodRow } from '../scripts/load-usda-foods';
@@ -72,9 +72,11 @@ function setup(replies: { usda?: (q: string) => Reply; off: (q: string, nth: num
     if (typeof reply === 'number') return new Response('<!DOCTYPE html>', { status: reply });
     return new Response(JSON.stringify(usda ? { foods: reply } : { products: reply }));
   });
+  const none = { $queryRaw: async () => [], $executeRawUnsafe: async () => 0 };
   const prisma = {
-    $queryRaw: jest.fn(async () => []),
-    foodItem: { findMany: jest.fn(async () => release) },
+    ...none,
+    $transaction: async (run: (tx: typeof none) => unknown) => run(none),
+    foodItem: { findMany: async () => release },
   };
   const service = new FoodService(stub<PrismaService>(prisma));
   const search = async (q: string) => stub<FoodSearchResponse>(await service.search(q, 25, MEMBER));
@@ -168,18 +170,34 @@ describe('FOOD-SECOND-TRY-BE: a misspelled food while Open Food Facts refuses', 
     expect((await s.search('sausge')).did_you_mean).toBe(false);
   });
 
-  it('while Open Food Facts answers, its rows decide as before: "yoghurt" is "yogurt"', async () => {
-    const s = setup({ usda: () => [], off: () => [] });
+  it.each(['wegmans string cheese', 'market pantry tuna'])(
+    '"%s" is as many packs write it: as typed, also while Open Food Facts answers',
+    async (typed) => {
+      const s = setup({ off: () => [] });
+      expect(await s.search(typed)).toMatchObject({ did_you_mean: false });
+      expect(s.asked.off).toEqual([typed]);
+    },
+  );
+
+  it('while Open Food Facts answers, its rows decide about a brand as before: "yoghurt" is "yogurt"', async () => {
+    const s = setup({ off: () => [] });
     expect(await s.search('yoghurt')).toMatchObject({ corrected_query: 'yogurt' });
   });
 
-  it('every counted brand word is one the shipped catalog would change, and none of them is changed', () => {
+  it('the counted words are ones the shipped catalog would change, and no other', () => {
     const vocabulary = buildFoodVocabulary(release);
-    const words = [...BRAND_WORDS];
-    expect(words.length).toBeGreaterThan(200);
-    expect(words.filter((w) => correctFoodQuery(w, vocabulary) === null)).toEqual([]);
-    expect(
-      words.filter((w) => correctFoodQuery(w, vocabulary, [], { offRefused: true }) !== null),
-    ).toEqual([]);
+    const fixed = (w: string, offRefused = false) =>
+      correctFoodQuery(w, vocabulary, [], { offRefused });
+    const brands = [...BRAND_WORDS].filter((w) => !PACK_WORDS.has(w));
+    expect([PACK_WORDS.size > 40, brands.length > 150]).toEqual([true, true]);
+    expect(brands.filter((w) => fixed(w) === null)).toEqual([]);
+    expect([...PACK_WORDS].filter((w) => fixed(w) !== null)).toEqual([]);
+    expect(brands.filter((w) => fixed(w, true) !== null)).toEqual([]);
+    // Written by many packs, but not by 20 brands: still misspelled.
+    expect(['chesse', 'bluberry', 'choclate'].map((w) => fixed(w, true))).toEqual([
+      'cheese',
+      'blueberry',
+      'chocolate',
+    ]);
   });
 });
