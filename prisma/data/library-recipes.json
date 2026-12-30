@@ -4189,7 +4189,7 @@
   {
     "library_key": "tgp/salmon-foil-packets",
     "title": "Salmon Foil Packets",
-    "description": "Salmon and asparagus steamed in their own lemon butter.",
+    "description": "Salmon and asparagus steamed in lemon butter.",
     "meal": "dinner",
     "prep_time_min": 10,
     "cook_time_min": 20,
@@ -4264,7 +4264,7 @@
   {
     "library_key": "tgp/chicken-tortilla-soup",
     "title": "Chicken Tortilla Soup",
-    "description": "A red, smoky soup with crisp tortilla strips.",
+    "description": "A red soup with chicken, beans and crisp tortilla strips.",
     "meal": "dinner",
     "prep_time_min": 15,
     "cook_time_min": 35,
