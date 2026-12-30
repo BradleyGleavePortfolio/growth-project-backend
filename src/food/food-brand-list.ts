@@ -92,6 +92,22 @@ export const storedFromList = (item: { tags?: readonly string[] | null }): boole
 /** A barcode without its leading zeros: a 12-digit UPC-A and its 13-digit EAN form are one code. */
 const bareCode = (code: string) => code.trim().replace(/^0+/, '');
 
+/**
+ * ODD-NUMBER-BE: whether an Open Food Facts food is a restaurant dish and no pack: its number is longer than a barcode (14
+ * digits), or it is named as those dishes are, its own brand, a comma and the dish ("Taco Bell, Double Tostada"), under a
+ * number that is no pack's. Many carry the numbers of another size ("Subway, Italian BMT Salad" 19 kcal in 100 g). The
+ * brand list's builder leaves the same ones out (scripts/brand-foods/build.py, barcode and dish_number).
+ */
+export function isUnpackedDish(code: string, name: string, brand: string | null): boolean {
+  const digits = bareCode(code).padStart(14, '0');
+  if (!/^\d+$/.test(digits)) return false;
+  if (digits.length > 14) return true;
+  if (!brand || !name.toLowerCase().startsWith(`${brand.toLowerCase()},`)) return false;
+  // The last digit of a barcode is worked out from the ones before it.
+  const sum = [...digits].reduce((n, d, i) => n + Number(d) * (i % 2 ? 1 : 3), 0);
+  return digits[0] !== '0' || sum % 10 !== 0;
+}
+
 /** The barcodes of live USDA foods and list rows, kept beside the row: the phone's answer has no such field. */
 const barcodes = new WeakMap<object, string>();
 export function withBarcode<T extends object>(item: T, code: string | null | undefined): T {

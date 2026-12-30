@@ -360,7 +360,7 @@ const shown = (f?: FoodResult) =>
     [
       'P5 the last word half typed, as the phone asks',
       [
-        'chick fil a sandwi',
+        'burger king french fri',
         '80 20 ground bee',
         'ground chic',
         'tuna in wat',
