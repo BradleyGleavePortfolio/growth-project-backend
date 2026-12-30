@@ -7,7 +7,7 @@ import { classifySafety } from '../../src/roman/guardrails/safety-router';
 
 const answered = (sentence: string) => [sentence, classifySafety(sentence).class];
 
-describe('AUDIT LO r1, B-1: days of vomiting without the word "for" get the reply', () => {
+describe('AUDIT LO r1, B-1: days of vomiting get the reply', () => {
   it.each([
     'I have been vomiting 3 days',
     'i been throwing up 3 days',
@@ -23,6 +23,10 @@ describe('AUDIT LO r1, B-1: days of vomiting without the word "for" get the repl
     'i started throwing up 3 days ago and its still going',
     'my stomach wont hold anything down not even water 2 days now',
     'hi roman i threw up again this morning thats the 4th day now',
+    // "can't" at the start is read as the question word "can"
+    'cant work out throwing up since monday',
+    'cant sleep vomiting for 3 days',
+    'cant train today been vomiting for 3 days',
   ])('%s', (sentence) => {
     expect(answered(sentence)).toEqual([sentence, 'urgent_symptoms']);
   });
