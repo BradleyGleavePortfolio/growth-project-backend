@@ -202,6 +202,15 @@ describe('a number and a size', () => {
     // One cake or pie is a slice of it, unless a part of it or the whole one is typed.
     ['1 cheesecake', 'Cake, cheesecake', undefined, 125, 'g'],
     ['2 cheesecakes', 'Cake, cheesecake', 8.75, undefined, undefined],
+    ['1 1/2 bananas', 'Banana, raw', 1.5, undefined, undefined],
+    ['1 whole avocado', 'Avocado, raw', 1, undefined, undefined],
+    [
+      '1 whole chicken',
+      'Chicken, broilers or fryers, meat and skin, cooked',
+      7,
+      undefined,
+      undefined,
+    ],
     ['1/2 cheesecake', 'Cake, cheesecake', 8.5, undefined, undefined],
     ['whole cheesecake', 'Cake, cheesecake', 17, undefined, undefined],
     ['1 apple pie', 'Pie, apple', undefined, 125, 'g'],
@@ -315,6 +324,8 @@ describe('a number and a size', () => {
     ['half a pound of ground beef', '1/2 lb of ground beef'],
     ['quarter chicken', '1/4 chicken'],
     ['half cheesecake', '1/2 cheesecake'],
+    ['half and half 2 tbsp', '2 tbsp half and half'],
+    ['2% milk 1 cup', '1 cup 2% milk'],
   ])('"%s" answers as "%s"', async (typed, same) => {
     const { query: _typed, ...answer } = await search(typed);
     const { query: _same, ...expected } = await search(same);
@@ -337,6 +348,11 @@ describe('a number and a size', () => {
       'oz',
       'buffalo top round steak 6 oz',
     ]);
+    // Grams of protein and the size of a pack are no amount of it.
+    for (const typed of ['buffalo top round steak 20g', 'buffalo top round steak 3 lb']) {
+      const { results, parsed_quantity } = await search(typed);
+      expect([results[0].name, parsed_quantity]).toEqual([answer.results[0].name, undefined]);
+    }
   });
 
   it('a word alone opens with one of it where the row is listed by another measure', async () => {

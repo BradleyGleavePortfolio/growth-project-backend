@@ -73,13 +73,13 @@ const PIECES_RE = /^(.*\S)\s+(\d+)[\s-]*(?:pieces?|pcs?)\b(.*)$/i;
 
 // FOOD-WORDS-SMALL-BE: an amount behind the food ("steak 8oz", "eggs 2"). 1=the food, 2=the amount.
 const BEHIND_RE = new RegExp(
-  `^([^\\d\\s].*?)\\s+((?:${NUMBER})(?:\\s*(?:${UNIT_ALTERNATION})\\.?)?)$`,
+  `^(?=.*[a-z].*\\s)(\\S.*?)\\s+((?:${NUMBER})(?:\\s*(?:${UNIT_ALTERNATION})\\.?)?)$`,
   'i',
 );
 const NUMBER_WORDS = 'one two three four five six seven eight nine ten eleven twelve'.split(' ');
 // "half a banana", "a quarter of a cake", "a banana", "two eggs". 1=a part, 2=a number.
 const SPELLED_RE = new RegExp(
-  `^(?:(?:an?\\s+)?(half|quarter)(?:\\s+of)?(?:\\s+an?)?|(an?|${NUMBER_WORDS.join('|')}))\\s+(?=\\S)`,
+  `^(?:(?:an?\\s+)?(half|quarter)(?:\\s+of)?(?:\\s+an?)?|(an?|${NUMBER_WORDS.join('|')}))\\s+(?!and\\b)(?=\\S)`,
   'i',
 );
 
@@ -108,7 +108,8 @@ export function servingsCounted(count: number, unit: string, serving: string): n
   return isUnit && Number(each) > 0 ? Math.round((count / Number(each)) * 100) / 100 : undefined;
 }
 
-function parseNumeric(raw: string): number | null {
+/** A typed number: "2", "1.5", "3/4", "1 1/2"; null for no number. */
+export function parseNumeric(raw: string): number | null {
   const [whole, part] = raw.trim().split(/\s+/);
   if (part) return Number(whole) + (parseNumeric(part) ?? NaN);
   if (raw.includes('/')) {

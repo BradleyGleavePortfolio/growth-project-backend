@@ -8,7 +8,7 @@
  * word alone means where the row's own portion is far from it (a croissant is listed by the ounce, a kiwi by the cup). No
  * number here is ours. A word that is not sure is not in the list. Singular and plural are one word.
  */
-import type { ParsedFoodQuery } from './food-query-parser';
+import { parseNumeric, type ParsedFoodQuery } from './food-query-parser';
 import { foldedWords } from './food-spelling';
 
 /** A food of the lists: USDA's number, or the name of a built-in food. */
@@ -351,9 +351,9 @@ const byWord = new Map(
 const MOST_GRAMS = 5000;
 const OUNCE = 28.35;
 
-/** 1=a number ("2", "1.5", "1/2"), 2=a size, 3=the food. "of" is what "2 cups of rice" leaves in front of the food. */
+/** 1=a number ("2", "1.5", "1/2", "1 1/2"), 2=a size, 3=the food. "of" is what "2 cups of rice" leaves in front of the food. */
 const ASKED_RE =
-  /^(?:of\s+)?(?:(\d{1,2}(?:\.\d+)?|1\/[2-4]|[23]\/[34])\s+)?(?:(small|medium|large|whole)\s+)?(\S.*)$/i;
+  /^(?:of\s+)?(?:((?:\d\s+)?(?:1\/[2-4]|[23]\/[34])|\d{1,2}(?:\.\d+)?)\s+)?(?:(small|medium|large|whole)\s+)?(\S.*)$/i;
 
 /**
  * The everyday food a text names, when the whole text is one: a number, a size and the word, no brand and no word more.
@@ -365,20 +365,22 @@ export function plainFood(text: string, asked: Partial<ParsedFoodQuery> = {}): P
   const [, number, typedSize, rest] = ASKED_RE.exec(text.trim()) ?? [];
   // "whole milk" and "whole wheat bread" are foods, "whole cheesecake" is all of one.
   const isName = typedSize && foodOf(`${typedSize} ${rest}`);
-  const [size, word] = isName ? [undefined, `${typedSize} ${rest}`] : [typedSize, rest];
+  const [size, word] = isName
+    ? [undefined, `${typedSize} ${rest}`]
+    : [typedSize?.toLowerCase(), rest];
   const found = word ? foodOf(word) : undefined;
   if (!found) return null;
   const { row, weights } = found;
   const { unit, quantity = 1 } = asked;
   if (!size && !number && !unit) return { word, row, grams: weights.bare, counted: false };
-  const [top, under = '1'] = (number ?? '1').split('/');
-  const typed = Number(top) / Number(under);
+  const typed = number ? (parseNumeric(number) ?? 0) : 1;
   const isCount = !size && !unit;
   const isPart = isCount && typed < 1;
   const whole = weights.whole ?? weights.one;
-  const bySize = { ...weights, whole: weights.piece && whole };
+  // "2 whole avocados" are two, "whole almonds" are no single one.
+  const bySize = { ...weights, whole: number || weights.piece ? whole : undefined };
   const each = size
-    ? bySize[size.toLowerCase() as 'small' | 'medium' | 'large' | 'whole']
+    ? bySize[size as 'small' | 'medium' | 'large' | 'whole']
     : unit === 'slice'
       ? weights.slice
       : unit === 'piece'
@@ -400,6 +402,7 @@ export function plainFood(text: string, asked: Partial<ParsedFoodQuery> = {}): P
   const weight = unit === 'g' ? count : unit === 'oz' ? count * OUNCE : undefined;
   const other = weight
     ? weight <= (weights.dryTo ?? weight) && weights.weighed
-    : (isPart && weights.parts) || ((isCount || unit === 'piece') && weights.counted);
+    : ((isPart || size === 'whole') && weights.parts) ||
+      ((isCount || unit === 'piece') && weights.counted);
   return { word, row: other || row, grams, counted: true };
 }

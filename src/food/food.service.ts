@@ -1322,11 +1322,9 @@ export class FoodService implements OnModuleInit {
     let plain = chain ? null : plainFood(counted.foodName, counted);
     // FOOD-WORDS-SMALL-BE: "steak 8oz", "eggs 2" and "two eggs" are read as "8oz steak" and "2 eggs".
     const inFront = chain || plain ? null : amountInFront(rawQ);
-    if (inFront) {
-      const moved = parseFoodQuery(inFront);
-      plain = plainFood(moved.foodName, moved);
-      if (plain) counted = moved;
-    }
+    const moved = inFront ? parseFoodQuery(inFront) : null;
+    if (moved) plain = plainFood(moved.foodName, moved);
+    if (moved && plain) counted = moved;
     const food = plain?.word ?? counted.foodName;
     const named =
       typed.foodName === food ? [] : await this.searchLocalDB(typed.foodName, 10, viewerId);
@@ -1423,9 +1421,15 @@ export class FoodService implements OnModuleInit {
       results.splice(0, results.length, ...[...lead, first, ...rest].slice(0, limit));
     }
     // FOOD-WORDS-SMALL-BE: any other food with its amount behind it or in words is searched with it in front when the
-    // text as typed finds nothing ("kirkland chicken breast 4 oz").
-    if (!results.length && inFront && !plain)
-      return { ...(await this.search(inFront, limit, viewerId)), query: rawQ };
+    // text as typed finds nothing ("kirkland chicken breast 4 oz"). Few grams are its protein ("quest bar 20g"), and more
+    // than a kilo is its pack ("kirkland almonds 3 lb"): then the food opens with its own serving.
+    if (!results.length && inFront && moved && !plain) {
+      const { quantity = 0, unit: typedUnit, foodName } = moved;
+      const grams = typedUnit === 'g' ? quantity : typedUnit === 'oz' ? quantity * 28.35 : 100;
+      const isAmount = grams <= 1000 && (typedUnit !== 'g' || grams > 50);
+      const again = await this.search(isAmount ? inFront : foodName, limit, viewerId);
+      return { ...again, query: rawQ };
+    }
 
     return {
       results,
