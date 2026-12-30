@@ -53,6 +53,10 @@ export const defaultClock: Clock = () => new Date();
  *      worth surfacing.
  *   6. Persist prompt + REAL sample-id source rows in one transaction.
  *
+ * List, dismiss and act-on use the same rule for the client as (1): the client
+ * is this coach's client now. A prompt of anyone else is not listed and answers
+ * 404 like an unknown id.
+ *
  * Prompts are NEVER readable by a client (coach-only RLS + this service's
  * coach-scoped queries). Search results NEVER include wearable values
  * (different subsystem). Telemetry carries ids/counts/bounded reasons only.
@@ -166,7 +170,7 @@ export class WearablePromptsService {
     const prompts = await this.repo.listForCoach({
       workspaceId,
       coachId: coach.id,
-      clientId: query.clientId,
+      clientIds: await this.insights.presentClientIds(coach.id, coach.role, query.clientId),
       includeDismissed: query.includeDismissed ?? false,
       limit: query.limit ?? 50,
     });
@@ -180,12 +184,14 @@ export class WearablePromptsService {
     // Single atomic, coach-scoped write (RLS-safe coachId re-assert; PR #399 F5).
     // The repo maps a non-existent / foreign prompt to a 404 (never 403, never
     // leaks existence) and returns the fresh row with sources for the view.
-    const fresh = await this.repo.markDismissed(promptId, coach.id, this.clock());
+    const clientIds = await this.insights.presentClientIds(coach.id, coach.role);
+    const fresh = await this.repo.markDismissed(promptId, coach.id, clientIds, this.clock());
     return this.toView(fresh);
   }
 
   async actOn(coach: Pick<User, 'id' | 'role'>, promptId: string): Promise<PromptView> {
-    const fresh = await this.repo.markActedOn(promptId, coach.id, this.clock());
+    const clientIds = await this.insights.presentClientIds(coach.id, coach.role);
+    const fresh = await this.repo.markActedOn(promptId, coach.id, clientIds, this.clock());
     return this.toView(fresh);
   }
 

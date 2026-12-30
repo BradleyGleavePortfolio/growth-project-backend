@@ -111,6 +111,22 @@ export class WearableInsightsService {
     }
   }
 
+  // The rule of assertCoachOwnsClient for a whole list, in one read: the
+  // clients of this coach now ('all' for the owner account), or, with a
+  // clientId, that client alone if the rule lets the caller through.
+  async presentClientIds(
+    coachId: string,
+    requesterRole: string,
+    clientId?: string,
+  ): Promise<string[] | 'all'> {
+    if (requesterRole === 'owner') return clientId ? [clientId] : 'all';
+    const clients = await this.prisma.user.findMany({
+      where: { id: clientId, coach_id: coachId, role: 'student', deleted_at: null },
+      select: { id: true },
+    });
+    return clients.map((c) => c.id);
+  }
+
   /**
    * ROMANMARK-BE: Roman's own message suggestion for this coach, client and
    * bucket exactly as stored (fresh, or expired by its 6 h TTL or a sync),

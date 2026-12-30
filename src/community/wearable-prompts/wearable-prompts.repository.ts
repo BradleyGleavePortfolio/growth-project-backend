@@ -19,6 +19,12 @@ export interface PromptSourceSeed {
   observedValue: number;
 }
 
+/** Whose prompts a query may touch: these clients, or 'all' for the owner account. */
+export type PromptClients = readonly string[] | 'all';
+
+const ofClients = (clientIds: PromptClients): Prisma.CommunityWearablePromptWhereInput =>
+  clientIds === 'all' ? {} : { clientId: { in: [...clientIds] } };
+
 export type PromptWithSources = CommunityWearablePrompt & {
   sources: CommunityWearablePromptSource[];
 };
@@ -130,7 +136,7 @@ export class WearablePromptsRepository {
   async listForCoach(params: {
     workspaceId: string;
     coachId: string;
-    clientId?: string;
+    clientIds: PromptClients;
     includeDismissed: boolean;
     limit: number;
   }): Promise<PromptWithSources[]> {
@@ -138,7 +144,7 @@ export class WearablePromptsRepository {
       where: {
         workspaceId: params.workspaceId,
         coachId: params.coachId,
-        ...(params.clientId ? { clientId: params.clientId } : {}),
+        ...ofClients(params.clientIds),
         ...(params.includeDismissed ? {} : { dismissedAt: null }),
       },
       orderBy: { generatedAt: 'desc' },
@@ -147,10 +153,14 @@ export class WearablePromptsRepository {
     });
   }
 
-  /** Fetch one prompt scoped to the coach (coach-only read). */
-  async findOneForCoach(promptId: string, coachId: string): Promise<PromptWithSources | null> {
+  /** Fetch one prompt scoped to the coach and these clients (coach-only read). */
+  async findOneForCoach(
+    promptId: string,
+    coachId: string,
+    clientIds: PromptClients,
+  ): Promise<PromptWithSources | null> {
     return this.prisma.communityWearablePrompt.findFirst({
-      where: { id: promptId, coachId },
+      where: { id: promptId, coachId, ...ofClients(clientIds) },
       include: { sources: true },
     });
   }
@@ -163,19 +173,25 @@ export class WearablePromptsRepository {
    * drift between a separate find and update. A zero-row result is disambiguated
    * with one coach-scoped read: a non-existent / foreign prompt → 404 (existence
    * never leaks, never a 403); an already-dismissed prompt → idempotent return of
-   * the existing row with its original dismissedAt (no re-stamp).
+   * the existing row with its original dismissedAt (no re-stamp). A prompt of a
+   * client outside `clientIds` answers like a non-existent one.
    */
-  async markDismissed(promptId: string, coachId: string, at: Date): Promise<PromptWithSources> {
+  async markDismissed(
+    promptId: string,
+    coachId: string,
+    clientIds: PromptClients,
+    at: Date,
+  ): Promise<PromptWithSources> {
     const res = await this.prisma.communityWearablePrompt.updateMany({
-      where: { id: promptId, coachId, dismissedAt: null },
+      where: { id: promptId, coachId, dismissedAt: null, ...ofClients(clientIds) },
       data: { dismissedAt: at },
     });
     if (res.count === 0) {
-      const existing = await this.findOneForCoach(promptId, coachId);
+      const existing = await this.findOneForCoach(promptId, coachId, clientIds);
       if (!existing) throw new NotFoundException(NOT_FOUND);
       return existing; // already dismissed — idempotent
     }
-    const fresh = await this.findOneForCoach(promptId, coachId);
+    const fresh = await this.findOneForCoach(promptId, coachId, clientIds);
     if (!fresh) throw new NotFoundException(NOT_FOUND);
     return fresh;
   }
@@ -185,17 +201,22 @@ export class WearablePromptsRepository {
    * sources. Same RLS-safe coachId re-assert + 404-not-403 + idempotent
    * semantics as markDismissed.
    */
-  async markActedOn(promptId: string, coachId: string, at: Date): Promise<PromptWithSources> {
+  async markActedOn(
+    promptId: string,
+    coachId: string,
+    clientIds: PromptClients,
+    at: Date,
+  ): Promise<PromptWithSources> {
     const res = await this.prisma.communityWearablePrompt.updateMany({
-      where: { id: promptId, coachId, actedOnAt: null },
+      where: { id: promptId, coachId, actedOnAt: null, ...ofClients(clientIds) },
       data: { actedOnAt: at },
     });
     if (res.count === 0) {
-      const existing = await this.findOneForCoach(promptId, coachId);
+      const existing = await this.findOneForCoach(promptId, coachId, clientIds);
       if (!existing) throw new NotFoundException(NOT_FOUND);
       return existing; // already acted-on — idempotent
     }
-    const fresh = await this.findOneForCoach(promptId, coachId);
+    const fresh = await this.findOneForCoach(promptId, coachId, clientIds);
     if (!fresh) throw new NotFoundException(NOT_FOUND);
     return fresh;
   }

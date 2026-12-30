@@ -20,11 +20,13 @@ const COACH_ID = '22222222-2222-2222-2222-222222222222';
 const CLIENT_ID = '33333333-3333-3333-3333-333333333333';
 const PROMPT_ID = '55555555-5555-5555-5555-555555555555';
 const METRIC = 'HRV_MS';
+const CLIENTS = [CLIENT_ID];
 
 function makePrisma() {
   return {
     communityWearablePrompt: {
       findFirst: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn(),
     },
   };
@@ -58,7 +60,7 @@ describe('WearablePromptsRepository.markDismissed / markActedOn (F5 RLS-safe)', 
     const repo = new WearablePromptsRepository(prisma as never);
 
     const at = new Date('2026-06-14T00:01:00.000Z');
-    const out = await repo.markDismissed(PROMPT_ID, COACH_ID, at);
+    const out = await repo.markDismissed(PROMPT_ID, COACH_ID, CLIENTS, at);
 
     expect(prisma.communityWearablePrompt.updateMany).toHaveBeenCalledTimes(1);
     const updateArg = prisma.communityWearablePrompt.updateMany.mock.calls[0]![0]!;
@@ -76,9 +78,9 @@ describe('WearablePromptsRepository.markDismissed / markActedOn (F5 RLS-safe)', 
     prisma.communityWearablePrompt.updateMany.mockResolvedValue({ count: 0 });
     prisma.communityWearablePrompt.findFirst.mockResolvedValue(null); // not coach-owned
     const repo = new WearablePromptsRepository(prisma as never);
-    await expect(repo.markDismissed(PROMPT_ID, COACH_ID, new Date())).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    await expect(
+      repo.markDismissed(PROMPT_ID, COACH_ID, CLIENTS, new Date()),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('dismiss: already-dismissed prompt -> idempotent return of the existing row', async () => {
@@ -87,7 +89,7 @@ describe('WearablePromptsRepository.markDismissed / markActedOn (F5 RLS-safe)', 
     const existing = row({ dismissedAt: new Date('2026-06-14T00:01:00.000Z') });
     prisma.communityWearablePrompt.findFirst.mockResolvedValue(existing);
     const repo = new WearablePromptsRepository(prisma as never);
-    const out = await repo.markDismissed(PROMPT_ID, COACH_ID, new Date());
+    const out = await repo.markDismissed(PROMPT_ID, COACH_ID, CLIENTS, new Date());
     expect(out).toBe(existing); // no re-stamp
     expect(prisma.communityWearablePrompt.updateMany).toHaveBeenCalledTimes(1);
   });
@@ -100,7 +102,7 @@ describe('WearablePromptsRepository.markDismissed / markActedOn (F5 RLS-safe)', 
     );
     const repo = new WearablePromptsRepository(prisma as never);
     const at = new Date('2026-06-14T00:02:00.000Z');
-    await repo.markActedOn(PROMPT_ID, COACH_ID, at);
+    await repo.markActedOn(PROMPT_ID, COACH_ID, CLIENTS, at);
     const updateArg = prisma.communityWearablePrompt.updateMany.mock.calls[0]![0]!;
     expect(updateArg.where).toMatchObject({
       id: PROMPT_ID,
@@ -115,8 +117,45 @@ describe('WearablePromptsRepository.markDismissed / markActedOn (F5 RLS-safe)', 
     prisma.communityWearablePrompt.updateMany.mockResolvedValue({ count: 0 });
     prisma.communityWearablePrompt.findFirst.mockResolvedValue(null);
     const repo = new WearablePromptsRepository(prisma as never);
-    await expect(repo.markActedOn(PROMPT_ID, COACH_ID, new Date())).rejects.toBeInstanceOf(
+    await expect(repo.markActedOn(PROMPT_ID, COACH_ID, CLIENTS, new Date())).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+});
+
+describe('WearablePromptsRepository: the present clients are part of every query', () => {
+  it('dismiss and act-on: in the write and in the read after it', async () => {
+    for (const write of ['markDismissed', 'markActedOn'] as const) {
+      const prisma = makePrisma();
+      prisma.communityWearablePrompt.updateMany.mockResolvedValue({ count: 1 });
+      prisma.communityWearablePrompt.findFirst.mockResolvedValue(row());
+      const repo = new WearablePromptsRepository(prisma as never);
+      await repo[write](PROMPT_ID, COACH_ID, CLIENTS, new Date());
+      for (const query of ['updateMany', 'findFirst'] as const) {
+        const { where } = prisma.communityWearablePrompt[query].mock.calls[0]![0]!;
+        expect(where).toMatchObject({
+          id: PROMPT_ID,
+          coachId: COACH_ID,
+          clientId: { in: CLIENTS },
+        });
+      }
+    }
+  });
+
+  it.each([
+    ['some clients', CLIENTS, { clientId: { in: CLIENTS } }],
+    ['no client', [], { clientId: { in: [] } }],
+    ['every client, for the owner account', 'all' as const, {}],
+  ])('list: %s', async (_name, clientIds, expected) => {
+    const prisma = makePrisma();
+    await new WearablePromptsRepository(prisma as never).listForCoach({
+      workspaceId: row().workspaceId,
+      coachId: COACH_ID,
+      clientIds,
+      includeDismissed: true,
+      limit: 5,
+    });
+    const { where } = prisma.communityWearablePrompt.findMany.mock.calls[0]![0]!;
+    expect(where).toEqual({ workspaceId: row().workspaceId, coachId: COACH_ID, ...expected });
   });
 });

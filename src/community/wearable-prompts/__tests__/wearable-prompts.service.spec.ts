@@ -135,6 +135,7 @@ function build(overrides?: {
   };
   const insights = {
     assertCoachOwnsClient: jest.fn().mockResolvedValue(undefined),
+    presentClientIds: jest.fn().mockResolvedValue([CLIENT_ID]),
   };
   const analytics = { capture: jest.fn() };
   const prisma = {
@@ -343,5 +344,35 @@ describe('WearablePromptsService coach-only writes', () => {
     const view = await service.dismiss(coach, PROMPT_ID);
     expect(repo.markDismissed).toHaveBeenCalledTimes(1);
     expect(view.dismissedAt).toBe('2026-06-13T00:00:00.000Z');
+  });
+});
+
+describe('WearablePromptsService: the present clients', () => {
+  afterEach(() => jest.clearAllMocks());
+
+  it('list asks for them once and hands them to the query', async () => {
+    const { service, repo, insights } = build();
+    await service.list(coach, WS, {});
+    await service.list(coach, WS, { clientId: CLIENT_ID });
+    expect(insights.presentClientIds.mock.calls).toEqual([
+      [COACH_ID, 'coach', undefined],
+      [COACH_ID, 'coach', CLIENT_ID],
+    ]);
+    expect(repo.listForCoach).toHaveBeenCalledTimes(2);
+    for (const [params] of repo.listForCoach.mock.calls) {
+      expect(params).toMatchObject({ coachId: COACH_ID, clientIds: [CLIENT_ID] });
+    }
+  });
+
+  it.each([
+    ['no client', []],
+    ['every client, for the owner account', 'all'],
+  ])('dismiss and act-on hand them to the write: %s', async (_name, clientIds) => {
+    const { service, repo, insights } = build();
+    insights.presentClientIds.mockResolvedValue(clientIds);
+    await service.dismiss(coach, PROMPT_ID);
+    await service.actOn(coach, PROMPT_ID);
+    expect(repo.markDismissed.mock.calls[0]![2]).toEqual(clientIds);
+    expect(repo.markActedOn.mock.calls[0]![2]).toEqual(clientIds);
   });
 });
