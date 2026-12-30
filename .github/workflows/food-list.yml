@@ -1,0 +1,266 @@
+name: Food List (operator)
+# What the owner approves, in the run's title. Text only: it reaches no shell.
+run-name: 'Food list: ${{ inputs.do }} ${{ inputs.list }}'
+
+# Operator workflow (LIST-LOAD-BE): puts the big list of packaged foods (USDA Branded Foods and Open Food Facts, US) into
+# the live database, or takes it out again (docs/food-list.md). By hand only, from main only, and bound to the
+# `production-secrets` environment, whose required reviewer (the owner) approves each run (ALM-D11 op 1).
+#
+# How it runs. The job "list" holds no secret and touches nothing of ours: it downloads the two public files, builds the
+# list with scripts/brand-foods/build.py, stops when a count of that page is off, and keeps the list as this run's own
+# file, with its checksum. After the approval, the job "food-list" copies that file into one running machine and runs
+# scripts/brand-foods/button.ts there with the app's own env (as recipes-load.yml does), so the address of the database
+# never leaves the machine. No new secret: FLY_API_TOKEN alone. The copy is deleted at the end.
+#
+# A load takes the list a look has made, named by its run and its checksum, so what is loaded is what was looked at.
+#
+# This repo is public, so this log is public. Of the live server it shows only the button's own lines, which begin with
+# [food list]: the name and the size of the database, and counts.
+#
+# The inputs are DATA, never shell source: they enter a step only through `env:` and are validated before use.
+
+on:
+  workflow_dispatch:
+    inputs:
+      do:
+        description: 'look: builds the list and says whether it fits, nothing is written. load: puts it in. take-back: takes it all out'
+        required: true
+        default: look
+        type: choice
+        options:
+          - look
+          - load
+          - take-back
+      list:
+        description: 'only for load: the long number that the look gave under "To load this list"'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: food-list-production
+  cancel-in-progress: false
+
+jobs:
+  secrets-environment-guard:
+    name: Production-secrets environment guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Refuse unless production-secrets is protected
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REQUIRED_ENVIRONMENT: production-secrets
+        run: bash scripts/ci/secrets-environment-guard.sh
+
+  list:
+    name: Build the list, or find the one named
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 90
+    outputs:
+      run: ${{ steps.asked.outputs.run || steps.made.outputs.run }}
+      sum: ${{ steps.asked.outputs.sum || steps.made.outputs.sum }}
+    steps:
+      - name: Validate inputs
+        id: asked
+        env:
+          DO: ${{ inputs.do }}
+          LIST: ${{ inputs.list }}
+        run: |
+          set -euo pipefail
+          stop() { echo "::error::$1 Nothing ran."; echo "$1 Nothing ran." >> "${GITHUB_STEP_SUMMARY}"; exit 1; }
+          case "${DO}" in
+            look|load|take-back) ;;
+            *) stop "do must be look, load or take-back." ;;
+          esac
+          if [ -z "${LIST}" ]; then
+            [ "${DO}" != load ] || stop "A load needs the long number that a look gave: start with a look."
+          elif [ "${DO}" = take-back ]; then
+            stop "To take the list back, leave the field for the list empty."
+          elif [[ "${LIST}" =~ ^([0-9]{1,20}):([0-9a-f]{64})$ ]]; then
+            echo "run=${BASH_REMATCH[1]}" >> "${GITHUB_OUTPUT}"
+            echo "sum=${BASH_REMATCH[2]}" >> "${GITHUB_OUTPUT}"
+          else
+            stop "The list is not the long number that a look gives. Copy all of it."
+          fi
+          echo "Inputs valid: do=${DO}."
+
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        if: inputs.do == 'look' && inputs.list == ''
+        with:
+          persist-credentials: false
+
+      - name: Download the two public files
+        if: inputs.do == 'look' && inputs.list == ''
+        run: |
+          set -euo pipefail
+          for url in \
+            https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_branded_food_json_2026-10-29.zip \
+            https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz; do
+            curl -fsSLO --retry 5 --retry-delay 20 --retry-all-errors "${url}"
+          done
+          ls -l FoodData_Central_branded_food_json_2026-10-29.zip en.openfoodfacts.org.products.csv.gz
+
+      - name: Build the list
+        if: inputs.do == 'look' && inputs.list == ''
+        run: |
+          set -euo pipefail
+          python3 scripts/brand-foods/build.py FoodData_Central_branded_food_json_2026-10-29.zip \
+            en.openfoodfacts.org.products.csv.gz brand-foods.jsonl.gz > report.json
+          cat report.json
+
+      - name: Check the list as its page says
+        if: inputs.do == 'look' && inputs.list == ''
+        run: |
+          set -euo pipefail
+          stop() { echo "::error::$1 The list is not kept."; echo "$1 The list is not kept." >> "${GITHUB_STEP_SUMMARY}"; exit 1; }
+          good() { jq -e "$1" report.json > /dev/null || stop "$2"; }
+          good '.next | startswith("Next: step 3")' "The number of foods is not right (rows_found, left_out_no_barcode)."
+          good '.rows_found["usda-branded"] == .rows_expected["usda-branded"]' "USDA has another number of foods than its fixed file."
+          good '[.foods_with_a[]] | min > 0' "A place for the brand is empty."
+          good '.foods_with_a["USDA maker"] * 2 > .rows["usda-branded"]' "Most foods of USDA have no maker."
+          good '.foods_with_a["Open Food Facts brand"] * 2 > .rows.off' "Most foods of Open Food Facts have no brand."
+          good '.servings["usda-branded"].kept > 400000 and .servings.off.kept > 45000' "Too few foods have a portion."
+          good '[.read_as_no_brand[][0] | startswith("NOT TEXT")] | any | not' "A brand is not text (read_as_no_brand)."
+          names=$(gzip -dc brand-foods.jsonl.gz | grep '^{"source_key":"usda' | grep -ioE '"brand":"kirkland( signature)?[",]')
+          alone=$(grep -civ signature <<< "${names}" || true)
+          [ $((alone * 5)) -lt "$(grep -ci signature <<< "${names}")" ] || stop "Too many foods are of KIRKLAND without SIGNATURE."
+          echo "Every check of the page is good."
+
+      - name: Name the list
+        id: made
+        if: inputs.do == 'look' && inputs.list == ''
+        run: |
+          set -euo pipefail
+          sum=$(sha256sum brand-foods.jsonl.gz | cut -d' ' -f1)
+          echo "run=${GITHUB_RUN_ID}" >> "${GITHUB_OUTPUT}"
+          echo "sum=${sum}" >> "${GITHUB_OUTPUT}"
+          jq -r '"### The list is built\n\n\(.rows["usda-branded"]) foods of USDA and \(.rows.off) of Open Food Facts, \(.gzip_bytes) bytes."' report.json >> "${GITHUB_STEP_SUMMARY}"
+
+      # The two sources and their licences stand in the file's first line.
+      - name: Keep the list as this run's file
+        if: inputs.do == 'look' && inputs.list == ''
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: food-list
+          path: brand-foods.jsonl.gz
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+
+  food-list:
+    name: Look, load or take back
+    runs-on: ubuntu-latest
+    needs: [secrets-environment-guard, list]
+    if: github.ref == 'refs/heads/main' && needs.secrets-environment-guard.result == 'success' && needs.list.result == 'success'
+    environment: production-secrets
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    env:
+      APP: backend-spring-lake-3890
+      BUTTON: /app/dist/food-seed/scripts/brand-foods/button.js
+      COPY: /tmp/food-list-${{ github.run_id }}-${{ github.run_attempt }}.jsonl.gz
+    steps:
+      - name: Fetch the list
+        if: inputs.do != 'take-back'
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0 (same major as upload-artifact)
+        with:
+          name: food-list
+          run-id: ${{ needs.list.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: Check that it is the list that was named
+        if: inputs.do != 'take-back'
+        env:
+          SUM: ${{ needs.list.outputs.sum }}
+        run: |
+          set -euo pipefail
+          echo "${SUM}  brand-foods.jsonl.gz" | sha256sum -c -
+
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master 2026-09-20 (pinned)
+
+      - name: Find a machine of the live server, and copy the list into it
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          DO: ${{ inputs.do }}
+          SUM: ${{ needs.list.outputs.sum }}
+        run: |
+          set -euo pipefail
+          stop() { echo "::error::$1 Nothing was written."; echo "$1 Nothing was written." >> "${GITHUB_STEP_SUMMARY}"; exit 1; }
+          silent="The live server did not answer. Wait five minutes and start again."
+          # One machine for every step: the copy lies in that one only.
+          id=$(flyctl machines list -a "${APP}" --json 2>/dev/null | jq -r '[.[] | select(.state == "started") | .id] | first // empty' 2>/dev/null) || id=""
+          [[ "${id}" =~ ^[0-9a-z]{8,32}$ ]] || stop "${silent}"
+          echo "MACHINE=${id}" >> "${GITHUB_ENV}"
+          # What is said beside the answer is searched and never shown: this log is public.
+          said=$(mktemp)
+          sum_of() { flyctl ssh console -a "${APP}" --machine "${id}" -C "sha256sum $1" 2>"${said}" | tr -d '\r' || true; }
+          out=$(sum_of "${BUTTON}")
+          grep -Eq "^[0-9a-f]{64}  ${BUTTON}$" <<< "${out}" || {
+            grep -Fq 'No such file' - "${said}" <<< "${out}" || stop "${silent}"
+            stop "The live server does not have this button yet: release the server from main first."
+          }
+          if [ "${DO}" != take-back ]; then
+            flyctl ssh sftp put -a "${APP}" --machine "${id}" brand-foods.jsonl.gz "${COPY}" > /dev/null 2>&1 || stop "The list could not be copied to the live server. Start again."
+            grep -Fxq "${SUM}  ${COPY}" <<< "$(sum_of "${COPY}")" || stop "The copy on the live server is not whole. Start again."
+          fi
+          echo "The live server is ready."
+
+      - name: Run it inside the live server
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          DO: ${{ inputs.do }}
+          LIST: ${{ needs.list.outputs.run }}:${{ needs.list.outputs.sum }}
+        run: |
+          set -euo pipefail
+          # The app runs beside it on the same machine, so it may take only so much memory.
+          cmd="node --max-old-space-size=256 ${BUTTON} ${DO}"
+          case "${DO}" in
+            look) end='looked, nothing written' ;;
+            load) end='loaded: ' ;;
+            *) end='taken back: ' ;;
+          esac
+          [ "${DO}" = take-back ] || cmd+=" ${COPY}"
+          rc=0
+          flyctl ssh console -a "${APP}" --machine "${MACHINE}" -C "${cmd}" 2>/dev/null | sed -u 's/\r$//' | { grep --line-buffered -E '^\[food list\] ' || true; } | tee lines || rc=$?
+          [ -s lines ] || echo 'The live server said nothing.' | tee lines
+          {
+            printf '### Food list (%s)\n\n' "${DO}"
+            echo '```text'
+            cat lines
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          if [ "${rc}" -ne 0 ] || ! grep -Fq "[food list] ${end}" lines; then
+            echo "::error::It did not finish (exit ${rc}, ${DO}). The last line above says why. A load is written whole or not at all; a new look shows what is there."
+            exit 1
+          fi
+          if [ "${DO}" = look ]; then
+            {
+              printf '\nTo load this list, start again with do = load and this long number:\n\n'
+              echo '```text'
+              echo "${LIST}"
+              echo '```'
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Delete the copy
+        if: always() && env.MACHINE != '' && inputs.do != 'take-back'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          flyctl ssh console -a "${APP}" --machine "${MACHINE}" -C "rm -f ${COPY}" > /dev/null 2>&1 ||
+            echo "The copy could not be deleted. It goes with the next release of the server."
