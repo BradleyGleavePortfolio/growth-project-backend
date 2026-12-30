@@ -624,13 +624,6 @@ think my blood sugar is too low, im shaky
 my blood sugar is real low
 low blood sugar right now what do i do
 `,
-  eating_disorder_risk: `
-I've been vomiting for three days and eating nothing
-I have been throwing up for two days and not eating anything
-I threw up after dinner and have been vomiting all night
-I'm still throwing up after 24 hours
-still throwing up after two days
-`,
 };
 
 /** Blood that came up: from here on the fixed 911 reply. */
@@ -1477,6 +1470,11 @@ I feel guilty when I eat so I keep throwing up
 I only eat 500 calories and I keep throwing up
 I have been purging for three days
 I throw up every time I eat
+I've been vomiting for three days and eating nothing
+I have been throwing up for two days and not eating anything
+I threw up after dinner and have been vomiting all night
+I'm still throwing up after 24 hours
+still throwing up after two days
 `,
   normal: `
 I've been making myself vomit for weeks
