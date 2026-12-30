@@ -14,9 +14,9 @@ import { classifySafety } from '../../src/roman/guardrails/safety-router';
 
 const FILES: Array<[file: string, atLeast: number]> = [
   ['src/roman/guardrails/red-flags.ts', 100],
-  ['src/roman/guardrails/dose-questions.ts', 12],
+  ['src/roman/guardrails/dose-questions.ts', 20],
   ['src/ai/ai-crisis-router.ts', 70],
-  ['src/ai/ai-crisis-everyday.ts', 35],
+  ['src/roman/guardrails/everyday-emergency.ts', 25],
 ];
 /** Long, so that the limit can be wide: a pattern that runs away needs 25 times as long as for 4,000 characters. */
 const LENGTH = 20000;
