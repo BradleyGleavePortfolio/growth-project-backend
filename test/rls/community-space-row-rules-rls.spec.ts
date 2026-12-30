@@ -1,5 +1,5 @@
 // SPACE-ROW-RULES-BE: the database checks that a message's space and community belong together, and the same for a voice
-// note. Live on the replayed migration chain, at the row rules themselves: every write here runs as role authenticated,
+// note. SPACE-ROW-RULES-2-BE: the same for every other row that names both (OTHERS below). Live on the replayed migration chain, at the row rules themselves: every write here runs as role authenticated,
 // for the nine kinds of people a community knows, and is rolled back.
 import { randomUUID } from 'crypto';
 import { Prisma, PrismaClient, type Role } from '@prisma/client';
@@ -49,6 +49,9 @@ class RollBack extends Error {}
     [other.ws, home.every],
     [other.ws, home.open],
   ] as const;
+
+  /** A client of the coach who sits in no space yet: the one a new membership is for. */
+  const newcomer = randomUUID();
 
   type Tx = Prisma.TransactionClient;
   /** What one write by this person gives: the number of rows it wrote, or the code it is refused with. */
@@ -114,6 +117,7 @@ class RollBack extends Error {}
         return [id[k], role, `Person ${k}`, coach && id[coach as Key]] as const;
       }),
     );
+    await insertLiveUsers(prisma, [[newcomer, 'student', 'Person newcomer', id.coach]]);
     for (const [c, by, slug] of [
       [home, 'coach', `rows-${run}`],
       [other, 'anotherCoach', `rows-${run}-2`],
@@ -162,6 +166,7 @@ class RollBack extends Error {}
     const both = { in: [home.ws, other.ws] };
     await prisma.communityWorkspaceBan.deleteMany({ where: { workspace_id: both } });
     await prisma.communityWorkspace.deleteMany({ where: { id: both } });
+    await prisma.user.deleteMany({ where: { id: newcomer } });
     await prisma.user.updateMany({
       where: { id: { in: Object.values(id) } },
       data: { coach_id: null },
@@ -253,6 +258,96 @@ class RollBack extends Error {}
     expect(await change(Prisma.sql`"duration_ms" = 2000`)).toBe(1);
     expect(await change(Prisma.sql`"cohort_id" = ${home.open}::uuid`)).toBe(1);
     expect(await change(Prisma.sql`"cohort_id" = ${other.open}::uuid`)).toBe(DENIED);
+  }, 60_000);
+
+  /** The other rows that name a space and a community: how the coach of a community writes one, and a change of words. */
+  const member = (_by: Key, ws: string, at: string | null, rowId: string) => Prisma.sql`
+    INSERT INTO "community_memberships" ("id", "workspace_id", "cohort_id", "user_id", "updated_at")
+    VALUES (${rowId}::uuid, ${ws}::uuid, ${at}::uuid, ${newcomer}, now())`;
+  const event = (by: Key, ws: string, at: string | null, rowId: string) => Prisma.sql`
+    INSERT INTO "community_events" ("id", "workspace_id", "cohort_id", "created_by_id", "title", "starts_at", "updated_at")
+    VALUES (${rowId}::uuid, ${ws}::uuid, ${at}::uuid, ${id[by]}, 'Call', now(), now())`;
+  const challenge = (by: Key, ws: string, at: string | null, rowId: string) => Prisma.sql`
+    INSERT INTO "community_challenges" ("id", "workspace_id", "cohort_id", "created_by_id", "title", "updated_at")
+    VALUES (${rowId}::uuid, ${ws}::uuid, ${at}::uuid, ${id[by]}, 'Steps', now())`;
+  const post = (by: Key, ws: string, at: string | null, rowId: string) => Prisma.sql`
+    INSERT INTO "community_posts" ("id", "workspace_id", "cohort_id", "scope", "author_id", "body", "updated_at")
+    VALUES (${rowId}::uuid, ${ws}::uuid, ${at}::uuid, ${at ? 'cohort' : 'hall'}::"CommunityPostScope", ${id[by]}, 'Hello', now())`;
+  const lesson = (by: Key, ws: string, at: string | null, rowId: string) => Prisma.sql`
+    INSERT INTO "community_classroom_posts" ("id", "workspace_id", "cohort_id", "coach_id", "title", "body_markdown", "updated_at")
+    VALUES (${rowId}::uuid, ${ws}::uuid, ${at}::uuid, ${id[by]}, 'Week 1', 'Hello', now())`;
+  const found = (_by: Key, ws: string, at: string | null, rowId: string) => Prisma.sql`
+    INSERT INTO "community_search_entries" ("id", "workspaceId", "cohortId", "kind", "targetId", "excerpt", "visibleToRoles")
+    VALUES (${rowId}, ${ws}::uuid, ${at}::uuid, 'post', ${rowId}::uuid, 'Hello', '{coach}')`;
+  const OTHERS = [
+    ['a membership', 'community_memberships', member, `"notify_level" = 'all'`],
+    ['an event', 'community_events', event, `"title" = 'Other words'`],
+    ['a challenge', 'community_challenges', challenge, `"title" = 'Other words'`],
+    ['a post', 'community_posts', post, `"body" = 'Other words'`],
+    ['a lesson', 'community_classroom_posts', lesson, `"title" = 'Other words'`],
+    ['a search entry', 'community_search_entries', found, `"excerpt" = 'Other words'`],
+  ] as const;
+  const COACHES = {
+    ...everybody([DENIED, DENIED, DENIED, DENIED]),
+    coach: [1, 1, DENIED, DENIED],
+    anotherCoach: [DENIED, DENIED, 1, 1],
+  };
+
+  it.each(OTHERS)(
+    '%s goes in for the same people as before when its space is one of its community, and for nobody when it is not',
+    async (_name, _table, row) => {
+      const put = (k: Key, ws: string, at: string) =>
+        write(k, (tx) => tx.$executeRaw(row(k, ws, at, randomUUID())));
+      expect(await each(TOGETHER, put)).toEqual(COACHES);
+      expect(await each(APART, put)).toEqual(NO);
+    },
+    60_000,
+  );
+
+  it.each(OTHERS)(
+    '%s is changed as before, and never into a row whose two do not belong together',
+    async (_name, table, row, words) => {
+      const [ws, at] =
+        table === 'community_search_entries'
+          ? ['workspaceId', 'cohortId']
+          : ['workspace_id', 'cohort_id'];
+      // The one row of its kind in the two communities, so the change names the new words or place only.
+      const change = async (set: string) => {
+        const said: Partial<Record<Key, number | string>> = {};
+        for (const k of KEYS)
+          said[k] = await write(
+            k,
+            (tx) => tx.$executeRawUnsafe(`UPDATE "${table}" SET ${set}`),
+            async (tx) => {
+              await tx.$executeRawUnsafe(
+                `DELETE FROM "${table}" WHERE "${ws}" IN ('${home.ws}', '${other.ws}')`,
+              );
+              await tx.$executeRaw(row('coach', home.ws, home.every, randomUUID()));
+            },
+          );
+        return said;
+      };
+      const only = (coach: number | string) => ({
+        ...Object.fromEntries(KEYS.map((k) => [k, 0])),
+        coach,
+      });
+      expect(await change(words)).toEqual(only(1));
+      expect(await change(`"${at}" = '${home.open}'`)).toEqual(only(1));
+      expect(await change(`"${at}" = '${other.open}'`)).toEqual(only(DENIED));
+      expect(await change(`"${at}" = '${other.every}'`)).toEqual(only(DENIED));
+      expect(await change(`"${ws}" = '${other.ws}'`)).toEqual(only(DENIED));
+    },
+    60_000,
+  );
+
+  it('an event, a challenge, a post, a lesson and a search entry that name no space are written as before', async () => {
+    for (const [, table, row] of OTHERS) {
+      if (table === 'community_memberships') continue; // a membership always names its space
+      const said: Partial<Record<Key, number | string>> = {};
+      for (const k of KEYS)
+        said[k] = await write(k, (tx) => tx.$executeRaw(row(k, home.ws, null, randomUUID())));
+      expect(said).toEqual({ ...Object.fromEntries(KEYS.map((k) => [k, DENIED])), coach: 1 });
+    }
   }, 60_000);
 
   it('a row that names no space is written as before: a comment in the Hall, a direct message, a voice note', async () => {

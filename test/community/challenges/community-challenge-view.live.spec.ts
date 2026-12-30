@@ -845,6 +845,62 @@ describeLive('challenge list, page and board as the new phone reads them (live D
     },
   );
 
+  // LS round 3, 1468: a space is archived once, whoever taps second changes nothing.
+  it.each(['chat', 'section'] as const)(
+    'the archive of a %s tapped twice at the same moment keeps the people it had',
+    async (kind) => {
+      const tap = (id: string) =>
+        fetch(`${baseUrl}/community/cohorts/${id}`, {
+          method: 'DELETE',
+          headers: { [H_USER]: sam },
+        }).then(async (res) => ({ status: res.status, body: await res.json() }));
+      for (let i = 0; i < 12; i += 1) {
+        const past = await space(ws, `Closed ${kind} ${i}`, 'members', [kim, maya, ana, ben]);
+        await prisma.communityCohort.update({ where: { id: past }, data: { kind } });
+        const id = await challenge(past, { [kim]: 7, [maya]: 11 });
+        await share(id, past, kim, maya);
+        try {
+          const both = await Promise.all([tap(past), tap(past)]);
+          expect(both).toMatchObject([
+            { status: 200, body: { cohort: { status: 'archived' } } },
+            { status: 200, body: { cohort: { status: 'archived' } } },
+          ]);
+          const [first, second] = both.map((b) => b.body.cohort.archived_at);
+          expect(first).toBe(second);
+          const rows = await prisma.communityMembership.findMany({ where: { cohort_id: past } });
+          expect(rows.map((r) => [r.status, r.removed_at?.toISOString()])).toEqual(
+            Array(4).fill(['removed', first]),
+          );
+          expect((await one(sam, id)).body.challenge.sharing_count).toBe(2);
+        } finally {
+          await prisma.communityCohort.delete({ where: { id: past } });
+        }
+      }
+    },
+  );
+
+  it('an archived space that a change at the same moment set back is archived again under its first date, and takes nobody out', async () => {
+    const past = await space(ws, 'Closed and changed', 'members', [kim]);
+    try {
+      const repo = new CommunityCohortWriteRepository(prisma);
+      const { archived_at } = await repo.archive(past);
+      await prisma.communityCohort.update({ where: { id: past }, data: { status: 'active' } });
+      const kims = { where: { cohort_id_user_id: { cohort_id: past, user_id: kim } } };
+      await prisma.communityMembership.update({
+        ...kims,
+        data: { status: 'active', removed_at: null }, // let in at the same moment
+      });
+
+      expect(await repo.archive(past)).toMatchObject({ status: 'archived', archived_at });
+      expect(await prisma.communityMembership.findUnique(kims)).toMatchObject({
+        status: 'active',
+        removed_at: null,
+      });
+    } finally {
+      await prisma.communityCohort.delete({ where: { id: past } });
+    }
+  });
+
   it('who took their yes back, or never joined, is not in the number', async () => {
     const id = await challenge(chosen, { [kim]: 7, [maya]: 11, [ana]: 2, [cy]: 4 });
     const other = await challenge(chosen, { [cy]: 1 });
