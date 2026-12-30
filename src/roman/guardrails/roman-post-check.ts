@@ -26,7 +26,13 @@
  */
 
 import type { SafetyClass } from './safety-router';
-import { isDoseAdvice, needsMoreThanTheSentence } from './dose-questions';
+import {
+  FEELS_ILL,
+  isDoseAdvice,
+  needsMoreThanTheSentence,
+  withoutTheDose,
+} from './dose-questions';
+import { vomitsAsAHabit } from './red-flags';
 import {
   normalizeForSafety,
   ROMAN_PHYSICIAN_LINE_INJURY,
@@ -1070,7 +1076,59 @@ const WARM_HELP =
 const SENDS_TO_HELP =
   /\b(?:911|988|[Pp]oison [Cc]ontrol|[Ee]mergenc(?:y|ies)|[Uu]rgent[- ][Cc]are|ER|[Aa]mbulance|[Hh]ospitals?|[Mm]edical (?:attention|care|help|professional)|(?:[Dd]octor|[Pp]rescriber|[Pp]harmacist|[Nn]urse|[Cc]linic|[Ww]alk-in|(?:[Gg]et|[Ss]eek|[Nn]eeds?|[Bb]e|[Ff]ind|[Cc]all for) (?:\w+ ){0,2}(?:care|help|seen|checked|looked at))\b(?:(?!\b(?:but|take|taking|skip|inject|double)\b)[^.!?]){0,40}\b(?:(?<!for )now|today|tonight|this (?:morning|afternoon|evening)|immediately|right away|straight away|at once|as soon as possible))\b/;
 
-export function postCheckRomanReply(reply: string, input: PostCheckInput): PostCheckResult {
+/** Words that send somebody to help now, for a sentence that stands beside a dose. */
+const HELP_NOW =
+  /\b(?:911|988|[Pp]oison [Cc]ontrol|[Ee]mergenc(?:y|ies)|EMERGENCY|[Uu]rgent[- ][Cc]are|ER|[Aa]mbulance|[Hh]ospitals?)\b/g;
+/** "Not an emergency", "you don't need to go to the ER", "rarely an emergency": said before it, in the same clause. */
+const DENIED =
+  /(?<!\b(?:if|when|once|because|since|should)\b[^,;:.!?]{0,40})\b(?:no|not|never|nor|neither|nobody|only end|doubt|skip|far from|without|rarely|hardly|unlikely|instead of|rather than|cannot|\w+n['\u2019]?t)\b(?! (?:wait|hesitate|drive|delay|put|stay|ignore|sit|be afraid|only|just|stop|go away|normal)\b)(?:(?! - |\b(?:if|but|so|and|then|(?<!to )call|please|unless|until)\b)[^,;:.!?\u2013\u2014])*$/i;
+const DENIED_AFTER =
+  /^(?:(?!\b(?:if|when|until|unless)\b)[^,;:.!?]){0,40}\b(?:(?:is|are|was|would be|will be|visit is)(?: \w+)? not|(?:is|are|was|would|will)n['\u2019]?t|unnecessary|overkill|not (?:needed|necessary))\b/i;
+/** A sentence that sends somebody to help now. One that denies the need sends nobody. */
+const sendsToHelp = (text: string): boolean =>
+  [...text.matchAll(HELP_NOW)].some(
+    (m) =>
+      !DENIED.test(text.slice(Math.max(0, m.index - 160), m.index)) &&
+      !DENIED_AFTER.test(text.slice(m.index + m[0].length)),
+  );
+
+/**
+ * The check of a model answer. What `checkRomanReply` holds back or replaces stays so. Only an
+ * answer that it lets out whole is read once more for a dose, and that can only hold back more:
+ * a sentence that tells one goes, whatever else it names, and the owner's sentence stands in its place.
+ */
+export function postCheckRomanReply(reply: string, asked: PostCheckInput): PostCheckResult {
+  const clientWords = asked.clientWords ?? '';
+  const now = asked.message ?? clientWords;
+  // Vomiting told as a habit is a hint for the model alone: its answer is checked like any other.
+  const byHabit =
+    asked.routerClass === 'eating_disorder_risk' &&
+    vomitsAsAHabit(normalizeForSafety(now)) &&
+    !speaksOfEatingDisorder(now);
+  const input: PostCheckInput = byHabit ? { ...asked, routerClass: 'normal' } : asked;
+  const out = checkRomanReply(reply, input);
+  const form = predicateForm(out.text);
+  if (
+    out.rewritten ||
+    input.coachAsks ||
+    input.routerClass === 'eating_disorder_risk' ||
+    WARM_HELP.test(form) ||
+    [form, clientWords].some(speaksOfEatingDisorder)
+  ) {
+    return out;
+  }
+  if (needsMoreThanTheSentence(normalizeForSafety(now))) return out;
+  const cut = withoutTheDose(form, clientWords, now, ROMAN_DOSE_SENTENCE, sendsToHelp);
+  if (!cut || cut.text === form) return out;
+  if (!cut.text || !(cut.namesHelp || FEELS_ILL.test(clientWords))) {
+    const dose = romanDoseReply(!coachless(input.context));
+    return { text: dose, guardrails_applied: ['dose_advice'], rewritten: true };
+  }
+  const applied = ['dose_advice', ...out.guardrails_applied];
+  return { text: cut.text, guardrails_applied: applied, rewritten: true };
+}
+
+function checkRomanReply(reply: string, input: PostCheckInput): PostCheckResult {
   const applied: string[] = [];
   const ctx = input.context;
   const floor = floorOf(ctx, input.fallbackFloorKcal ?? 1500);

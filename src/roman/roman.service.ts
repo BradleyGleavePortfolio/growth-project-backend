@@ -1679,7 +1679,8 @@ export class RomanService implements OnModuleDestroy {
         sessionId,
         rows.slice(0, 5).map((r) => r.content),
       );
-      return own.join('. ');
+      // Oldest first: the last thing asked before now stands last (dose-questions.ts).
+      return own.reverse().join('. ');
     } catch (err) {
       this.logger.warn(`roman.safety_history_failed: ${romanErrorTag(err)}`);
       return '';
