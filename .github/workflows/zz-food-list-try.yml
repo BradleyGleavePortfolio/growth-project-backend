@@ -1,0 +1,95 @@
+name: Food list, a try
+on:
+  push:
+    branches: [alm/list-load-try]
+permissions:
+  contents: read
+jobs:
+  list:
+    name: Build the list, or find the one named
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      run: ${{ steps.asked.outputs.run || steps.made.outputs.run }}
+      sum: ${{ steps.asked.outputs.sum || steps.made.outputs.sum }}
+    steps:
+      - name: Validate inputs
+        id: asked
+        env:
+          DO: look
+          LIST: ''
+        run: |
+          set -euo pipefail
+          stop() { echo "::error::$1 Nothing ran."; echo "$1 Nothing ran." >> "${GITHUB_STEP_SUMMARY}"; exit 1; }
+          case "${DO}" in
+            look|load|take-back) ;;
+            *) stop "do must be look, load or take-back." ;;
+          esac
+          if [ -z "${LIST}" ]; then
+            [ "${DO}" != load ] || stop "A load needs the long number that a look gave: start with a look."
+          elif [ "${DO}" = take-back ]; then
+            stop "To take the list back, leave the field for the list empty."
+          elif [[ "${LIST}" =~ ^([0-9]{1,20}):([0-9a-f]{64})$ ]]; then
+            echo "run=${BASH_REMATCH[1]}" >> "${GITHUB_OUTPUT}"
+            echo "sum=${BASH_REMATCH[2]}" >> "${GITHUB_OUTPUT}"
+          else
+            stop "The list is not the long number that a look gives. Copy all of it."
+          fi
+          echo "Inputs valid: do=${DO}."
+
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Download the two public files
+        run: |
+          set -euo pipefail
+          for url in \
+            https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_branded_food_json_2026-10-29.zip \
+            https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz; do
+            curl -fsSLO --retry 5 --retry-delay 20 --retry-all-errors "${url}"
+          done
+          ls -l FoodData_Central_branded_food_json_2026-10-29.zip en.openfoodfacts.org.products.csv.gz
+
+      - name: Build the list
+        run: |
+          set -euo pipefail
+          python3 scripts/brand-foods/build.py FoodData_Central_branded_food_json_2026-10-29.zip \
+            en.openfoodfacts.org.products.csv.gz brand-foods.jsonl.gz > report.json
+          cat report.json
+
+      - name: Check the list as its page says
+        run: |
+          set -euo pipefail
+          stop() { echo "::error::$1 The list is not kept."; echo "$1 The list is not kept." >> "${GITHUB_STEP_SUMMARY}"; exit 1; }
+          good() { jq -e "$1" report.json > /dev/null || stop "$2"; }
+          good '.next | startswith("Next: step 3")' "The number of foods is not right (rows_found, left_out_no_barcode)."
+          good '.rows_found["usda-branded"] == .rows_expected["usda-branded"]' "USDA has another number of foods than its fixed file."
+          good '[.foods_with_a[]] | min > 0' "A place for the brand is empty."
+          good '.foods_with_a["USDA maker"] * 2 > .rows["usda-branded"]' "Most foods of USDA have no maker."
+          good '.foods_with_a["Open Food Facts brand"] * 2 > .rows.off' "Most foods of Open Food Facts have no brand."
+          good '.servings["usda-branded"].kept > 400000 and .servings.off.kept > 45000' "Too few foods have a portion."
+          good '[.read_as_no_brand[][0] | startswith("NOT TEXT")] | any | not' "A brand is not text (read_as_no_brand)."
+          names=$(gzip -dc brand-foods.jsonl.gz | grep '^{"source_key":"usda' | grep -ioE '"brand":"kirkland( signature)?[",]')
+          alone=$(grep -civ signature <<< "${names}" || true)
+          [ $((alone * 5)) -lt "$(grep -ci signature <<< "${names}")" ] || stop "Too many foods are of KIRKLAND without SIGNATURE."
+          echo "Every check of the page is good."
+
+      - name: Name the list
+        id: made
+        run: |
+          set -euo pipefail
+          sum=$(sha256sum brand-foods.jsonl.gz | cut -d' ' -f1)
+          echo "run=${GITHUB_RUN_ID}" >> "${GITHUB_OUTPUT}"
+          echo "sum=${sum}" >> "${GITHUB_OUTPUT}"
+          jq -r '"### The list is built\n\n\(.rows["usda-branded"]) foods of USDA and \(.rows.off) of Open Food Facts, \(.gzip_bytes) bytes."' report.json >> "${GITHUB_STEP_SUMMARY}"
+
+      # The two sources and their licences stand in the file's first line.
+      - name: Keep the list as this run's file
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: food-list
+          path: brand-foods.jsonl.gz
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
