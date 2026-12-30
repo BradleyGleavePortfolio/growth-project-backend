@@ -170,6 +170,9 @@ async function load(
       slow += 1;
       if (slow > pace.times)
         throw new Stop('the database is slow to answer now. Load again when it is quiet');
+      say(
+        `the database is slow to answer: the load waits (${slow} of ${pace.times} waits in a row)`,
+      );
       await pause(pace.wait);
     } while (await isSlow(key));
   };

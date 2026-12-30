@@ -171,6 +171,8 @@ if (!DB_URL && process.env.CI === 'true')
         list(),
       );
       expect([stopped.code, looks, await count()]).toEqual([1, 6, 500]);
+      // One line for each wait, so that the log never stands still without a reason.
+      expect(stopped.said.filter((l) => l.includes('the load waits (')).length).toBe(5);
       expect(stopped.said[stopped.said.length - 1]).toContain(
         '500 of 1,201 foods are in and stay in, and the same load goes on there: the database is slow to answer now',
       );

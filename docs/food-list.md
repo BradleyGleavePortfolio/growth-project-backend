@@ -6,7 +6,8 @@ GitHub puts it into the live database: nothing is installed, and no new key is n
 environment `production-secrets` has already.
 
 **Before the first time:** the live server has to carry this page's version of the code, so the server is released first
-(Actions, "Fly Deploy", as always). Without that the button stops and says so.
+(Actions, "Fly Deploy", as always). Without that the button stops and says so. Before a load it also looks whether the button
+on the live server is the one that loads in small parts, and stops with the same words when it is an older one.
 
 ## With the button
 
@@ -29,6 +30,11 @@ environment `production-secrets` has already.
    and under "The list of your look" stands how many foods it will put in. **Approve it only if you started this load
    yourself and the number of foods is the one from your look**, as in step 3; else press "Reject". The last line begins with
    "loaded" and says how many foods are in the database now.
+   - **What is normal:** the line "50,000 of 878,154 so far" within about a minute and a half after "it fits", and the next
+     ones at the same pace. "The database is slow to answer: the load waits" now and then is normal too.
+   - **When to press "Cancel run"** (at the top right of the run's page): no new line for two minutes, the gap between two
+     lines has doubled, or a search for "milk" in the app takes longer than three seconds. Nothing is lost by it: what is
+     in stays in, and the page then says whether the load has ended.
 6. **Wait a day** before you judge the food search: it keeps an answer for 24 hours, so a search made before the load can
    miss the new foods until then.
 
@@ -50,6 +56,7 @@ When a run is red, the last line of its summary says why:
 | stopped, nothing written: any other reason             | the same                                                                  |
 | stopped, so many foods are in and stay in              | load again with the same long number when it is quiet: it goes on there   |
 | the live server gave no answer twice in a row          | open the app: when it works again, the same as in the line above          |
+| THE LOAD MAY STILL BE RUNNING                          | start again with `do` = take-back: that ends it and takes the list out    |
 | stopped, the database did not answer as it should      | look again with the same long number, then load again. Twice does no harm |
 | nothing about a download, a build or a copy that broke | start again: a second load does no harm, and a look writes nothing        |
 
@@ -73,4 +80,5 @@ When a run is red, the last line of its summary says why:
   writes, against nine tenths of the 8 GB that Supabase's Pro plan holds
   (<https://supabase.com/docs/guides/platform/billing-on-supabase>, read 2026-12-30). The button cannot see which plan the
   database has.
+- A look writes nothing, but with the list in the database it reads all of it once. Do it at a quiet hour, as a load.
 - What the builder checks, and how a person reads its report, stands at the top of `scripts/brand-foods/build.py`.

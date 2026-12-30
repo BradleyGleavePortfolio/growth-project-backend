@@ -306,6 +306,7 @@ describe('food-list.yml: inside the live server', () => {
   const fly = (found: string, button: string, copy = `${SUM}  ${COPY}`) => `case "$*" in
     'machines list'*) echo '${found}' ;;
     *'sha256sum ${BUTTON}') echo '${button}' ;;
+    *'grep -c PACE ${BUTTON}') echo 3 ;;
     *'sha256sum ${COPY}') printf '%s\\r\\n' '${copy}' ;;
   esac`;
   const there = `${SUM}  ${BUTTON}`;
@@ -321,6 +322,7 @@ describe('food-list.yml: inside the live server', () => {
     expect(r.calls).toEqual([
       'machines list -a app --json',
       `ssh console ${at} -C sha256sum ${BUTTON}`,
+      `ssh console ${at} -C grep -c PACE ${BUTTON}`,
       `ssh sftp put ${at} brand-foods.jsonl.gz ${COPY}`,
       `ssh console ${at} -C sha256sum ${COPY}`,
     ]);
@@ -366,6 +368,32 @@ describe('food-list.yml: inside the live server', () => {
     const r = runStep(FIND, { DO: 'look', SUM }, body);
     expect([r.status, r.log]).toEqual([1, `::error::${why} Nothing was written.\n`]);
     expect(r.summary).toBe(`${why} Nothing was written.\n`);
+  });
+
+  // LIST-LOAD-GENTLE-BE, seat LS: here the stand-in runs on this computer what it is asked to run on the machine, and the
+  // button that lies there is the one from before: the whole list in one piece, and no look at whether its file is gone.
+  it('stops when the live server still has the button from before the small parts', () => {
+    const r = runStep(
+      FIND,
+      {
+        DO: 'load',
+        SUM: createHash('sha256').update('list').digest('hex'),
+        BUTTON: './button.js',
+        COPY: './copy',
+      },
+      `case "$1 $2" in
+        'machines list') echo '${machines}' ;;
+        'ssh sftp') cp "\${@: -2:1}" "\${@: -1}" ;;
+        'ssh console') \${@: -1} ;;
+      esac`,
+      {
+        'button.js':
+          '// load <file>: it writes the list, all of it or nothing. A second load changes nothing\n',
+        'brand-foods.jsonl.gz': 'list',
+      },
+    );
+    expect(r.log).not.toContain('The live server is ready.');
+    expect(r.status).toBe(1);
   });
 
   const say = (lines: string[], code = 0) =>
@@ -419,16 +447,35 @@ describe('food-list.yml: inside the live server', () => {
     );
     expect(r.status).toBe(status);
     expect(r.summary.includes('gave no answer twice')).toBe(status === 1);
+    expect(r.summary).not.toContain('stopped');
     expect(r.summary.includes('[food list] loaded: 5 new')).toBe(status === 0);
   });
 
+  const DELETE = { MACHINE: 'started00001', DO: 'load', TRIES: '4', EVERY: '0' };
   it('the copy is deleted, whatever happened before', () => {
     const step = bound.steps.find((s) => s.name === 'Delete the copy');
     expect(step?.if).toContain('always()');
-    expect(runStep('Delete the copy', { MACHINE: 'started00001' }).calls).toEqual([
-      `ssh console -a app --machine started00001 -C rm -f ${COPY}`,
+    const r = runStep('Delete the copy', { ...DELETE, STATUS: 'success' });
+    expect([r.calls, r.summary]).toEqual([
+      [`ssh console -a app --machine started00001 -C rm -f ${COPY}`],
+      '',
     ]);
   });
+
+  it.each<[string, string, number, string]>([
+    ['works at the third try', '[ "$(wc -l < calls)" -ge 3 ]', 3, 'ends by itself'],
+    ['never works', 'exit 1', 4, 'THE LOAD MAY STILL BE RUNNING'],
+  ])(
+    'after a load that was cancelled the deletion is tried again, and %s: the page says what is so, and the lines of the load',
+    (_when, fly, calls, words) => {
+      const lines = '[food list] 50,000 of 878,154 so far\n';
+      const r = runStep('Delete the copy', { ...DELETE, STATUS: 'cancelled' }, fly, { lines });
+      expect(r.calls).toHaveLength(calls);
+      expect(r.summary).toContain(lines);
+      expect(r.summary).toContain('This run was cancelled');
+      expect(r.summary).toContain(words);
+    },
+  );
 });
 
 describe('the button itself', () => {
