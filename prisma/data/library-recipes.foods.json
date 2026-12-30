@@ -3,6 +3,11 @@
   "usda": {
     "167747": { "name": "Lemon juice, raw", "per_100g": [22, 0.35, 6.9, 0.24, 0.3] },
     "167749": { "name": "Lemon peel, raw", "per_100g": [47, 1.5, 16, 0.3, 10.6] },
+    "167849": {
+      "name": "Pork, fresh, shoulder, (Boston butt), blade (steaks), separable lean and fat, raw",
+      "per_100g": [186, 17.42, 0, 12.36, 0]
+    },
+    "167976": { "name": "Candies, semisweet chocolate", "per_100g": [480, 4.2, 63.9, 30, 5.9] },
     "168156": { "name": "Lime juice, raw", "per_100g": [25, 0.42, 8.42, 0.07, 0.4] },
     "168165": { "name": "Raisins, dark, seedless", "per_100g": [299, 3.3, 79.32, 0.25, 4.5] },
     "168173": {
@@ -312,6 +317,10 @@
     "172241": { "name": "Vinegar, balsamic", "per_100g": [88, 0.49, 17.03, 0, 0] },
     "172243": { "name": "Seasoning mix, dry, taco, original", "per_100g": [322, 4.5, 58, 0, 13.3] },
     "172336": { "name": "Oil, canola", "per_100g": [884, 0, 0, 100, 0] },
+    "172390": {
+      "name": "Chicken, broilers or fryers, wing, meat and skin, raw",
+      "per_100g": [191, 17.52, 0, 12.85, 0]
+    },
     "172420": { "name": "Lentils, raw", "per_100g": [352, 24.63, 63.35, 1.06, 10.7] },
     "172421": {
       "name": "Lentils, mature seeds, cooked, boiled, without salt",
@@ -504,6 +513,7 @@
     "black beans": { "contains": [], "may_contain": [] },
     "black pepper": { "contains": [], "may_contain": [] },
     "boneless pork chops": { "contains": [], "may_contain": [] },
+    "boneless pork shoulder": { "contains": [], "may_contain": [] },
     "broccoli florets": { "contains": [], "may_contain": [] },
     "broccoli stalk": { "contains": [], "may_contain": [] },
     "brown sugar": { "contains": [], "may_contain": [] },
@@ -523,6 +533,7 @@
     "chicken breast": { "contains": [], "may_contain": [] },
     "chicken breast in water": { "contains": [], "may_contain": ["soy"] },
     "chicken tenders": { "contains": [], "may_contain": [] },
+    "chicken wings": { "contains": [], "may_contain": [] },
     "chickpeas": { "contains": [], "may_contain": [] },
     "chili powder": { "contains": [], "may_contain": [] },
     "coconut milk": { "contains": [], "may_contain": ["tree_nuts"] },
@@ -683,6 +694,10 @@
     "salt-free taco seasoning": { "contains": [], "may_contain": ["dairy", "soy", "gluten"] },
     "scallions": { "contains": [], "may_contain": [] },
     "seaweed snack": { "contains": [], "may_contain": ["fish", "shellfish", "soy", "sesame"] },
+    "semisweet chocolate chips": {
+      "contains": ["soy"],
+      "may_contain": ["peanuts", "tree_nuts", "dairy", "gluten"]
+    },
     "sesame seeds": { "contains": ["sesame"], "may_contain": [] },
     "shelled edamame": { "contains": ["soy"], "may_contain": [] },
     "shredded cabbage": { "contains": [], "may_contain": [] },
@@ -1966,6 +1981,86 @@
       { "food": "all-purpose flour", "usda": [[168894, 63]] },
       { "food": "baking powder", "usda": [[172803, 1.2]] },
       { "food": "salt", "usda": [[173468, 1.5]] }
+    ],
+    "tgp/egg-and-cheese-breakfast-burrito": [
+      { "food": "eggs", "usda": [[171287, 100]] },
+      { "food": "black pepper", "usda": [[170931, 0.3]] },
+      { "food": "cooking spray", "usda": [[172336, 0.5]] },
+      { "food": "black beans", "usda": [[173735, 43]] },
+      { "food": "shredded cheddar", "usda": [[173414, 28]] },
+      { "food": "whole wheat tortilla", "usda": [[174081, 70]] },
+      { "food": "salsa", "usda": [[174524, 32]] }
+    ],
+    "tgp/chicken-noodle-soup": [
+      { "food": "olive oil", "usda": [[171413, 14]] },
+      { "food": "onion", "usda": [[170000, 160]] },
+      { "food": "carrots", "usda": [[170393, 128]] },
+      { "food": "celery", "usda": [[169988, 101]] },
+      { "food": "garlic", "usda": [[169230, 6]] },
+      { "food": "low-sodium chicken broth", "usda": [[171609, 1440]] },
+      { "food": "chicken breast", "usda": [[171077, 454]] },
+      { "food": "dried thyme", "usda": [[170938, 0.5]] },
+      { "food": "salt", "usda": [[173468, 3]] },
+      { "food": "black pepper", "usda": [[170931, 1.2]] },
+      { "food": "egg noodles", "usda": [[169731, 114]] },
+      { "food": "fresh parsley", "usda": [[170416, 8]] }
+    ],
+    "tgp/egg-salad-sandwich": [
+      { "food": "eggs", "usda": [[171287, 150]] },
+      { "food": "mayonnaise", "usda": [[171009, 14]] },
+      { "food": "plain nonfat Greek yogurt", "usda": [[170894, 15]] },
+      { "food": "mustard", "usda": [[172234, 5]] },
+      { "food": "black pepper", "usda": [[170931, 0.3]] },
+      { "food": "whole grain bread", "usda": [[172688, 64]] }
+    ],
+    "tgp/baked-buffalo-chicken-wings": [
+      { "food": "chicken wings", "usda": [[172390, 703.1]], "why": "38 percent of a wing is bone" },
+      { "food": "baking powder", "usda": [[172803, 13.8]] },
+      { "food": "salt", "usda": [[173468, 3]] },
+      { "food": "garlic powder", "usda": [[171325, 3.1]] },
+      { "food": "black pepper", "usda": [[170931, 1.2]] },
+      { "food": "hot sauce", "usda": [[174527, 80]] },
+      { "food": "unsalted butter", "usda": [[173430, 28]] }
+    ],
+    "tgp/baked-chicken-nuggets": [
+      { "food": "chicken breast", "usda": [[171077, 454]] },
+      { "food": "egg", "usda": [[171287, 50]] },
+      { "food": "panko breadcrumbs", "usda": [[174928, 60]] },
+      { "food": "grated Parmesan", "usda": [[171247, 20]] },
+      { "food": "paprika", "usda": [[171329, 2.3]] },
+      { "food": "garlic powder", "usda": [[171325, 1.6]] },
+      { "food": "salt", "usda": [[173468, 3]] },
+      { "food": "olive oil", "usda": [[171413, 14]] }
+    ],
+    "tgp/slow-cooker-pulled-pork": [
+      { "food": "boneless pork shoulder", "usda": [[167849, 1361]] },
+      { "food": "paprika", "usda": [[171329, 6.8]] },
+      { "food": "garlic powder", "usda": [[171325, 3.1]] },
+      { "food": "onion powder", "usda": [[171327, 2.4]] },
+      { "food": "ground cumin", "usda": [[170923, 2.1]] },
+      { "food": "salt", "usda": [[173468, 6]] },
+      { "food": "black pepper", "usda": [[170931, 1.2]] },
+      { "food": "water", "usda": [[175103, 120]] },
+      { "food": "white vinegar", "usda": [[172237, 30]] },
+      { "food": "barbecue sauce", "usda": [[174523, 136]] }
+    ],
+    "tgp/peanut-butter-cookies": [
+      { "food": "sugar", "usda": [[169655, 100]] },
+      { "food": "egg", "usda": [[171287, 50]] },
+      { "food": "vanilla extract", "usda": [[173471, 4.2]] },
+      { "food": "smooth peanut butter", "usda": [[172470, 256]] },
+      { "food": "rolled oats", "usda": [[173904, 40]] }
+    ],
+    "tgp/chocolate-chip-cookies": [
+      { "food": "unsalted butter", "usda": [[173430, 113]] },
+      { "food": "brown sugar", "usda": [[168833, 110]] },
+      { "food": "sugar", "usda": [[169655, 50]] },
+      { "food": "egg", "usda": [[171287, 50]] },
+      { "food": "vanilla extract", "usda": [[173471, 4.2]] },
+      { "food": "all-purpose flour", "usda": [[168894, 167]] },
+      { "food": "baking soda", "usda": [[175040, 2.3]] },
+      { "food": "salt", "usda": [[173468, 1.5]] },
+      { "food": "semisweet chocolate chips", "usda": [[167976, 126]] }
     ]
   }
 }

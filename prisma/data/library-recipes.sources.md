@@ -1,8 +1,8 @@
 # Where the recipes of the app come from
 
-`library-recipes.json` holds 108 recipes. 93 come from six cookbooks of the US Department of Veterans Affairs (VA),
+`library-recipes.json` holds 116 recipes. 95 come from six cookbooks of the US Department of Veterans Affairs (VA),
 Nutrition and Food Services, and one from a book of the National Heart, Lung, and Blood Institute (NHLBI). They are works
-of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30. The other 14 are our own.
+of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30. The other 20 are our own.
 
 ## Why we may use them
 
@@ -19,7 +19,7 @@ text, not legal advice.
 | Book                                                             | Recipes | File on www.nutrition.va.gov, the last one on www.nhlbi.nih.gov       |
 | ---------------------------------------------------------------- | ------- | --------------------------------------------------------------------- |
 | Cooking with Ease, January 2023                                  | 24      | NUTRITION/docs/Cookbooks/CookingWithEaseCookbookJAN2023.pdf           |
-| Cost-Friendly Cooking, 2026                                      | 23      | NUTRITION/docs/Cookbooks/CostFriendlyCooking2026.pdf                  |
+| Cost-Friendly Cooking, 2026                                      | 25      | NUTRITION/docs/Cookbooks/CostFriendlyCooking2026.pdf                  |
 | One-Pot Meals, November 2022                                     | 17      | NUTRITION/docs/Cookbooks/OnePotMealsCookbookNOV2022.pdf               |
 | Practical Plant-Based Cooking, May 2023                          | 12      | NUTRITION/docs/Cookbooks/PracticalPlantBasedCookingMAY2023.pdf        |
 | Garden to Table, 2021                                            | 6       | NUTRITION/docs/UpdatedPatientEd/2021GardentoTableCookbook.pdf         |
@@ -38,6 +38,8 @@ text, not legal advice.
   Fish and Zucchini Packets leave out the potatoes of the book. Cottage Cheese Herb Dip makes three servings, the book
   six. Crispy Chickpea Falafel leaves out a pinch of cardamom. Skillet Pepperoni Pizza is the Stovetop Tortilla Pizza
   of the book with pepperoni and twice the cheese. Baked Mac and Cheese makes four servings, the book eight.
+  Peanut Butter Cookies leaves out the sugar on the fork. Egg Salad Sandwich has one egg more, yogurt for half of the
+  mayonnaise, and eggs cooked on the stove; the book heats them whole in the microwave.
 - Added: a safe temperature where the book had none, how long it keeps, what a store brand may hold, and the mark for
   pork on sausage, whose casing is often pork.
 
@@ -64,6 +66,12 @@ null, so the app names no source under them.
 - Grilled Cheese Sandwich: bread, butter, cheddar
 - Banana Bread: bananas, whole wheat flour, yogurt
 - Fudgy Cocoa Brownies: butter, sugar, eggs, cocoa, a little flour
+- Egg and Cheese Breakfast Burrito: eggs, black beans, cheddar, salsa, a tortilla
+- Chicken Noodle Soup: chicken, egg noodles, carrots, celery, onion, broth
+- Baked Buffalo Chicken Wings: wings, hot sauce, butter
+- Baked Chicken Nuggets: chicken breast, panko, Parmesan
+- Slow Cooker Pulled Pork: pork shoulder, spices, vinegar, barbecue sauce
+- Chocolate Chip Cookies: butter, two sugars, egg, flour, chocolate chips
 
 Looked at and not used: recipes on MedlinePlus that come from FoodHero.org (Oregon State University, a state body with
 rights of its own), and the "Deliciously Healthy" books of the NHLBI, whose recipes an outside chef wrote.
@@ -87,6 +95,10 @@ Some foods stand for another that USDA does not list, all in small amounts or cl
 - instant and quick brown rice, uncooked: brown rice, uncooked
 - a bag of mixed vegetables: its parts, as the working table shows them
 - spaghetti, macaroni, fettuccine, lasagna noodles: pasta; reduced-fat cream cheese: low fat cream cheese
+
+Chicken wings are printed with the bone and counted without it: 38 percent of a raw wing is bone and connective tissue
+(USDA National Nutrient Database for Standard Reference, Release 28, food 05100). Pulled pork counts all the fat of the
+raw cut, also what is skimmed off: rather too high than too low.
 
 ## The allergens
 
