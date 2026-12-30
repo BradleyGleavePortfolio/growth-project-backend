@@ -172,10 +172,13 @@ describe('point 13: the saved diet cuts the three, and nothing else', () => {
   const FOOD: Record<string, { tags?: string[]; contains?: string[]; may?: string[] }> = {
     beans: { tags: ['vegan', 'vegetarian', 'pescatarian'] },
     cheese: { tags: ['vegetarian', 'pescatarian'], contains: ['dairy'] },
-    salmon: { tags: ['pescatarian'], contains: ['fish'] },
+    salmon: { tags: ['pescatarian'], contains: ['fish', 'dairy'] },
     shrimp: { tags: ['pescatarian'], contains: ['shellfish'] },
     broth: { may: ['shellfish'] },
     chicken: {},
+    'chicken in cream': { contains: ['dairy'] },
+    // A brand may add it; whoever keeps kosher buys one that does not.
+    'chicken in stock': { may: ['dairy'] },
     ham: { tags: ['has-pork'] },
     steak: { tags: ['has-beef'] },
   };
@@ -213,9 +216,10 @@ describe('point 13: the saved diet cuts the three, and nothing else', () => {
     ['pork', ['pork'], null, but('ham')],
     ['Halal only', ['Halal only'], null, but('ham')],
     ['halal', ['halal'], null, but('ham')],
-    ['Kosher only', ['Kosher only'], null, but('ham', 'shrimp', 'broth')],
-    ['kosher', ['kosher'], null, but('ham', 'shrimp', 'broth')],
-    ['kosher as an older pattern', [], 'kosher', but('ham', 'shrimp', 'broth')],
+    // No pork, no shellfish, and no meat with dairy; cheese without meat and fish with dairy stay.
+    ['Kosher only', ['Kosher only'], null, but('ham', 'shrimp', 'broth', 'chicken in cream')],
+    ['kosher', ['kosher'], null, but('ham', 'shrimp', 'broth', 'chicken in cream')],
+    ['kosher as an older pattern', [], 'kosher', but('ham', 'shrimp', 'broth', 'chicken in cream')],
     ['No Beef', ['No Beef'], null, but('steak')],
     ['no_beef and no-pork', ['no_beef', 'no-pork'], null, but('steak', 'ham')],
     ['a diet and a word together', ['No Pork', 'Vegetarian'], null, ['beans', 'cheese']],

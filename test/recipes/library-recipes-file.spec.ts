@@ -235,7 +235,9 @@ describe('a word nobody looked up', () => {
     ...['spaghetti', 'macaroni', 'fettuccine', 'lasagna noodles', 'hamburger buns'].map(
       besideRice('gluten'),
     ),
-    ...['macaroni', 'spaghetti', 'hamburger buns', 'cocoa powder'].map(besideRice('eggs')),
+    ...['macaroni', 'spaghetti', 'couscous', 'cocoa powder'].map(besideRice('eggs')),
+    ...['bread', 'breadcrumbs', 'hamburger buns', 'English muffin', 'pita'].map(besideRice('eggs')),
+    ...['English muffin', 'pita'].map(besideRice('tree_nuts')),
     ...['pepperoni', 'hamburger buns', 'cocoa powder'].map(besideRice('soy')),
     ...['pepperoni', 'evaporated milk', 'cream cheese', 'ricotta'].map(besideRice('dairy')),
     ...['hamburger buns', 'cocoa powder'].map(besideRice('tree_nuts')),
@@ -330,7 +332,8 @@ describe('safe to cook', () => {
     ['lamb', /lamb/, [145], 1],
     // 165 for what a microwave cooks, because it heats unevenly.
     ['fish and shrimp', /salmon fillet|white fish|shrimp/, [145, 165], 7],
-    ['eggs', /\beggs?\b(?! noodles)/, [160, 165], 25],
+    // 200 is the middle of a loaf that is done.
+    ['eggs', /\beggs?\b(?! noodles)/, [160, 165, 200], 25],
   ];
   /** The steps without the line on leftovers, which has a temperature of its own. */
   const cooking = (r: LibraryRecipe) => r.instructions.filter((s) => !/reheat/i.test(s)).join(' ');
@@ -340,6 +343,12 @@ describe('safe to cook', () => {
     expect(raw).toHaveLength(count);
     const without = raw.filter((r) => !safe.some((t) => cooking(r).includes(`${t}\u00b0F`)));
     expect(without.map(slug)).toEqual([]);
+  });
+
+  it('a step names one temperature to reach, not two', () => {
+    const two = /\d+\u00b0F[^.]*[;,][^.]*\d+\u00b0F/;
+    const steps = recipes.flatMap((r) => r.instructions.filter((s) => two.test(s)).map(() => r));
+    expect(steps.map(slug)).toEqual([]);
   });
 
   it('no raw food is missed: any other meat, fish or egg in a line is cooked, canned or cured', () => {
@@ -453,15 +462,81 @@ describe('true to its words', () => {
 
   const sources = readFileSync(join(DATA, 'library-recipes.sources.md'), 'utf8');
 
+  it('foods that are made alike carry the same allergens, whichever name a line gives them', () => {
+    const same = (...names: string[]) =>
+      new Set(names.map((n) => JSON.stringify(table.foods[n] ?? `no food ${n}`)));
+    const baked = ['whole wheat English muffin', 'whole wheat pita', 'whole wheat pitas'];
+    expect(same('whole grain bread', 'whole wheat hamburger buns', ...baked)).toEqual(
+      new Set([
+        JSON.stringify({
+          contains: ['gluten'],
+          may_contain: ['tree_nuts', 'dairy', 'eggs', 'soy', 'sesame'],
+        }),
+      ]),
+    );
+    // Crumbs often hold egg; no label seen names nuts on them.
+    expect(table.foods['panko breadcrumbs'].may_contain).toEqual([
+      ...['dairy', 'eggs', 'soy', 'sesame'],
+    ]);
+    const wheat = ['pasta', 'whole grain pasta', 'spaghetti', 'macaroni', 'fettuccine'];
+    expect(same(...wheat, 'lasagna noodles', 'couscous').size).toBe(1);
+    for (const alike of [
+      ['low-sodium beef broth', 'low-sodium chicken broth', 'low-sodium vegetable broth'],
+      ['deli ham', 'deli turkey', 'pepperoni', 'turkey breakfast sausage'],
+      ['taco seasoning', 'fajita seasoning', 'salt-free taco seasoning'],
+      ['whole wheat tortilla', 'whole wheat tortillas'],
+      ['cheddar', 'shredded cheddar', 'shredded mozzarella', 'part-skim ricotta', 'cottage cheese'],
+    ])
+      expect([alike[0], same(...alike).size]).toEqual([alike[0], 1]);
+  });
+
+  it('a cup of shredded cheese weighs the same in every recipe', () => {
+    const cups = recipes.flatMap((r) =>
+      r.ingredients.flatMap((line) => {
+        const { name, grams, quantity, unit } = readIngredientLine(line);
+        if (!/^shredded (reduced-fat )?(cheddar|mozzarella)/.test(name) || !grams || !quantity)
+          return [];
+        const cup = (grams / quantity) * (unit === 'tbsp' ? 16 : 1);
+        return Math.abs(cup - 113) <= 5 ? [] : [`${slug(r)}: ${line}`];
+      }),
+    );
+    expect(cups).toEqual([]);
+  });
+
+  it('dry pasta says so: whoever types "pasta" finds the dish', () => {
+    const dry = /spaghetti|macaroni|fettuccine|lasagna noodles|pasta/;
+    const lines = recipes.flatMap((r) => r.ingredients.filter((l) => dry.test(l)));
+    expect(lines.filter((l) => !/pasta/.test(l))).toEqual([]);
+    expect(lines).toHaveLength(6);
+  });
+
+  it('no recipe of the 16 lists a food twice', () => {
+    const twice = recipes.slice(92).filter((r) => {
+      const names = r.ingredients.map((l) => readIngredientLine(l).name);
+      return new Set(names).size !== names.length;
+    });
+    expect(twice.map(slug)).toEqual([]);
+  });
+
   it('every source is one of the seven books that library-recipes.sources.md names, with as many recipes', () => {
     const by = /, (US Department of Veterans Affairs|National Heart, Lung, and Blood Institute)$/;
     const books = new Map<string, number>();
-    for (const { source_name: book } of recipes)
-      if (book !== null) books.set(book, (books.get(book) ?? 0) + 1);
+    for (const { source_name } of recipes) {
+      // The credit line may put the name of a book in quotes, and say what we changed.
+      const book = source_name?.replace(/, changed: [^"]+$/, '').replace(/^the book "(.+?)"/, '$1');
+      if (book) books.set(book, (books.get(book) ?? 0) + 1);
+    }
     expect(books.size).toBe(7);
     const named = ([book, count]: [string, number]) =>
       new RegExp(`^\\| ${book.replace(by, '')} +\\| ${count} +\\|`, 'm').test(sources);
     expect([...books].filter((b) => !by.test(b[0]) || !named(b))).toEqual([]);
+  });
+
+  it('the credit line of a dish that differs from the book says how', () => {
+    const changed = recipes.filter((r) => /, changed: /.test(r.source_name ?? ''));
+    expect(changed.map((r) => [slug(r), r.source_name?.split(', changed: ')[1]])).toEqual([
+      ['skillet-pepperoni-pizza', 'pepperoni added, twice the cheese'],
+    ]);
   });
 
   it('a recipe without a book is one of our own, and the sources say so by its title', () => {
