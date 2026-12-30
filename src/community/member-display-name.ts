@@ -6,8 +6,9 @@ import { realNameOrEmpty } from '../common/person-name';
  * membership details stay on coach/owner surfaces (roster coach view,
  * moderation queue, coach inbox). In a space open to all of a coach's clients
  * (FULL_NAME_VISIBILITY) that coach reads full names too, and is read by the
- * full name; the clients read each other's first names (fullNamesFor; the
- * owner, 12-30, in place of #C6-MEMBER-NAMES and #C6-NAMES-EVERYWHERE).
+ * full name; the clients read each other's first names, and the full name of
+ * one who said yes (fullNamesFor, full-name-choice.ts; the owner, 12-30, in
+ * place of #C6-MEMBER-NAMES and #C6-NAMES-EVERYWHERE).
  *
  * Returns the first whitespace-separated token of the stored name, or
  * "Member" when no name is stored.
