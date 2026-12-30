@@ -293,7 +293,7 @@ const PLAIN = new Set(
     'crumbled crushed cut dijon dish dishes dried each english fillet fillets finely florets for grated greek ' +
     'half halved hearts higher in inch instant into kalamata kept kind large lean liquid long low mashed ' +
     'medium melted minced mug no optional or other oz pan peeled pickle pieces pitted plain puree purpose quick ' +
-    'removed rinsed ripe rolled seed seeded sharp shredded size skinless slices small smooth sodium some ' +
+    'removed rinsed ripe rolled seed seeded seeds sharp shredded size skinless slices small smooth sodium some ' +
     'stalk stems strips such syrup the thick thin thinly tin toasted torn trimmed unsalted unseasoned unsweetened ' +
     'warmed wedges with'
   ).split(' '),

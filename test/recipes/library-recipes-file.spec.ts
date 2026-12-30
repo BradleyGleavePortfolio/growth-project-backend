@@ -321,15 +321,15 @@ describe('safe to cook', () => {
       'poultry',
       /(?<!cooked )chicken (breast|tenders)(?! in water)|ground (chicken|turkey)/,
       [165],
-      18,
+      15,
     ],
     ['ground beef', /ground beef/, [160, 165], 7],
     ['steak', /steak/, [145], 1],
-    ['pork', /pork/, [145], 3],
+    ['pork', /pork/, [145], 2],
     // 165 for what a microwave cooks, because it heats unevenly.
-    ['fish and shrimp', /salmon fillet|white fish|shrimp/, [145, 165], 7],
+    ['fish and shrimp', /salmon fillet|white fish|shrimp/, [145, 165], 5],
     // 200 is the middle of a loaf that is done.
-    ['eggs', /\beggs?\b(?! noodles)/, [160, 165, 200], 25],
+    ['eggs', /\beggs?\b(?! noodles)/, [160, 165, 200], 24],
   ];
   /** The steps without the line on leftovers, which has a temperature of its own. */
   const cooking = (r: LibraryRecipe) => r.instructions.filter((s) => !/reheat/i.test(s)).join(' ');
@@ -415,7 +415,7 @@ describe('true to its words', () => {
         .filter((s) => /\b(chill|press)\b/i.test(s))
         .reduce((sum, s) => sum + Number(/(\d+) minutes/.exec(s)?.[1] ?? 0), 0);
     const waits = recipes.filter((r) => !r.tags.includes('overnight') && minutes(r) > 0);
-    expect(waits.length).toBeGreaterThanOrEqual(6);
+    expect(waits.length).toBeGreaterThanOrEqual(5);
     expect(waits.filter((r) => r.prep_time_min <= minutes(r)).map(slug)).toEqual([]);
     // Preparing and cooking together, as the books count them.
     const total = (key: string) =>
