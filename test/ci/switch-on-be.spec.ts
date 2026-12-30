@@ -7,7 +7,9 @@
  * (#ALM-E121, #ALM-E116) later turned photos on and rewrote the photo check key's note; those three
  * lines are pinned in test/ci/photos-on-be.spec.ts, so SW2 leaves them out. STRIPE-CONNECT-SECRET-PATH-BE
  * later added the STRIPE_CONNECT_WEBHOOK_SECRET secret row and its gate; those two lines are pinned in
- * test/ci/stripe-connect-secret-path-be.spec.ts, so SW2 leaves them out too.
+ * test/ci/stripe-connect-secret-path-be.spec.ts, so SW2 leaves them out too. WATCH-PROMPTS-OFF-BE
+ * (#CABO-E35) later took the coach prompts from wearable data off; that switch and its gate are pinned
+ * in test/ci/watch-prompts-off-be.spec.ts, so SW2 leaves them out as well.
  */
 
 import { createHash } from 'crypto';
@@ -37,10 +39,10 @@ const SWITCHED = [
 ];
 /** Held as main declares them: voice notes stay free, billing is not enforced (#203-E183, #ALM-E116). */
 const KEPT_OFF = ['FEATURE_COMMUNITY_VOICE_NOTES_REQUIRE_ENTITLEMENT', 'BILLING_ENFORCEMENT'];
-/** Lines PHOTOS-ON-BE changed after this PR, pinned in test/ci/photos-on-be.spec.ts. */
+/** Lines PHOTOS-ON-BE and WATCH-PROMPTS-OFF-BE changed after this PR, pinned in their own specs. */
 const LATER: Record<string, string[]> = {
-  flags: ['FEATURE_COMMUNITY_IMAGES'],
-  gates: ['FEATURE_COMMUNITY_IMAGES'],
+  flags: ['FEATURE_COMMUNITY_IMAGES', 'FEATURE_COMMUNITY_WEARABLE_PROMPTS'],
+  gates: ['FEATURE_COMMUNITY_IMAGES', 'FEATURE_COMMUNITY_WEARABLE_PROMPTS'],
   secrets: [],
   excluded: ['PHOTO_CHECK_OPENAI_API_KEY'],
 };
@@ -327,7 +329,7 @@ describe('SWITCH-ON-BE: five switches on in the production switch list, nothing 
     expect(KEPT_OFF.map((n) => [n, manifest.flags[n]])).toEqual(KEPT_OFF.map((n) => [n, 'unset']));
   });
 
-  it("SW2 every other flag, gate, secret and excluded line is as at 354e3bb1 (PHOTOS-ON-BE's three aside), in the same order", () => {
+  it("SW2 every other flag, gate, secret and excluded line is as at 354e3bb1 (PHOTOS-ON-BE's three and WATCH-PROMPTS-OFF-BE's two aside), in the same order", () => {
     const differs: string[] = [];
     for (const block of ['flags', 'gates', 'secrets', 'excluded']) {
       const now = Object.fromEntries(
@@ -407,10 +409,10 @@ describe('SWITCH-ON-BE: five switches on in the production switch list, nothing 
     expect(wrong).toEqual([]);
   });
 
-  it('SW6 the validator CLI passes with 53 flags declared with a value (52 here, plus photos from PHOTOS-ON-BE)', () => {
+  it('SW6 the validator CLI passes with 52 flags declared with a value (52 here, plus photos, less the wearable prompts)', () => {
     const out = validateCli(text);
     expect(out).toContain(
-      'Desired state OK: 76 flags (53 declared with a value), 33 secrets, 7 excluded;',
+      'Desired state OK: 76 flags (52 declared with a value), 33 secrets, 7 excluded;',
     );
   });
 });
