@@ -142,6 +142,7 @@ RUN node -e "['prisma/package.json','@prisma/client/package.json','@nestjs/core/
     && test -f dist/recipes-load/prisma/data/seed-foods.json \
     && test -f prisma/schema.prisma \
     && test -f prisma/seed-diagnostic.json \
+    && test -f prisma/data/chain-foods.jsonl \
     && test -f scripts/release.sh \
     && test -f scripts/release-required-verifiers.txt \
     && echo "artifact check OK"
