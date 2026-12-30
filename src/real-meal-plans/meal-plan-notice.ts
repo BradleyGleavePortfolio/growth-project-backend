@@ -67,17 +67,19 @@ export function planDay(dateIso?: string): Date {
 
 /**
  * A plan applies on `day` if starts_on <= day and (ends_on is null or ends_on >= day), and it is not of a package plan
- * closed for want of payment (UNPAID-PLAN-CLOSES-BE): `closed`, the ids of closedPieces.
+ * closed for want of payment (UNPAID-PLAN-CLOSES-BE): `closed`, the ids of closedPieces. With `until`, the plans of
+ * any day from `day` to `until`: the shopping list reads a week at once (SHOP-V1-BE-1).
  */
 export function inForceWhere(
   clientId: string,
   day: Date,
   closed: readonly string[],
+  until: Date = day,
 ): Prisma.DailyMealPlanAssignmentWhereInput {
   return {
     client_id: clientId,
     ...notClosed(closed),
-    starts_on: { lte: day },
+    starts_on: { lte: until },
     OR: [{ ends_on: null }, { ends_on: { gte: day } }],
     // MEALPLAN-END (OWN-1): an archive hides a plan from its own coach's client, as GET /meal-plans and
     // Roman's context do; a moved client keeps an earlier coach's plan, frozen copy included (owner 4).

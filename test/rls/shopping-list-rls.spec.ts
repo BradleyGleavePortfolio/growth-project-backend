@@ -503,6 +503,25 @@ const CHILI = [
     expect(await prisma.shoppingPlanMark.count({ where: { user_id: k } })).toBe(0);
   });
 
+  it('a tick that meets the coach taking that meal off the plan is left out, not an error', async () => {
+    const { k, p } = await riceEveryDay();
+    const all = ids(await list(k));
+    let answer: Promise<unknown> = Promise.resolve();
+    await prisma.$transaction(async (tx) => {
+      await tx.dailyMealPlanSlot.delete({ where: { id: p.slots[0] } });
+      answer = change(k, { ids: all, is_checked: true });
+      // Until the change has read the plan as it was and waits for this one to end.
+      const waits = () => tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+      for (let n = 0; n < 100 && (await waits()).length === 0; n++)
+        await new Promise((done) => setTimeout(done, 20));
+      expect(await waits()).toHaveLength(1);
+    });
+    expect(await answer).toEqual({ changed: 0 });
+    expect((await list(k)).items).toEqual([]);
+  });
+
   it('a recipe is on the list once, also when two phones ask at the same time, and goes off as one thing', async () => {
     const k = await person(C);
     await Promise.all([shop.putRecipe(await by(k), chili), shop.putRecipe(await by(k), chili)]);
@@ -525,11 +544,22 @@ const CHILI = [
 
   it('a food saved from a meal the plan now brings by itself stands once, and is still saved', async () => {
     const { k, p } = await riceEveryDay();
-    const saved = [{ name: 'Rice', quantity: 80, unit: 'g', source_plan_slot_id: p.slots[0] }];
-    await old.bulkAdd(await by(k), 'grocery', { items: [...saved, { ...saved[0], name: 'Lime' }] });
+    const saved = [
+      {
+        name: 'Rice',
+        quantity: 80,
+        unit: 'g',
+        source_plan_slot_id: p.slots[0],
+        source_recipe_id: chili,
+      },
+    ];
+    await old.bulkAdd(await by(k), 'grocery', {
+      items: [...saved, { ...saved[0], name: 'Lime', source_recipe_id: undefined }],
+    });
     const l = await list(k);
     expect(l.items.filter((i) => i.name === 'Rice')).toHaveLength(7);
     expect(l.items.filter((i) => !i.meal_id).map((i) => i.name)).toEqual(['Lime']);
+    expect(l.recipes).toEqual([]);
     await plans.archivePlan(C, p.id);
     expect(names(await list(k))).toEqual(['Lime', 'Rice']);
   });

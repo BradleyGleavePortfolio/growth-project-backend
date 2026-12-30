@@ -260,6 +260,7 @@ model User {
   created_recipes                Recipe[]                 @relation("RecipeCreator")
   saved_recipes                  SavedRecipe[]
   list_items                     ListItem[]
+  shopping_plan_marks            ShoppingPlanMark[]
   // Phase 1A: 1:1 coach metadata. Only present for users with role=coach.
   // The relation stays optional so the existing student/owner rows do not
   // need a CoachProfile row (and the bootstrap script can backfill coaches
@@ -2041,9 +2042,30 @@ model ListItem {
   source_plan_slot_id String?
   source_plan_slot    DailyMealPlanSlot? @relation(fields: [source_plan_slot_id], references: [id], onDelete: SetNull)
   added_at         DateTime @default(now())
+  // SHOP-V1-BE-1: taken off the one shopping list at this time. The row waits a day for an Undo, then it goes for good;
+  // no list shows it meanwhile, and the two routes of older phones never send the column.
+  off_at           DateTime?
 
   @@index([user_id, list_type])
   @@index([source_plan_slot_id])
+}
+
+// SHOP-V1-BE-1: what a client did on the one shopping list with the food of a planned meal. That food is worked out
+// from the plan at every read and never stored, so a row stands only where the client ticked something or took it off.
+// `part` is a short digest (src/lists/shopping-list.ts partOf): of one food with its amount, or of the whole meal. A
+// row belongs to one day and goes once that day is over.
+model ShoppingPlanMark {
+  user_id    String
+  user       User              @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  day        DateTime          @db.Date
+  slot_id    String
+  slot       DailyMealPlanSlot @relation(fields: [slot_id], references: [id], onDelete: Cascade)
+  part       String
+  is_checked Boolean           @default(false)
+  is_off     Boolean           @default(false)
+
+  @@id([user_id, day, slot_id, part])
+  @@index([slot_id])
 }
 
 // ============================================================
@@ -3463,6 +3485,7 @@ model DailyMealPlanSlot {
   time_of_day        String?
   food_log_entries   LoggedFoodEntry[]
   list_items         ListItem[]
+  shopping_marks     ShoppingPlanMark[]
 
   @@unique([daily_meal_plan_id, slot_label, order])
   @@index([daily_meal_plan_id])
