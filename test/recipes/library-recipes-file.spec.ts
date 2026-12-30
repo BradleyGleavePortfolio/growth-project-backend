@@ -518,7 +518,7 @@ describe('true to its words', () => {
         const said: string[] = [...r.contains, ...r.may_contain];
         return lineOf(r, line) && !codes.every((c) => said.includes(c));
       });
-    const pasta = /pasta|spaghetti|macaroni|fettuccine|lasagna noodles|couscous/;
+    const pasta = /pasta|spaghetti(?! squash)|macaroni|fettuccine|lasagna noodles|couscous/;
     expect(missing(pasta, ['eggs', 'soy', 'gluten'])).toEqual([]);
     expect(missing(/lentils/, ['gluten'])).toEqual([]);
     expect(missing(/ground flaxseed/, ['tree_nuts', 'soy'])).toEqual([]);
