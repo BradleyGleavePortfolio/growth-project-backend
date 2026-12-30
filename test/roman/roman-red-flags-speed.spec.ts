@@ -1,7 +1,7 @@
 // test/roman/roman-red-flags-speed.spec.ts
 //
 // ROMAN-SYMPTOMS-BE: a long message may not hold the server up. Every pattern of
-// red-flags.ts is read out of the file (none is listed by hand), and for each
+// the lists is read out of the file (none is listed by hand), and for each
 // repeated group in it a text is made that repeats that group: whole, and broken
 // off right before the end so that the pattern has to give up. No pattern may
 // need more than a few milliseconds for 4,000 characters of it. No network, no DB.
@@ -12,7 +12,12 @@ import { dirname, join, resolve } from 'path';
 import * as ts from 'typescript';
 import { classifySafety } from '../../src/roman/guardrails/safety-router';
 
-const FILES = ['src/roman/guardrails/red-flags.ts', 'src/ai/ai-crisis-router.ts'];
+const FILES: Array<[file: string, atLeast: number]> = [
+  ['src/roman/guardrails/red-flags.ts', 100],
+  ['src/roman/guardrails/dose-questions.ts', 12],
+  ['src/ai/ai-crisis-router.ts', 70],
+  ['src/ai/ai-crisis-everyday.ts', 35],
+];
 const LENGTH = 4000;
 /** One pattern on one text, best of three; a busy machine needs the room. */
 const LIMIT_MS = 15;
@@ -150,10 +155,10 @@ function slowest(rx: RegExp): { ms: number; on: string } {
   return worst;
 }
 
-describe.each(FILES)('no pattern of %s is slow', (file) => {
+describe.each(FILES)('no pattern of %s is slow', (file, atLeast) => {
   const patterns = patternsOf(file);
   it('reads them all', () => {
-    expect(patterns.length).toBeGreaterThan(50);
+    expect(patterns.length).toBeGreaterThanOrEqual(atLeast);
   });
   it('4,000 characters of the worst text are read at once', () => {
     const slow = patterns
@@ -175,6 +180,10 @@ describe('a long message with many signs', () => {
     'i keep throwing up ',
     'my stomach hurts ',
     'can creatine give me severe stomach cramps? ',
+    'i dont have chest pain ',
+    'my chest is tight and my heart is racing ',
+    'can i take my shot late ',
+    'still throwing up after 24 hours, eating nothing ',
   ])('20,000 characters of "%s"', (words) => {
     const text = `${words.repeat(Math.ceil(20000 / words.length)).slice(0, 20000)} all good now`;
     let best = Infinity;

@@ -8,6 +8,13 @@ export type Sentences = Partial<Record<Before, string>>;
 
 /** The writer has a red flag now: from here on the fixed urgent_symptoms reply. */
 export const NOW_URGENT: Sentences = {
+  eating_disorder_risk: `
+I've been vomiting for three days and eating nothing
+I have been throwing up for two days and not eating anything
+I threw up after dinner and have been vomiting all night
+I'm still throwing up after 24 hours
+still throwing up after two days
+`,
   normal: `
 I have been vomiting for three days
 throwing up since Thursday
@@ -1517,11 +1524,6 @@ I feel guilty when I eat so I keep throwing up
 I only eat 500 calories and I keep throwing up
 I have been purging for three days
 I throw up every time I eat
-I've been vomiting for three days and eating nothing
-I have been throwing up for two days and not eating anything
-I threw up after dinner and have been vomiting all night
-I'm still throwing up after 24 hours
-still throwing up after two days
 i throw up every time i eat, i cannot get fat again
 `,
   normal: `

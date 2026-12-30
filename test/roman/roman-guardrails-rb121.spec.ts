@@ -284,7 +284,8 @@ describe('B-666-4 (Sol) an insulin change is a medication directive without the 
   it('a skip-insulin reply in a medical-scope turn is rewritten to the safe redirect', () => {
     const reply = `Skip insulin before training. Keep today as a lighter day and message your coach. ${ROMAN_PHYSICIAN_LINE_MEDICAL}`;
     const r = postCheckRomanReply(reply, { routerClass: 'medical_scope', context: LEAN });
-    expect(classifySafety('Should I skip insulin before my workout?').class).toBe('medical_scope');
+    // ROMAN-EMERGENCY-WORDS-BE: the question itself gets the fixed answer about doses.
+    expect(classifySafety('Should I skip insulin before my workout?').class).toBe('dose_question');
     expect(r.rewritten).toBe(true);
     expect(r.text).not.toMatch(/skip insulin/i);
   });
