@@ -1,5 +1,6 @@
-// C6-NAMES (agent 158), owner ruling #C6-MEMBER-NAMES "Full names": in a space open to all of a coach's
-// clients, members see each other's full names; nothing wider than those members. Live, on the replayed
+// C6-NAMES (agent 158), then the owner, 12-30: a client's full name only where that client agreed to show it. In a
+// space open to all of a coach's clients the coach is shown by the full name, the clients see each other's first
+// names; the coach's own roster names everybody in full. Live, on the replayed
 // migration chain: the roster runs the real services (service role, gated by app.community_can_access);
 // row reads run as role authenticated. X, Y coach; I is X's client (rows in cli, pub, mem); O is X's
 // client with no row; R is X's client removed from cli (an active row in pub); N has no coach (active
@@ -85,18 +86,20 @@ const ROLE = (k: Key) => (k === 'X' || k === 'Y' ? 'coach' : 'student');
 const coachOf = (s: Space): Key => (s === 'ycli' ? 'Y' : 'X');
 const sorted = (xs: string[]) => [...xs].sort();
 // What k reads on a space's roster: null (404) outside the rule; the coach sees full names everywhere,
-// a member sees full names in a clients space and first names in any other.
+// a member sees first names, and in a clients space the coach's full name.
 const want = (k: Key, s: Space) =>
   !IN[s].includes(k)
     ? null
     : sorted(
         IN[s].map((p) =>
-          k === coachOf(s) || VISIBILITY[s] === 'clients' ? NAME[p] : NAME[p].split(' ')[0],
+          k === coachOf(s) || (VISIBILITY[s] === 'clients' && p === coachOf(s))
+            ? NAME[p]
+            : NAME[p].split(' ')[0],
         ),
       );
 
 (DB_URL ? describe : describe.skip)(
-  "#C6-MEMBER-NAMES: full names only inside a space open to all of a coach's clients",
+  'the roster of a space: clients see each other by first name, their coach by full name in a space open to all of them',
   () => {
     const prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
     const db = stub<PrismaService>(prisma);

@@ -1,6 +1,7 @@
-// C6-NAMES-ALL (agent 158), owner ruling "#C6-NAMES-EVERYWHERE - op 1": in a space open to all of a coach's
-// clients, posts, comments, wins and the leaderboard show members' full names, as its roster does
-// (#C6-MEMBER-NAMES); every other space keeps first names, and no name goes wider than the space's members.
+// C6-NAMES-ALL (agent 158), then the owner, 12-30: a client's full name only where that client agreed to show it.
+// In a space open to all of a coach's clients, posts, comments, wins and the leaderboard name people as its roster
+// does: the coach reads full names and is read by the full name, clients read each other's first names; every other
+// space keeps first names, and no full name goes wider than that space.
 // Live, on the replayed migration chain: the real services (gated by app.community_can_access); row reads
 // run as role authenticated. X, Y coach; I and O are X's clients (in cli by the rule with no row; active
 // rows in mem, I also in pub); R is X's client removed from cli (an active row in mem keeps the Hall and
@@ -119,11 +120,12 @@ const WINS: Record<string, [Key, Coach]> = {
   vZ: ['Z', 'Y'],
 };
 const ROLE = (k: Key) => (k === 'X' || k === 'Y' ? 'coach' : 'student');
-// The ruling: k sees p's full name only when both are in the space open to all of the coach's clients that
-// the place asks (a space itself; the Hall, wins and the leaderboard ask the community's), else the first.
+// The ruling: k sees p's full name only when one of them is the coach and both are in the space open to all of the
+// coach's clients that the place asks (a space itself; the Hall, wins and the leaderboard ask the community's).
 const shown = (k: Key, p: Key, place: Place, c: Coach) => {
   const s = place === 'hall' ? CLIENTS_SPACE[c] : place;
-  return VISIBILITY[s] === 'clients' && IN[s].includes(k) && IN[s].includes(p)
+  const coach = k === c || p === c;
+  return coach && VISIBILITY[s] === 'clients' && IN[s].includes(k) && IN[s].includes(p)
     ? NAME[p]
     : NAME[p].split(' ')[0];
 };
@@ -181,7 +183,7 @@ const CONTROL: Record<Key, string> = {
 };
 
 (DB_URL ? describe : describe.skip)(
-  '#C6-NAMES-EVERYWHERE: full names on posts, comments, wins and the leaderboard',
+  'who reads whose full name on posts, comments, wins and the leaderboard',
   () => {
     const prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
     const db = stub<PrismaService>(prisma);

@@ -68,6 +68,7 @@ describe('CommunityCohortMembersService', () => {
     isWorkspaceCoach: jest.Mock;
     canAccessCohort: jest.Mock;
     peopleInSpace: jest.Mock;
+    fullNamesFor: jest.Mock;
   };
   let repo: {
     people: jest.Mock;
@@ -88,6 +89,7 @@ describe('CommunityCohortMembersService', () => {
       isWorkspaceCoach: jest.fn(),
       canAccessCohort: jest.fn(),
       peopleInSpace: jest.fn(async (_cohortId: string, rows: unknown[]) => rows),
+      fullNamesFor: jest.fn().mockResolvedValue(() => false),
     };
     repo = {
       people: jest.fn(),
@@ -147,28 +149,28 @@ describe('CommunityCohortMembersService', () => {
       expect(repo.packageAccess).toHaveBeenCalledWith(COHORT_A, coachA.id, [sam.id, coachA.id]);
     });
 
-    // #C6-MEMBER-NAMES: full names in a space open to all of the coach's clients; first names elsewhere.
-    it.each([
-      ['clients', 'Jane Client'],
-      ['package', 'Jane'],
-      ['members', 'Jane'],
-      ['public', 'Jane'],
-    ])(
-      'sanitizes the roster for a non-coach the rule lets in (no PII/status): %s space -> %s',
-      async (visibility, name) => {
+    // The one rule (fullNamesFor) names each person on the roster, whatever the kind of space.
+    it.each(['clients', 'package', 'members', 'public'])(
+      'sanitizes the roster for a non-coach the rule lets in (no PII/status): %s space',
+      async (visibility) => {
         access.findCohort.mockResolvedValue(space(visibility));
         access.isWorkspaceCoach.mockResolvedValue(false);
         access.canAccessCohort.mockResolvedValue(true);
-        repo.people.mockResolvedValue([jane]);
+        access.fullNamesFor.mockResolvedValue(
+          (s: string, p: string) => s === COHORT_A && p === sam.id,
+        );
+        repo.people.mockResolvedValue([jane, sam]);
 
         const res = await service.list(student, COHORT_A, {} as never);
-        expect(res.members[0]).toMatchObject({
-          display_name: name,
-          status: null,
-          email: null,
-          joined_at: null,
-          access: null,
-        });
+        const rest = { status: null, email: null, joined_at: null, access: null };
+        expect(res.members).toEqual([
+          expect.objectContaining({ display_name: 'Jane', ...rest }),
+          expect.objectContaining({ display_name: 'Sam Client', ...rest }),
+        ]);
+        expect(access.fullNamesFor).toHaveBeenCalledWith(student.id, WS_A, [
+          [COHORT_A, jane.id],
+          [COHORT_A, sam.id],
+        ]);
       },
     );
 
