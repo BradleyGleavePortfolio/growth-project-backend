@@ -263,10 +263,11 @@ function canSeeFood(item: { created_by_user_id?: string | null }, viewerId: stri
   return item.created_by_user_id == null || item.created_by_user_id === viewerId;
 }
 
-/** Words of a name or query, lowercased, a plain plural folded ("eggs" -> "egg"). */
+/** Words of a name or query, lowercased, a plain plural folded ("eggs" -> "egg"); "&" is "and". */
 function words(text: string): string[] {
   return text
     .toLowerCase()
+    .replace(/&/g, ' and ')
     .split(/[^\p{L}\p{N}%]+/u)
     .filter(Boolean)
     .map((w) => {
@@ -543,7 +544,13 @@ function rankFoodResults(
     // FIX-1292-1 (F2): among the brand's rows, one whose name (before a comma or " - ") is or ends with the other typed
     // words is that food ("Organic Creamy Peanut Butter"); the brand's other products ("Peanut Butter Cups") follow,
     // and each part keeps the order below on the whole typed words.
-    const heads = namesOf(item).map((name) => words(name.split(/,| - /)[0]));
+    // A first part that is only the brand ("365 EVERYDAY VALUE, PRETZELS") is not the food.
+    const heads = namesOf(item).map((name) => {
+      const parts = name.split(/,| - /).map((part) => words(part));
+      return (
+        parts.find((part) => part.some((w) => !silent.has(w) && !brands.words.has(w))) ?? parts[0]
+      );
+    });
     const namesOther =
       brand &&
       otherWordsTyped.length > 0 &&
