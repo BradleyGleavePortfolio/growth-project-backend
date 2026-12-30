@@ -2936,7 +2936,8 @@ export function isProdLike(nodeEnv: string | undefined): boolean {
 // rejected with a structured message — callers decide whether to throw or
 // warn based on NODE_ENV.
 export type StorefrontBaseUrlParse =
-  { ok: true; canonical: string; origin: string } | { ok: false; message: string };
+  | { ok: true; canonical: string; origin: string }
+  | { ok: false; message: string };
 
 export function parseStorefrontBaseUrl(raw: string | undefined): StorefrontBaseUrlParse {
   const trimmed = (raw ?? '').trim();
