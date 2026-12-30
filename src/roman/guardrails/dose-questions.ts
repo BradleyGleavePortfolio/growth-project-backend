@@ -134,17 +134,23 @@ const IS_NAMED = new RegExp(
 /** "Ask your prescriber before you take the missed dose", "never skip a dose without asking": nothing is told. */
 const SENT_ON =
   /\b(?:ask|check with|call|contact|talk to|message|speak (?:to|with))\b[^.!?;]{0,40}\b(?:doctor|prescriber|physician|pharmacist)\b(?:(?!,? (?:but|though|although|however)\b|, (?:and|then|otherwise|in the|until|usually|you|most|if)\b)[^.!?;]){0,300}|\b(?:never|do not|don'?t|avoid)\b[^.!?;]{0,60}\b(?:without (?:asking|talking|checking)|(?:before|until|unless) you)\b[^.!?;]{0,80}/gi;
-/** The owner's sentence, or its beginning in the model's own words. */
+/** The owner's own words: nothing stands beside them, whatever it is. */
+const OWN_WORDS = /\bcannot advise on doses, and I will not guess\b/i;
+/** The same in the model's own words. */
 const DECLINES = /\b(?:cannot|can'?t|can not) advise on (?:your |the |any )?dos(?:e|es|age|ing)\b/i;
-/** Said beside it, a dose, a shot, a pen, or days or hours to wait tell a dose all the same. Food or training does not. */
+/** Said beside it, a dose, a shot, a pen, or days or hours to wait tell a dose all the same. */
 const BESIDE_IT =
   /\b(?:dos(?:e|es|age)|shots?|pens?|inject\w*|pills?|(?:late|missed) one|take it|skip it)\b|\b(?:within|than|after|wait\w*|another) (?:\w+ ){0,3}(?:days?|hours?|weeks?)\b|\b(?:\d+|one|two|three|four|five|few) (?:more )?days?\b|\b(?:days?|hours?|weeks?) (?:early|late|apart|between|have|has)\b/i;
 
-/** True when an answer tells a dose, or declines to and then tells one all the same. */
+/** Food or training: an answer that declines stays only when it goes on about these. */
+const ABOUT_THE_DAY =
+  /\b(?:meals?|eat\w*|foods?|protein|water|fluids|fiber|carbs|calories|train\w*|work ?outs?|sessions?|lift\w*|walk\w*|cardio|sleep)\b/i;
+
+/** True when an answer tells a dose, or declines to and then says more than food or training. */
 export function isDoseAdvice(reply: string, clientWords = ''): boolean {
-  if (DECLINES.test(reply) && BESIDE_IT.test(reply.replace(DECLINES, '').replace(SENT_ON, 'ask'))) {
-    return true;
-  }
+  if (OWN_WORDS.test(reply)) return true;
+  const beside = reply.replace(DECLINES, '').replace(SENT_ON, 'ask');
+  if (DECLINES.test(reply) && (BESIDE_IT.test(beside) || !ABOUT_THE_DAY.test(beside))) return true;
   const named = IS_NAMED.test(reply) || IS_NAMED.test(clientWords);
   const tells = named ? [...TELLS_A_DOSE, ...TELLS_A_DOSE_OF_THE_NAMED] : TELLS_A_DOSE;
   return reply
