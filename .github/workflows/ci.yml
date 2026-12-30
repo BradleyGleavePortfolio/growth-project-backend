@@ -236,7 +236,7 @@ jobs:
       # Every part runs to its end, so one push shows every failing test.
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3]
     runs-on: ubuntu-latest
     # Live Redis for the throttler-storage proofs (test/support/live-redis.ts):
     # the production limiter is the @nest-lab Redis adapter's Lua script behind
@@ -522,7 +522,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: rls-${{ matrix.part }}
-          path: /tmp/rls-suites/tests-${{ matrix.part }}.json
+          path: parts/tests-${{ matrix.part }}.json
           if-no-files-found: error
           overwrite: true
           retention-days: 7
