@@ -280,12 +280,15 @@ const HOLDS: Record<AllergenCode, RegExp> = {
 const MADE =
   'deli|sausage|pepperoni|cocoa|broth|soup|onion mix|(taco|fajita|ranch) seasoning|dressing';
 const BAKED = 'bread|buns|pita|muffin|(?<!corn )tortilla|granola';
+/** A bakery that makes loaves makes them beside egg bread and nut bread. */
+const BAKERY = 'bread(?!crumb)|buns|pita|muffin';
+const PASTA = 'pasta|spaghetti|macaroni|fettuccine|lasagna|couscous';
 const SAUCES = 'barbecue|sweet and sour|worcestershire|enchilada';
 const MAY_HOLD: Record<AllergenCode, RegExp> = {
   peanuts: /almond|walnut|granola|cocoa/,
-  tree_nuts: /peanut butter|coconut|granola|whole grain bread|buns|cocoa/,
+  tree_nuts: new RegExp(`${BAKERY}|peanut butter|coconut|granola|cocoa`),
   dairy: new RegExp(`${MADE}|${BAKED}`),
-  eggs: /pasta|spaghetti|macaroni|fettuccine|lasagna|buns|cocoa|dressing|soup mix|ranch/,
+  eggs: new RegExp(`${BAKERY}|${PASTA}|breadcrumb|cocoa|dressing|soup mix|ranch`),
   fish: /dressing|barbecue|seaweed/,
   shellfish: /seaweed/,
   soy: new RegExp(

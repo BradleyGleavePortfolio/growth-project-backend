@@ -109,6 +109,7 @@ type Answer = Record<string, unknown> & {
     await person('Sam');
     await person('Ana');
     for (const code of ALLERGEN_CODES) await person(code, [code]);
+    await person('Kosher', ['Kosher only']);
     const { library_key: _key, allergens_may_contain: _may, ...dish } = rowOf(file[0]);
     // Sam's own recipe has the title of one of ours.
     const own = {
@@ -414,6 +415,28 @@ type Answer = Record<string, unknown> & {
         allergens_may_contain: r.may_contain,
       });
     }
+  });
+
+  it('Kosher only: over the weeks the guide suggests every other dish, none with pork, shellfish, or meat and dairy', async () => {
+    const fits = file.filter(
+      (r) =>
+        r.tags.includes('meal-prep') &&
+        !r.tags.includes('has-pork') &&
+        ![...r.contains, ...r.may_contain].includes('shellfish') &&
+        (r.tags.includes('pescatarian') || !r.contains.includes('dairy')),
+    );
+    const prep = new PrepGuideService(prisma);
+    const kosher = { id: people.get('Kosher') ?? '', role: 'student' as const, coach_id: null };
+    const seen = new Set<string | null>();
+    for (let week = 0; week * 3 < fits.length + 3; week += 1) {
+      const monday = new Date(Date.UTC(2026, 11, 21 + 7 * week)).toISOString().slice(0, 10);
+      const guide = await prep.getWeeklyPrepGuide(kosher, monday);
+      expect(guide.source).toBe('suggested');
+      guide.recipes.forEach((r) => seen.add(r.library_key));
+    }
+    expect([...seen].sort()).toEqual(fits.map((r) => r.library_key).sort());
+    expect(seen).not.toContain('tgp/beef-lasagna');
+    expect(file.find((r) => r.library_key === 'tgp/beef-lasagna')?.tags).toContain('meal-prep');
   });
 
   it.each(ALLERGEN_CODES)(
