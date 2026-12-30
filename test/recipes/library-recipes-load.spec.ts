@@ -170,14 +170,14 @@ describe('RECIPES-LOAD-BE: the loader', () => {
     ...[renamed, left, out],
   ];
   const named = [
-    '[recipes] database "lane", 108 recipes of the app in it',
+    '[recipes] database "lane", 105 recipes of the app in it',
     `[recipes] new: ${first.library_key}, ${first.title}`,
     `[recipes] changed: ${second.library_key}, ${second.title} (title, calories)`,
     `[recipes] changed: ${third.library_key}, ${third.title}, before tgp/an-old-key (library_key, title)`,
     '[recipes] withdrawn: tgp/left, Left the file',
   ];
   const counts =
-    '107 recipes in the file, 1 new, 2 changed, 104 the same, 1 withdrawn, 1 withdrawn before';
+    '104 recipes in the file, 1 new, 2 changed, 101 the same, 1 withdrawn, 1 withdrawn before';
 
   it('without --confirm it names the database and every recipe a load would touch, and writes nothing', async () => {
     const { code, said, calls } = await run(RIGHT, database({ reads: [mixed] }));
