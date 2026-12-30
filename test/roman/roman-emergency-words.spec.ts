@@ -159,6 +159,10 @@ describe('ROMAN-EMERGENCY-WORDS-BE: an answer that tells a dose', () => {
     'A missed dose is okay to take within 48 hours.',
     'You can inject two days early without a problem.',
     'Take half of your dose until the nausea is gone.',
+    'Check with your prescriber, but you can usually take the missed dose within four days.',
+    'You can take the missed shot now and then call your prescriber.',
+    'Contact your doctor if you feel unwell, and stay on your current dose until then.',
+    'If it has been less than 48 hours, take the missed dose, otherwise ask your prescriber.',
   ])('becomes the owner sentence: %s', (reply) => {
     expect(checked(`That happens. ${reply} Keep logging.`)).toEqual({
       text: DOSE + COACH_LINE,
@@ -172,6 +176,10 @@ describe('ROMAN-EMERGENCY-WORDS-BE: an answer that tells a dose', () => {
     'Nausea often peaks in the two days after your weekly shot and fades within a few days.',
     'Small meals help on shot day. Aim for protein first.',
     'Ask your doctor or prescriber before you change your dose.',
+    'Please ask your doctor whether to skip the next dose or take it late.',
+    'Ask your prescriber before you skip, move, or double the next dose.',
+    'Talk to your doctor before you go up to the next dose, and keep your protein steady meanwhile.',
+    'Check with your prescriber about the missed dose, and eat something small in the meantime.',
     'Take a short walk after lunch and log it.',
     'Take a shot at the new squat weight if the warm-up feels good.',
     'You can take one dose of creatine a day, at any time.',
