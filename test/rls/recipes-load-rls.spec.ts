@@ -56,7 +56,7 @@ type Answer = Record<string, unknown> & {
     return { code, said };
   };
   const counts = (added: number, changed: number, same: number, gone: number, before: number) =>
-    `107 recipes in the file, ${added} new, ${changed} changed, ${same} the same, ` +
+    `114 recipes in the file, ${added} new, ${changed} changed, ${same} the same, ` +
     `${gone} withdrawn, ${before} withdrawn before`;
   /** The first line of a run, which names the database, and one line for every recipe that is new. */
   const database = (held: number) =>
@@ -168,7 +168,7 @@ type Answer = Record<string, unknown> & {
       0,
       [
         ...[database(1), ...allNew, withdrawn],
-        `[recipes] look, nothing written: ${counts(107, 0, 0, 1, 0)}`,
+        `[recipes] look, nothing written: ${counts(114, 0, 0, 1, 0)}`,
       ],
     ]);
     expect(await table()).toEqual(before);
@@ -199,16 +199,16 @@ type Answer = Record<string, unknown> & {
   it('two runs at once load every recipe once and withdraw the old one, and a third changes nothing', async () => {
     const before = await table();
     const both = await Promise.all([load('--confirm'), load('--confirm')]);
-    const again = [database(108), `[recipes] loaded: ${counts(0, 0, 107, 0, 1)}`];
+    const again = [database(115), `[recipes] loaded: ${counts(0, 0, 114, 0, 1)}`];
     expect(both.map(({ code }) => code)).toEqual([0, 0]);
     expect(both.map(({ said }) => said).sort((x, y) => x.length - y.length)).toEqual([
       again,
-      [database(1), ...allNew, withdrawn, `[recipes] loaded: ${counts(107, 0, 0, 1, 0)}`],
+      [database(1), ...allNew, withdrawn, `[recipes] loaded: ${counts(114, 0, 0, 1, 0)}`],
     ]);
-    expect(await ours()).toBe(107);
+    expect(await ours()).toBe(114);
 
     const loaded = await table();
-    expect(loaded).toHaveLength(before.length + 107);
+    expect(loaded).toHaveLength(before.length + 114);
     expect(await load('--confirm')).toEqual({ code: 0, said: again });
     // The same rows with the same ids and the same updated_at. Sam's is untouched, the old one only offered no more.
     expect(await table()).toEqual(loaded);
@@ -243,10 +243,10 @@ type Answer = Record<string, unknown> & {
     expect([code, said]).toEqual([
       0,
       [
-        database(107),
+        database(114),
         `[recipes] new: ${second.library_key}, ${second.title}`,
         `[recipes] changed: ${first.library_key}, ${first.title} (${what.join(', ')})`,
-        `[recipes] loaded: ${counts(1, 1, 105, 0, 1)}`,
+        `[recipes] loaded: ${counts(1, 1, 112, 0, 1)}`,
       ],
     ]);
     const mended = await db.recipe.findUniqueOrThrow({ where });
@@ -398,7 +398,7 @@ type Answer = Record<string, unknown> & {
     const read = new Map(list.body.map((r) => [r.library_key, r]));
     expect(keys.filter((key) => !read.has(key))).toEqual([]);
 
-    for (const r of [file[0], file[106]]) {
+    for (const r of [file[0], file[113]]) {
       const one = await get<Answer>('Ana', `/recipes/${read.get(r.library_key)?.id}`);
       expect(one.status).toBe(200);
       expect(one.body).toMatchObject({
@@ -447,7 +447,7 @@ type Answer = Record<string, unknown> & {
       expect(status).toBe(200);
       const read = body.flatMap((r) => (keys.includes(r.library_key ?? '') ? [r.library_key] : []));
       expect(read.sort()).toEqual(safe.map((r) => r.library_key).sort());
-      expect(safe.length).toBeLessThan(107);
+      expect(safe.length).toBeLessThan(114);
       expect(safe.length).toBeGreaterThan(0);
 
       const hidden = file.find((r) => !safe.includes(r));

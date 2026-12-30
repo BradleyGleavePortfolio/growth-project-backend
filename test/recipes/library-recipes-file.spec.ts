@@ -31,7 +31,7 @@ describe('the two checks', () => {
     expect(faultsOfLibrary(recipes)).toEqual([]);
   });
 
-  it('there are 107: 72 of the 80 of the phone, whose titles and lines are unchanged, 11 more, and the 24 people type', () => {
+  it('there are 114: 72 of the 80 of the phone, whose titles and lines are unchanged, 11 more, and the 31 people type', () => {
     const phone = JSON.parse(readFileSync(join(__dirname, 'phone-copy.json'), 'utf8')) as {
       recipes: Record<string, [number, number, string]>;
     };
@@ -40,7 +40,7 @@ describe('the two checks', () => {
         .update([r.title, ...r.ingredients].join('\n'))
         .digest('hex');
     const old = recipes.filter((r) => phone.recipes[r.library_key]);
-    expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([107, 72, 80]);
+    expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([114, 72, 80]);
     expect(old.filter((r) => !sum(r).startsWith(phone.recipes[r.library_key][2]))).toEqual([]);
 
     // More than 5 percent from the phone's copy: its pork counted the sauce that is thrown away.
@@ -78,6 +78,13 @@ describe('the two checks', () => {
     ['chicken nuggets', ['baked-chicken-nuggets']],
     ['pulled pork', ['slow-cooker-pulled-pork']],
     ['cookies', ['peanut-butter-cookies', 'chocolate-chip-cookies']],
+    ['fried rice', ['chicken-fried-rice']],
+    ["shepherd's pie", ['shepherds-pie']],
+    ['shrimp fajitas', ['shrimp-fajitas']],
+    ['tuna salad', ['tuna-salad-sandwich']],
+    ['salmon foil', ['salmon-foil-packets']],
+    ['chicken kabobs', ['chicken-kabobs']],
+    ['tortilla soup', ['chicken-tortilla-soup']],
   ])('"%s" is in a title, as a person types it', (typed, keys) => {
     expect(naming((r) => r.title.toLowerCase().includes(typed))).toEqual(keys);
   });
@@ -330,17 +337,17 @@ describe('safe to cook', () => {
       'poultry',
       /(?<!cooked )chicken (breast|tenders|wings)(?! in water)|ground (chicken|turkey)/,
       [165],
-      18,
+      21,
     ],
-    ['ground beef', /ground beef/, [160, 165], 7],
+    ['ground beef', /ground beef/, [160, 165], 8],
     ['steak', /steak/, [145], 1],
     ['pork', /pork(?! shoulder)/, [145], 2],
     // Past the safe 145, up to where it can be pulled apart.
     ['pork shoulder', /pork shoulder/, [195], 1],
     // 165 for what a microwave cooks, because it heats unevenly.
-    ['fish and shrimp', /salmon fillet|white fish|shrimp/, [145, 165], 5],
+    ['fish and shrimp', /salmon fillet|white fish|shrimp/, [145, 165], 7],
     // 200 is the middle of a loaf that is done.
-    ['eggs', /\beggs?\b(?! noodles)/, [160, 165, 200], 29],
+    ['eggs', /\beggs?\b(?! noodles)/, [160, 165, 200], 30],
   ];
   /** The steps without the line on leftovers, which has a temperature of its own. */
   const cooking = (r: LibraryRecipe) => r.instructions.filter((s) => !/reheat/i.test(s)).join(' ');
@@ -416,7 +423,7 @@ describe('true to its words', () => {
     const low = recipes.filter((r) => r.tags.includes('low-carb'));
     expect(low.filter((r) => Math.max(...carbs(r)) > 15).map(slug)).toEqual([]);
     const count = MEALS.map((meal) => low.filter((r) => r.meal === meal).length);
-    expect(count).toEqual([9, 5, 11, 7]);
+    expect(count).toEqual([9, 5, 13, 7]);
   });
 
   it('the time to prepare has the waiting in it, but for what stands overnight', () => {
@@ -557,6 +564,6 @@ describe('true to its words', () => {
     const section = /\n## Our own recipes\n([^]*?)\n## /.exec(sources)?.[1] ?? '';
     const listed = [...section.matchAll(/^- (.+?):/gm)].map(([, title]) => title);
     expect(listed).toEqual(own);
-    expect(own).toHaveLength(20);
+    expect(own).toHaveLength(27);
   });
 });
