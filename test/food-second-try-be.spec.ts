@@ -107,14 +107,18 @@ describe('FOOD-SECOND-TRY-BE: Open Food Facts is asked once more after a refusal
   });
 
   it("refused twice: never a third time, USDA's foods are listed, and the next search asks again", async () => {
-    const s = setup({
-      usda: (q) => (q === 'whole milk' ? [usdaRow('Milk, whole, 3.25% fat')] : []),
-      off: () => 503,
-    });
-    expect(names(await s.search('whole milk'))).toEqual(['Milk, whole, 3.25% fat']);
+    const s = setup({ usda: () => [usdaRow('Milk, buttermilk')], off: () => 503 });
+    expect(names(await s.search('whole milk'))).toEqual(['Milk, buttermilk']);
     expect(s.asked.off).toEqual(['whole milk', 'whole milk']);
     await s.search('whole milk');
     expect(s.asked.off).toHaveLength(4);
+  });
+
+  it('a row of USDA holds every typed word: nobody waits for a second try', async () => {
+    const s = setup({ usda: () => [usdaRow('Milk, whole, 3.25% fat')], off: () => 503 });
+    const from = Date.now();
+    expect(names(await s.search('whole milk'))).toEqual(['Milk, whole, 3.25% fat']);
+    expect([s.asked.off, Date.now() - from < 400]).toEqual([['whole milk'], true]);
   });
 
   it.each([429, 404])('a %s is no refusal for a moment: asked once', async (status) => {
@@ -195,6 +199,23 @@ describe('FOOD-SECOND-TRY-BE: a misspelled food while Open Food Facts refuses', 
   ])('a short word that lost a letter, or a store\'s: "%s" is "%s"', async (typed, meant) => {
     const s = setup({ off: () => [] });
     expect(await s.search(typed)).toMatchObject({ did_you_mean: true, corrected_query: meant });
+  });
+
+  it.each(['blueb', 'pinea', 'meatb', 'strawb'])(
+    'a word on the way to a known one is not cut shorter: "%s"',
+    async (typed) => {
+      const s = setup({ usda: () => [usdaRow('Peanut butter')], off: () => 503 });
+      expect(await s.search(typed)).toMatchObject({ did_you_mean: false });
+    },
+  );
+
+  it.each([
+    ['chickn', 'chicken'],
+    ['bannana', 'banana'],
+    ['cheesse', 'cheese'],
+  ])('"%s" is no start of a known word: "%s"', async (typed, meant) => {
+    const s = setup({ off: () => [] });
+    expect(await s.search(typed)).toMatchObject({ corrected_query: meant });
   });
 
   it.each([
