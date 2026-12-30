@@ -199,7 +199,40 @@ describe('a number and a size', () => {
     ['pizza 2 pieces', 'Fast Food, Pizza Chain, 14" pizza, cheese', 2, undefined, undefined],
     ['2 pieces of cheese pizza', 'Fast Food, Pizza Chain, 14" pizza', 2, undefined, undefined],
     ['2 slices of pizza', 'Fast Food, Pizza Chain, 14" pizza, cheese', undefined, 2, 'slice'],
-    ['1 cheesecake', 'Cake, cheesecake', 17, undefined, undefined],
+    // One cake or pie is a slice of it, unless a part of it or the whole one is typed.
+    ['1 cheesecake', 'Cake, cheesecake', undefined, 125, 'g'],
+    ['2 cheesecakes', 'Cake, cheesecake', 8.75, undefined, undefined],
+    ['1/2 cheesecake', 'Cake, cheesecake', 8.5, undefined, undefined],
+    ['whole cheesecake', 'Cake, cheesecake', 17, undefined, undefined],
+    ['1 apple pie', 'Pie, apple', undefined, 125, 'g'],
+    ['1 whole apple pie', 'Pie, apple', 35.25, undefined, undefined],
+    ['1 cake', 'Cake, yellow', 1, undefined, undefined],
+    ['whole cake', 'Cake, yellow', 12, undefined, undefined],
+    ['whole pizza', 'Fast Food, Pizza Chain, 14" pizza, cheese', 8, undefined, undefined],
+    // A half and a quarter of a chicken are no part of one breast.
+    [
+      '1/2 chicken',
+      'Chicken, broilers or fryers, meat and skin, cooked',
+      3.5,
+      undefined,
+      undefined,
+    ],
+    [
+      '1/4 chicken',
+      'Chicken, broilers or fryers, meat and skin, cooked',
+      1.75,
+      undefined,
+      undefined,
+    ],
+    ['1/2 chicken breast', 'Chicken breast, cooked', 0.5, undefined, undefined],
+    // A one, a plural and a part are counts, also where a number names the kind.
+    ['1 milk', 'Milk, whole', 1, undefined, undefined],
+    ['2 milks', 'Milk, whole', 2, undefined, undefined],
+    ['1 yogurt', 'Yogurt, plain, whole milk', 1, undefined, undefined],
+    ['2 greek yogurts', 'Greek yogurt, plain, nonfat', 2, undefined, undefined],
+    ['1 chocolate milk', 'Milk, chocolate', 1, undefined, undefined],
+    ['1 cheese pizza', 'Fast Food, Pizza Chain, 14" pizza, cheese', 8, undefined, undefined],
+    ['2 cheese pizzas', 'Fast Food, Pizza Chain, 14" pizza, cheese', 16, undefined, undefined],
     ['1/2 apple pie', 'Pie, apple', 17.5, undefined, undefined],
     ['1 watermelon', 'Watermelon, raw', 29.25, undefined, undefined],
     ['1 pineapple', 'Pineapple, raw', 5.5, undefined, undefined],
@@ -218,6 +251,18 @@ describe('a number and a size', () => {
     ['56 g spaghetti', 'Pasta, dry', undefined, 56, 'g'],
     ['2 oz egg noodles', 'Noodles, egg, dry', undefined, 2, 'oz'],
     ['40 g oatmeal', 'Oats, rolled, dry', undefined, 40, 'g'],
+    ['100 g porridge', 'Oats, rolled, dry', undefined, 100, 'g'],
+    // More than a dry portion is the cooked bowl.
+    ['300 g oatmeal', 'Cereals, oats', undefined, 300, 'g'],
+    ['200 g porridge', 'Cereals, oats', undefined, 200, 'g'],
+    ['8 oz oatmeal', 'Cereals, oats', undefined, 8, 'oz'],
+    ['cooked oatmeal', 'Cereals, oats', undefined, undefined, undefined],
+    ['50 g cooked oatmeal', 'Cereals, oats', undefined, 50, 'g'],
+    // Pounds and kilos.
+    ['1/2 lb ground beef', 'Ground beef, 80/20, raw', undefined, 8, 'oz'],
+    ['1 pound of ground beef', 'Ground beef, 80/20, raw', undefined, 16, 'oz'],
+    ['1 1/2 lbs chicken breast', 'Chicken breast, raw', undefined, 24, 'oz'],
+    ['0.5 kg rice', 'Rice, white, long-grain, cooked', undefined, 500, 'g'],
     ['1 cup pasta', 'Pasta, cooked', undefined, 1, 'cup'],
     ['8 oz chicken breast', 'Chicken breast, raw', undefined, 8, 'oz'],
     ['8 oz grilled chicken breast', 'Chicken breast, cooked', undefined, 8, 'oz'],
@@ -248,7 +293,50 @@ describe('a number and a size', () => {
       quantity,
       unit,
     ]);
-    expect(answer.results.slice(1).filter((r) => r.typed_servings !== undefined)).toEqual([]);
+    const counted = answer.results.slice(1).filter((r) => r.typed_servings !== undefined);
+    expect(counted.filter((r) => !/slice|piece/i.test(r.serving_description))).toEqual([]);
+  });
+
+  it.each([
+    ['steak 8oz', '8 oz steak'],
+    ['chicken 200g', '200 g chicken'],
+    ['eggs 2', '2 eggs'],
+    ['rice 1 cup', '1 cup rice'],
+    ['ground beef 1/2 lb', '1/2 lb ground beef'],
+    ['peanut butter 2 tbsp', '2 tbsp peanut butter'],
+    ['bread 2 slices', '2 slices bread'],
+    ['two eggs', '2 eggs'],
+    ['one large egg', '1 large egg'],
+    ['a banana', '1 banana'],
+    ['half a banana', '1/2 banana'],
+    ['half an avocado', '1/2 avocado'],
+    ['half a cup of rice', '1/2 cup of rice'],
+    ['two slices of bread', '2 slices of bread'],
+    ['half a pound of ground beef', '1/2 lb of ground beef'],
+    ['quarter chicken', '1/4 chicken'],
+    ['half cheesecake', '1/2 cheesecake'],
+  ])('"%s" answers as "%s"', async (typed, same) => {
+    const { query: _typed, ...answer } = await search(typed);
+    const { query: _same, ...expected } = await search(same);
+    expect(lookups).toHaveBeenCalledTimes(2);
+    expect(answer).toEqual(expected);
+  });
+
+  it('a count of slices holds for each food that is counted by the slice', async () => {
+    const { results } = await search('2 slices of ham');
+    const slices = results.filter((r) => /^1 slice/i.test(r.serving_description));
+    expect(slices.length).toBeGreaterThan(0);
+    expect(slices.map((r) => r.typed_servings)).toEqual(slices.map(() => 2));
+  });
+
+  it('a text that finds nothing is read once more with its amount in front', async () => {
+    const answer = await search('buffalo top round steak 6 oz');
+    expect(answer.results[0].name).toMatch(/^Buffalo/);
+    expect([answer.parsed_quantity, answer.parsed_unit, answer.query]).toEqual([
+      6,
+      'oz',
+      'buffalo top round steak 6 oz',
+    ]);
   });
 
   it('a word alone opens with one of it where the row is listed by another measure', async () => {
@@ -289,9 +377,9 @@ describe('what stays as it was', () => {
       '99 ground turkey',
       '98 ground chicken',
     ],
-    ...['4 oz 96 ground beef', '4 cheese pizza', '1 cheese pizza', '4 cheese', '1 milk', '2 milk'],
-    ...['2 cottage cheese', '2 yogurt', '5 greek yogurt', '3 greek yogurts', '2 half and half'],
-    ...['1 chocolate milk', '12 bread', '97 ham', '99 turkey', '80 hamburger', '98 chicken breast'],
+    ...['4 oz 96 ground beef', '4 cheese pizza', '4 cheese', '2 milk', 'milk 2', 'ground beef 93'],
+    ...['2 cottage cheese', '2 yogurt', '5 greek yogurt', '2 half and half'],
+    ...['12 bread', 'hamburger 80', '97 ham', '99 turkey', '80 hamburger', '98 chicken breast'],
     // Or inches.
     ...[
       '12 pizza',
@@ -302,7 +390,14 @@ describe('what stays as it was', () => {
       '5 pizza',
     ],
     ...['8 tortilla', '10 flour tortilla'],
-    'two eggs',
+    ...[
+      'two good yogurt',
+      'one bar',
+      'five guys fries',
+      'eggs 2 dozen',
+      'milk 2%',
+      'whole almonds',
+    ],
     'big mac',
     'mcdonalds fries',
     'chick fil a nuggets',

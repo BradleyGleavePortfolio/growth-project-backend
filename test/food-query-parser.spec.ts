@@ -50,6 +50,16 @@ describe('parseFoodQuery', () => {
     expect(parseFoodQuery('100g rice').unit).toBe('g');
   });
 
+  it('reads pounds as ounces and kilos as grams', () => {
+    const beef = { foodName: 'ground beef', unit: 'oz' };
+    expect(parseFoodQuery('1/2 lb ground beef')).toEqual({ ...beef, quantity: 8 });
+    expect(parseFoodQuery('2lbs ground beef')).toEqual({ ...beef, quantity: 32 });
+    expect(parseFoodQuery('1 1/2 pounds ground beef')).toEqual({ ...beef, quantity: 24 });
+    expect(parseFoodQuery('0.5 kg rice')).toEqual({ quantity: 500, unit: 'g', foodName: 'rice' });
+    expect(parseFoodQuery('1.1 kilos rice').quantity).toBe(1100);
+    expect(parseFoodQuery('1/4 pounder with cheese').unit).toBeUndefined();
+  });
+
   it('returns just the food name when no quantity is present', () => {
     expect(parseFoodQuery('chicken breast')).toEqual({ foodName: 'chicken breast' });
   });
