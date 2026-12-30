@@ -70,7 +70,7 @@ const listRow = ([id, name, brand, serving_description, serving_size_grams, n]: 
 });
 
 /** One of the three answers with the rows given; the other two are refused or empty. */
-async function search(typed: string, rows: Food[], from: From) {
+async function search(typed: string, rows: Food[], from: From, own: object[] = []) {
   jest.spyOn(global, 'fetch').mockImplementation(async (input) => {
     const asked = new URL(String(input)).hostname === 'api.nal.usda.gov' ? 'usda' : 'off';
     if (from !== asked) return new Response('{}', { status: 429 });
@@ -80,6 +80,7 @@ async function search(typed: string, rows: Food[], from: From) {
   });
   const $queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const sql = JSON.stringify([strings, values]);
+    if (sql.includes(VIEWER)) return own;
     return from === 'list' && sql.includes('brand_foods') ? rows.map(listRow) : [];
   };
   const service = new FoodService(
@@ -248,6 +249,60 @@ describe('FOOD-BRAND-ALONE-BE: what stays as it is', () => {
       [211, 0, 52.6, 0],
     ];
     expect((await search(typed, [jam, spread], 'usda'))[0].name).toBe(jam[1]);
+  });
+
+  it('a first row of the brand\'s own company: "hormel honey"', async () => {
+    const rows: Food[] = [
+      ['1958903', 'HONEY DELI HAM', 'Hormel Foods Corporation', '2 ONZ', 56, [125, 17.9, 5.4, 2.7]],
+      ['0037600469166', 'SPAM Hot Honey', 'Hormel', '1 portion', 56.7, [300, 12.3, 8.8, 24.7]],
+      ['2528963', 'HONEY HAM SNACK TRAY', 'HORMEL', '100 g', 100, [125, 16.1, 5.4, 4.5]],
+    ];
+    expect((await search('hormel honey', rows, 'list'))[0].name).toBe('HONEY DELI HAM');
+  });
+
+  it('a word typed beside the brand is not found in the brand: "green giant green beans"', async () => {
+    const rows: Food[] = [
+      [
+        '2058948',
+        "GIANT EAGLE, NATURE'S BASKET, ORGANIC CUT GREEN BEANS",
+        'Giant Eagle, Inc.',
+        '0.67 cup',
+        81,
+        [37, 1.2, 6.2, 0],
+      ],
+      ['0810153930693', 'Lima Beans', 'Green GIANT', '0.5 cup (125 g)', 125, [72, 2.4, 13.6, 0.4]],
+      ['0810153930464', 'Cut Italian Beans', 'Green Giant', '1 serving', 120, [13, 0.8, 2.5, 0]],
+    ];
+    const [first] = await search('green giant green beans', rows, 'usda');
+    expect(first.name).toMatch(/GREEN BEANS/);
+  });
+
+  it('the calories of the same food, where the label of the brand says 0 for a packet', async () => {
+    const rows: Food[] = [
+      [
+        '1779295',
+        'CLASSIC YELLOW MUSTARD',
+        'McCormick & Company, Inc.',
+        '100 GRM',
+        100,
+        [74, 4.2, 4.3, 3.9],
+      ],
+      ['1094097', 'CLASSIC YELLOW MUSTARD, CLASSIC', "FRENCH'S", '1 package', 7, [0, 0, 0, 0]],
+    ];
+    const [first] = await search("french's yellow mustard", rows, 'usda');
+    expect(Number(first.calories)).toBe(74);
+  });
+
+  it('a food of the member\'s own that stands first: "old bay"', async () => {
+    const [id, , , serving_description, serving_size_grams, n] = COATING;
+    const mine = {
+      ...{ id: `mine-${id}`, name: 'Old Bay mix', brand_or_restaurant: 'My kitchen' },
+      ...{ category: null, serving_description, serving_size_grams, tags: [], search_aliases: [] },
+      ...{ calories: n[0], protein_g: n[1], carbs_g: n[2], fat_g: n[3], word_match: 0 },
+      ...{ image_url: null, nutrient_basis: 'PER_100G', created_by_user_id: VIEWER },
+    };
+    const [first] = await search('old bay', [TUNA, COATING, CHIPS], 'off', [mine]);
+    expect(first.id).toBe(mine.id);
   });
 
   it('a brand is read only at the start: "apple jacks" is no apple juice of Jack\'s', async () => {
