@@ -20,10 +20,7 @@ import {
   type PromptMetricKey,
   WEARABLE_INSIGHTS_CONSENT_SCOPE,
 } from './wearable-prompts.dto';
-import {
-  type PromptWithSources,
-  WearablePromptsRepository,
-} from './wearable-prompts.repository';
+import { type PromptWithSources, WearablePromptsRepository } from './wearable-prompts.repository';
 
 const FORBIDDEN = {
   error: 'forbidden',
@@ -40,7 +37,6 @@ export const CLOCK = Symbol('WearablePromptsClock');
 export type Clock = () => Date;
 export const defaultClock: Clock = () => new Date();
 
-
 /**
  * v3-4 wearable-aware coaching prompts (COACH-ONLY).
  *
@@ -56,6 +52,10 @@ export const defaultClock: Clock = () => new Date();
  *   5. Trend computation; skip 'no_data' / 'no_signal' when there is nothing
  *      worth surfacing.
  *   6. Persist prompt + REAL sample-id source rows in one transaction.
+ *
+ * List, dismiss and act-on use the same rule for the client as (1): the client
+ * is this coach's client now. A prompt of anyone else is not listed and answers
+ * 404 like an unknown id.
  *
  * Prompts are NEVER readable by a client (coach-only RLS + this service's
  * coach-scoped queries). Search results NEVER include wearable values
@@ -125,12 +125,7 @@ export class WearablePromptsService {
       }
 
       // (5) Trend.
-      const trend = await this.generator.computeTrend(
-        body.clientId,
-        coach.id,
-        metric,
-        now,
-      );
+      const trend = await this.generator.computeTrend(body.clientId, coach.id, metric, now);
       if (!trend) {
         skipped.push({ metricKey: metric, reason: 'no_signal' });
         continue;
@@ -154,10 +149,7 @@ export class WearablePromptsService {
         });
         generated.push(this.toView(prompt));
       } catch (e) {
-        if (
-          e instanceof Prisma.PrismaClientKnownRequestError &&
-          e.code === 'P2002'
-        ) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
           // Concurrent insert won the cooldown race — treat as cooldown skip.
           skipped.push({ metricKey: metric, reason: 'cooldown' });
           continue;
@@ -178,7 +170,7 @@ export class WearablePromptsService {
     const prompts = await this.repo.listForCoach({
       workspaceId,
       coachId: coach.id,
-      clientId: query.clientId,
+      clientIds: await this.insights.presentClientIds(coach.id, coach.role, query.clientId),
       includeDismissed: query.includeDismissed ?? false,
       limit: query.limit ?? 50,
     });
@@ -188,31 +180,25 @@ export class WearablePromptsService {
     });
   }
 
-  async dismiss(
-    coach: Pick<User, 'id' | 'role'>,
-    promptId: string,
-  ): Promise<PromptView> {
+  async dismiss(coach: Pick<User, 'id' | 'role'>, promptId: string): Promise<PromptView> {
     // Single atomic, coach-scoped write (RLS-safe coachId re-assert; PR #399 F5).
     // The repo maps a non-existent / foreign prompt to a 404 (never 403, never
     // leaks existence) and returns the fresh row with sources for the view.
-    const fresh = await this.repo.markDismissed(promptId, coach.id, this.clock());
+    const clientIds = await this.insights.presentClientIds(coach.id, coach.role);
+    const fresh = await this.repo.markDismissed(promptId, coach.id, clientIds, this.clock());
     return this.toView(fresh);
   }
 
-  async actOn(
-    coach: Pick<User, 'id' | 'role'>,
-    promptId: string,
-  ): Promise<PromptView> {
-    const fresh = await this.repo.markActedOn(promptId, coach.id, this.clock());
+  async actOn(coach: Pick<User, 'id' | 'role'>, promptId: string): Promise<PromptView> {
+    const clientIds = await this.insights.presentClientIds(coach.id, coach.role);
+    const fresh = await this.repo.markActedOn(promptId, coach.id, clientIds, this.clock());
     return this.toView(fresh);
   }
 
   // ── internals ─────────────────────────────────────────────────────────────
 
   private metricsFor(body: GeneratePromptsBody): PromptMetricKey[] {
-    return body.metricKey
-      ? [body.metricKey]
-      : [...PROMPT_METRIC_ALLOWLIST];
+    return body.metricKey ? [body.metricKey] : [...PROMPT_METRIC_ALLOWLIST];
   }
 
   private finalize(
@@ -221,19 +207,12 @@ export class WearablePromptsService {
     coachId: string,
     workspaceId: string,
   ): GenerateResponse {
-    if (
-      generated.length > 0 &&
-      process.env.FEATURE_COMMUNITY_TELEMETRY === 'true'
-    ) {
-      this.analytics.capture(
-        coachId,
-        COMMUNITY_TELEMETRY_EVENTS.wearablePromptGenerated,
-        {
-          workspace_id: workspaceId,
-          generated_count: generated.length,
-          skipped_count: skipped.length,
-        },
-      );
+    if (generated.length > 0 && process.env.FEATURE_COMMUNITY_TELEMETRY === 'true') {
+      this.analytics.capture(coachId, COMMUNITY_TELEMETRY_EVENTS.wearablePromptGenerated, {
+        workspace_id: workspaceId,
+        generated_count: generated.length,
+        skipped_count: skipped.length,
+      });
     }
     this.logger.log({
       event: 'community_wearable_prompts_generated',
