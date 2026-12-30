@@ -874,13 +874,23 @@ describeLive('challenge list, page and board as the new phone reads them (live D
     },
   );
 
-  it('an archived space that a change at the same moment set back to active is archived again under its first date', async () => {
+  it('an archived space that a change at the same moment set back is archived again under its first date, and takes nobody out', async () => {
     const past = await space(ws, 'Closed and changed', 'members', [kim]);
     try {
       const repo = new CommunityCohortWriteRepository(prisma);
       const { archived_at } = await repo.archive(past);
       await prisma.communityCohort.update({ where: { id: past }, data: { status: 'active' } });
+      const kims = { where: { cohort_id_user_id: { cohort_id: past, user_id: kim } } };
+      await prisma.communityMembership.update({
+        ...kims,
+        data: { status: 'active', removed_at: null }, // let in at the same moment
+      });
+
       expect(await repo.archive(past)).toMatchObject({ status: 'archived', archived_at });
+      expect(await prisma.communityMembership.findUnique(kims)).toMatchObject({
+        status: 'active',
+        removed_at: null,
+      });
     } finally {
       await prisma.communityCohort.delete({ where: { id: past } });
     }
