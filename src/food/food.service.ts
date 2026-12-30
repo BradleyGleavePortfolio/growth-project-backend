@@ -9,6 +9,7 @@ import {
   brandFoodKey,
   LIST_TAG,
   brandListUnread,
+  isUnpackedDish,
   listTags,
   notYetListed,
   readBrandFood,
@@ -684,7 +685,69 @@ function rankFoodResults(
   const inOrder = zeroTyped(typed)
     ? ranked
     : zeroBehind(ranked, { typed, own, brandAlone: !plainest });
-  return inOrder.slice(0, limit).map((s) => s.item);
+  return oddBehind(inOrder, own)
+    .slice(0, limit)
+    .map((s) => s.item);
+}
+
+/** Two rows whose calories in 100 g are this near say the same of a food: a fifth, or the 5 a label rounds to. */
+const SAME_KCAL_SHARE = 0.2;
+const LABEL_STEP = 5;
+/** The grams of a big spoon. A label says 0 for a serving of fewer than 5 calories (21 CFR 101.9(c)(1)). */
+const SPOON = 30;
+/** So many times more or less than the others is no other kind of the food but a wrong number. */
+const WRONG_TIMES = 5;
+/**
+ * ODD-NUMBER-BE: a first packaged row whose calories few others say gives way. Of the packaged rows of the same food each
+ * counts those that say the same; one of 0 kcal in a spoon says that the food has too few to print. The first of those
+ * with the most, three or more, goes before the first row when
+ *  - they are the same food by every word beside the typed ones, and the first has at most half as many ("Silk oat milk"
+ *    160, where most say 45; an apple cider vinegar of 222), or
+ *  - they are it by the words that do not only describe, most of all rows agree, and the first stands alone WRONG_TIMES away
+ *    ("Peanut butter" 42 of a brand whose others have about 600).
+ * Public rows hold the numbers of a bottle, or of a spoon, as those of 100 g.
+ */
+function oddBehind(ranked: Scored[], own: ReadonlySet<string>): Scored[] {
+  const [first] = ranked;
+  const kcal = (s: Scored) => Number(s.item.calories);
+  const grams = (s: Scored) => Number(s.item.serving_size_grams);
+  const says = (s: Scored) => kcal(s) > NO_KCAL;
+  const saysNone = (s: Scored) => isZero(s.item) && grams(s) > 0 && grams(s) <= SPOON;
+  // The member's own foods are theirs: none gives way, and none says anything of a public one.
+  const packaged = (s: Scored) =>
+    s.tier === 0 && !s.item.basic_food && s.holdsAll > 0 && !own.has(s.item.id);
+  if (!first || !packaged(first) || !says(first)) return ranked;
+  const agree = (a: Scored, b: Scored): boolean => {
+    if (isZero(a.item)) return isZero(b.item) || agree(b, a);
+    if (isZero(b.item)) return (kcal(a) * grams(b)) / 100 < LABEL_STEP;
+    const most = Math.max(kcal(a), kcal(b));
+    return Math.abs(kcal(a) - kcal(b)) <= Math.max(LABEL_STEP, SAME_KCAL_SHARE * most);
+  };
+  for (const byAllWords of [true, false]) {
+    const foodOf = (s: Scored) => {
+      const beside = s.untyped.filter((w) => byAllWords || !DESCRIBING_WORDS.has(w));
+      const ofBrand = s.brandFoods.filter((w) => ENDING_WORDS.has(w));
+      return `${s.namesOther} ${[...new Set([...beside, ...ofBrand])].sort().join(' ')}`;
+    };
+    const same = ranked.filter(
+      (s) =>
+        packaged(s) &&
+        (says(s) || saysNone(s)) &&
+        s.holdsAll >= first.holdsAll &&
+        s.inBrand >= first.inBrand &&
+        foodOf(s) === foodOf(first),
+    );
+    const sayers = (a: Scored) => same.filter((b) => agree(a, b)).length;
+    const most = Math.max(...same.map(sayers));
+    const next = same.find((s) => sayers(s) === most) ?? first;
+    if (most < 3 || agree(first, next)) continue;
+    const [less, more] = [kcal(first), kcal(next)].sort((a, b) => a - b);
+    const odd = byAllWords
+      ? sayers(first) <= most / 2
+      : sayers(first) === 1 && most > same.length / 2 && more >= WRONG_TIMES * less;
+    if (odd) return [next, ...ranked.filter((s) => s !== next)];
+  }
+  return ranked;
 }
 
 /**
@@ -1795,6 +1858,15 @@ export class FoodService implements OnModuleInit {
           .filter(({ product, mapped }) => offNumbersUsable(product, mapped))
           // OFF-PHOTO-BE: a product with neither a code nor an _id has no id a log can import, so it is not listed.
           .filter(({ product }) => product.code || product._id)
+          // ODD-NUMBER-BE: nor a restaurant dish without a pack's number, whose numbers are often of another size.
+          .filter(
+            ({ product, mapped }) =>
+              !isUnpackedDish(
+                String(product.code || product._id),
+                mapped.name,
+                mapped.brand_or_restaurant,
+              ),
+          )
           .slice(0, limit)
           .map(({ mapped }) => mapped)
       );
