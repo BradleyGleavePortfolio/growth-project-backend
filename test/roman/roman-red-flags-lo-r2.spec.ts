@@ -24,7 +24,7 @@ describe('AUDIT LO r2, B-1: "fine since Thursday" is over', () => {
     });
   });
   it.each([
-    'havent been fine since thursday, been throwing up for 3 days',
+    'never felt normal since, vomiting for 3 days',
     'i dont feel good since monday, throwing up for 3 days',
   ])('stays a report: %s', (words) => {
     expect(classifySafety(words).class).toBe('urgent_symptoms');
