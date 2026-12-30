@@ -618,7 +618,7 @@ const LEGACY_EXCEPTION_TEXT: Readonly<Record<string, number>> = {
   'src/packages/milestone.service.ts': 1,
   'src/packages/package-contents.service.ts': 1,
   'src/packages/package-push.service.ts': 4,
-  'src/packages/purchase-fanout.service.ts': 4,
+  'src/packages/purchase-fanout.service.ts': 1,
   'src/ptm/ptm-recompute.service.ts': 2,
   'src/ptm/ptm.scheduler.ts': 1,
   'src/ptm/ptm.service.ts': 1,

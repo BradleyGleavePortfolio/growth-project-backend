@@ -106,7 +106,7 @@ The same limit governs anonymous CDN-bypass clients; the underlying
 | `PUBLIC_INVITE_BASE_URL` | prod    | Universal-link base (defaults to `https://app.tgp.com/join`). Drives the primary CTA href.                                                          |
 | `PUBLIC_WEB_SIGNUP_URL`  | prod    | "Continue without a code" target on the invite-unavailable page. The valid page has no web-signup link (there is no web signup).                    |
 | `APP_STORE_URL`          | feature | The app's App Store address, which production holds already. Unset or anything else: the page links to `/download/ios`.                             |
-| `PLAY_STORE_URL`         | feature | The app's Google Play address, once the Android app is there (v1 is on iPhone only). Unset or anything else: the page links to `/download/android`. |
+| `PLAY_STORE_URL`         | feature | The app's Google Play address, or Google's invite link (the page then leads on to `/download/android/:code`). Any other value: `/download/android`. |
 
 In development, every env above has a development default so the page
 renders without further configuration.

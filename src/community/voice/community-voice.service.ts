@@ -690,7 +690,7 @@ export class CommunityVoiceService {
       : tapped;
     if (
       space?.posting_policy === 'coach' &&
-      !(await this.access.isWorkspaceCoach(space.workspace_id, root.sender_id))
+      !(await this.access.isWorkspaceCoach(space.workspace_id, root.sender_id, true))
     ) {
       await this.access.assertCanPost(space, user);
     }

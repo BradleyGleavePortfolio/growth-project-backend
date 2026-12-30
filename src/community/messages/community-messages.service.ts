@@ -487,7 +487,7 @@ export class CommunityMessagesService {
       : tapped;
     const open =
       cohort.posting_policy !== 'coach' ||
-      (await this.access.isWorkspaceCoach(cohort.workspace_id, root.sender_id));
+      (await this.access.isWorkspaceCoach(cohort.workspace_id, root.sender_id, true));
     if (!open) await this.access.assertCanPost(cohort, user);
     return { id: root.id, at: root.created_at };
   }
@@ -831,8 +831,8 @@ export class CommunityMessagesService {
     }
     const limit = this.parsePage(query.limit);
     const before = this.parseBefore(query.before);
-    // THREADS-BE: `channel` leaves out the replies that stand in their thread alone.
-    const channel = query.view === 'channel' ? { channel: true } : {};
+    // THREADS-BE: `channel` leaves out the replies that stand in their thread alone, while its first message shows.
+    const channel = query.view === 'channel' ? { channelFor: user.id } : {};
     const rows = await this.repo.listCohortMessages({
       cohortId: cohort.id,
       before,

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
 import { stub } from './utils/trial-fakes';
@@ -113,11 +114,9 @@ function makeTxBundle(state: MockTxState) {
 
 function makeNotifications() {
   return {
-    createNotification: jest.fn(
-      async (_input: unknown): Promise<unknown> => ({
-        id: 'notif_1',
-      }),
-    ),
+    createNotification: jest.fn(async (_input: unknown): Promise<unknown> => ({
+      id: 'notif_1',
+    })),
     sendPush: jest.fn(async () => undefined),
   };
 }
@@ -284,10 +283,14 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     expect(calls.length).toBe(0);
   });
 
-  it('guest-converted purchase still notifies the coach with display name fallback', async () => {
+  it.each([
+    // A freshly converted guest: no name, but an email.
+    ['no name', '', 'guest@example.com', /^guest@example\.com just bought /],
+    ['a name of blanks', '   ', 'guest@example.com', /^guest@example\.com just bought /],
+    ['a name of blanks and no email', '   ', null, /^A new client just bought /],
+  ])('a buyer with %s: the alert still says who bought', async (_who, name, email, words) => {
     const state = baseState();
-    // Simulate a freshly-converted guest: no name, but email set.
-    state.users[0] = { id: 'buyer_1', name: '', email: 'guest@example.com' };
+    state.users[0] = { id: 'buyer_1', name, email };
     const tx = makeTxBundle(state);
     const notifications = makeNotifications();
     const svc = new PurchaseFanoutService(
@@ -304,7 +307,36 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     );
     expect(calls.length).toBeGreaterThan(0);
     const firstCallArgs: any = calls[0]![0];
-    expect(firstCallArgs.body).toMatch(/guest@example\.com/);
+    expect(firstCallArgs.body).toMatch(words);
+  });
+
+  it('the alert can not be stored or sent: the log has the purchase and the kind of error, never the text of it', async () => {
+    const state = baseState();
+    const tx = makeTxBundle(state);
+    const notifications = makeNotifications();
+    // As the database does it: the refused values stand in the message.
+    const refuses = async (n?: unknown) => {
+      throw new TypeError(`refused: ${JSON.stringify(n)}`);
+    };
+    notifications.createNotification.mockImplementation(refuses);
+    notifications.sendPush.mockImplementation(refuses);
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const svc = new PurchaseFanoutService(
+      undefined,
+      undefined,
+      stub<never>(notifications),
+      namesOf(state),
+    );
+    await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'in_app_hosted' }, tx);
+    svc.flushAlerts('pur_1');
+    await flush();
+    const lines = warn.mock.calls.map(([line]) => line);
+    warn.mockRestore();
+    expect(lines).toEqual(
+      ['in-app row', 'push', 'push-row'].map(
+        (what) => `coach_new_purchase ${what} failed purchase=pur_1: error=TypeError`,
+      ),
+    );
   });
 
   it('prefs OFF for the coach suppresses the row write via NotificationsService gate', async () => {

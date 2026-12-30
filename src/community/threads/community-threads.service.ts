@@ -208,10 +208,13 @@ export class CommunityThreadsService {
    * POST /community/messages/:messageId/replies/read: the person's line in this thread moves to `message_id`, a live
    * message of the thread they can see (404 otherwise, as the space's line answers), never back. Answers the line as
    * it stands. The space's own line does not move.
+   * With no line here yet, the person's place in the thread was their line in the space. So the first line goes on from
+   * the message to the newest live reply that line covers, and stops before the first reply they have not read: one
+   * that went to its thread alone and counts for them (`counts_from` of myThreadsCte, here for this thread alone).
    */
   async markRead(user: User, messageId: string, raw: unknown): Promise<ThreadRead> {
     const { message_id } = parseThreadsInput(ThreadReadBodySchema, raw);
-    const { cohort, id } = await this.threadOf(user, messageId);
+    const { cohort, id, root } = await this.threadOf(user, messageId);
     const m = await this.repo.findById(message_id);
     if (
       !m ||
@@ -225,9 +228,32 @@ export class CommunityThreadsService {
     await this.safety.assertVisibleTo(user.id, m.sender_id, NOT_FOUND, placeOf(m));
     // The message's own stored time (microseconds), so the count compares like with like.
     const [line] = await this.prisma.$queryRaw<{ last_read_at: Date }[]>`
+      WITH ${spacesCte([cohort.id])},
+      "m" AS MATERIALIZED (
+        SELECT m."cohort_id", m."created_at" FROM "community_messages" m
+        WHERE m."id" = ${m.id}::uuid AND m."cohort_id" = ${cohort.id}::uuid),
+      "later" AS MATERIALIZED (
+        SELECT o."sender_id", o."created_at", o."in_space" FROM "m" JOIN "community_messages" o ON o."created_at" > "m"."created_at"
+        WHERE o."parent_message_id" = ${id}::uuid AND o."cohort_id" = ${cohort.id}::uuid AND o."scope" = 'cohort'
+          AND o."plan_context_type" IS NULL AND o."deleted_at" IS NULL AND NOT EXISTS (
+            SELECT 1 FROM "community_thread_reads" l WHERE l."user_id" = ${user.id} AND l."thread_message_id" = ${id}::uuid)),
+      "since" AS (
+        SELECT CASE WHEN tp."state" = 'followed' THEN tp."since" WHEN tp."state" IS NOT NULL THEN NULL
+          WHEN ${root?.sender_id === user.id} THEN '-infinity'::timestamptz
+          ELSE (SELECT min(o."created_at") FROM "community_messages" o
+            WHERE o."parent_message_id" = ${id}::uuid AND o."sender_id" = ${user.id}) END AS "at"
+        FROM (SELECT 1) one LEFT JOIN "community_thread_prefs" tp
+          ON tp."user_id" = ${user.id} AND tp."thread_message_id" = ${id}::uuid),
+      "unread" AS (
+        SELECT min(a."created_at") AS "at" FROM "later" a CROSS JOIN "sp" CROSS JOIN "since"
+        WHERE NOT a."in_space" AND a."sender_id" <> ${user.id} AND a."created_at" > "since"."at"
+          AND ${authorShown(user.id, Prisma.sql`a`)}),
+      "covered" AS (
+        SELECT max(o."created_at") AS "at" FROM "later" o CROSS JOIN "unread"
+        JOIN "community_space_reads" r ON r."user_id" = ${user.id} AND r."cohort_id" = ${cohort.id}::uuid
+        WHERE o."in_space" AND o."created_at" <= r."last_read_at" AND o."created_at" < COALESCE("unread"."at", 'infinity'))
       INSERT INTO "community_thread_reads" ("user_id", "thread_message_id", "cohort_id", "last_read_at")
-      SELECT ${user.id}, ${id}::uuid, m."cohort_id", m."created_at" FROM "community_messages" m
-      WHERE m."id" = ${m.id}::uuid AND m."cohort_id" = ${cohort.id}::uuid
+      SELECT ${user.id}, ${id}::uuid, "m"."cohort_id", GREATEST("m"."created_at", "covered"."at") FROM "m" CROSS JOIN "covered"
       ON CONFLICT ("user_id", "thread_message_id") DO UPDATE
         SET "last_read_at" = GREATEST("community_thread_reads"."last_read_at", EXCLUDED."last_read_at")
       RETURNING "last_read_at"`;

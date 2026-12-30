@@ -120,6 +120,11 @@ const TEMPLATES: Record<string, LockScreenCopy> = {
     title: 'New purchase',
     body: `A client bought a package. ${OPEN}`,
   },
+  // COACH-REQUEST-PUSH-BE: the same words for every kind of request; no client, meal, exercise or number.
+  [NotificationKind.COACH_REQUEST_WAITING]: {
+    title: 'Client request',
+    body: `A client is waiting for your answer. ${OPEN}`,
+  },
   // RENEWAL-BE: one line for every renewal step; no coach name on the lock screen.
   [NotificationKind.PLAN_RENEWAL]: {
     title: 'Your plan',

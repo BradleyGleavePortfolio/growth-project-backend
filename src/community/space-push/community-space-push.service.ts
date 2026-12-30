@@ -25,7 +25,7 @@ import { NotificationKind } from '../../notifications/notification-kind';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { PrismaService } from '../../prisma.service';
 import { isBannedFromWorkspace } from '../community-ban';
-import { fullNamesFor, readersNow } from '../community-space-access';
+import { COACH_ROLES, fullNamesFor, readersNow } from '../community-space-access';
 import { memberName } from '../member-display-name';
 import { mentionsOn } from '../messages/community-message-mentions';
 import { CommunityRealtimeService } from '../realtime/community-realtime.service';
@@ -97,7 +97,7 @@ export class CommunitySpacePushService implements OnModuleInit {
 
   private async coachOnly(userId: string, workspaceId: string): Promise<void> {
     const ws = await this.prisma.communityWorkspace.findUnique({
-      where: { id: workspaceId },
+      where: { id: workspaceId, coach: { role: { in: COACH_ROLES } } },
       select: { coach_id: true },
     });
     if (!ws || ws.coach_id !== userId)

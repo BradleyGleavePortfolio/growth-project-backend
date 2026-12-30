@@ -40,6 +40,7 @@ const BASE_USER = {
   first_win_completed_at: null,
   show_on_leaderboard: false,
   leaderboard_display_name: null,
+  leaderboard_name_kept: false,
 } satisfies User;
 
 function authedReq(userId: string): AuthedRequest {

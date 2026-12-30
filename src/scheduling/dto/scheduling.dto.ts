@@ -71,7 +71,8 @@ export class UpdateSessionTypeDto {
   @MaxLength(2000)
   description?: string;
 
-  @IsOptional()
+  // Left out, the length stays; an empty one is no length.
+  @ValidateIf((_type, minutes) => minutes !== undefined)
   @IsInt()
   @Min(5)
   @Max(480)

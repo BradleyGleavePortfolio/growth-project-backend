@@ -20,6 +20,7 @@ const NO_COLUMN_KINDS: ReadonlySet<string> = new Set([
   'meal_plan_updated',
   'workout_updated',
   'coach_client_moved',
+  'coach_request_waiting',
   'community_dm_received',
   'community_post_replied',
   'community_event_starting_soon',

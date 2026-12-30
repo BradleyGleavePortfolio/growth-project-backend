@@ -155,6 +155,7 @@ async function bootstrap() {
       's/:token',
       'download/ios',
       'download/android',
+      'download/android/:code',
       'signup',
       'signup/:code',
       // S-DUNNING-R2 — dunning email link; universal link to the in-app

@@ -40,7 +40,7 @@ export function libraryKeyMatches(key: string | null, clause: unknown): boolean 
 }
 
 /** Sorts as Postgres does: ascending puts an empty key last unless the clause says nulls first. */
-export function sortRecipes<T extends { library_key: string | null; created_at: Date }>(
+export function sortRecipes<T extends { id: string; library_key: string | null; created_at: Date }>(
   rows: readonly T[],
   orderBy: unknown,
 ): T[] {
@@ -54,6 +54,7 @@ export function sortRecipes<T extends { library_key: string | null; created_at: 
     if (only(o, 'created_at') && o.created_at === 'desc') {
       return (a: T, b: T) => b.created_at.getTime() - a.created_at.getTime();
     }
+    if (only(o, 'id') && o.id === 'asc') return (a: T, b: T) => (a.id < b.id ? -1 : 1);
     const key = only(o, 'library_key') ? o.library_key : null;
     if (key === 'asc') return byKey(false);
     if (only(key, 'sort,nulls') && key.sort === 'asc') return byKey(key.nulls === 'first');
@@ -139,6 +140,7 @@ export class RecipeLibraryDb {
       library_key: `tgp/${slug}`,
       allergens: [...contains, ...may],
       allergens_may_contain: may,
+      is_public: true,
       tags,
       fiber: 11,
       source_name: 'One-Pot Meals, November 2022, US Department of Veterans Affairs',

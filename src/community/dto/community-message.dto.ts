@@ -18,6 +18,7 @@ import {
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { z } from 'zod';
+import { joinedWords, withoutHiddenInWords } from '../safety/community-content-filter';
 import { PlanContextTagSchema } from '../plan-context/plan-context.dto';
 import { CommunityReactionSummarySchema } from './community-reaction.dto';
 import { SpacePinSchema } from './community-space-pin.dto';
@@ -25,7 +26,21 @@ import { SpacePinSchema } from './community-space-pin.dto';
 // Trim incoming body before validation so a whitespace-only payload fails the
 // MinLength(1) check rather than slipping through as a "non-empty" string.
 const trim = ({ value }: { value: unknown }): unknown =>
-  typeof value === 'string' ? value.trim() : value;
+  typeof value === 'string' ? withoutHiddenInWords(value.trim()) : value;
+
+type Place = { start: number; length: number };
+/** COMMUNITY-GUARDS-BE: the places move with the hidden characters `trim` takes out of the body before and inside them. */
+const placesInTrimmed = ({ value, obj }: { value: unknown; obj: { body?: unknown } }): unknown => {
+  const typed = typeof obj.body === 'string' ? obj.body.trim() : '';
+  const at = (n: number) => joinedWords(typed.slice(0, n)).length;
+  // More than 20 are refused below, unread.
+  if (!Array.isArray(value) || value.length > 20 || at(typed.length) === typed.length) return value;
+  for (const p of value as Place[]) {
+    if (!Number.isInteger(p?.start) || !Number.isInteger(p.length) || p.start < 0) continue;
+    [p.start, p.length] = [at(p.start), at(p.start + p.length) - at(p.start)];
+  }
+  return value;
+};
 
 /** CHAT-PIN-BE: a title is one line of 2 to 160 characters: whole characters, as the column counts them (an emoji is
  *  one), and no control character or line break. */
@@ -103,6 +118,7 @@ export class CreateMessageDto {
   @ArrayMaxSize(20)
   @ValidateNested({ each: true })
   @Type(() => MentionPlaceDto)
+  @Transform(placesInTrimmed)
   mentions?: MentionPlaceDto[];
 
   // CHAT-PIN-BE: an announcement's title, and `pin: true` to put the message on top of the space in the same write.
@@ -148,6 +164,7 @@ export class EditMessageDto {
   @ArrayMaxSize(20)
   @ValidateNested({ each: true })
   @Type(() => MentionPlaceDto)
+  @Transform(placesInTrimmed)
   mentions?: MentionPlaceDto[];
 
   // CHAT-PIN-BE: the coach's title with the new body; left out it stays, null takes it off.
@@ -169,7 +186,8 @@ export class ListMessagesQueryDto {
   @MaxLength(8)
   limit?: string;
 
-  // THREADS-BE: `channel` answers first messages and the replies that were also sent to the space; left out, every reply.
+  // THREADS-BE: `channel` answers first messages and the replies that were also sent to the space, and one that was not
+  // when its thread's first message no longer shows; left out, every reply.
   @IsOptional()
   @IsIn(['channel'])
   view?: 'channel';
@@ -285,7 +303,7 @@ export const CommunityMessageSchema = z
     reactions: z.array(CommunityReactionSummarySchema).optional(),
     reply_count: z.number().int().nonnegative().optional(),
     last_reply_at: z.string().datetime().nullable().optional(),
-    // THREADS-BE: false on a reply that stands in its thread alone (never in `view=channel`); absent on every other row.
+    // THREADS-BE: false on a reply that was sent to its thread alone; absent on every other row.
     also_to_space: z.boolean().optional(),
   })
   .strict();

@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { Prisma } from '@prisma/client';
 
 /**
  * Minimal in-memory stand-in for the Prisma delegates the community services
@@ -60,6 +61,7 @@ const TO_ONE: Record<string, [string, string, string]> = {
   author: ['user', 'author_id', 'id'],
   user: ['user', 'user_id', 'id'],
   client: ['user', 'client_id', 'id'],
+  coach: ['user', 'coach_id', 'id'],
 };
 const TO_MANY: Record<string, [string, string]> = {
   memberships: ['communityMembership', 'workspace_id'],
@@ -519,6 +521,16 @@ export class InMemoryPrisma {
         // The primary key, as Postgres holds it.
         if (a.data?.id !== undefined && rows().some((r) => r.id === a.data!.id))
           throw Object.assign(new Error(`${name}.create: id taken`), { code: 'P2002' });
+        // UserBlock_pair_key: one row for a pair.
+        const { blocker_id, blocked_id } = a.data ?? {};
+        if (
+          name === 'userBlock' &&
+          rows().some((r) => r.blocker_id === blocker_id && r.blocked_id === blocked_id)
+        )
+          throw new Prisma.PrismaClientKnownRequestError('userBlock.create: pair taken', {
+            code: 'P2002',
+            clientVersion: 'test',
+          });
         return this.project(name, this.seed(name, a.data ?? {}), a.select);
       },
       update: async (a = {}) => {
@@ -623,6 +635,8 @@ export const RAW_SQL_ASKS = {
   block: 'app.users_in_block',
   live: '"deleted_at" IS NULL',
   access: 'app.community_can_access',
+  // COMMUNITY-GUARDS-BE: a community's coach whose role may not coach today is not its coach.
+  coachRole: '"role" NOT IN',
 } as const;
 export type RawSqlAsk = keyof typeof RAW_SQL_ASKS;
 
@@ -708,7 +722,8 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
     reader: 'CommunityAccessService.formerClientsIn (src/community/community-access.service.ts)',
     marker: 'app.community_dm_former_client',
     reads: [],
-    // The clients of the [coach, client] pairs the function lets keep their thread.
+    // The clients of the [coach, client] pairs the function lets keep their thread. The coach's role (the query's
+    // second condition) is not modelled here: test/rls/community-coach-role-rls.spec.ts runs it on Postgres.
     answer(db, _rules, values) {
       const [coaches, clients, workspaceId] = values as [string[], string[], string];
       return clients.flatMap((k, i) =>
@@ -719,7 +734,7 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
   {
     reader: 'spacesOpenTo (src/community/community-space-access.ts)',
     marker: 'app.community_can_access',
-    reads: ['access'],
+    reads: ['access', 'coachRole'],
     // app.community_can_access (20270502005600): the space's coach, or a member in good standing who is not banned
     // and, for a student, still coached by the community's coach. The function is the rule, so it is the marker.
     answer(db, asks, values) {
@@ -732,8 +747,14 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
           .find((w) =>
             db.table('communityCohort').some((r) => r.id === c && r.workspace_id === w.id),
           );
+        const person = db.table('user').find((p) => p.id === u);
+        const lostRole =
+          asks.coachRole &&
+          ws?.coach_id === u &&
+          !['coach', 'owner'].includes(person?.role as string);
         const open =
           !!ws &&
+          !lostRole &&
           (ws.coach_id === u ||
             (!db.authorBanned(ws.id as string, u) &&
               db
