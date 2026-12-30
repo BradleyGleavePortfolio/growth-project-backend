@@ -127,9 +127,12 @@ const ALL_OF_THEM =
   '(?:every(?:one|body)|they|people|the world|my (?:family|kids?|children|wife|husband|partner|parents|mom|mum|dad|friends))';
 const GONE =
   "(?:if i(?:'?m| am| was| were| just)? (?:gone|dead|not (?:here|around|alive)|died|disappeared|vanished)|if i (?:wasn'?t|weren'?t) (?:here|around|alive))";
-/** The one tail of all these sentences: no thing follows. "With these calves", "on leg day", "until Monday" is no giving up. */
+/**
+ * The one tail of all these sentences: no thing follows. "With these calves", "until
+ * Monday" is no giving up, and "living like this" is where a person starts to train.
+ */
 const PLAIN =
-  "(?=(?: for me)?(?: in this (?:world|life))?(?: any ?more| either| at all| right now| tonight| lately| like this){0,2}(?:\\W*$|[.!?;]|,? (?:(?:and|but|because|cause) )?i (?:can'?t|cannot|feel|hate|just|don'?t|have no|want|need|am so)\\b))";
+  "(?=(?: for me)?(?: in this (?:world|life))?(?: any ?more| either| at all| right now| tonight| lately){0,2}(?:\\W*$|[.!?;]|,? (?:(?:and|but|because|cause) )?i (?:can'?t|cannot|feel|hate|just|don'?t|have no|want|need|am so)\\b))";
 /** A sentence with training, food or a joke in it goes to the model. */
 const NO_JOKE =
   '(?!.*\\b(?:lol|lmao|haha\\w*|leg day|burpees?|cardio|treadmill|planks?|lunges?|calves|carbs|tacos|pizza|bread|coffee|class|gym|hotel|vacation|boyfriend|girlfriend|ex)\\b)';

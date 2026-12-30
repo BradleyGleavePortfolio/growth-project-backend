@@ -45,7 +45,7 @@ const TRAINING =
   /\b(?:work ?outs?|working out|train(?:ing)?|class|classes|sessions?|check[- ]?ins?|dumbbells?|barbell|bench|curls?|raises|press(?:es|ing)?|plates?|squats?|deadlifts?|kettlebells?|incline|treadmill|machine|extensions?|cables?|reps?|sets?|cardio|leg day|rest day|gym|lifting|lift|running|run|walk|bike|stairs|miles?|mph|breakfast|lunch|dinner|meals?|calories|carbs|protein|macros|diet|weigh\w*|lbs?|pounds|kgs?|kilos?)\b|\btak(?:e|ing) it (?:easy|slow\w*|light\w*)\b|%/i;
 /** No medicine: a supplement, a drink, a vaccine, a ball. */
 const NO_MEDICINE =
-  /\b(?:creatine|caffeine|pre[- ]?workout|vitamins?|multivitamins?|fish oil|omega|magnesium|electrolytes?|espresso|coffee|syrup|latte|tequila|vodka|whiskey|liquor|alcohol|beers?|wine|flu|covid|tetanus|vaccine\w*|booster|basketball|hoops|soccer|football|golf|hockey|tennis|boxing|jump shots?|free throw|dose of (?!it\b)\w+)\b/i;
+  /\b(?:creatine|caffeine|pre[- ]?workout|vitamins?|multivitamins?|fish oil|omega|magnesium|electrolytes?|espresso|coffee|syrup|latte|tequila|vodka|whiskey|liquor|alcohol|beers?|wine|flu|covid|tetanus|vaccine\w*|booster|basketball|hoops|soccer|football|golf|hockey|tennis|boxing|jump shots?|free throw|shot put|dose of (?!it\b)\w+)\b/i;
 /**
  * An amount already taken, of any medicine and by anyone, or a sign beside the
  * question: "ask before you change one" comes too late there or says too little.
