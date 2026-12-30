@@ -1305,11 +1305,8 @@ export class FoodService implements OnModuleInit {
 
     // 1) Parse natural-language quantity/unit out of the query so users can
     //    type "6oz chicken breast" and get usable results.
-    const parsed = parseFoodQuery(rawQ);
-    const q = await this.plainSize(parsed.foodName || rawQ);
-
     // 2) The caller's own custom foods: per request, never cached.
-    const ownPromise = this.searchLocalDB(q, 10, viewerId);
+    const { parsed, q, own: ownPromise } = await this.readTyped(rawQ, viewerId);
 
     // CHAIN-FOODS-BE: a typed restaurant chain is answered from its own menu, and no outside service is asked.
     const chain = chainAnswer(rawQ);
@@ -1370,6 +1367,26 @@ export class FoodService implements OnModuleInit {
       parsed_unit: parsed.unit,
       ...(corrected !== undefined ? { corrected_query: corrected } : {}),
     };
+  }
+
+  /**
+   * FOOD-PORTION-WORDS-BE: the amount and the food in a typed text, with the caller's own foods for it. A count behind the
+   * first word and a size are left out of the food, unless a food of the caller's own is found with them ("Wings 10 pcs",
+   * "Large coffee").
+   */
+  private async readTyped(rawQ: string, viewerId: string) {
+    const [typed, counted] = [parseFoodQuery(rawQ, false), parseFoodQuery(rawQ)];
+    const name = counted.foodName || rawQ;
+    const plain = { parsed: counted, q: await this.plainSize(name) };
+    for (const read of [
+      { parsed: typed, q: typed.foodName || rawQ },
+      { parsed: counted, q: name },
+    ]) {
+      if (read.q === plain.q) break;
+      const own = await this.searchLocalDB(read.q, 10, viewerId);
+      if (own.length) return { ...read, own };
+    }
+    return { ...plain, own: this.searchLocalDB(plain.q, 10, viewerId) };
   }
 
   /**

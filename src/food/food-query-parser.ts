@@ -86,14 +86,14 @@ function parseNumeric(raw: string): number | null {
 /**
  * Pull a leading "<qty> <unit>" off the query, if present, and return the
  * remaining food name. On no match returns `{ foodName: original.trim() }`
- * with no quantity/unit. Always safe — never throws.
+ * with no quantity/unit. Always safe — never throws. `readsPieces` false: a count behind the first word stays in the name.
  */
-export function parseFoodQuery(q: string): ParsedFoodQuery {
+export function parseFoodQuery(q: string, readsPieces = true): ParsedFoodQuery {
   const trimmed = (q || '').trim();
   if (!trimmed) return { foodName: '' };
 
   const match = QUERY_RE.exec(trimmed);
-  const pieces = match ? null : PIECES_RE.exec(trimmed);
+  const pieces = match || !readsPieces ? null : PIECES_RE.exec(trimmed);
   if (pieces)
     return {
       quantity: Number(pieces[2]),
