@@ -733,7 +733,7 @@ describe('FOOD-SEARCH-FIX-BE: U1 to U5 (green at e7bc67f1 and at the fix)', () =
     ['kirkland'],
     ['6oz chicken breast'],
     ['2% milk'],
-    ['mcdonalds fries'],
+    ['burger king fries'],
     ['wendys daves single'],
   ])(
     'U5 "%s" (known words, a brand typed right, an amount): searched as typed, no correction',

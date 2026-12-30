@@ -206,7 +206,8 @@ describe('FOOD-SEARCH-FIX-BE U6: the 100 food-score rows ask what e7bc67f1 asks 
 });
 
 // The first result (name | brand) e7bc67f1 gives for each recorded row (read by running this case there). CHAIN-FOODS-BE:
-// the two rows that name Chick-fil-A and Subway start with the food of the chain's own menu since then.
+// the two rows that name Chick-fil-A and Subway start with the food of the chain's own menu since then, and
+// FOOD-PORTION-WORDS-BE: the two of McDonald's with the same USDA food, for its whole portion.
 const BASE_FIRSTS: Record<string, string> = {
   eggs: 'Egg, whole, raw | ',
   bacon: 'Bacon, pan-fried | ',
@@ -300,8 +301,8 @@ const BASE_FIRSTS: Record<string, string> = {
   pineapple: 'Pineapple, raw | ',
   mango: 'Mangos, raw | ',
   cauliflower: 'Cauliflower, raw | ',
-  'big mac': "McDONALD'S, BIG MAC | ",
-  'mcdonalds fries': "McDONALD'S, french fries | ",
+  'big mac': "McDonald's Big Mac | McDonald's",
+  'mcdonalds fries': "McDonald's French Fries, small | McDonald's",
   'chick fil a sandwich': 'Chick-fil-A Chicken Sandwich | Chick-fil-A',
   'taco bell taco': 'TACO BELL, Taco Salad | ',
   // ODD-NUMBER-BE: a dish without a pack's barcode is no longer listed; USDA's row is the one food-score/foods.json names.
