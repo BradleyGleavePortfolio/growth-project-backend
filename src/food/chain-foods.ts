@@ -226,9 +226,12 @@ export interface ChainAnswer {
 }
 
 /**
- * The foods of the chain a text names, best first; null when it names none, or when none of them holds every other typed
+ * The foods of the chain a text names, best first; null when it names none, or when its menu does not know the next typed
  * word, and then the search goes on as for any other text. The sizes of a dish stand together: the typed size first,
  * else the one the chain sells as normal.
+ * FOOD-SECOND-TRY-BE: when no food holds all of the words, first the foods of the first word, then those of the next:
+ * "nuggets and fries" finds both. A word after them that the menu does not know is left out ("turkey sub on wheat"), and
+ * the answer says so. Not with "no" or "without", and not at Chipotle, whose name is a flavour.
  */
 export function chainAnswer(
   text: string,
@@ -253,7 +256,8 @@ export function chainAnswer(
       !SMALL.has(w) && !isNumber(w) && !SIZES[w] && !(UNITS[w] && isNumber(rest[i - 1] ?? '')),
   );
   const last = rest[rest.length - 1] ?? '';
-  const words = spelled(asked, last, menu, read);
+  const exact = Boolean(menu.flavour) || rest.some((w) => w === 'no' || w === 'without');
+  const words = spelled(asked, last, menu, read, exact);
   if (!words) return null;
   const flavours = menu.flavour?.map(read) ?? [];
   if (words.list.length && words.list.every((w) => flavours.includes(read(w)))) return null;
@@ -267,10 +271,24 @@ export function chainAnswer(
     row.names.filter((name) =>
       name.read.every((n, i) => n === menu.form || words.list.some((w) => same(w, name, i))),
     );
-  let rows = menu.rows.filter((row) => {
-    const whole = wholeNames(row);
-    return words.list.every((w) => has(row.full, w) || whole.some((name) => has(name, w)));
-  });
+  const held = new Map(
+    menu.rows.map((row) => {
+      const whole = wholeNames(row);
+      const holds = (w: string) => has(row.full, w) || whole.some((name) => has(name, w));
+      return [row, words.list.filter(holds)];
+    }),
+  );
+  const count = (row: MenuRow) => held.get(row)?.length ?? 0;
+  let rows = menu.rows.filter((row) => count(row) === words.list.length);
+  // The place of the first typed word a food holds; 0 when some food holds them all.
+  let from = (_: MenuRow) => 0;
+  if (!rows.length && !exact) {
+    from = (row) => words.list.indexOf(held.get(row)?.[0] ?? '');
+    const most = new Map<number, number>();
+    for (const row of menu.rows)
+      most.set(from(row), Math.max(most.get(from(row)) ?? 0, count(row)));
+    rows = menu.rows.filter((row) => count(row) && count(row) === most.get(from(row)));
+  }
   // A number is part of a name ("5 Meat Italian") or a size.
   for (const n of wanted)
     if (!rows.some((r) => r.size.has(n)) && rows.some((r) => r.full.raw.includes(n)))
@@ -279,6 +297,7 @@ export function chainAnswer(
 
   const sized = (row: MenuRow) => [...wanted].some((w) => row.size.has(w));
   const place = (row: MenuRow) => [
+    from(row),
     Number(!sized(row)),
     row.food.after ?? 0,
     Number(!wholeNames(row).length),
@@ -299,11 +318,10 @@ export function chainAnswer(
   const best = [...dishes.values()]
     .sort((a, b) => inOrder(a.best, b.best))
     .flatMap((dish) => dish.rows.sort((a, b) => inOrder(ofDish(a), ofDish(b))));
+  const named = found.near ? [menu.names[0]] : typed.slice(at, at + many);
   const corrected =
     found.near || words.changed
-      ? [...before, ...(found.near ? [menu.names[0]] : typed.slice(at, at + many)), ...after]
-          .map((w) => words.fixed.get(w) ?? w)
-          .join(' ')
+      ? [...words.readAs(before), ...named, ...words.readAs(after)].join(' ')
       : undefined;
   return {
     foods: best.map((row) => row.food),
@@ -312,8 +330,14 @@ export function chainAnswer(
   };
 }
 
-/** The typed words as the menu spells them; null when one is no word of it. */
-function spelled(asked: string[], last: string, menu: Menu, read: (w: string) => string) {
+/** The typed words as the menu spells them, without those after them it does not know; null when it knows none, or exact. */
+function spelled(
+  asked: string[],
+  last: string,
+  menu: Menu,
+  read: (w: string) => string,
+  exact: boolean,
+) {
   const fixed = new Map<string, string>();
   const list: string[] = [];
   const known = (w: string) => menu.words.has(read(w));
@@ -331,12 +355,22 @@ function spelled(asked: string[], last: string, menu: Menu, read: (w: string) =>
     } else if (starts(w)) list.push(w);
     else {
       const near = [...menu.words.values()].find((m) => oneEditApart(w, m));
-      if (!near || w.length < (menu.flavour ? 6 : 5)) return null;
-      fixed.set(w, near);
-      list.push(near);
+      if (near && w.length >= (menu.flavour ? 6 : 5)) {
+        fixed.set(w, near);
+        list.push(near);
+      } else if (exact || !list.length) return null;
+      else fixed.set(w, '');
     }
   }
-  return { list, fixed, changed: fixed.size > 0 };
+  // A word left out takes the small words before it along: "turkey on 9 grain wheat" is "turkey".
+  const readAs = (typed: string[]) =>
+    typed.reduce<string[]>((out, w) => {
+      const word = fixed.get(w) ?? w;
+      if (word) return [...out, word];
+      const last = out.map((o) => !SMALL.has(o) && !isNumber(o)).lastIndexOf(true);
+      return out.slice(0, last + 1);
+    }, []);
+  return { list, readAs, changed: fixed.size > 0 };
 }
 
 /**
