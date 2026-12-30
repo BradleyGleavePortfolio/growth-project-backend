@@ -798,6 +798,12 @@ function brandFirst(
   // A label says 0 for a spoon of mustard: that is no better number than the calories of the same food.
   const hasLess = (s: Scored, called: string[]) =>
     isZero(s.item) && !isZero(top.item) && !isNamedForIt && name.every((w) => called.includes(w));
+  // "Cream Soda" of A&W without calories, where another of that name has them: an empty row, or the diet one.
+  const isOtherZero = (s: Scored, called: string[]) =>
+    isZero(s.item) &&
+    !zeroTyped(q) &&
+    (WITHOUT_CALORIES.test(s.item.name) ||
+      ranked.some((o) => !isZero(o.item) && sameWords(spoken(o.item.name), called)));
   const beside = (text: string[]) => text.filter((w) => !typed.includes(w)).length;
   const isCalledSo = containsRun(name, typed);
   const passes = (s: Scored) => {
@@ -807,6 +813,7 @@ function brandFirst(
       s.holdsAll > 0 &&
       twice.every((w) => called.includes(w)) &&
       !hasLess(s, called) &&
+      !isOtherZero(s, called) &&
       (!fromList.has(s.item.id) || fromList.has(top.item.id)) &&
       (!isCalledSo || beside(called) <= beside(name))
     );

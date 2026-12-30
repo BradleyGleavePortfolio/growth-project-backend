@@ -69,13 +69,20 @@ const listRow = ([id, name, brand, serving_description, serving_size_grams, n]: 
   source_file_date: '2026-10-29',
 });
 
-/** One of the three answers with the rows given; the other two are refused or empty. */
-async function search(typed: string, rows: Food[], from: From, own: object[] = []) {
+/** One of the three answers with the rows given; the other two are refused or empty, but for the rows of USDA in `usda`. */
+async function search(
+  typed: string,
+  rows: Food[],
+  from: From,
+  own: object[] = [],
+  usda = from === 'usda' ? rows : [],
+) {
   jest.spyOn(global, 'fetch').mockImplementation(async (input) => {
     const asked = new URL(String(input)).hostname === 'api.nal.usda.gov' ? 'usda' : 'off';
-    if (from !== asked) return new Response('{}', { status: 429 });
+    if (from !== asked && !(asked === 'usda' && usda.length))
+      return new Response('{}', { status: 429 });
     const body =
-      asked === 'usda' ? { foods: rows.map(usdaFood) } : { products: rows.map(offProduct) };
+      asked === 'usda' ? { foods: usda.map(usdaFood) } : { products: rows.map(offProduct) };
     return new Response(JSON.stringify(body), { status: 200 });
   });
   const $queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -358,6 +365,33 @@ describe('FOOD-BRAND-ALONE-BE: what stays as it is', () => {
       [500, 11.8, 58.8, 26.5],
     ];
     expect((await search('reeses puffs', [cereal, candy], 'usda'))[0].name).toBe(cereal[1]);
+  });
+
+  it('a row of the brand without calories, where another of that name has them: "a&w cream soda"', async () => {
+    const without: Food[] = [
+      ['07826900', 'Cream Soda', 'A&W', '100 g', 100, [0, 0, 0, 0]],
+      ['0078000376623', 'A&W Ice Cream Sundae Zero Sugar Soda', 'A&W', '100 g', 100, [0, 0, 0, 0]],
+    ];
+    const usda: Food[] = [
+      [
+        '1932300',
+        'THE ORIGINAL GOURMET JELLY BEAN, ORANGE CRUSH, A&W ROOT BEER, DR PEPPER, 7UP, A&W CREAM SODA, GRAPE CRUSH',
+        'Jelly Belly Candy Company',
+        '35 PIECES',
+        40,
+        [350, 0, 90, 0],
+      ],
+      [
+        '2571092',
+        'CREAM SODA',
+        'Dr. Pepper/Seven Up, Inc.',
+        '1 Bottle (591 ml)',
+        591,
+        [49, 0, 13, 0],
+      ],
+    ];
+    const [first] = await search('a&w cream soda', without, 'off', [], usda);
+    expect(Number(first.calories)).toBeGreaterThan(0);
   });
 
   it('a brand is read only at the start: "apple jacks" is no apple juice of Jack\'s', async () => {
