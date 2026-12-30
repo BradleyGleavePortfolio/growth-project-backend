@@ -113,6 +113,7 @@ afterEach(() => {
 const SAMS = "Sam's Club West";
 const WEGMANS = 'Wegmans Food Markets, Inc.';
 const TRADER = "Trader Joe's";
+const GRILLOS = "Grillo's Pickles, LLC";
 const SARGENTO = 'Sargento Foods Inc';
 
 describe('FOOD-RANK-2-BE: a store or a brand and a food typed: the food stands before another dish', () => {
@@ -136,6 +137,12 @@ describe('FOOD-RANK-2-BE: a store or a brand and a food typed: the food stands b
         [3, 0.3, 0.3, 0],
       ],
       ['2524125', 'LEMON COFFEE CAKE, LEMON', WEGMANS, '1/12 cake', 61, [377, 6.6, 47.5, 18]],
+    ],
+    [
+      'grillos pickles',
+      'usda',
+      ['2191254', 'CLASSIC DILL PICKLE CHIPS, CLASSIC DILL', GRILLOS, '1 ONZ', 28, [18, 0, 3.6, 0]],
+      ['2677502', 'FRESH SWEET & SPICY PICKLE CHIPS', GRILLOS, '1 oz', 28, [54, 0, 10.7, 0]],
     ],
     [
       'sams club bacon',

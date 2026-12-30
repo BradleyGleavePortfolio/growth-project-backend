@@ -858,7 +858,7 @@ function untypedWords(asked: readonly string[], brands: TypedBrands) {
       (w) => !typed[0].includes(w) || brands.storeWords.has(w),
     ),
   );
-  const known = new Set([...typed.flat(), ...silent, ...brands.words]);
+  const known = new Set([...typed.flat(), ...silent, ...brands.words, ...brands.kinds]);
   // The last word can be half typed ("core power choc").
   const last = typed[0][typed[0].length - 1] ?? '';
   const isTyped = (w: string) =>

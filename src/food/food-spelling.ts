@@ -24,6 +24,11 @@ export interface FoodVocabulary {
   folded: Set<string>;
   /** Folded words of the names of shared rows with no brand: a typed word among them names a food. */
   foodWords: Set<string>;
+  /**
+   * FOOD-RANK-2-BE: per food the words that such names write behind it ("Pickles, cucumber, dill": dill is a pickle), and
+   * under "chocolate" and the like, that are a food alone ("Milk, chocolate"), an entry of their own.
+   */
+  kinds: Map<string, Set<string>>;
   /** Folded words of shared brands and store brands that name no food and are not a company word ("inc"). */
   brandWords: Set<string>;
 }
@@ -74,6 +79,7 @@ export const foldedWords = (text: string): string[] =>
 export function buildFoodVocabulary(rows: readonly VocabularyRow[]): FoodVocabulary {
   const counts = new Map<string, number>();
   const foodWords = new Set<string>();
+  const kinds: FoodVocabulary['kinds'] = new Map();
   const brands = new Set<string>();
   const add = (text: string) => {
     for (const w of lowerWords(text)) counts.set(w, (counts.get(w) ?? 0) + 1);
@@ -83,7 +89,17 @@ export function buildFoodVocabulary(rows: readonly VocabularyRow[]): FoodVocabul
     if (row.brand_or_restaurant) {
       add(row.brand_or_restaurant);
       foldedWords(row.brand_or_restaurant).forEach((w) => brands.add(w));
-    } else foldedWords(row.name ?? '').forEach((w) => foodWords.add(w));
+    } else {
+      const [food, ...behind] = (row.name ?? '').split(',').map(foldedWords);
+      [...food, ...behind.flat()].forEach((w) => foodWords.add(w));
+      const said = kinds.get(food.join(' ')) ?? new Set();
+      // Behind the second comma stands how it is made or sold ("Pickles, cucumber, dill, drained").
+      behind
+        .slice(0, 2)
+        .flat()
+        .forEach((w) => said.add(w));
+      kinds.set(food.join(' '), said);
+    }
   }
   for (const store of STORE_BRANDS) {
     [...store.names, store.brand].forEach(add);
@@ -95,6 +111,7 @@ export function buildFoodVocabulary(rows: readonly VocabularyRow[]): FoodVocabul
     counts,
     folded: new Set([...counts.keys()].map(foldWord)),
     foodWords,
+    kinds,
     brandWords,
   };
 }
@@ -225,6 +242,8 @@ export interface TypedBrands {
   storeWords: ReadonlySet<string>;
   /** FOOD-RANK-BE: the words of the unbranded shared names; empty without a vocabulary. */
   foodWords: ReadonlySet<string>;
+  /** FOOD-RANK-2-BE: the words that name a kind of the food typed beside the brand, and no food alone. */
+  kinds: ReadonlySet<string>;
 }
 
 export const NO_BRANDS: TypedBrands = {
@@ -232,16 +251,21 @@ export const NO_BRANDS: TypedBrands = {
   stores: [],
   storeWords: new Set(),
   foodWords: new Set(),
+  kinds: new Set(),
 };
 
 export function typedBrands(query: string, vocab: FoodVocabulary): TypedBrands {
   const stores = typedStores(query);
   const storeWords = new Set(stores.flatMap((s) => foldedWords(s.name)));
+  const words = typedBrandWords(query, vocab);
+  const food = foldedWords(query).filter((w) => !words.has(w) && !storeWords.has(w));
+  const kinds = [...(vocab.kinds.get(food.join(' ')) ?? [])].filter((w) => !vocab.kinds.has(w));
   return {
-    words: typedBrandWords(query, vocab),
+    words,
     stores: stores.map((s) => s.store),
     storeWords,
     foodWords: vocab.foodWords,
+    kinds: new Set(kinds),
   };
 }
 
