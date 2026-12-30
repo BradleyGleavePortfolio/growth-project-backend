@@ -434,7 +434,7 @@ describe('true to its words', () => {
     const minutes = (r: LibraryRecipe) =>
       r.instructions
         .flatMap((step) => step.split('. '))
-        .filter((s) => /\b(chill|press)\b/i.test(s))
+        .filter((s) => /\b(chill|press|cool)\b/i.test(s))
         .reduce((sum, s) => sum + Number(/(\d+) minutes/.exec(s)?.[1] ?? 0), 0);
     const waits = recipes.filter((r) => !r.tags.includes('overnight') && minutes(r) > 0);
     expect(waits.length).toBeGreaterThanOrEqual(5);
@@ -450,6 +450,22 @@ describe('true to its words', () => {
         'slow-cooker-salsa-chicken',
       ].flatMap(total),
     ).toEqual([85, 55, 70, 205]);
+  });
+
+  it('from the 97th on, the printed minutes hold the longest time that the steps name', () => {
+    /** Words that are no time of the day of cooking, or a time inside another one. */
+    const beside =
+      /\b(keeps?|leftovers|reheat|every|meanwhile|for the last)\b|^while |minutes left|for up to/i;
+    const longest = (r: LibraryRecipe) =>
+      r.instructions
+        .flatMap((step) => step.split('. '))
+        .filter((s) => !beside.test(s))
+        .flatMap((s) => [...s.replace(/, or .*/, '').matchAll(/(\d+)(?: to (\d+))? (min|hour)/g)])
+        .reduce((sum, [, a, b, unit]) => sum + Number(b ?? a) * (unit === 'hour' ? 60 : 1), 0);
+    const printed = (r: LibraryRecipe) => r.prep_time_min + r.cook_time_min;
+    const cooked = recipes.slice(96).filter((r) => longest(r) > 0 && !r.tags.includes('overnight'));
+    expect(cooked.length).toBeGreaterThan(70);
+    expect(cooked.filter((r) => longest(r) > printed(r)).map(slug)).toEqual([]);
   });
 
   it('promises no week where it keeps for days', () => {
