@@ -397,13 +397,13 @@ describe('SC-PUSH service', () => {
     });
 
     it('in a space open to all of the coach\'s clients: the coach by full name, a client by first name; "Someone" when no name is stored', async () => {
-      replyTo('a');
       // The viewer and the sender are in the all-clients space; the sender is its coach, or one of the clients.
       for (const [coach_id, from] of [
         [S, 'Sam Rivers'],
         ['another coach', 'Sam'],
       ]) {
         sendPush.mockClear();
+        replyTo('a');
         prisma.communityCohort.findMany.mockResolvedValue([{ id: 'c1', workspace: { coach_id } }]);
         prisma.$queryRaw.mockReset().mockImplementation(async (sql: TemplateStringsArray) => {
           const text = sql.join('?');

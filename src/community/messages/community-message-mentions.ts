@@ -9,7 +9,7 @@
 import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../prisma.service';
 import { fullNamesFor } from '../community-space-access';
-import { memberName } from '../member-display-name';
+import { memberFirstName, memberName } from '../member-display-name';
 import { withoutHiddenInWords } from '../safety/community-content-filter';
 
 export const mentionsOn = (): boolean => process.env.FEATURE_COMMUNITY_MENTIONS === 'true';
@@ -33,18 +33,48 @@ export interface MessageMention {
 /** One stored row: a person and every place kept for them, in body order. */
 export type MentionRow = { user_id: string; places: MentionPlace[] };
 
-/** R1: a write's places and the space's full-name rule for the sender (fullNamesFor), read before its transaction. */
-export interface MentionAsk {
-  places: readonly AskedPlace[];
-  full: (space: string | null, person: string) => boolean;
+/**
+ * A message's own words stay as sent and the whole space reads them, so where they name a person they hold the first
+ * name only: "@Rae Lund" on an asked place is stored as "@Rae", and the places behind it move up. The name a reader
+ * may see is read at every read (mentionsFor), so it follows the person's own choice, before and after. The place
+ * alone decides: nothing is looked up, and the answer tells the sender nothing. Pure.
+ */
+export function inFirstNames<P extends readonly AskedPlace[] | undefined>(
+  body: string,
+  asked: P,
+): { body: string; places: P } {
+  const cuts: { start: number; from: number; to: number }[] = [];
+  for (const { start, length } of asked ?? []) {
+    const to = start + length;
+    const inside = Number.isInteger(start) && Number.isInteger(length) && start >= 0;
+    const first = inside && to <= body.length && /^@\S+(?=\s.*\S$)/s.exec(body.slice(start, to));
+    if (!first || cuts.some((c) => start < c.to && c.start < to)) continue;
+    cuts.push({ start, from: start + first[0].length, to });
+  }
+  if (cuts.length === 0) return { body, places: asked };
+  cuts.sort((a, b) => a.start - b.start);
+  const moved = (i: number) =>
+    cuts.reduce((at, c) => at - Math.max(0, Math.min(i, c.to) - c.from), i);
+  let words = '';
+  let at = 0;
+  for (const c of cuts) {
+    words += body.slice(at, c.from);
+    at = c.to;
+  }
+  const places = asked?.map((p) => ({
+    ...p,
+    start: moved(p.start),
+    length: moved(p.start + p.length) - moved(p.start),
+  }));
+  return { body: words + body.slice(at), places: places as readonly AskedPlace[] as P };
 }
 
 /**
  * R1's four word checks, the one rule of every write path (a text message, a thread reply, a photo caption, an
  * edit). Of `asked`, in order, a place is kept when it lies inside `body`, starts with "@", overlaps no place kept
- * before it, and the words after the "@" are `names.get(user_id)`: the name this space shows the sender, held only
- * for people mentionable() passes. Any other place is dropped without a word (its words stay plain); a person with
- * no place kept is not stored. Pure.
+ * before it, and the words after the "@" are `names.get(user_id)`: the first name (inFirstNames), held only for
+ * people mentionable() passes. Any other place is dropped without a word (its words stay plain); a person with no
+ * place kept is not stored. Pure.
  */
 export function keptPlaces(
   body: string,
@@ -106,23 +136,22 @@ export async function mentionRows(
   cohortId: string,
   senderId: string,
   body: string,
-  ask: MentionAsk,
+  asked: readonly AskedPlace[],
 ): Promise<MentionRow[]> {
   const people = await mentionable(
     db,
     cohortId,
     senderId,
-    ask.places.map((p) => p.user_id),
+    asked.map((p) => p.user_id),
   );
-  const shown = (p: { id: string; name: string | null }) =>
-    withoutHiddenInWords(memberName(p.name, ask.full(cohortId, p.id)));
-  return keptPlaces(body, ask.places, new Map(people.map((p) => [p.id, shown(p)])));
+  const first = (name: string | null) => withoutHiddenInWords(memberFirstName(name));
+  return keptPlaces(body, asked, new Map(people.map((p) => [p.id, first(p.name)])));
 }
 
 /**
  * At reading: whom each of these live messages names and where, as `viewerId` may see them now: the person named
  * can read the space now (app.community_can_access), has not left it, and is in no block either way with the
- * reader. Each with the name the chat shows this reader (#C6-NAMES-EVERYWHERE: memberName with fullNamesFor). The
+ * reader. Each with the name the chat shows this reader (memberName with fullNamesFor). The
  * caller asks only for rows the reader may read in the space: none for a deleted or removed row or a row read from
  * outside the space.
  */

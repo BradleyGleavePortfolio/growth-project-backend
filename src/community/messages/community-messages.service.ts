@@ -55,7 +55,12 @@ import {
 import { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { assertCaptionAllowed, assertPhotoAllowed } from '../images/community-photo-check';
 import { IDEMPOTENCY_KEY_REUSED, keyedMessageId } from './message-idempotency';
-import { type MentionAsk, type MessageMention, mentionsOn } from './community-message-mentions';
+import {
+  type AskedPlace,
+  inFirstNames,
+  type MessageMention,
+  mentionsOn,
+} from './community-message-mentions';
 import { type MessageExtras, messageExtras } from './community-message-extras';
 import {
   type CoachExtras,
@@ -298,7 +303,7 @@ export class CommunityMessagesService {
     planContext: PlanContextTag | null,
     keyedId: string | null,
     screen: CrisisScreen,
-    mentions: MentionAsk | undefined,
+    mentions: readonly AskedPlace[] | undefined,
     extras: { title?: string | null; pin?: boolean; inSpace?: false },
   ): Promise<{ row: CommunityMessage; replayed: boolean }> {
     if (!communityImagesEnabled()) throw IMAGE_REJECTED('community.image.disabled');
@@ -377,21 +382,10 @@ export class CommunityMessagesService {
     return this.repo.mentionsFor(user.id, cohort.workspace_id, live);
   }
 
-  /** COMMUNITY-MENTIONS-BE (R1): the places with the sender's full-name rule here, checked in the write's transaction. */
-  private async mentionAsk(
-    user: User,
-    cohort: CommunityCohort,
-    places: MentionAsk['places'],
-  ): Promise<MentionAsk> {
-    const pairs = places.map((p) => [cohort.id, p.user_id] as const);
-    return { places, full: await this.access.fullNamesFor(user.id, cohort.workspace_id, pairs) };
-  }
-
   /**
    * SC-BE1: who sent each row and what each reply answers, as this viewer may
    * see them, in one batch per page. Names follow the voice note rule
-   * (#C6-NAMES-EVERYWHERE: full names in a space open to all of a coach's
-   * clients, first names elsewhere). A parent that is deleted or removed, whose
+   * (memberName with fullNamesFor). A parent that is deleted or removed, whose
    * author is blocked either way, or whose author left reads `gone` and nothing
    * else: no words, name or length.
    */
@@ -592,13 +586,13 @@ export class CommunityMessagesService {
   async send(
     user: User,
     cohortId: string,
-    body: string,
+    typed: string,
     planContextRaw?: unknown,
     parentId?: string,
     image?: ImageSend,
     highAlert?: boolean,
     idempotencyKey?: string | null,
-    mentioned?: MentionAsk['places'],
+    mentioned?: readonly AskedPlace[],
     asked?: CoachExtras & { also_to_space?: boolean | null },
   ): Promise<CommunityMessageResponse & { high_alert_reach?: number; crisis_flag?: true }> {
     const cohort = await this.access.findCohort(cohortId);
@@ -616,6 +610,8 @@ export class CommunityMessagesService {
     const alone = threadOnly(asked?.also_to_space, !!parentId);
     const extras = { ...coach, ...(alone ? { inSpace: false as const } : {}) };
     const parent = await this.replyParent(user, cohort, parentId);
+    // From here on the words as they are stored: checked, compared on a resend and written alike.
+    const { body, places } = inFirstNames(typed, mentioned);
     // Apple 1.2: objectionable-content filter before anything is written; #200-S1: and the crisis check. The title
     // is words like the body's.
     const screen = this.safety.screenText(user.id, [cohort.workspace_id, cohort.id], [title, body]);
@@ -657,10 +653,7 @@ export class CommunityMessagesService {
     }
     // COMMUNITY-MENTIONS-BE (R1): only after the replay check (a resend answers what was stored, never these
     // places); with the switch off they are ignored and nothing is stored.
-    const mentions =
-      mentionsOn() && mentioned?.length
-        ? await this.mentionAsk(user, cohort, mentioned)
-        : undefined;
+    const mentions = mentionsOn() && places?.length ? places : undefined;
     const data = {
       workspaceId: cohort.workspace_id,
       cohortId: cohort.id,
@@ -917,8 +910,8 @@ export class CommunityMessagesService {
   async edit(
     user: User,
     messageId: string,
-    body: string,
-    mentioned?: MentionAsk['places'],
+    typed: string,
+    mentioned?: readonly AskedPlace[],
     askedTitle?: string | null,
   ): Promise<CommunityMessageResponse & { crisis_flag?: true }> {
     const m = await this.repo.findById(messageId);
@@ -949,6 +942,7 @@ export class CommunityMessagesService {
     // none leaves the stored one.
     await coachExtras(this.access, cohort, user.id, !!m.parent_message_id, { title: askedTitle });
     const title = askedTitle === undefined ? m.title : askedTitle;
+    const { body, places } = inFirstNames(typed, mentioned);
     const screen = this.safety.screenText(
       user.id,
       [cohort.workspace_id, cohort.id],
@@ -971,7 +965,7 @@ export class CommunityMessagesService {
       );
     }
     // COMMUNITY-MENTIONS-BE (R1): the new body's places; no field (an older build) or the switch off: places [].
-    const ask = mentionsOn() && mentioned ? await this.mentionAsk(user, cohort, mentioned) : null;
+    const ask = (mentionsOn() && places) || null;
     const updated = await this.repo.updateBody(m, body, cohort.id, ask, askedTitle);
     // #200-S1 / FIX-1232R1 C1: the alert goes right after the write, before any later step that can throw.
     this.safety.alertOfText(screen);

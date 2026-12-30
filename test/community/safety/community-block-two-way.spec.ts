@@ -358,6 +358,7 @@ describe('two-way block: member list, leaderboard, wins, Today, search and voice
         findWorkspace: async () => ({ id: WS, coach_id: COACH }),
         canAccessCohort: async () => true,
         isWorkspaceCoach: async () => isCoach,
+        fullNamesFor: async () => () => false,
       };
       const repo = {
         people: async () => [member(ALICE, 'Alice'), member(BOB, 'Bob'), member(CAROL, 'Carol')],
