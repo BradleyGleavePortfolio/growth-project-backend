@@ -159,12 +159,6 @@ const CORE_POWER = 'Core Power High Protien Milkshake [fairlife]';
 
 // Red at c517752a for F3, F4, F4t, F5, F5t, F8, F8b and "protien bar" (the refused source's typed rows were dropped);
 // green there for F1, F9 and F2b (a source that answered the corrected words keeps its own answer).
-/** FOOD-SPEED-BE: an answer that will do goes out before the second try of Open Food Facts, which goes on without it. */
-async function untilAsked(s: { all(): string[] }, count: number) {
-  for (let i = 0; i < 40 && s.all().length < count; i++)
-    await new Promise((resolve) => setTimeout(resolve, 50));
-}
-
 describe('FIX-1292-4 the class: a source refusing the corrected words is answered by its typed rows, never cached', () => {
   it.each<[string, Path]>([
     [
@@ -336,7 +330,6 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
     // FOOD-SECOND-TRY-BE: Open Food Facts is asked once more after its first refusal, and no third time.
     const refused = p.typed[1] === REFUSED ? typed : p.corrected[1] === REFUSED ? corrected : null;
     const off = [typed, corrected].flatMap((words) => (words === refused ? [words, words] : words));
-    await untilAsked(s, 2 + off.length);
     expect(s.asked).toEqual({ usda: [typed, corrected], branded: [], off });
     expect(a.results).toHaveLength(p.rows);
     expect(shown(a.results[0])).toBe(p.first);
@@ -347,7 +340,6 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
     // KT-13: the repeat asks nothing when the answer was cached, and asks all of it again when it was not.
     const asked = s.all().length;
     await s.search(typed);
-    await untilAsked(s, p.cached ? asked : 2 * asked);
     expect(s.all()).toHaveLength(p.cached ? asked : 2 * asked);
   });
 });

@@ -1,8 +1,7 @@
 /**
- * FOOD-SPEED-BE: a search whose first row is the typed food waits for Open Food Facts for a moment only, and one that
- * holds every typed word in some row does not wait for its second try. What comes late is kept for the next search. A
- * search without the typed food at hand waits four seconds when a row holds every typed word; without such a row it waits
- * until the two services are through.
+ * FOOD-SPEED-BE: a search whose first row is the typed food waits for Open Food Facts for a moment only, and four seconds when
+ * USDA is slow or a word may be a mistake. What comes late is kept for the next search. A search without the typed food at
+ * hand waits until the two services are through.
  *
  * The vocabulary is the release catalog (prisma/data). Every answer of the two services is a TEST ROW in the service's own
  * answer shape. No live call, no real key.
@@ -82,6 +81,7 @@ function setup(
   refusedFirst = false,
   own: string[] = [],
   usdaLate = 0,
+  plain: object | null = null,
 ) {
   const asked = { usda: [] as string[], off: [] as string[], database: 0 };
   let answered = 0;
@@ -111,7 +111,7 @@ function setup(
     ...none,
     $queryRaw,
     $transaction: async (run: (tx: typeof none) => unknown) => run(none),
-    foodItem: { findMany: async () => release },
+    foodItem: { findMany: async () => release, findFirst: async () => plain },
   };
   const service = new FoodService(stub<PrismaService>(prisma));
   const search = async (q: string) => {
@@ -178,13 +178,22 @@ describe('FOOD-SPEED-BE: the typed food is at hand and Open Food Facts is late',
 });
 
 describe('FOOD-SPEED-BE: Open Food Facts refuses for the moment', () => {
-  it('a row holds every typed word: the second try fills the next answer, and nobody waits for it', async () => {
+  it('a row holds every typed word: there is no second try, and the next search asks again', async () => {
     const s = setup([usdaRow('OAT MILK CREAMER', 'Silk')], [offRow('Skyr', 'Silk')], LATE_MS, true);
     const first = await s.search('silk oat milk');
     expect([first.names, first.early]).toEqual([['OAT MILK CREAMER'], true]);
-    await pause(LATE_MS + 700);
+    await pause(700);
+    expect(s.asked.off).toHaveLength(1);
     expect((await s.search('silk oat milk')).names.sort()).toEqual(['OAT MILK CREAMER', 'Skyr']);
     expect(s.asked.off).toHaveLength(2);
+  });
+
+  it('the typed food was at hand before it refused: there is no second try either', async () => {
+    const s = setup([usdaRow('OAT MILK', 'Silk')], 503, 900);
+    const first = await s.search('silk oat milk');
+    expect([first.names, first.early]).toEqual([['OAT MILK'], true]);
+    await pause(1600);
+    expect(s.asked.off).toHaveLength(1);
   });
 
   it('no row holds every typed word: its second try is waited for', async () => {
@@ -228,6 +237,19 @@ describe('FOOD-SPEED-BE: without the typed food at hand the search waits as befo
       ['OAT MILK', 'Skyr'],
     ],
     ['a row of 0 kcal', 'silk oat milk', [usdaRow('OAT MILK', 'Silk', 0)], ['OAT MILK', 'Skyr']],
+    // Found by an audit: the words of a maker's name are not the typed ones.
+    [
+      'a maker whose name holds the typed words and more',
+      'best foods mayo',
+      [usdaRow('CAJUN MAYO', 'Best Stop Cajun Food')],
+      ['CAJUN MAYO', 'Skyr'],
+    ],
+    [
+      'the brand of another company',
+      'premier protein chocolate shake',
+      [usdaRow('CHOCOLATE PROTEIN SHAKE', 'PowerBar, Premier Nutrition Corporation')],
+      ['CHOCOLATE PROTEIN SHAKE', 'Skyr'],
+    ],
   ])('%s: "%s"', async (_what, typed, usda, names) => {
     const s = setup(usda, [offRow('Skyr', 'Siggis')]);
     const { names: found, ms } = await s.search(typed);
@@ -266,15 +288,13 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
   }
 
   // Asked on 2026-12-30: rows after 2.6 to 9.4 s, every second request refused at first.
-  const creamer = usdaRow('OAT MILK CREAMER', 'Silk');
   const cheese = usdaRow('Cheese, cottage');
   it.each([
-    ['another food of the brand', 'silk oat milk', creamer, 9000, false],
     ['a misspelled word', 'cottage chese', cheese, 9000, false],
     ['the same, refused at first', 'cottage chese', cheese, 3700, true],
     ['the same, its first rows in time', 'cottage chese', cheese, 3000, false],
   ])(
-    'four seconds when a row holds every typed word: %s, "%s"',
+    'four seconds when the typed food is at hand: %s, "%s"',
     async (_what, typed, row, late, refusedFirst) => {
       const s = setup([row], [offRow('Skyr', 'Siggis')], late, refusedFirst);
       const { answer, ms } = await timed(s.search(typed));
@@ -285,8 +305,11 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
   );
 
   // Found by an audit: "cliff bar" and "chirp chips" are only at Open Food Facts, and the page said that nothing was found;
-  // "great value honey" began with a ham. A word that may be a mistake is asked as typed, then corrected, as before.
+  // "great value honey" began with a ham, "members mark blueberries" with a coffee cake that holds every typed word. A word
+  // that may be a mistake is asked as typed, then corrected, as before.
   const drink = usdaRow('OAT DRINK', 'Silk');
+  const creamer = usdaRow('OAT MILK CREAMER', 'Silk');
+  const both = ['OAT MILK CREAMER', 'Skyr'];
   it.each([
     [
       'another food of the brand',
@@ -307,6 +330,7 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
       4200,
     ],
     ['the same, much later', 'silk oat milk', [drink], 9000, false, ['OAT DRINK', 'Skyr'], 9000],
+    ['a row that holds every typed word', 'silk oat milk', [creamer], 9000, false, both, 9000],
     ['no row at all', 'siggis skyr', [], 9000, false, ['Skyr'], 9000],
     ['no row at all, refused at first', 'siggis skyr', [], 8000, true, ['Skyr'], 8500],
     [
@@ -319,7 +343,7 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
       11400,
     ],
   ])(
-    'no row holds every typed word: the search waits until its food is there: %s, "%s"',
+    'the typed food is not at hand: the search waits until it is there: %s, "%s"',
     async (_what, typed, usda, late, refusedFirst, names, after) => {
       const s = setup(usda, [offRow('Skyr', 'Siggis')], late, refusedFirst);
       const { answer, ms } = await timed(s.search(typed));
@@ -353,6 +377,27 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
       true,
       'cottage cheese',
     ]);
+  });
+
+  it('a corrected word whose food is not at hand waits as well', async () => {
+    const s = setup([usdaRow('Puffs, made with cottage cheese')], [offRow('Skyr', 'Dairy')], 3000);
+    const { answer, ms } = await timed(s.search('cottage chese'));
+    expect([answer?.answer.corrected_query, ms >= 5950]).toEqual(['cottage cheese', true]);
+  });
+
+  // FOOD-PLAIN-WORDS-BE: its row stands first in every answer (plain-foods.ts), whatever the services say.
+  const RICE = {
+    ...{ ...OWN_ROW, id: 'rice', name: 'Rice, white, cooked', created_by_user_id: null },
+    tags: ['usda:168878', 'basic-food'],
+  };
+  it.each([
+    ['rice', 'typed in one word'],
+    ['2 cups of rice', 'typed with an amount'],
+  ])('a plain everyday food is at hand after the short wait: "%s", %s', async (typed) => {
+    const s = setup([], [offRow('Skyr', 'Siggis')], 9000, false, [], 0, RICE);
+    const { answer, ms } = await timed(s.search(typed));
+    expect(answer?.names).toEqual(['Rice, white, cooked']);
+    expect(ms).toBeLessThanOrEqual(700);
   });
 
   it("the client's own food typed by its name is there at once, and first", async () => {
