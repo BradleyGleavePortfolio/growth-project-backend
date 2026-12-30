@@ -307,7 +307,8 @@ describe('FIX-1292-3 F2: while Open Food Facts refuses and USDA answers, a word 
       });
       const a = await s.search(typed);
       expect(named(a)).toEqual(asTyped);
-      expect(s.all()).toEqual([typed, typed]);
+      // FOOD-SECOND-TRY-BE: USDA once, Open Food Facts and its second try.
+      expect(s.all()).toEqual([typed, typed, typed]);
     },
   );
 });

@@ -664,7 +664,7 @@ function termsContent(): TrustPageContent {
       {
         heading: 'Subscriptions and billing',
         paragraphs: [
-          'Paid coaching packages and subscriptions are billed through Stripe on the schedule shown at checkout. You can cancel at any time; cancellation takes effect at the end of the current billing period. Refunds are handled on a case-by-case basis — email the address below.',
+          "Paid coaching packages and subscriptions are billed through Stripe on the schedule shown at checkout. You can cancel at any time; cancellation takes effect at the end of the current billing period. If a plan has a refund rule, it stands on the plan's page. All other refunds are handled on a case-by-case basis — email the address below.",
         ],
       },
       {

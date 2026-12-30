@@ -479,6 +479,34 @@ describe('true to its words', () => {
     expect(stove.map(slug)).toEqual([]);
   });
 
+  it('a step that chills, cools, rests or soaks names its minutes, or stands here with the reason', () => {
+    const without: Record<string, string> = {
+      'baked-french-toast: Let it cool a little.': 'a few spoons of butter, warm for half a minute',
+      'tuna-cabbage-salad: Eat it now, or chill it first.': 'it is ready without',
+      'ranch-roasted-chickpeas: They crisp as they cool.': 'no wait, it says what happens',
+      'cheddar-herb-almonds: Cool before you eat.': 'only until they do not burn the mouth',
+      'cheddar-herb-almonds: They crisp as they cool.': 'no wait, it says what happens',
+      'cottage-cheese-herb-dip: Eat it right away, or chill it first.': 'it is ready without',
+      'fudgy-cocoa-brownies: Cool them in the pan before you cut 12 pieces.':
+        'done and safe when they leave the oven; our own dish, no page names a time',
+      'turkey-picadillo-tacos: Cover the raisins with warm water and let them soak while you cook the turkey.':
+        'it says how long: as long as the turkey, 6 to 8 minutes in the next step',
+      'savory-beef-pie: Let it cool a little.': 'only while the oven heats, the next step',
+      'sweet-potato-chocolate-chip-muffins: Let it cool a little.':
+        'only while the flour and the spices are mixed, the next step',
+      'vegetable-potato-salad: Cool the eggs in cold water, peel them, and cut them into quarters.':
+        'cold water from the tap, only until a hand can hold them',
+    };
+    const wait = /\b(chill|cool|(?<!the )rest|marinate|soak|sit|stand)\b/i;
+    const steps = recipes.flatMap((r) =>
+      r.instructions
+        .flatMap((step) => step.split(/(?<=\.) /))
+        .filter((s) => wait.test(s) && !/\d+ (minute|hour|day)s?\b/.test(s))
+        .map((s) => `${slug(r)}: ${s}`),
+    );
+    expect(steps).toEqual(Object.keys(without));
+  });
+
   it('promises no week where it keeps for days', () => {
     expect(naming((r) => /\bweek\b/i.test(`${r.title} ${r.description}`))).toEqual([]);
   });

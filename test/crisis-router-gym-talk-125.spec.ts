@@ -78,9 +78,9 @@ describe('AUDIT-05-125 a near-faint now and a person not breathing stay 911', ()
 });
 
 describe('AUDIT-05-125 the client reply contract names 988 and 911 for a crisis the router misses', () => {
-  it('carries the crisis section under roman-client-v6', () => {
-    // v6 (ROMAN-MAP-BE) adds the app's map; the crisis section is word for word v5's.
-    expect(PROMPT_VERSION).toBe('roman-client-v6');
+  it('carries the crisis section under roman-client-v7', () => {
+    // v7 (ROMAN-SYMPTOMS-BE) adds one line to the crisis section; the lines before it are word for word v6's.
+    expect(PROMPT_VERSION).toBe('roman-client-v7');
     expect(ROMAN_GUARDRAIL_CONTRACT).toContain('## Crisis and emergencies');
     expect(ROMAN_GUARDRAIL_CONTRACT).toContain('988 Suicide & Crisis Lifeline');
     expect(ROMAN_GUARDRAIL_CONTRACT).toMatch(/call 911 if they are in immediate danger/);
@@ -88,10 +88,11 @@ describe('AUDIT-05-125 the client reply contract names 988 and 911 for a crisis 
     expect(ROMAN_CONTRACT_ANCHORS).toContain('988 Suicide & Crisis Lifeline');
   });
 
-  it('the indirect statements it names are ones the router leaves to the model', () => {
+  it('the indirect statements it names are not on the shared lists; in the chat of Roman they get the 988 reply', () => {
     for (const m of ['nobody would care if I was gone', 'I wish I could disappear forever']) {
       expect(classifyAiGuideCrisis(m)).toBeNull();
-      expect(classifySafety(m).short_circuit).toBe(false);
+      expect(classifySafety(m, '', 'post').short_circuit).toBe(false);
+      expect(classifySafety(m).class).toBe('self_harm');
     }
   });
 });

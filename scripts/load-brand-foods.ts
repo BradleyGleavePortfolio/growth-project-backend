@@ -1,7 +1,8 @@
 /**
  * BRAND-TABLE-BE (#ALM-E94 d90 op 3): fills brand_foods from the brand list file in one checked, repeatable run.
  *
- * Run by hand only, never by a deploy (no tsconfig the image builds names this file; release.sh never runs it):
+ * Run by hand only, never by a deploy (no tsconfig the image builds names this file; release.sh never runs it). On the
+ * live server the button of LIST-LOAD-BE does the same writes (scripts/brand-foods/button.ts). By hand:
  *   npx ts-node --transpile-only scripts/load-brand-foods.ts <brand list .jsonl.gz> --database-url <url> --confirm
  * --dry-run in place of --confirm checks the file and counts, and writes nothing. The URL is read from the flag only
  * (never DATABASE_URL), and never printed: only the database's name is.
@@ -20,7 +21,7 @@
  */
 import { Prisma, PrismaClient } from '@prisma/client';
 import { readFileSync } from 'fs';
-import { gunzipSync } from 'zlib';
+import { createGunzip, gunzipSync } from 'zlib';
 import { ENERGY_GAP_KCAL, MAX_KCAL_PER_100G } from '../src/food/food-truth';
 
 export const BATCH_SIZE = 500;
@@ -166,12 +167,10 @@ function rowOf(raw: Record<string, unknown>): BrandFoodRow {
 }
 
 /**
- * Every row of the file, checked before any is written. Throws BadRow with the file's line number (line 1 = 1). The
- * unzipped file is cut at each newline byte and read a line at a time, never as one string, so a list of a million
- * rows (larger than the longest string Node holds) still loads.
+ * Reads the file's lines in their order: `next` checks one and gives its row (line 1 describes the build and gives none),
+ * `end` checks that there were rows. Both throw BadRow with the file's line number (line 1 = 1).
  */
-export function checkBrandList(gz: Buffer): BrandFoodRow[] {
-  const all = gunzipSync(gz);
+function lineReader() {
   const parse = (line: string, n: number): Record<string, unknown> => {
     let v: unknown;
     try {
@@ -183,19 +182,14 @@ export function checkBrandList(gz: Buffer): BrandFoodRow[] {
       throw new BadRow(n, 'not a JSON object');
     return v as Record<string, unknown>;
   };
-  const rows: BrandFoodRow[] = [];
   const seen = new Map<string, number>();
   let n = 0;
-  for (let start = 0; start < all.length; ) {
-    const newline = all.indexOf(0x0a, start);
-    const end = newline === -1 ? all.length : newline;
-    const line = all.toString('utf8', start, end);
-    start = end + 1;
+  const next = (line: string): BrandFoodRow | null => {
     n += 1;
     if (n === 1) {
       if ('source_key' in parse(line, 1))
         throw new BadRow(1, 'line 1 must describe the build, not be a row');
-      continue;
+      return null;
     }
     let row: BrandFoodRow;
     try {
@@ -206,11 +200,61 @@ export function checkBrandList(gz: Buffer): BrandFoodRow[] {
     const first = seen.get(row.source_key);
     if (first) throw new BadRow(n, `source_key ${row.source_key} is already on line ${first}`);
     seen.set(row.source_key, n);
-    rows.push(row);
+    return row;
+  };
+  const end = () => {
+    if (n === 0) throw new BadRow(1, 'line 1 must describe the build, not be a row');
+    if (seen.size === 0) throw new BadRow(1, 'the file holds no rows');
+  };
+  return { next, end };
+}
+
+/**
+ * Every row of the file, checked before any is written. The unzipped file is cut at each newline byte and read a line at a
+ * time, never as one string, so a list of a million rows (larger than the longest string Node holds) still loads.
+ */
+export function checkBrandList(gz: Buffer): BrandFoodRow[] {
+  const all = gunzipSync(gz);
+  const lines = lineReader();
+  const rows: BrandFoodRow[] = [];
+  for (let start = 0; start < all.length; ) {
+    const newline = all.indexOf(0x0a, start);
+    const end = newline === -1 ? all.length : newline;
+    const row = lines.next(all.toString('utf8', start, end));
+    start = end + 1;
+    if (row) rows.push(row);
   }
-  if (n === 0) throw new BadRow(1, 'line 1 must describe the build, not be a row');
-  if (rows.length === 0) throw new BadRow(1, 'the file holds no rows');
+  lines.end();
   return rows;
+}
+
+/**
+ * LIST-LOAD-BE: the same rows, checked the same way, BATCH_SIZE at a time and with no more of the file in memory: the live
+ * server has 2 GB for the app and this.
+ */
+export async function* brandListBatches(gz: Buffer): AsyncGenerator<BrandFoodRow[]> {
+  const unzip = createGunzip();
+  unzip.end(gz);
+  const lines = lineReader();
+  let rows: BrandFoodRow[] = [];
+  let rest: Buffer = Buffer.alloc(0);
+  for await (const piece of unzip) {
+    const all: Buffer = Buffer.concat([rest, piece as Buffer]);
+    let start = 0;
+    for (let end = all.indexOf(0x0a); end !== -1; end = all.indexOf(0x0a, start)) {
+      const row = lines.next(all.toString('utf8', start, end));
+      start = end + 1;
+      if (row && rows.push(row) === BATCH_SIZE) {
+        yield rows;
+        rows = [];
+      }
+    }
+    rest = all.subarray(start);
+  }
+  const last = rest.length > 0 ? lines.next(rest.toString('utf8')) : null;
+  if (last) rows.push(last);
+  lines.end();
+  if (rows.length > 0) yield rows;
 }
 
 const ident = (c: string) => Prisma.raw(`"${c}"`);

@@ -68,8 +68,12 @@ interface SeedFood {
 
 const rows: Row[] = JSON.parse(readFileSync(join(DIR, 'foods.json'), 'utf8')).rows;
 const floor: { v1_floor: number } = JSON.parse(readFileSync(join(DIR, 'floor.json'), 'utf8'));
-const answers: Record<string, Answer> = JSON.parse(readFileSync(join(DIR, 'answers', 'index.json'), 'utf8'));
-const seedFoods: SeedFood[] = JSON.parse(readFileSync(join(__dirname, '..', '..', 'prisma', 'data', 'seed-foods.json'), 'utf8'));
+const answers: Record<string, Answer> = JSON.parse(
+  readFileSync(join(DIR, 'answers', 'index.json'), 'utf8'),
+);
+const seedFoods: SeedFood[] = JSON.parse(
+  readFileSync(join(__dirname, '..', '..', 'prisma', 'data', 'seed-foods.json'), 'utf8'),
+);
 
 // The row prisma/seed-foods.ts and b#1203's seedFoodRow create for one seed food, field for field.
 function seedFoodRow(food: SeedFood) {
@@ -100,7 +104,8 @@ function answerKey(url: string): string {
 function savedBody(a: Answer): Buffer {
   const body = brotliDecompressSync(readFileSync(join(DIR, 'answers', a.body_file)));
   const sha = createHash('sha256').update(body).digest('hex');
-  if (sha !== a.body_sha256) throw new Error(`food-score: saved answer ${a.body_file} does not match its sha256`);
+  if (sha !== a.body_sha256)
+    throw new Error(`food-score: saved answer ${a.body_file} does not match its sha256`);
   return body;
 }
 
@@ -112,7 +117,10 @@ function kcalForPortion(r: FoodResult, grams: number): number {
 
 function meetsNameRule(r: FoodResult, rule: Row['name_rule']): boolean {
   const text = `${r.name} ${r.brand_or_restaurant ?? ''}`;
-  return rule.all.every((p) => new RegExp(p, 'i').test(text)) && !rule.none.some((p) => new RegExp(p, 'i').test(text));
+  return (
+    rule.all.every((p) => new RegExp(p, 'i').test(text)) &&
+    !rule.none.some((p) => new RegExp(p, 'i').test(text))
+  );
 }
 
 interface Outcome {
@@ -155,9 +163,15 @@ function grade(row: Row, first: FoodResult | undefined): Outcome {
     process.env.USDA_API_KEY = 'food-score-saved-answers';
 
     fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input: unknown) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+      const url =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.href
+            : (input as Request).url;
       const key = answerKey(url);
-      if (usdaDown && key.startsWith('https://api.nal.usda.gov/')) return new Response('{}', { status: 429 });
+      if (usdaDown && key.startsWith('https://api.nal.usda.gov/'))
+        return new Response('{}', { status: 429 });
       const a = answers[key];
       if (!a) {
         misses.push(key);
@@ -165,7 +179,10 @@ function grade(row: Row, first: FoodResult | undefined): Outcome {
       }
       served.push(key);
       const body = savedBody(a);
-      return new Response(new Uint8Array(body), { status: a.status, headers: a.content_type ? { 'content-type': a.content_type } : {} });
+      return new Response(new Uint8Array(body), {
+        status: a.status,
+        headers: a.content_type ? { 'content-type': a.content_type } : {},
+      });
     });
   }, 120_000);
 
@@ -189,7 +206,9 @@ function grade(row: Row, first: FoodResult | undefined): Outcome {
   }
 
   it('scores the recorded rows the same on two runs, never calls the network, and holds the v1 floor', async () => {
-    const trgm = await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_extension WHERE extname = 'pg_trgm'`;
+    const trgm = await prisma.$queryRaw<
+      { n: number }[]
+    >`SELECT count(*)::int AS n FROM pg_extension WHERE extname = 'pg_trgm'`;
     const shared = await prisma.foodItem.count({ where: { created_by_user_id: null } });
 
     const run1 = await scoreOnce();
@@ -205,7 +224,8 @@ function grade(row: Row, first: FoodResult | undefined): Outcome {
     const line = `Food score: ${v1.hit} of ${v1.of} v1 rows, ${v11.hit} of ${v11.of} v1.1 rows`;
     // Measured numbers first: the first result is a USDA food (loaded from the catalog file or a USDA answer) or a
     // built-in food (seed:common-foods, its numbers from USDA's SR Legacy).
-    const isUsda = (f?: FoodResult) => !!f && (f.id.startsWith('usda_') || f.tags.some((t) => t.startsWith('usda:')));
+    const isUsda = (f?: FoodResult) =>
+      !!f && (f.id.startsWith('usda_') || f.tags.some((t) => t.startsWith('usda:')));
     const isSeed = (f?: FoodResult) => !!f && f.tags.includes('seed:common-foods');
     const count = (p: (f?: FoodResult) => boolean) => run1.filter((x) => p(x.first)).length;
     const measured = `  first result measured: ${count((f) => isUsda(f) || isSeed(f))} of ${run1.length} rows (USDA ${count(
@@ -213,7 +233,9 @@ function grade(row: Row, first: FoodResult | undefined): Outcome {
     )}, built-in ${count(isSeed)})`;
     const fmt = (x: Outcome) =>
       `  MISS${x.row.v11 ? ' (v1.1)' : ''} "${x.row.typed}" -> first: ${
-        x.first ? `"${x.first.name}"${x.first.brand_or_restaurant ? ` (${x.first.brand_or_restaurant})` : ''}` : '(no result)'
+        x.first
+          ? `"${x.first.name}"${x.first.brand_or_restaurant ? ` (${x.first.brand_or_restaurant})` : ''}`
+          : '(no result)'
       }, ${x.firstKcal ?? '-'} kcal for ${x.row.portion.grams} g (want ${x.row.kcal}; ${[
         x.nameOk ? null : 'name rule',
         x.kcalOk ? null : 'kcal',
@@ -231,13 +253,17 @@ function grade(row: Row, first: FoodResult | undefined): Outcome {
     ].join('\n');
     process.stdout.write(`\n${report}\n`);
     if (process.env.GITHUB_STEP_SUMMARY) {
-      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n### Food score\n\n\`\`\`\n${report}\n\`\`\`\n`);
+      appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        `\n### Food score\n\n\`\`\`\n${report}\n\`\`\`\n`,
+      );
     }
 
     // No request left the process: every one had a saved answer.
     expect(misses).toEqual([]);
     // Same answers, same score: run 2 picks the same first result and the same verdict for every row.
-    const brief = (o: Outcome[]) => o.map((x) => [x.row.typed, x.first?.name ?? null, x.firstKcal, x.nameOk, x.kcalOk]);
+    const brief = (o: Outcome[]) =>
+      o.map((x) => [x.row.typed, x.first?.name ?? null, x.firstKcal, x.nameOk, x.kcalOk]);
     expect(brief(run2)).toEqual(brief(run1));
     // The score only goes up.
     expect(v1.hit).toBeGreaterThanOrEqual(floor.v1_floor);
@@ -246,17 +272,24 @@ function grade(row: Row, first: FoodResult | undefined): Outcome {
   it('fails the floor with a worse search: the catalog lookup failing and USDA refusing', async () => {
     const broken = new Proxy(prisma, {
       get: (target, key) =>
-        key === '$queryRaw' ? () => Promise.reject(new Error('catalog lookup off')) : Reflect.get(target, key),
+        key === '$queryRaw'
+          ? () => Promise.reject(new Error('catalog lookup off'))
+          : Reflect.get(target, key),
     });
     usdaDown = true;
     try {
-      const worse = (await scoreOnce(broken)).filter((x) => !x.row.v11 && x.nameOk && x.kcalOk).length;
-      process.stdout.write(`\nFood score, worse search: ${worse} v1 rows (floor ${floor.v1_floor})\n`);
+      const worse = (await scoreOnce(broken)).filter(
+        (x) => !x.row.v11 && x.nameOk && x.kcalOk,
+      ).length;
+      process.stdout.write(
+        `\nFood score, worse search: ${worse} v1 rows (floor ${floor.v1_floor})\n`,
+      );
       expect(worse).toBeLessThan(floor.v1_floor);
     } finally {
       usdaDown = false;
     }
-  });
+    // FOOD-SECOND-TRY-BE: Open Food Facts' saved refusals are asked once more, each after half a second.
+  }, 240_000);
 
   it('serves a saved answer for every recorded row, and none for an unknown URL', async () => {
     for (const row of rows.filter((r) => r.recorded)) {
@@ -265,11 +298,16 @@ function grade(row: Row, first: FoodResult | undefined): Outcome {
         `https://api.nal.usda.gov/fdc/v1/foods/search?query=${enc}&pageSize=20`,
         `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${enc}&search_simple=1&action=process&json=1&page_size=20`,
       ]) {
-        expect([row.typed, answers[url] ? url : `no saved answer: ${url}`]).toEqual([row.typed, url]);
+        expect([row.typed, answers[url] ? url : `no saved answer: ${url}`]).toEqual([
+          row.typed,
+          url,
+        ]);
       }
     }
     const before = misses.length;
-    await expect(fetch('https://api.nal.usda.gov/fdc/v1/foods/search?query=not%20saved&pageSize=20&api_key=x')).rejects.toThrow(
+    await expect(
+      fetch('https://api.nal.usda.gov/fdc/v1/foods/search?query=not%20saved&pageSize=20&api_key=x'),
+    ).rejects.toThrow(
       'no saved answer for https://api.nal.usda.gov/fdc/v1/foods/search?query=not%20saved&pageSize=20',
     );
     misses.splice(before); // the deliberate miss above is not a search miss
@@ -278,14 +316,20 @@ function grade(row: Row, first: FoodResult | undefined): Outcome {
   it('keeps every row sourced and every saved answer free of keys', () => {
     expect(rows).toHaveLength(100);
     for (const r of rows) {
-      expect([r.typed, /^https:\/\//.test(r.source.url), r.portion.grams > 0, r.kcal > 0]).toEqual([r.typed, true, true, true]);
+      expect([r.typed, /^https:\/\//.test(r.source.url), r.portion.grams > 0, r.kcal > 0]).toEqual([
+        r.typed,
+        true,
+        true,
+        true,
+      ]);
     }
     for (const [key, a] of Object.entries(answers)) {
       expect(key).toBe(a.url);
       expect(key).not.toMatch(/api_key/i);
       // USDA never echoes the key back. (Open Food Facts product data quotes public USDA links with USDA's
       // published DEMO_KEY; that is their content, saved unedited, and no key of ours was ever sent there.)
-      if (key.startsWith('https://api.nal.usda.gov/')) expect([key, savedBody(a).includes('api_key')]).toEqual([key, false]);
+      if (key.startsWith('https://api.nal.usda.gov/'))
+        expect([key, savedBody(a).includes('api_key')]).toEqual([key, false]);
     }
   });
 });

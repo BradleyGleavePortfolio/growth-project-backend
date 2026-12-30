@@ -18,7 +18,11 @@ import { PrismaService } from '../../src/prisma.service';
 import { PlanRenewalService } from '../../src/checkout/plan-renewal/plan-renewal.service';
 import { readPlanRenewal } from '../../src/checkout/plan-renewal/plan-renewal.state';
 import { moveToHouseCoachTx } from '../../src/checkout/plan-renewal/house-join';
-import { FLAGGED_JOIN_ALERT_BODY } from '../../src/onboarding/flagged-join-alert';
+import {
+  FLAGGED_JOIN_ALERT_BODY,
+  alertCoachOfFlaggedJoinTx,
+  pushFlaggedClientAlert,
+} from '../../src/onboarding/flagged-join-alert';
 import { PLAN_RENEWAL_DAY_MS } from '../../src/checkout/plan-renewal/plan-renewal.cadence';
 import { CheckoutService } from '../../src/checkout/checkout.service';
 import { SubscriptionCheckoutService } from '../../src/checkout/subscription-checkout.service';
@@ -472,6 +476,20 @@ const quiet = new Proxy({}, { get: (_t, p) => (p === 'then' ? undefined : async 
       await stripeSends('D', 'async_payment_failed', 'unpaid');
       expect(await where('D')).toEqual(moved);
       expect(await prisma.notification.count({ where: { user_id: u.H, body: FLAGGED_JOIN_ALERT_BODY } })).toBe(1);
+    });
+
+    // FLAG-PUSH-BE: the phone notice reads the note back from the database (its JSON) to send once.
+    it('the phone notice of a flag note: one for the first note, none for a second or for no note', async () => {
+      const sendPush = jest.fn(async (_input: Record<string, unknown>) => null);
+      const tell = (who: string) => pushFlaggedClientAlert(prisma, stub<never>({ sendPush }), u.H, u[who]);
+      await tell('D'); // moved, not flagged: no note
+      expect(sendPush).not.toHaveBeenCalled();
+      await tell('C'); // moved and flagged: one note
+      expect(sendPush.mock.calls).toEqual([[expect.objectContaining({ user_id: u.H, tap_client_id: u.C, urgent: true })]]);
+      const again = await prisma.$transaction((tx) => alertCoachOfFlaggedJoinTx(tx, u.C, u.H));
+      expect(again).toBe(true);
+      await tell('C'); // a second note about the same client
+      expect(sendPush).toHaveBeenCalledTimes(1);
     });
 
     // B1 (FX-JOIN, b#1140): the house move is written in the purchase transaction before the items
