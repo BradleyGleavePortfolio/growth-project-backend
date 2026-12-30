@@ -302,7 +302,19 @@ function world(
   const gate = async (p: Pick<CoachPackage, 'id' | 'coach_id'>, joinCode: string | undefined) =>
     !!(await paidJoinAllowed(prisma, { email: `${CLIENT}-email` }, p, joinCode));
   const offers = jest.spyOn(trials, 'offersForClient');
-  return { prisma, stripe, piStripe, join, checkout, gate, offers, trials, subscriptions, grants };
+  return {
+    prisma,
+    stripe,
+    piStripe,
+    invites,
+    join,
+    checkout,
+    gate,
+    offers,
+    trials,
+    subscriptions,
+    grants,
+  };
 }
 
 beforeEach(() => {
@@ -481,6 +493,91 @@ describe('CODE-PACKAGES-PICK-BE — a paid join lists every usable paid package 
     });
     expect(res.join).not.toHaveProperty('options');
     expect(w.offers).not.toHaveBeenCalled();
+  });
+});
+
+describe("REFUND-WORDS-BE - the join answer carries the coach's own words on a plan", () => {
+  // As long as a coach can save them (packages.dto.ts), the line breaks of both kinds kept.
+  const WORDS = 'Weekly check-in\r\n\r\nRefunds: "Full refund" within 7 days.\n\n'.padEnd(
+    1000,
+    'Your plan, changed with you every week.\n',
+  );
+  const TOLD = pkg(P1.id, '2026-01-01', { description: WORDS });
+  const SHORT = pkg(P3.id, '2026-03-01', { trial_days: 14, description: 'Two weeks to try it.' });
+
+  it.each([LINK, ROW])(
+    'w1 %s: a paid join, on its package and on each option: whole, and null without any',
+    async (joinCode) => {
+      expect(WORDS).toHaveLength(1000);
+      const { join } = await world([TOLD, P2, SHORT]).join(joinCode);
+      expect(join).toMatchObject({ status: 'checkout_required' });
+      expect(optionsOf(join)).toMatchObject([
+        { id: P1.id, description: WORDS },
+        { id: P2.id, description: null },
+        { id: P3.id, description: 'Two weeks to try it.' },
+      ]);
+      // The whole view: the words are all that is new.
+      expect(join?.package).toEqual({
+        id: P1.id,
+        name: `Plan ${P1.id}`,
+        description: WORDS,
+        amount_cents: 4900,
+        currency: 'usd',
+        billing_type: 'recurring',
+        interval: 'month',
+        interval_count: 1,
+        recurring_amount_cents: null,
+        recurring_interval: null,
+        recurring_interval_count: null,
+        duration_periods: null,
+        trial_days: 0,
+        is_free: false,
+        quote: QUOTE[P1.id],
+      });
+    },
+  );
+
+  it.each(['free', 'prepaid'])('w2 a %s code: the plan it gives', async (grant_mode) => {
+    const told = await world([TOLD, P2], { package_id: P1.id, grant_mode }).join(ROW);
+    expect(told.join).toMatchObject({
+      status: 'granted',
+      grant_mode,
+      package: { id: P1.id, description: WORDS },
+    });
+    const none = await world([TOLD, P2], { package_id: P2.id, grant_mode }).join(ROW);
+    expect(none.join?.package).toMatchObject({ id: P2.id, description: null });
+  });
+
+  it('w3 a client who holds a plan enters the code again: the words of the plan held', async () => {
+    const w = world([P2, SHORT]);
+    Object.assign(w.prisma._users[0], { coach_id: COACH });
+    w.prisma._purchases.push({
+      id: 'cp-held',
+      client_user_id: CLIENT,
+      coach_user_id: COACH,
+      package_id: P3.id,
+      status: 'active',
+      entitlement_active: true,
+      access_expires_at: null,
+      dunning: null,
+      created_at: new Date('2026-09-10'),
+    });
+    expect((await w.join(LINK)).join).toMatchObject({
+      status: 'granted',
+      package: { id: P3.id, description: 'Two weeks to try it.' },
+    });
+  });
+
+  it('w4 what a code answers to a person without an account carries none of them', async () => {
+    const { invites } = world([TOLD, P2], { package_id: P1.id });
+    for (const code of [LINK, ROW]) {
+      const answers = [
+        await invites.previewCode(code),
+        await invites.validate(code),
+        await invites.acceptByToken(code),
+      ];
+      expect(JSON.stringify(answers)).not.toMatch(/Refunds|description/);
+    }
   });
 });
 

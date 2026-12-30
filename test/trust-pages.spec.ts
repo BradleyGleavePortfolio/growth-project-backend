@@ -820,6 +820,18 @@ describe('Terms of Service community zero tolerance (Apple Guideline 1.2)', () =
   });
 });
 
+describe('Terms of Service refunds (REFUND-WORDS-BE)', () => {
+  it("sends the reader to the plan's own rule, word for word as approved, and promises no days itself", () => {
+    const terms = visibleText(renderTrustPage('terms'));
+    expect(terms).toContain(
+      "takes effect at the end of the current billing period. If a plan has a refund rule, it stands on the plan's page. " +
+        'All other refunds are handled on a case-by-case basis — email the address below.',
+    );
+    expect(terms).not.toMatch(/\b(7|30) days\b/);
+    expect(POLICY_LAST_REVIEWED >= '2026-12-31').toBe(true);
+  });
+});
+
 describe('status page signup endpoint label (B-STORECOPY-2)', () => {
   it('describes /signup as open signup, not invite-only', () => {
     const text = visibleText(renderTrustPage('status'));
