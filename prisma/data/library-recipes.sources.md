@@ -1,24 +1,30 @@
 # Where the recipes of the app come from
 
-`library-recipes.json` holds 92 recipes. All come from six cookbooks of the US Department of Veterans Affairs (VA),
-Nutrition and Food Services. They are works of the US federal government. Read on 2026-12-24 and 2026-12-28.
+`library-recipes.json` holds 108 recipes. 93 come from six cookbooks of the US Department of Veterans Affairs (VA),
+Nutrition and Food Services, and one from a book of the National Heart, Lung, and Blood Institute (NHLBI). They are works
+of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30. The other 14 are our own.
 
 ## Why we may use them
 
 The notice at https://department.va.gov/copyright-policy/ says: "Pursuant to federal law, government-produced
 materials appearing on this and other VA websites are not copyright protected."
 
-The text of the six books holds no copyright sign, no "adapted from" and no "submitted by". This was a search of the
+The page https://medlineplus.gov/about/using/usingcontent/ of the National Library of Medicine says: "Works produced by
+the federal government are not copyrighted under U.S. law." It names its "Healthy recipes" as such content, and the
+recipe taken from the NHLBI is one of them.
+
+The text of the seven books holds no copyright sign, no "adapted from" and no "submitted by". This was a search of the
 text, not legal advice.
 
-| Book                                    | Recipes | File on www.nutrition.va.gov                                          |
-| --------------------------------------- | ------- | --------------------------------------------------------------------- |
-| Cooking with Ease, January 2023         | 24      | NUTRITION/docs/Cookbooks/CookingWithEaseCookbookJAN2023.pdf           |
-| Cost-Friendly Cooking, 2026             | 22      | NUTRITION/docs/Cookbooks/CostFriendlyCooking2026.pdf                  |
-| One-Pot Meals, November 2022            | 17      | NUTRITION/docs/Cookbooks/OnePotMealsCookbookNOV2022.pdf               |
-| Practical Plant-Based Cooking, May 2023 | 12      | NUTRITION/docs/Cookbooks/PracticalPlantBasedCookingMAY2023.pdf        |
-| Garden to Table, 2021                   | 6       | NUTRITION/docs/UpdatedPatientEd/2021GardentoTableCookbook.pdf         |
-| Cooking Around the World, 2022          | 11      | NUTRITION/docs/UpdatedPatientEd/2022CookingAroundtheWorldCookbook.pdf |
+| Book                                                             | Recipes | File on www.nutrition.va.gov, the last one on www.nhlbi.nih.gov       |
+| ---------------------------------------------------------------- | ------- | --------------------------------------------------------------------- |
+| Cooking with Ease, January 2023                                  | 24      | NUTRITION/docs/Cookbooks/CookingWithEaseCookbookJAN2023.pdf           |
+| Cost-Friendly Cooking, 2026                                      | 23      | NUTRITION/docs/Cookbooks/CostFriendlyCooking2026.pdf                  |
+| One-Pot Meals, November 2022                                     | 17      | NUTRITION/docs/Cookbooks/OnePotMealsCookbookNOV2022.pdf               |
+| Practical Plant-Based Cooking, May 2023                          | 12      | NUTRITION/docs/Cookbooks/PracticalPlantBasedCookingMAY2023.pdf        |
+| Garden to Table, 2021                                            | 6       | NUTRITION/docs/UpdatedPatientEd/2021GardentoTableCookbook.pdf         |
+| Cooking Around the World, 2022                                   | 11      | NUTRITION/docs/UpdatedPatientEd/2022CookingAroundtheWorldCookbook.pdf |
+| Heart-Healthy Home Cooking African American Style, February 2021 | 1       | sites/default/files/publications/WEHL-RecipeBook_508.pdf              |
 
 `source_page` of a recipe is the page in the PDF.
 
@@ -30,12 +36,37 @@ text, not legal advice.
 - Not taken: photos, logos, page design, tips. No recipe says or hints that the agency stands behind the app.
 - Changed: Peanut Butter Bites counts two balls as a serving, the book one. Spinach and Pepper Frittata and Grilled
   Fish and Zucchini Packets leave out the potatoes of the book. Cottage Cheese Herb Dip makes three servings, the book
-  six. Crispy Chickpea Falafel leaves out a pinch of cardamom.
+  six. Crispy Chickpea Falafel leaves out a pinch of cardamom. Skillet Pepperoni Pizza is the Stovetop Tortilla Pizza
+  of the book with pepperoni and twice the cheese. Baked Mac and Cheese makes four servings, the book eight.
 - Added: a safe temperature where the book had none, how long it keeps, what a store brand may hold, and the mark for
   pork on sausage, whose casing is often pork.
 
 Two more books of the VA are not used: Healthy Cooking at Home (March 2021) says it was adapted from online resources,
 and the oncology cookbook marks many recipes as adapted from blogs, magazines and newspapers.
+
+## Our own recipes
+
+Dishes a person types first, which none of the free books read for this file has as people know them. Foods, amounts,
+times and steps are ours, written on 2026-12-30 in plain words. No text and no picture was taken from a book or a site. `source_name` and `source_page` are
+null, so the app names no source under them.
+
+- Homemade Cheese Pizza: flour and yogurt dough, tomato sauce, mozzarella
+- Classic Cheeseburger: a quarter pound of beef, a slice of cheddar, a whole wheat bun
+- Baked Chicken Breast: chicken, oil, four spices and salt
+- Ham and Cheese Omelette: three eggs, ham, cheddar
+- Spaghetti with Meat Sauce: beef, canned tomatoes, spaghetti
+- Beef Lasagna: beef, canned tomatoes, ricotta, mozzarella, noodles
+- Pan-Seared Steak: top sirloin, butter, garlic, thyme
+- Chicken Alfredo: chicken, fettuccine, a sauce of milk, cream cheese and Parmesan
+- Chicken Parmesan: crumbed chicken from the oven, tomato sauce, mozzarella
+- Chicken Burrito Bowl: chicken, brown rice, black beans, corn, salsa, avocado
+- Chicken Caesar Salad: chicken, romaine, croutons, a dressing of yogurt without raw egg
+- Grilled Cheese Sandwich: bread, butter, cheddar
+- Banana Bread: bananas, whole wheat flour, yogurt
+- Fudgy Cocoa Brownies: butter, sugar, eggs, cocoa, a little flour
+
+Looked at and not used: recipes on MedlinePlus that come from FoodHero.org (Oregon State University, a state body with
+rights of its own), and the "Deliciously Healthy" books of the NHLBI, whose recipes an outside chef wrote.
 
 ## The numbers
 
@@ -55,6 +86,7 @@ Some foods stand for another that USDA does not list, all in small amounts or cl
 - Italian chicken sausage: Italian turkey sausage; pouch salmon: canned salmon; coleslaw mix: cabbage
 - instant and quick brown rice, uncooked: brown rice, uncooked
 - a bag of mixed vegetables: its parts, as the working table shows them
+- spaghetti, macaroni, fettuccine, lasagna noodles: pasta; reduced-fat cream cheese: low fat cream cheese
 
 ## The allergens
 
