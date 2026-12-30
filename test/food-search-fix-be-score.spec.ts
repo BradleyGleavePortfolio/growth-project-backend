@@ -304,7 +304,8 @@ const BASE_FIRSTS: Record<string, string> = {
   'mcdonalds fries': "McDONALD'S, french fries | ",
   'chick fil a sandwich': 'Chick-fil-A Chicken Sandwich | Chick-fil-A',
   'taco bell taco': 'TACO BELL, Taco Salad | ',
-  'wendys daves single': "Wendy's, Daves Single | Wendy's",
+  // ODD-NUMBER-BE: a dish without a pack's barcode is no longer listed; USDA's row is the one food-score/foods.json names.
+  'wendys daves single': "WENDY'S, DAVE'S Hot 'N Juicy 1/4 LB, single | ",
   'subway turkey sub': 'Subway Oven-Roasted Turkey Sub, 6 inch | Subway',
   'pizza hut cheese pizza': 'PIZZA HUT 12" Cheese Pizza, Pan Crust | ',
   'kfc chicken strips': 'KFC, Crispy Chicken Strips | ',

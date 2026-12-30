@@ -272,24 +272,25 @@ describe('FIX-1292-1 F1: a word a row holds is searched as typed (the kept table
   });
 
   it("a cached correction made for another member is not served over the member's own word", async () => {
-    // Red at dbb9e989: the second member gets the first member's cached "spring cheese" answer.
+    // Red at dbb9e989: the second member gets the first member's cached "cheddar cheese" answer. FOOD-SECOND-TRY-BE: the
+    // word was "string", which is no longer corrected for anybody.
     const s = setup({
       usda: () => [
-        usdaRow('SPRING CHEESE SPREAD', 'Acme Dairy'),
-        usdaRow('SPRING ROLL', 'Acme Foods'),
+        usdaRow('CHEDDAR CHEESE SPREAD', 'Acme Dairy'),
+        usdaRow('CHEDDAR DIP', 'Acme Foods'),
       ],
-      own: [ownFood('String cheese stick', MEMBER)],
+      own: [ownFood('Chedder cheese stick', MEMBER)],
     });
-    const before = await s.search('string cheese', OTHER_MEMBER);
-    expect(before.corrected_query).toBe('spring cheese');
-    const a = await s.search('string cheese', MEMBER);
+    const before = await s.search('chedder cheese', OTHER_MEMBER);
+    expect(before.corrected_query).toBe('cheddar cheese');
+    const a = await s.search('chedder cheese', MEMBER);
     expect({ corrected_query: a.corrected_query, first: a.results[0]?.name }).toEqual({
       corrected_query: undefined,
-      first: 'String cheese stick',
+      first: 'Chedder cheese stick',
     });
     // The member's own answer is theirs: the shared cache still holds the shared answer for the next member.
-    const after = await s.search('string cheese', OTHER_MEMBER);
-    expect(after.corrected_query).toBe('spring cheese');
+    const after = await s.search('chedder cheese', OTHER_MEMBER);
+    expect(after.corrected_query).toBe('cheddar cheese');
   });
 
   it('a kept word with a typed store still asks the store brand once, for the typed words', async () => {
