@@ -56,8 +56,8 @@ export type ChallengePageView = z.infer<typeof ChallengeViewSchema>;
 export const LeaderboardViewSchema = LeaderboardResponseSchema.extend({
   // Also when `available` is false: the number is all that a person who does not share is told.
   sharing_count: SharingCountSchema,
-  // The name and photo by the space chat's rule: a first name, in full where every client of the coach is; null when
-  // none is saved.
+  // The name and photo by the space chat's rule (fullNamesFor): clients read each other's first names; null when none is
+  // saved.
   rows: z.array(
     LeaderboardRowSchema.extend({
       name: z.string().nullable(),

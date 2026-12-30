@@ -47,9 +47,9 @@ before. A later key of a challenge answer goes behind the same header.
   `space` and `sharing_count`.
 - `GET /community/challenges/:challengeId/leaderboard` — the answer gains
   `sharing_count`, also when `available` is false, and each row `name` and
-  `avatar_url`, by the rule of the space's chat (`fullNamesFor`: a first name,
-  the full name in a space open to all of the coach's clients; null when no name
-  is saved).
+  `avatar_url`, by the rule of the space's chat (`fullNamesFor`: a first name; in
+  a space open to all of the coach's clients that coach reads full names and is
+  read by the full name; null when no name is saved).
 - `sharing_count` is how many people share their progress, of those the caller
   may see: nobody in a block with the caller, and only who takes part now. It is
   the length of the board. A person who does not share is told this number and
@@ -291,11 +291,15 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
   `community.block.not_found`, `community.block.workspace_coach`,
   `community.dm.blocked_by_you`).
 - Client privacy: other members see first names (roster, posts, comments,
-  block list, wins). One exception (#C6-MEMBER-NAMES,
-  #C6-NAMES-EVERYWHERE): people in a space open to all of the coach's clients
-  (`visibility: 'clients'`) see each other's full names on its roster, its
-  posts and comments, and the coach's Hall posts and wins
-  (`fullNamesFor`: the rule lets the viewer in, the roster lists the person).
+  block list, wins, a challenge's leaderboard). In a space open to all of the
+  coach's clients (`visibility: 'clients'`), and in that coach's Hall posts and
+  wins, the coach reads full names and is read by the full name; clients read
+  each other's first names (`fullNamesFor`: the one rule). The workout
+  leaderboard has names of its own (`src/leaderboard/README.md`).
+  A message's words hold "@" and the first name where they name a person, also
+  when the sender picked a full name (`inFirstNames`); each reader is given them
+  with the name they may see (`inReadersNames`); `mentions[].name` is
+  the name as this reader may see it now.
   Emails, membership status and join dates stay on coach/owner surfaces.
 - List pagination cursors are computed from the unfiltered page, so a page may
   hold fewer rows than `limit` when blocked authors are dropped.
@@ -392,7 +396,7 @@ feed (`visibility: 'public'` is stored as `circle`). Content filter before the
 write; Report (`target_type: 'win'`), Block (two-way) and author delete in the
 app; Hide sets `hidden_at`; members removed from the workspace cannot post
 (`403 community.win.removed_member`) and their wins leave the feed. Other
-members appear by first name, by full name where #C6-NAMES-EVERYWHERE allows.
+members appear by first name, the coach by full name (`fullNamesFor`).
 
 ### 6. Fix round 2 (#610: Sol BLOCK, AUD-OPUS-2)
 
