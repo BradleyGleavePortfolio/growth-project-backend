@@ -50,7 +50,6 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/flaxseed/, 'Seeds, flaxseed'],
   [/tahini/, 'Seeds, sesame butter, tahini, from roasted and toasted kernels (most common type)'],
   [/sesame oil/, 'Oil, sesame, salad or cooking'],
-  [/sesame seeds/, 'Seeds, sesame seeds, whole, dried'],
   [/olive oil mayonnaise/, 'Mayonnaise, reduced fat, with olive oil'],
   [/mayonnaise/, 'Salad dressing, mayonnaise, regular'],
   [/olive oil/, 'Oil, olive, salad or cooking'],
@@ -76,10 +75,6 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/deli ham/, 'Ham, sliced, pre-packaged, deli meat (96%fat free, water added)'],
   [/ground beef/, 'Beef, ground, 90% lean meat / 10% fat, raw'],
   [
-    /lamb/,
-    'Lamb, cubed for stew or kabob (leg and shoulder), separable lean only, trimmed to 1/4" fat, raw',
-  ],
-  [
     /boneless pork shoulder/,
     'Pork, fresh, shoulder, (Boston butt), blade (steaks), separable lean and fat, raw',
   ],
@@ -92,7 +87,6 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/salmon/, 'Fish, salmon, Atlantic, farmed, raw'],
   [/tuna/, 'Fish, tuna, light, canned in water, without salt, drained solids'],
   [/white fish/, 'Fish, cod, Atlantic, raw'],
-  [/shrimp/, 'Crustaceans, shrimp, raw'],
   [/extra-firm tofu/, 'Tofu, extra firm, prepared with nigari'],
   [/soft tofu/, 'Tofu, soft, prepared with calcium sulfate and magnesium chloride (nigari)'],
   [/edamame/, 'Edamame, frozen, unprepared'],
@@ -149,7 +143,6 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/semisweet chocolate chips/, 'Candies, semisweet chocolate'],
   [/cocoa powder/, 'Cocoa, dry powder, unsweetened'],
   [/balsamic/, 'Vinegar, balsamic'],
-  [/red wine vinegar/, 'Vinegar, red wine'],
   [/vinegar/, 'Vinegar, distilled'],
   [/beef broth/, 'Soup, SWANSON, beef broth, lower sodium'],
   [/chicken broth/, 'Soup, chicken broth, low sodium, canned'],
@@ -183,13 +176,11 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/cayenne|pepper flakes/, 'Spices, pepper, red or cayenne'],
   [/baking soda/, 'Leavening agents, baking soda'],
   [/dill/, 'Spices, dill weed, dried'],
-  [/rosemary/, 'Spices, rosemary, dried'],
   // Fruit
   [/lemon zest/, 'Lemon peel, raw'],
   [/lemon/, 'Lemon juice, raw'],
   [/lime/, 'Lime juice, raw'],
   [/pineapple in juice/, 'Pineapple, canned, juice pack, solids and liquids'],
-  [/pineapple/, 'Pineapple, raw, all varieties'],
   [/peaches/, 'Peaches, canned, juice pack, solids and liquids'],
   [/mango/, 'Mangos, raw'],
   [/strawberries/, 'Strawberries, frozen, unsweetened'],
@@ -203,7 +194,6 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/avocado/, 'Avocados, raw, all commercial varieties'],
   [/olives/, 'Olives, ripe, canned (small-extra large)'],
   // Vegetables
-  [/seaweed/, 'Seaweed, laver, raw'],
   [/frozen mixed vegetables/, 'Vegetables, mixed, frozen, unprepared'],
   [/mixed vegetables.*drained/, 'Vegetables, mixed, canned, drained solids'],
   [/crushed tomatoes/, 'Tomatoes, crushed, canned'],
@@ -240,7 +230,6 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/zucchini/, 'Squash, summer, zucchini, includes skin, raw'],
   [/yellow squash/, 'Squash, summer, crookneck and straightneck, raw'],
   [/mushrooms/, 'Mushrooms, white, raw'],
-  [/sweet potato/, 'Sweet potato, raw, unprepared'],
   [/diced potatoes/, 'Potatoes, hash brown, frozen, plain, unprepared'],
   [/potato/, 'Potatoes, flesh and skin, raw'],
   [/pumpkin/, 'Pumpkin, canned, without salt'],
@@ -255,7 +244,6 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
 
 /** A bag of several vegetables counts as equal parts of what its words, or a normal bag, hold. */
 const MIXES: readonly (readonly [RegExp, readonly string[]])[] = [
-  [/such as bell pepper, onion and carrot/, ['bell pepper', 'onion', 'carrot']],
   [/carrot, onion and celery mix/, ['carrot', 'onion', 'celery']],
   [/peppers and onions/, ['peppers', 'onion']],
   [/stir-fry vegetables|^mixed vegetables.*fresh/, ['broccoli', 'carrot', 'pea pods']],
@@ -307,12 +295,12 @@ const MAY_HOLD: Record<AllergenCode, RegExp> = {
 /** Words that hold no allergen: how a food is cut, kept, sold or used. Look a food up before its word goes in here. */
 const PLAIN = new Set(
   (
-    'about added all anchovy any arugula as beaten bite boneless bowl breading canned cherry chunks counter ' +
+    'about added all anchovy any arugula as beaten bite boneless bowl breading canned cherry counter ' +
     'crumbled crushed cut dijon dish dishes dried drums each english fillet fillets finely flats florets for grated greek ' +
-    'half halved hearts higher if in inch instant into kalamata kept kind large lean light liquid long low mashed ' +
+    'half halved hearts higher in inch instant into kalamata kept kind large lean liquid long low mashed ' +
     'medium melted minced mug no optional or other oz pan peeled pickle pieces pitted plain puree purpose quick ' +
-    'removed rinsed ripe rolled seeded sharp shelled shredded size skinless slices small smooth snack sodium some ' +
-    'stalk stems strips syrup the thick thin thinly tin toasted torn trimmed unsalted unseasoned unsweetened ' +
+    'removed rinsed ripe rolled seed seeded seeds sharp shredded size skinless slices small smooth sodium some ' +
+    'stalk stems strips such syrup the thick thin thinly tin toasted torn trimmed unsalted unseasoned unsweetened ' +
     'warmed wedges with'
   ).split(' '),
 );
@@ -333,14 +321,10 @@ const isKnown = (word: string): boolean =>
 
 /**
  * The recipes whose steps throw away the sauce of a bag: the foods of that sauce, and how much of them is eaten. Half
- * of what was in the bag stays on the food. All of the lamb's sauce and the tofu's goes into the bag, half of the pork's.
+ * of what was in the bag stays on the food. All of the tofu's sauce goes into the bag, half of the pork's.
  */
 const THROWN_AWAY: Record<string, readonly [RegExp, number]> = {
   'tgp/roast-pork-chimichurri': [/^(?!pork)/, 3 / 4],
-  'tgp/lamb-vegetable-kabobs': [
-    /lemon|broth|vinegar|olive oil|garlic|rosemary|salt|black pepper/,
-    1 / 2,
-  ],
   'tgp/baked-balsamic-tofu': [/^(?!extra-firm tofu)/, 1 / 2],
 };
 
