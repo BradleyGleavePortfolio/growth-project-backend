@@ -13,10 +13,21 @@ import { CommunitySafetyService, crisisField } from './safety/community-safety.s
 import { CommunityAccessService } from './community-access.service';
 import { formerClientArm } from './dms/community-dms.service';
 import { CommunityDmsRepository } from './dms/community-dms.repository';
+import {
+  type FullNameChoice,
+  type SetFullNameDto,
+  fullNameChoice,
+  setFullNameChoice,
+} from './full-name-choice';
 import { memberName } from './member-display-name';
 import { fullNamesFor, mayCoach, membersNow, placeOf } from './community-space-access';
 import { isBannedFromWorkspace } from './community-ban';
-import { communityTabUnread, spaceUnreadCounts } from './space-reads/community-space-reads.service';
+import {
+  communityTabUnread,
+  notifyRowOf,
+  notifySettingOf,
+  spaceBadges,
+} from './space-reads/community-space-reads.service';
 // FR-1168 (LO-1168 B1, owner R7): member_count leaves out the people who left the space (membersNow).
 import { leftSpaces } from './leave-mute/community-leave-mute.service';
 import { pinAuthor, pinOf, pinPlace, pinView } from './messages/community-space-pin.service';
@@ -209,6 +220,7 @@ export class CommunityService {
         }
       : null;
 
+    const names = scope === 'student' ? await fullNameChoice(this.prisma, user.id) : null;
     return CommunityMeResponseSchema.parse({
       feature_flag_state: 'enabled',
       workspace_id: workspace?.id ?? null,
@@ -217,6 +229,7 @@ export class CommunityService {
       ...(scope === 'coach' && workspace && (await this.repo.coachFirstRun(workspace.id, user.id))
         ? { first_run: true as const }
         : {}),
+      ...(names ? { full_name_choice: names.choice } : {}),
       unread: {
         cohort_messages: unreadCohort,
         // TODO(v1-3): wire to community_dm_state read markers — currently zero by design
@@ -228,6 +241,11 @@ export class CommunityService {
       former_coach_dms:
         scope === 'student' && flags.community_dm ? await this.formerCoachDms(user) : [],
     });
+  }
+
+  /** PUT /community/me/full-name (full-name-choice.ts). */
+  setFullName(userId: string, answer: SetFullNameDto): Promise<FullNameChoice> {
+    return setFullNameChoice(this.prisma, userId, answer);
   }
 
   /** COMMUNITY-DM-FORMER-REACH-BE: a community where the caller keeps a DM thread with its coach as a former client, by
@@ -517,12 +535,10 @@ export class CommunityService {
       readable.map((c) => c.id),
     );
     const cohorts = includeLeft ? readable : readable.filter((c) => !left.has(c.id));
-    // SC-BE2: each space's unread badge (one round trip for the list).
-    const unread = await spaceUnreadCounts(
-      this.prisma,
-      user.id,
-      cohorts.map((c) => c.id),
-    );
+    // SC-BE2: each space's unread badge, and CHALLENGE-LIST-BE how loud it is for the caller (one round trip for the
+    // list); then which one is the community's default and how many people each has (two reads for the list).
+    const badge = await spaceBadges(this.prisma, user.id, cohorts);
+    const facts = await this.repo.spaceFacts(cohorts);
     // COMMUNITY-LAYERS-BE: a row's section only when that section is in this same answer (else the top level).
     const listed = new Set(cohorts.map((c) => c.id));
     // COACH-LIST-PACKAGE-IDS-BE (#203-D73): getCohort's coachView on every row. The owner role lists every space;
@@ -530,27 +546,26 @@ export class CommunityService {
     // row's package ids ([] when none). Everyone else reads null.
     const coachView = role === 'owner' || role === 'coach';
 
-    const summaries = await Promise.all(
-      cohorts.map(async (c) => ({
-        id: c.id,
-        workspace_id: c.workspace_id,
-        name: c.name,
-        is_default: await this.repo.isDefaultCohort(c),
-        is_default_space: c.is_default_space, // COACH-SPACE-SETTINGS-BE: made at setup
-        replies_enabled: c.replies_enabled, // COACH-SPACE-SETTINGS-BE: Replies in threads
-        kind: c.kind,
-        posting_policy: c.posting_policy,
-        visibility: c.visibility,
-        description: spacePurpose(c.description),
-        member_count: (await membersNow(this.prisma, c)).length,
-        my_role: role,
-        unread_count: unread.get(c.id) ?? 0,
-        parent_id: listedParent(listed, c.parent_id),
-        sort_order: c.sort_order,
-        package_ids: coachView ? (c.packages ?? []).map((l) => l.package_id) : null, // C6-ACCESS: coach only
-        ...(includeLeft ? { left_at: left.get(c.id)?.toISOString() ?? null } : {}),
-      })),
-    );
+    const summaries = cohorts.map((c) => ({
+      id: c.id,
+      workspace_id: c.workspace_id,
+      name: c.name,
+      ...facts(c.id), // is_default, member_count
+      is_default_space: c.is_default_space, // COACH-SPACE-SETTINGS-BE: made at setup
+      replies_enabled: c.replies_enabled, // COACH-SPACE-SETTINGS-BE: Replies in threads
+      kind: c.kind,
+      posting_policy: c.posting_policy,
+      visibility: c.visibility,
+      description: spacePurpose(c.description),
+      my_role: role,
+      ...badge(c), // unread_count, notify_mode
+      parent_id: listedParent(listed, c.parent_id),
+      sort_order: c.sort_order,
+      package_ids: coachView ? (c.packages ?? []).map((l) => l.package_id) : null, // C6-ACCESS: coach only
+      starts_at: c.starts_at?.toISOString() ?? null,
+      ends_at: c.ends_at?.toISOString() ?? null,
+      ...(includeLeft ? { left_at: left.get(c.id)?.toISOString() ?? null } : {}),
+    }));
     // LOCKED-SECTIONS-BE (Style 3, PICK #ALM-P4): a client's answer also names, in `locked`, the live spaces of her
     // coach's community she cannot open (CONTRACT 7422710243); `cohorts` above is unchanged. The coach's and the
     // platform owner's answers carry no `locked` key.
@@ -589,6 +604,7 @@ export class CommunityService {
     const [pinned] = pin
       ? await this.safety.filterBlocked(user.id, [pin], pinAuthor, pinPlace)
       : [];
+    const chosen = await notifyRowOf(this.prisma, user.id, cohort.id);
 
     return CommunityCohortResponseSchema.parse({
       feature_flag_state: 'enabled',
@@ -606,6 +622,9 @@ export class CommunityService {
       member_count: (await membersNow(this.prisma, cohort)).length,
       pinned: pinView(pinned),
       created_at: cohort.created_at.toISOString(),
+      starts_at: cohort.starts_at?.toISOString() ?? null,
+      ends_at: cohort.ends_at?.toISOString() ?? null,
+      notify_mode: notifySettingOf(cohort, chosen).effective_mode,
       my_membership:
         membership && membership.status === 'active'
           ? {
@@ -619,66 +638,6 @@ export class CommunityService {
   }
 
   // ── Legacy endpoints (preserved from v0; see community.controller.ts) ──────
-
-  async getLeaderboard(userId: string, period: 'week' | 'month' = 'week') {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    const coachId = user?.role === 'coach' ? user.id : user?.coach_id;
-    if (!coachId) return [];
-
-    // B-AUTHZ-3: a client removed (or banned) from the coach's community no
-    // longer sees teammates' rows; they keep their own (same rule as wins).
-    let viewerRemoved = false;
-    let workspaceId: string | null = null;
-    if (user?.role === 'student') {
-      workspaceId = await winModerationWorkspaceId(this.prisma, coachId);
-      viewerRemoved =
-        workspaceId !== null &&
-        (await removedFromWorkspace(this.prisma, workspaceId, [userId])).has(userId);
-    }
-
-    // Privacy: only clients who opted in to leaderboard sharing (default off)
-    // appear, plus the caller's own row; deleted accounts never appear. Same
-    // rule as /me/leaderboard (leaderboard.service.ts).
-    const students = await this.prisma.user.findMany({
-      where: viewerRemoved
-        ? { id: userId, coach_id: coachId, role: 'student', deleted_at: null }
-        : {
-            coach_id: coachId,
-            role: 'student',
-            deleted_at: null,
-            OR: [{ show_on_leaderboard: true }, { id: userId }],
-          },
-    });
-    if (students.length === 0) return [];
-
-    const start = new Date();
-    if (period === 'week') start.setDate(start.getDate() - 7);
-    else start.setMonth(start.getMonth() - 1);
-
-    const grouped = await this.prisma.workoutSession.groupBy({
-      by: ['user_id'],
-      where: { user_id: { in: students.map((s) => s.id) }, date: { gte: start } },
-      _count: { _all: true },
-    });
-
-    const countByUser = new Map<string, number>();
-    for (const g of grouped) countByUser.set(g.user_id, g._count._all);
-
-    // Two-way block: hide roster rows in a block relation with the caller.
-    const visibleStudents = await this.safety.filterBlocked(userId, students, (s) => s.id);
-    // Client privacy: members see first names, full names where #C6-NAMES-EVERYWHERE allows
-    // (fullNamesFor; the coach view has no workspace here, so no query); the coach sees full names.
-    const isCoachView = user?.role === 'coach';
-    const named = visibleStudents.map((s) => [null, s.id] as const);
-    const full = await fullNamesFor(this.prisma, userId, workspaceId, named);
-    const leaderboard = visibleStudents.map((s) => ({
-      user_id: s.id,
-      name: isCoachView ? s.name : memberName(s.name, full(null, s.id)),
-      workouts_completed: countByUser.get(s.id) ?? 0,
-    }));
-
-    return leaderboard.sort((a, b) => b.workouts_completed - a.workouts_completed);
-  }
 
   /**
    * GET /community/feed — the last 30 member wins the caller may see (see

@@ -187,7 +187,7 @@ describe('the names a coach gives', () => {
         created_by_id: coach.id,
       })),
       createChallenge: jest.fn(),
-      updateChallenge: jest.fn(),
+      updateRunning: jest.fn(),
     };
     return {
       repo,
@@ -226,7 +226,7 @@ describe('the names a coach gives', () => {
     await refusedWith(service.create(coach, WS, body));
     await refusedWith(service.edit(coach, CHALLENGE, body));
     expect(repo.createChallenge).not.toHaveBeenCalled();
-    expect(repo.updateChallenge).not.toHaveBeenCalled();
+    expect(repo.updateRunning).not.toHaveBeenCalled();
   });
 });
 

@@ -159,6 +159,8 @@ function world() {
     }
     throw new Error(`unexpected query: ${text}`);
   };
+  // Who said yes to the full name (NAMES-OPT-IN).
+  const agreed = new Set<string>();
   const prisma: Record<string, unknown> = {
     communityMessage,
     communityMessageMention,
@@ -167,6 +169,10 @@ function world() {
       findMany: async () => [],
     },
     communityCohort: { findMany: async () => [{ id: SPACE, workspace: { coach_id: ID.F } }] },
+    user: {
+      findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
+        where.id.in.filter((u) => agreed.has(u)).map((id) => ({ id })),
+    },
     $executeRaw: async () => 1,
     $queryRaw,
   };
@@ -198,7 +204,7 @@ function world() {
       createSignedDownload: async () => null,
     }),
   );
-  return { messages, rows, service };
+  return { messages, rows, agreed, service };
 }
 
 type World = ReturnType<typeof world>;
@@ -535,6 +541,25 @@ describe('COMMUNITY-MENTIONS-BE-2-R: the class-first table, where a space messag
     expect(again.message).toEqual(first.message);
     expect(again.message.body).toBe('@Fay Full hi');
     expect(w.messages.map((m) => m.body)).toEqual(['@Fay hi']);
+  });
+
+  it('name: a message written before a yes, and before a no, follows the answer of now; its stored words stay', async () => {
+    const w = world();
+    const key = randomUUID();
+    const read = async () => {
+      const { message } = await sendAs(w, '@Rae hi', [at('R', 0, 4)], { key });
+      return [message.body, message.mentions];
+    };
+    const first = ['@Rae hi', [{ id: ID.R, name: 'Rae', places: [{ start: 0, length: 4 }] }]];
+    expect(await read()).toEqual(first);
+    w.agreed.add(ID.R);
+    expect(await read()).toEqual([
+      '@Rae Lund hi',
+      [{ id: ID.R, name: 'Rae Lund', places: [{ start: 0, length: 9 }] }],
+    ]);
+    w.agreed.delete(ID.R);
+    expect(await read()).toEqual(first);
+    expect(w.messages.map((m) => m.body)).toEqual(['@Rae hi']);
   });
 
   it('the switch off: the field is ignored, nothing is stored, the answer carries mentions: []', async () => {
