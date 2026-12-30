@@ -2471,25 +2471,25 @@ describe('FOOD-RANK-BE: a drink with its calories stands before one of 0', () =>
   });
 
   const packs = [
-    drink(7, 'FLAVORED WATER, GRAPE, 6 Pack', 'PROPEL', 0, 500),
-    drink(8, 'PROPEL WATER, KIWI STRAWBERRY, 6-16.9 Fl Oz', 'PROPEL', 0, 500),
-    drink(9, 'PEACHES SELTZER, 1 L BOTTLE', 'Westbrook', 0, 355),
-    drink(10, 'Diet Coke Fridge Pack Fries Edition, 12 Pack', 'Diet Coke', 0, 355),
-    drink(11, 'ZERO 7 GRAPES WATER', 'Westbrook', 0, 355),
+    drink(7, 'FLAVORED WATER, GUAVA, 6 Pack', 'PROPEL', 0, 500),
+    drink(8, 'PROPEL WATER, KIWI PAPAYA, 6-16.9 Fl Oz', 'PROPEL', 0, 500),
+    drink(9, 'LYCHEES SELTZER, 1 L BOTTLE', 'Westbrook', 0, 355),
+    drink(10, 'Diet Coke Fridge Pack Churros Edition, 12 Pack', 'Diet Coke', 0, 355),
+    drink(11, 'ZERO 7 GUAVAS WATER', 'Westbrook', 0, 355),
   ];
   it.each([
-    ['6 grapes', 'usda_7'],
-    ['6 strawberries', 'usda_8'],
-    ['1 peaches', 'usda_9'],
-    ['12 fries', 'usda_10'],
+    ['6 guavas', 'usda_7'],
+    ['6 papayas', 'usda_8'],
+    ['1 lychees', 'usda_9'],
+    ['12 churros', 'usda_10'],
   ])('"%s": a drink of 0 whose pack alone holds the count is not shown', async (typed, id) => {
     const found = ids(await search(setup({ list: packs }), typed));
     expect(found).not.toContain(id);
   });
   it('without the count, with a word that says 0, or with the count in its name it shows', async () => {
     const found = async (typed: string) => ids(await search(setup({ list: packs }), typed));
-    expect(await found('grapes')).toContain('usda_7');
-    expect(await found('6 grape water')).toContain('usda_7');
-    expect(await found('7 grapes')).toContain('usda_11');
+    expect(await found('guavas')).toContain('usda_7');
+    expect(await found('6 guava water')).toContain('usda_7');
+    expect(await found('7 guavas')).toContain('usda_11');
   });
 });
