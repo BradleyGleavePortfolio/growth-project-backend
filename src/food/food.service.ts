@@ -1420,13 +1420,15 @@ export class FoodService implements OnModuleInit {
       }
       results.splice(0, results.length, ...[...lead, first, ...rest].slice(0, limit));
     }
-    // FOOD-WORDS-SMALL-BE: any other food with its amount behind it or in words is searched with it in front when the
+    // FOOD-WORDS-SMALL-BE: any other food with such an amount and its unit is searched with it in front when the
     // text as typed finds nothing ("kirkland chicken breast 4 oz"). Few grams are its protein ("quest bar 20g"), and more
     // than a kilo is its pack ("kirkland almonds 3 lb"): then the food opens with its own serving.
-    if (!results.length && inFront && moved && !plain) {
+    if (!results.length && inFront && moved?.unit && !plain) {
       const { quantity = 0, unit: typedUnit, foodName } = moved;
-      const grams = typedUnit === 'g' ? quantity : typedUnit === 'oz' ? quantity * 28.35 : 100;
-      const isAmount = grams <= 1000 && (typedUnit !== 'g' || grams > 50);
+      const isAmount =
+        typedUnit === 'g'
+          ? quantity > 50 && quantity <= 1000
+          : typedUnit !== 'oz' || quantity <= 35;
       const again = await this.search(isAmount ? inFront : foodName, limit, viewerId);
       return { ...again, query: rawQ };
     }

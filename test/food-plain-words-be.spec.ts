@@ -348,6 +348,8 @@ describe('a number and a size', () => {
       'oz',
       'buffalo top round steak 6 oz',
     ]);
+    // "seven grain bread" and "one bar": a number without a unit is no amount of any other food.
+    expect((await search('seven buffalo top round steak')).results).toEqual([]);
     // Grams of protein and the size of a pack are no amount of it.
     for (const typed of ['buffalo top round steak 20g', 'buffalo top round steak 3 lb']) {
       const { results, parsed_quantity } = await search(typed);

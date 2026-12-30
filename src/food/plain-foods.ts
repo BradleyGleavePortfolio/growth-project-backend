@@ -374,22 +374,22 @@ export function plainFood(text: string, asked: Partial<ParsedFoodQuery> = {}): P
   const { unit, quantity = 1 } = asked;
   if (!size && !number && !unit) return { word, row, grams: weights.bare, counted: false };
   const typed = number ? (parseNumeric(number) ?? 0) : 1;
-  const isCount = !size && !unit;
-  const isPart = isCount && typed < 1;
-  const whole = weights.whole ?? weights.one;
+  const isWhole = size === 'whole';
   // "2 whole avocados" are two, "whole almonds" are no single one.
-  const bySize = { ...weights, whole: number || weights.piece ? whole : undefined };
-  const each = size
-    ? bySize[size as 'small' | 'medium' | 'large' | 'whole']
-    : unit === 'slice'
-      ? weights.slice
-      : unit === 'piece'
-        ? (weights.piece ?? weights.one)
-        : isCount
-          ? isPart
-            ? whole
-            : weights.one
-          : undefined;
+  if (isWhole && !number && !weights.piece) return null;
+  const isCount = (!size || isWhole) && !unit;
+  const isPart = isCount && (isWhole || typed < 1);
+  const each = isPart
+    ? (weights.whole ?? weights.one)
+    : isCount
+      ? weights.one
+      : size
+        ? weights[size as 'small' | 'medium' | 'large']
+        : unit === 'slice'
+          ? weights.slice
+          : unit === 'piece'
+            ? (weights.piece ?? weights.one)
+            : undefined;
   if (size && !each) return null;
   // "2 milk" is a kind of milk; "1 milk", "1/2 milk" and "2 milks" are so many of it.
   const isAmount = isCount && (typed === 1 || (each && (isPart || /s$/i.test(word))));
@@ -402,7 +402,6 @@ export function plainFood(text: string, asked: Partial<ParsedFoodQuery> = {}): P
   const weight = unit === 'g' ? count : unit === 'oz' ? count * OUNCE : undefined;
   const other = weight
     ? weight <= (weights.dryTo ?? weight) && weights.weighed
-    : ((isPart || size === 'whole') && weights.parts) ||
-      ((isCount || unit === 'piece') && weights.counted);
+    : (isPart && weights.parts) || ((isCount || unit === 'piece') && weights.counted);
   return { word, row: other || row, grams, counted: true };
 }
