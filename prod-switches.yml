@@ -585,11 +585,11 @@ switches:
     owner: community
     description: "Used in code but not in ENV_RULES yet. Owner please claim."
   - name: FEATURE_COMMUNITY_WEARABLE_PROMPTS
-    tier: optional
-    prod_default: STUB_ALLOWED
+    tier: feature
+    prod_default: OFF
     auto_flip_on_in_prod: false
     owner: community
-    description: "Used in code but not in ENV_RULES yet. Owner please claim."
+    description: "Coach prompts from wearable data in community (v3-4). Read via process.env[FEATURE_COMMUNITY_WEARABLE_PROMPTS]; unset = off (only 'true'). OFF in production by #CABO-E35 (owner 12-30: off until wearable connections are settled); the operator's Fly Env Sync applies it."
   - name: FEATURE_GOOGLE_CALENDAR_SYNC
     tier: optional
     prod_default: OFF
