@@ -281,16 +281,18 @@ const PASTA = 'pasta|spaghetti|macaroni|fettuccine|lasagna|couscous';
 const SAUCES = 'barbecue|sweet and sour|worcestershire|enchilada';
 const MAY_HOLD: Record<AllergenCode, RegExp> = {
   peanuts: /almond|walnut|granola|cocoa|chocolate/,
-  tree_nuts: new RegExp(`${BAKERY}|peanut butter|coconut|granola|cocoa|chocolate|flaxseed`),
-  dairy: new RegExp(`${MADE}|${BAKED}`),
+  tree_nuts: new RegExp(`${BAKERY}|peanut butter|coconut|granola|cocoa|chocolate|flaxseed|chia`),
+  dairy: new RegExp(`${MADE}|${BAKED}|almonds`),
   eggs: new RegExp(`${BAKERY}|${PASTA}|breadcrumb|cocoa|dressing|soup mix|ranch`),
   fish: /dressing|barbecue|seaweed/,
   shellfish: /seaweed/,
   soy: new RegExp(
-    `${MADE}|${BAKED}|${PASTA}|${SAUCES}|flaxseed|cooking spray|peanut butter|mayonnaise|in water|cooked salmon|seaweed`,
+    `${MADE}|${BAKED}|${PASTA}|${SAUCES}|egg noodles|lentil|flaxseed|chia|almonds|cooking spray|peanut butter|mayonnaise|in water|cooked salmon|seaweed`,
   ),
-  sesame: new RegExp(`${BAKED}|seaweed|teriyaki|hoisin`),
-  gluten: new RegExp(`${MADE}|${SAUCES}|lentil|oats|granola|corn tortilla|tamari|furikake|miso`),
+  sesame: new RegExp(`${BAKED}|almonds|seaweed|teriyaki|hoisin`),
+  gluten: new RegExp(
+    `${MADE}|${SAUCES}|lentil|almonds|oats|granola|corn tortilla|tamari|furikake|miso`,
+  ),
 };
 
 /** Words that hold no allergen: how a food is cut, kept, sold or used. Look a food up before its word goes in here. */
