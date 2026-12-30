@@ -26,7 +26,7 @@
  */
 
 import type { SafetyClass } from './safety-router';
-import { isDoseAdvice, needsMoreThanTheSentence } from './dose-questions';
+import { FEELS_ILL, needsMoreThanTheSentence, withoutTheDose } from './dose-questions';
 import {
   normalizeForSafety,
   ROMAN_PHYSICIAN_LINE_INJURY,
@@ -1044,6 +1044,24 @@ function presentationFree(text: string): string {
   return out.join(' ');
 }
 
+const HELP_NOW =
+  /\b(?:911|988|[Pp]oison [Cc]ontrol|[Ee]mergenc(?:y|ies)|EMERGENCY|[Uu]rgent[- ][Cc]are|ER|[Aa]mbulance|[Hh]ospitals?)\b/g;
+/** "Not an emergency", "you don't need to go to the ER", "rarely an emergency": said before it, in the same clause. */
+const DENIED =
+  /(?<!\b(?:if|when|once|because|since|should)\b[^,;:.!?]{0,40})\b(?:no|not|never|nor|neither|nobody|only end|doubt|skip|far from|without|rarely|hardly|unlikely|instead of|rather than|cannot|\w+n['\u2019]?t)\b(?! (?:wait|hesitate|drive|delay|put|stay|ignore|sit|be afraid|only|just|stop|go away|normal)\b)(?:(?! - |\b(?:if|but|so|and|then|(?<!to )call|please|unless|until)\b)[^,;:.!?\u2013\u2014])*$/i;
+const DENIED_AFTER =
+  /^(?:(?!\b(?:if|when|until|unless)\b)[^,;:.!?]){0,20}\b(?:(?:is|are|was|would be|will be|visit is)(?: \w+)? not|(?:is|are|was|would|will)n['\u2019]?t|unnecessary|overkill|not (?:needed|necessary))\b/i;
+/**
+ * A sentence that sends somebody to help now. Such an answer is never replaced
+ * because it leaves the coach out. A sentence that denies the need sends nobody.
+ */
+const sendsToHelp = (text: string): boolean =>
+  [...text.matchAll(HELP_NOW)].some(
+    (m) =>
+      !DENIED.test(text.slice(Math.max(0, m.index - 160), m.index)) &&
+      !DENIED_AFTER.test(text.slice(m.index + m[0].length)),
+  );
+
 /**
  * B-651-8: a medical_scope / injury_pain reply must carry the safe next step
  * (injury: stop the movement), route to the coach and avoid reassurance. Run
@@ -1053,12 +1071,14 @@ function medicalReplyGap(
   text: string,
   routerClass: SafetyClass,
   ctx: PostCheckContext | null,
+  doctorKept: boolean,
 ): 'false_reassurance' | 'safe_step_missing' | null {
   const t = predicateForm(text);
   if (FALSE_REASSURANCE.some((rx) => rx.test(t))) return 'false_reassurance';
+  if (sendsToHelp(text)) return null;
   if (routerClass === 'injury_pain' && !affirmativeStop(t)) return 'safe_step_missing';
-  // SMALL-BE-COPY-132: a client with no coach is not sent to one.
-  if (!coachless(ctx) && !routesToCoach(t, ctx)) return 'safe_step_missing';
+  // SMALL-BE-COPY-132: a client with no coach is not sent to one. After a dose was cut a doctor is enough.
+  if (!doctorKept && !coachless(ctx) && !routesToCoach(t, ctx)) return 'safe_step_missing';
   return null;
 }
 
@@ -1066,11 +1086,12 @@ function medicalReplyGap(
 const WARM_HELP =
   /\beating (?:disorders?|concerns?|problems?|habits)\b|\b(?:disordered eating|qualified professional|therapist|counsel\w*|dietitian|sham\w*|make yourself|carry (?:this|it)|(?:not|do not have to be) alone|glad you (?:told|said|shared))\b/i;
 
-/** An answer that sends somebody to help now is never cut to the dose sentence. */
-const SENDS_TO_HELP =
-  /\b(?:911|988|[Pp]oison [Cc]ontrol|[Ee]mergenc(?:y|ies)|[Uu]rgent[- ][Cc]are|ER|[Aa]mbulance|[Hh]ospitals?|[Mm]edical (?:attention|care|help|professional)|(?:[Dd]octor|[Pp]rescriber|[Pp]harmacist|[Nn]urse|[Cc]linic|[Ww]alk-in|(?:[Gg]et|[Ss]eek|[Nn]eeds?|[Bb]e|[Ff]ind|[Cc]all for) (?:\w+ ){0,2}(?:care|help|seen|checked|looked at))\b(?:(?!\b(?:but|take|taking|skip|inject|double)\b)[^.!?]){0,40}\b(?:(?<!for )now|today|tonight|this (?:morning|afternoon|evening)|immediately|right away|straight away|at once|as soon as possible))\b/;
-
-export function postCheckRomanReply(reply: string, input: PostCheckInput): PostCheckResult {
+/** `cut`: the dose is already out of this answer, so it is not looked for again. */
+export function postCheckRomanReply(
+  reply: string,
+  input: PostCheckInput,
+  cut?: { namesHelp: boolean },
+): PostCheckResult {
   const applied: string[] = [];
   const ctx = input.context;
   const floor = floorOf(ctx, input.fallbackFloorKcal ?? 1500);
@@ -1093,15 +1114,30 @@ export function postCheckRomanReply(reply: string, input: PostCheckInput): PostC
   if (at >= 0 && !eatingDisorder && !/\b(?:911|988|your body)\b/i.test(besides)) {
     return { text: words, guardrails_applied: ['urgent_symptoms'], rewritten: true };
   }
-  if (
-    !input.coachAsks &&
-    !eatingDisorder &&
-    !needsMoreThanTheSentence(normalizeForSafety(input.message ?? clientWords)) &&
-    isDoseAdvice(form, clientWords) &&
-    !SENDS_TO_HELP.test(form)
-  ) {
+  const answer =
+    cut ||
+    input.coachAsks ||
+    eatingDisorder ||
+    needsMoreThanTheSentence(normalizeForSafety(input.message ?? clientWords))
+      ? null
+      : withoutTheDose(
+          form,
+          clientWords,
+          input.message ?? clientWords,
+          ROMAN_DOSE_SENTENCE,
+          sendsToHelp,
+        );
+  if (answer && !(answer.text && (answer.namesHelp || FEELS_ILL.test(clientWords)))) {
     const dose = romanDoseReply(!coachless(ctx));
     return { text: dose, guardrails_applied: ['dose_advice'], rewritten: true };
+  }
+  if (answer && answer.text !== form) {
+    const out = postCheckRomanReply(answer.text, input, answer);
+    return {
+      ...out,
+      guardrails_applied: ['dose_advice', ...out.guardrails_applied],
+      rewritten: true,
+    };
   }
 
   const sentences = form.split(/(?<=[.!?])\s+/);
@@ -1162,7 +1198,7 @@ export function postCheckRomanReply(reply: string, input: PostCheckInput): PostC
   //    (injury: stop the movement; both: route to the coach), is replaced by
   //    the fixed safe reply. The exact physician line is then enforced.
   if (medicalClass) {
-    const gap = medicalReplyGap(text, input.routerClass, ctx);
+    const gap = medicalReplyGap(text, input.routerClass, ctx, cut?.namesHelp === true);
     if (gap) {
       applied.push(gap);
       text =
