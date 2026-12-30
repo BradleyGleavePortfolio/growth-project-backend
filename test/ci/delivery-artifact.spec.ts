@@ -1102,6 +1102,20 @@ describe('FOOD-USDA-BE — release step 6 and the image that carries it', () => 
   });
 });
 
+describe('CHAIN-FOODS-BE: the restaurant menus come with the release', () => {
+  const df = read('Dockerfile');
+  const runtime = df.slice(df.indexOf('AS runtime'));
+  it('the runtime check names the file the food search reads, and nothing leaves it out of the image', () => {
+    expect(runtime).toContain('test -f prisma/data/chain-foods.jsonl');
+    expect(runtime.indexOf('test -f prisma/data/chain-foods.jsonl')).toBeLessThan(
+      runtime.indexOf('artifact check OK'),
+    );
+    for (const entry of ['prisma/data/chain-foods.jsonl', '*.jsonl']) {
+      expect(read('.dockerignore').split('\n')).not.toContain(entry);
+    }
+  });
+});
+
 describe('operator workflows — dispatch inputs are data, never shell source (S2-R2-A-01)', () => {
   const OPERATOR = [
     'fly-db-secrets-set',

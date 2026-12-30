@@ -211,6 +211,22 @@ describe('FIX-1292-1 F1: a word a row holds is searched as typed (the kept table
     'costco protein bar',
     'kirkland peanut butter',
     'kirkland croissant',
+    'big mac',
+    'mcdonalds small fries',
+    'mcdonalds 4 piece nuggets',
+  ])('bar row "%s" is searched as typed', async (typed) => {
+    const s = setup();
+    const a = await s.search(typed);
+    expect({ corrected_query: a.corrected_query, usda: s.asked.usda, off: s.asked.off }).toEqual({
+      corrected_query: undefined,
+      usda: [typed],
+      off: [typed],
+    });
+  });
+
+  // CHAIN-FOODS-BE: the bar's Chick-fil-A and Subway rows are not corrected either, and the chain's own menu answers them,
+  // so no source is asked.
+  it.each([
     'chick fil a sandwich',
     'chick fil a nuggets',
     'chick fil a waffle fries',
@@ -229,17 +245,14 @@ describe('FIX-1292-1 F1: a word a row holds is searched as typed (the kept table
     'subway steak philly',
     'subway grilled chicken sub',
     'subway roast beef sub',
-    'big mac',
-    'mcdonalds small fries',
-    'mcdonalds 4 piece nuggets',
-  ])('bar row "%s" is searched as typed', async (typed) => {
+  ])('bar row "%s" is read as typed and answered from the menu', async (typed) => {
     const s = setup();
     const a = await s.search(typed);
-    expect({ corrected_query: a.corrected_query, usda: s.asked.usda, off: s.asked.off }).toEqual({
+    expect({ corrected_query: a.corrected_query, asked: s.asked }).toEqual({
       corrected_query: undefined,
-      usda: [typed],
-      off: [typed],
+      asked: { usda: [], branded: [], off: [] },
     });
+    expect(a.results.length).toBeGreaterThan(0);
   });
 
   it("a word of the member's own food is kept, even when no shared row holds it", async () => {
@@ -307,8 +320,6 @@ describe('FIX-1292-1 F1: a misspelled word is still corrected (the still-fixed t
     ['premier protien shake', 'premier protein shake'],
     ['fairlife protien shake', 'fairlife protein shake'],
     ['chobanni vanilla greek yogurt', 'chobani vanilla greek yogurt'],
-    ['subway meatbal marinara', 'subway meatball marinara'],
-    ['subway itallian bmt', 'subway italian bmt'],
     ['whole foods greek yougurt', 'whole foods greek yogurt'],
   ])('"%s" searches "%s" and names the correction', async (typed, corrected) => {
     const s = setup({
@@ -321,6 +332,20 @@ describe('FIX-1292-1 F1: a misspelled word is still corrected (the still-fixed t
       usda: s.asked.usda.includes(corrected),
       off: s.asked.off.includes(corrected),
     }).toEqual({ corrected_query: corrected, did_you_mean: true, usda: true, off: true });
+  });
+
+  // CHAIN-FOODS-BE: a misspelled dish of a chain is corrected by its menu, and no source is asked.
+  it.each([
+    ['subway meatbal marinara', 'subway meatball marinara'],
+    ['subway itallian bmt', 'subway italian bmt'],
+  ])('"%s" finds "%s" on the menu and names the correction', async (typed, corrected) => {
+    const s = setup();
+    const a = await s.search(typed);
+    expect({ corrected_query: a.corrected_query, did_you_mean: a.did_you_mean }).toEqual({
+      corrected_query: corrected,
+      did_you_mean: true,
+    });
+    expect(s.asked).toEqual({ usda: [], branded: [], off: [] });
   });
 
   it('a misspelled store search asks the store brand once, for the corrected words', async () => {
