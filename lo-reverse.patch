@@ -1,0 +1,1701 @@
+diff --git a/prisma/migrations/20270502015700_unpaid_choice_alert/down.sql b/prisma/migrations/20270502015700_unpaid_choice_alert/down.sql
+deleted file mode 100644
+index 65ad1e24..00000000
+--- a/prisma/migrations/20270502015700_unpaid_choice_alert/down.sql
++++ /dev/null
+@@ -1,9 +0,0 @@
+--- Down for 20270502015700_unpaid_choice_alert (UNPAID-ALERT-BE). Drops the one table it made. Who asked and who was told
+--- is forgotten: once the table is back, a coach is told again after the phone has asked for the list.
+-
+-BEGIN;
+-SET LOCAL lock_timeout = '5s';
+-
+-DROP TABLE IF EXISTS "UnpaidChoiceAlert";
+-
+-COMMIT;
+diff --git a/prisma/migrations/20270502015700_unpaid_choice_alert/migration.sql b/prisma/migrations/20270502015700_unpaid_choice_alert/migration.sql
+deleted file mode 100644
+index 85ca7e3d..00000000
+--- a/prisma/migrations/20270502015700_unpaid_choice_alert/migration.sql
++++ /dev/null
+@@ -1,30 +0,0 @@
+--- 20270502015700_unpaid_choice_alert (UNPAID-ALERT-BE; owner #203-E232): when a coach was last told of the clients whose
+--- plan stayed unpaid, one row per coach. asked_at: the first time the coach's phone asked for the list; a build without
+--- the page never asks, and nobody without a row is told. last_alerted_on is a day on the coach's own clock,
+--- last_alerted_at the minute of it; notification_id is the row in the bell, while somebody waits.
+--- Adds one table and nothing else: no row is read or written here. Reverse: down.sql.
+--- RIGHTS: server only, as 20270502015250. Live proof: test/rls/unpaid-alert-rls.spec.ts.
+-
+-BEGIN;
+-SET LOCAL lock_timeout = '5s';
+-SET LOCAL statement_timeout = '30s';
+-
+-CREATE TABLE "UnpaidChoiceAlert" (
+-    "coach_id" TEXT NOT NULL,
+-    "asked_at" TIMESTAMP(3) NOT NULL,
+-    "last_alerted_on" DATE,
+-    "last_alerted_at" TIMESTAMP(3),
+-    "notification_id" TEXT,
+-
+-    CONSTRAINT "UnpaidChoiceAlert_pkey" PRIMARY KEY ("coach_id")
+-);
+-
+-ALTER TABLE "UnpaidChoiceAlert" ADD CONSTRAINT "UnpaidChoiceAlert_coach_id_fkey" FOREIGN KEY ("coach_id") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+-
+-ALTER TABLE "UnpaidChoiceAlert" ENABLE ROW LEVEL SECURITY;
+-ALTER TABLE "UnpaidChoiceAlert" FORCE ROW LEVEL SECURITY;
+-REVOKE ALL ON TABLE "UnpaidChoiceAlert" FROM PUBLIC, anon, authenticated;
+-CREATE POLICY "p_unpaidchoicealert_service_role_all" ON "UnpaidChoiceAlert"
+-    AS PERMISSIVE FOR ALL TO service_role USING (true) WITH CHECK (true);
+-
+-COMMIT;
+diff --git a/prisma/schema.prisma b/prisma/schema.prisma
+index b863985b..0c22a3d2 100644
+--- a/prisma/schema.prisma
++++ b/prisma/schema.prisma
+@@ -290,7 +290,6 @@ model User {
+   // UNPAID-CHOICE-BE: what a coach chose for a client whose plan stayed unpaid.
+   unpaid_choices_as_client     UnpaidPlanChoice[]             @relation("UnpaidPlanChoiceClient")
+   unpaid_choices_as_coach      UnpaidPlanChoice[]             @relation("UnpaidPlanChoiceCoach")
+-  unpaid_choice_alert          UnpaidChoiceAlert?
+   // Roman P4 (Option C) — at most ONE row per coach (CoachFirstPaymentNotification
+   // has coachId @unique), recording the coach's first-ever client payment so the
+   // first-payment celebration fires exactly once, forever.
+@@ -5438,18 +5437,6 @@ model UnpaidPlanChoice {
+   @@index([client_id])
+ }
+ 
+-/// UNPAID-ALERT-BE (owner #203-E232): the once a day alert about unpaid plans, one row per coach whose phone has asked
+-/// for the list (asked_at, the first time). last_alerted_on is a day on the coach's own clock, last_alerted_at the
+-/// minute of it, notification_id the row in the bell while somebody waits. Server only; it goes with the account.
+-model UnpaidChoiceAlert {
+-  coach_id        String    @id
+-  coach           User      @relation(fields: [coach_id], references: [id], onDelete: Cascade)
+-  asked_at        DateTime
+-  last_alerted_on DateTime? @db.Date
+-  last_alerted_at DateTime?
+-  notification_id String?
+-}
+-
+ /// S-DUNNING-R3 (B-628-9) — per-purchase billing-action lease with a
+ /// monotonic fence. A client card update that pays open invoices and a
+ /// client cancel that voids them claim it by CAS (free when holder is null
+diff --git a/src/account-deletion/account-deletion.manifest.ts b/src/account-deletion/account-deletion.manifest.ts
+index e7017f32..7f5d9292 100644
+--- a/src/account-deletion/account-deletion.manifest.ts
++++ b/src/account-deletion/account-deletion.manifest.ts
+@@ -561,8 +561,6 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
+   { model: 'UnpaidPlanChoice', field: 'client_id', action: del },
+   { model: 'UnpaidPlanChoice', field: 'coach_id', action: del },
+   { model: 'UnpaidPlanChoice', field: 'chosen_by', action: del },
+-  // UNPAID-ALERT-BE: when the coach was last told.
+-  { model: 'UnpaidChoiceAlert', field: 'coach_id', action: del },
+   // B-TRIALS (#656) — free-trial bookkeeping. Ids, dates and trial lengths
+   // only; useful only while the person exists (a tombstoned id never buys a
+   // second trial). No FK to ClientPurchase (purchase_id is a plain id), so
+diff --git a/src/checkout/checkout.module.ts b/src/checkout/checkout.module.ts
+index 93b30279..44d930d2 100644
+--- a/src/checkout/checkout.module.ts
++++ b/src/checkout/checkout.module.ts
+@@ -36,7 +36,6 @@ import { RefundDisputeHandlerService } from './refund-dispute-handler.service';
+ import { PayoutNoticeService } from './payout-notice.service';
+ import { DisputeWonAlertService } from './dispute-won-alert.service';
+ import { PayoutsV2Module } from '../payouts-v2/payouts-v2.module';
+-import { UnpaidAlertService } from './unpaid-choice/unpaid-alert.service';
+ import { UnpaidChoiceController } from './unpaid-choice/unpaid-choice.controller';
+ import { UnpaidChoiceService } from './unpaid-choice/unpaid-choice.service';
+ 
+@@ -122,7 +121,6 @@ import { UnpaidChoiceService } from './unpaid-choice/unpaid-choice.service';
+     AdminAnalyticsService,
+     ClientBillingService,
+     UnpaidChoiceService,
+-    UnpaidAlertService,
+     ClientBillingReconciler,
+     // S-FEE — scheduled payout / settlement sweep (single runner via CronLease).
+     CronLeaseService,
+diff --git a/src/checkout/dunning-v2/unpaid-plan-pieces.ts b/src/checkout/dunning-v2/unpaid-plan-pieces.ts
+index ea7dd605..f1a3e457 100644
+--- a/src/checkout/dunning-v2/unpaid-plan-pieces.ts
++++ b/src/checkout/dunning-v2/unpaid-plan-pieces.ts
+@@ -29,8 +29,6 @@ export interface ClosedUnpaidPlan {
+ /** The same plan with what the coach's list says of it (UNPAID-CHOICE-BE). `ended`: it is over at Stripe. */
+ export interface ClosedPlan extends ClosedUnpaidPlan {
+   client_id: string;
+-  /** Who sold it. */
+-  coach_id: string;
+   amount_cents: number;
+   currency: string;
+   ended: boolean;
+@@ -102,8 +100,7 @@ export async function closedPlansWhere(
+       ...{ status: true, last_failure_reason: true, last_failed_amount_cents: true },
+       purchase: {
+         select: {
+-          ...{ client_user_id: true, coach_user_id: true, status: true },
+-          ...{ amount_cents: true, currency: true },
++          ...{ client_user_id: true, status: true, amount_cents: true, currency: true },
+           package: { select: { name: true } },
+         },
+       },
+@@ -120,7 +117,7 @@ export async function closedPlansWhere(
+     return [
+       {
+         ...{ purchase_id, package_name: p.package.name, entered_at, closed_since },
+-        ...{ client_id: p.client_user_id, coach_id: p.coach_user_id, currency: p.currency },
++        ...{ client_id: p.client_user_id, currency: p.currency },
+         // The status of the purchase tells of a refund or a dispute that came after the end; the cycle keeps the end.
+         ended: p.status === 'canceled' || c.status === 'abandoned',
+         amount_cents: c.last_failed_amount_cents ?? p.amount_cents,
+diff --git a/src/checkout/unpaid-choice/unpaid-alert.service.ts b/src/checkout/unpaid-choice/unpaid-alert.service.ts
+deleted file mode 100644
+index 3fa1a2b9..00000000
+--- a/src/checkout/unpaid-choice/unpaid-alert.service.ts
++++ /dev/null
+@@ -1,196 +0,0 @@
+-import { Injectable, Logger } from '@nestjs/common';
+-import { Cron } from '@nestjs/schedule';
+-import type { Prisma } from '@prisma/client';
+-import { zonedParts } from '../../broadcasts/tz';
+-import { realNameOrEmpty } from '../../common/person-name';
+-import { firstNameOf } from '../../engagement/welcome-template';
+-import { UNPAID_PLANS_ROW_TYPE } from '../../notifications/current-coach-inbox';
+-import { usableTimeZone } from '../../notifications/local-time';
+-import { NotificationKind } from '../../notifications/notification-kind';
+-import { NotificationsService } from '../../notifications/notifications.service';
+-import { PrismaService } from '../../prisma.service';
+-import {
+-  COACH_ZONE_SELECT,
+-  DEFAULT_COACH_TIMEZONE,
+-  knownCoachZone,
+-} from '../../scheduling/coach-calendar-zone';
+-import { isDunningV2Enabled } from '../dunning-v2/dunning-v2.feature';
+-import { dunningErrorCode } from '../dunning-v2/dunning-v2.safe-error';
+-import { UnpaidChoiceService } from './unpaid-choice.service';
+-
+-/** The page on the coach's phone. */
+-const SCREEN = { actionScreen: 'UnpaidChoices' };
+-const NEXT = 'Choose what happens next.';
+-/** On the coach's clock: from 9:00 AM to 8:59 PM. */
+-const [FIRST_HOUR, LAST_HOUR] = [9, 20];
+-const MINUTE = 60_000;
+-const APART = 12 * 60 * MINUTE;
+-export const COACHES_A_RUN = 500;
+-
+-const ASKED = { coach: { select: COACH_ZONE_SELECT } } satisfies Prisma.UnpaidChoiceAlertInclude;
+-type Asked = Prisma.UnpaidChoiceAlertGetPayload<{ include: typeof ASKED }>;
+-interface Due {
+-  row: Asked;
+-  today: Date;
+-  clients: string[];
+-}
+-
+-/**
+- * UNPAID-ALERT-BE (owner #203-E232): while clients wait for the coach's choice, the coach is told once a day, one alert
+- * whether one waits or ten. Only the choice or the payment ends it; to read it ends nothing. It is one row in the bell,
+- * made new each day, and one push, both past Mute all like the alert of day 7. Only a coach whose phone has asked for
+- * the list is told: an older build has no page the alert could open.
+- */
+-@Injectable()
+-export class UnpaidAlertService {
+-  private readonly logger = new Logger(UnpaidAlertService.name);
+-
+-  constructor(
+-    private readonly prisma: PrismaService,
+-    private readonly choices: UnpaidChoiceService,
+-    private readonly notifications: NotificationsService,
+-  ) {}
+-
+-  /** At 20 past: after the day 10 sweep (7 past). A run that is still going is never joined by a second one here. */
+-  @Cron('20 * * * *', { name: 'unpaid-plan-alert', timeZone: 'UTC', waitForCompletion: true })
+-  async handleCron(): Promise<void> {
+-    await this.quietly('the run stopped', async () => {
+-      const out = await this.run();
+-      if (out.told + out.failed > 0)
+-        this.logger.log(JSON.stringify({ event: 'unpaid_alert.run_completed', ...out }));
+-    });
+-  }
+-
+-  async run(now = new Date(), limit = COACHES_A_RUN): Promise<{ told: number; failed: number }> {
+-    const out = { told: 0, failed: 0 };
+-    if (!isDunningV2Enabled()) return out;
+-    // The minute, so that 8:20 PM and 9:20 AM lie thirteen hours apart and not a moment less.
+-    const at = new Date(Math.floor(now.getTime() / MINUTE) * MINUTE);
+-    const waiting = await this.choices.waiting();
+-    const coach_id = { in: [...waiting.keys()] };
+-    await this.end({ coach_id: { notIn: coach_id.in }, last_alerted_at: { lt: at } });
+-    const rows = await this.prisma.unpaidChoiceAlert.findMany({
+-      where: { coach_id },
+-      include: ASKED,
+-    });
+-    const due = [...waiting].flatMap(([id, clients]): Due[] => {
+-      const row = rows.find((r) => r.coach_id === id);
+-      const today = row && this.dayToTell(row, at);
+-      return today ? [{ row, today, clients }] : [];
+-    });
+-    for (const coach of due.slice(0, limit)) {
+-      try {
+-        if (await this.tell(coach, at)) out.told += 1;
+-      } catch (err) {
+-        out.failed += 1;
+-        this.logger.warn(`unpaid alert: a coach was not told: ${dunningErrorCode(err)}`);
+-      }
+-    }
+-    return out;
+-  }
+-
+-  /** The coach's phone has the page: noted the first time it asks for the list, and never written again. */
+-  async asked(coach_id: string): Promise<void> {
+-    const data = [{ coach_id, asked_at: new Date() }];
+-    await this.quietly('who asked was not noted', () =>
+-      this.prisma.unpaidChoiceAlert.createMany({ data, skipDuplicates: true }),
+-    );
+-  }
+-
+-  /** After a choice: with nobody `left` the alert is over at once, not only at the next run. */
+-  async chosen(coach_id: string, left: number): Promise<void> {
+-    if (left === 0) await this.quietly('not marked as read', () => this.end({ coach_id }));
+-  }
+-
+-  /** Nobody waits any more: the row in the bell is read, and a later alert is a new row. */
+-  private async end(of: Prisma.UnpaidChoiceAlertWhereInput): Promise<void> {
+-    const rows = await this.prisma.unpaidChoiceAlert.findMany({
+-      where: { ...of, notification_id: { not: null } },
+-    });
+-    const ids = { in: rows.flatMap((r) => r.notification_id ?? []) };
+-    if (ids.in.length === 0) return;
+-    await this.prisma.$transaction([
+-      this.prisma.notification.updateMany({
+-        where: { id: ids, read_at: null },
+-        data: { read_at: new Date() },
+-      }),
+-      this.prisma.unpaidChoiceAlert.updateMany({
+-        where: { notification_id: ids },
+-        data: { notification_id: null },
+-      }),
+-    ]);
+-  }
+-
+-  /**
+-   * The day on the coach's clock when the coach is to be told now, else null. The clock is the one the phone gave, else
+-   * the profile's, else Los Angeles, and it may change on a journey: a date is never used twice, nor two in 12 hours.
+-   */
+-  private dayToTell({ coach, last_alerted_on, last_alerted_at }: Asked, at: Date): Date | null {
+-    const phone = coach.notification_prefs;
+-    const zone =
+-      usableTimeZone(phone?.timezone_updated_at ? phone.timezone : null) ??
+-      usableTimeZone(knownCoachZone(coach)) ??
+-      DEFAULT_COACH_TIMEZONE;
+-    const { year, month, day, hour } = zonedParts(at, zone);
+-    const today = new Date(Date.UTC(year, month - 1, day));
+-    if (hour < FIRST_HOUR || hour > LAST_HOUR) return null;
+-    if (!last_alerted_on || !last_alerted_at) return today;
+-    const apart = at.getTime() - last_alerted_at.getTime();
+-    return last_alerted_on < today && apart >= APART ? today : null;
+-  }
+-
+-  /**
+-   * The day is claimed by one write on the row as it was read, together with the row in the bell; of two machines one
+-   * wins. The push goes after that and is not tried again: what fails there stands in the bell.
+-   */
+-  private async tell({ row, today, clients }: Due, at: Date): Promise<boolean> {
+-    const [client_id, ...more] = clients;
+-    const { coach_id, last_alerted_at } = row;
+-    const kind = NotificationKind.COACH_ALERT;
+-    const payload = more.length
+-      ? { title: `${clients.length} unpaid plans`, type: UNPAID_PLANS_ROW_TYPE, ...SCREEN }
+-      : { title: `${await this.nameOf(client_id)}'s plan is unpaid`, client_id, ...SCREEN };
+-    const claimed = await this.prisma.$transaction(async (tx) => {
+-      const [mine] = await tx.unpaidChoiceAlert.updateManyAndReturn({
+-        where: { coach_id, last_alerted_at },
+-        data: { last_alerted_on: today, last_alerted_at: at },
+-      });
+-      if (!mine) return false;
+-      const replaces = mine.notification_id;
+-      const inBell = await this.notifications.createNotification(
+-        { user_id: coach_id, kind, body: NEXT, payload, replaces },
+-        tx,
+-      );
+-      if (inBell)
+-        await tx.unpaidChoiceAlert.update({
+-          where: { coach_id },
+-          data: { notification_id: inBell.id },
+-        });
+-      return true;
+-    });
+-    if (!claimed) return false;
+-    const dedupeKey = `unpaid_choice:${coach_id}:${today.toISOString().slice(0, 10)}`;
+-    const title = more.length ? 'Unpaid plans' : 'Unpaid plan';
+-    await this.notifications.pushToUser(coach_id, title, NEXT, { kind, ...SCREEN }, undefined, {
+-      kind,
+-      passesMuteAll: true,
+-      dedupeKey,
+-    });
+-    return true;
+-  }
+-
+-  private async nameOf(id: string): Promise<string> {
+-    const who = { where: { id }, select: { name: true, email: true } };
+-    const { name, email } = await this.prisma.user.findUniqueOrThrow(who);
+-    return firstNameOf(realNameOrEmpty(name, email)) ?? 'This client';
+-  }
+-
+-  /** Never throws: neither the coach's own request nor the timer waits for what fails here. */
+-  private async quietly(what: string, work: () => Promise<unknown>): Promise<void> {
+-    try {
+-      await work();
+-    } catch (err) {
+-      this.logger.warn(`unpaid alert: ${what}: ${dunningErrorCode(err)}`);
+-    }
+-  }
+-}
+diff --git a/src/checkout/unpaid-choice/unpaid-choice.controller.ts b/src/checkout/unpaid-choice/unpaid-choice.controller.ts
+index 6742b346..24964e93 100644
+--- a/src/checkout/unpaid-choice/unpaid-choice.controller.ts
++++ b/src/checkout/unpaid-choice/unpaid-choice.controller.ts
+@@ -6,7 +6,6 @@ import { JwtAuthGuard } from '../../auth/auth.guard';
+ import { Roles } from '../../common/decorators/roles.decorator';
+ import { CoachOrOwnerGuard } from '../../common/guards/coach-or-owner.guard';
+ import { NoActiveSubCoachGuard } from '../../common/guards/no-active-sub-coach.guard';
+-import { UnpaidAlertService } from './unpaid-alert.service';
+ import { UNPAID_CHOICES, type UnpaidChoice, UnpaidChoiceService } from './unpaid-choice.service';
+ 
+ export class UnpaidChoiceDto {
+@@ -22,32 +21,21 @@ export class UnpaidChoiceDto {
+ @Controller('v1/coach/unpaid-choices')
+ @UseGuards(JwtAuthGuard, CoachOrOwnerGuard, NoActiveSubCoachGuard)
+ export class UnpaidChoiceController {
+-  constructor(
+-    private readonly choices: UnpaidChoiceService,
+-    private readonly alerts: UnpaidAlertService,
+-  ) {}
++  constructor(private readonly choices: UnpaidChoiceService) {}
+ 
+   @Roles('coach', 'owner')
+   @Get()
+-  async list(@Request() req: AuthedRequest) {
+-    const { id } = req.user;
+-    const [list] = await Promise.all([this.choices.list(id), this.alerts.asked(id)]);
+-    return list;
++  list(@Request() req: AuthedRequest) {
++    return this.choices.list(req.user.id);
+   }
+ 
+   /** `id` is an entry's id. An id that is not one is the same 404 as one that no longer waits. */
+   @Roles('coach', 'owner')
+   @Post(':id')
+   @HttpCode(200)
+-  async choose(
+-    @Request() req: AuthedRequest,
+-    @Param('id') id: string,
+-    @Body() body: UnpaidChoiceDto,
+-  ) {
++  choose(@Request() req: AuthedRequest, @Param('id') id: string, @Body() body: UnpaidChoiceDto) {
+     const agent = req.headers?.['user-agent'];
+     const ctx = { ip: req.ip ?? null, userAgent: typeof agent === 'string' ? agent : null };
+-    const answer = await this.choices.choose(req.user, id, body.choice, ctx);
+-    await this.alerts.chosen(req.user.id, answer.left);
+-    return answer;
++    return this.choices.choose(req.user, id, body.choice, ctx);
+   }
+ }
+diff --git a/src/checkout/unpaid-choice/unpaid-choice.service.ts b/src/checkout/unpaid-choice/unpaid-choice.service.ts
+index fcab92ae..1de24919 100644
+--- a/src/checkout/unpaid-choice/unpaid-choice.service.ts
++++ b/src/checkout/unpaid-choice/unpaid-choice.service.ts
+@@ -60,7 +60,6 @@ interface Taken {
+   fresh: boolean;
+ }
+ interface Entry {
+-  coach_id: string;
+   client_id: string;
+   client_name: string | null;
+   /** The plans the choice is about, the longest unpaid first. */
+@@ -136,14 +135,6 @@ export class UnpaidChoiceService {
+     return { total: entries.length, items };
+   }
+ 
+-  /** UNPAID-ALERT-BE: the clients who wait, by coach, the longest unpaid first; of the coaches whose phone has asked. */
+-  async waiting(): Promise<Map<string, string[]>> {
+-    const out = new Map<string, string[]>();
+-    for (const { coach_id, client_id, state } of await this.entries(this.prisma, null))
+-      if (state === 'waiting') out.set(coach_id, [...(out.get(coach_id) ?? []), client_id]);
+-    return out;
+-  }
+-
+   async choose(
+     coach: Coach,
+     purchase_id: string,
+@@ -196,55 +187,43 @@ export class UnpaidChoiceService {
+    * is this coach's and neither archived nor deleted; a plan this coach sold is closed because nobody paid and has no
+    * finished choice; and what else the client has is free packages of this coach, at least one, and nothing more.
+    * An unpaid plan that has ended is settled once the client bought from this coach again after it had closed, and paid.
+-   * Without a coach (null): the same for every coach whose phone has asked for the list, each with the own plans.
+    */
+-  private async entries(db: Db, coachId: string | null, clientId?: string): Promise<Entry[]> {
+-    const here = { archived_at: null, deleted_at: null };
+-    const plans = await closedPlansWhere(
+-      db,
+-      coachId === null
+-        ? { coach: { unpaid_choice_alert: { isNot: null } }, client: here }
+-        : { coach_user_id: coachId, client: { id: clientId, coach_id: coachId, ...here } },
+-    );
++  private async entries(db: Db, coachId: string, clientId?: string): Promise<Entry[]> {
++    const plans = await closedPlansWhere(db, {
++      coach_user_id: coachId,
++      client: { id: clientId, coach_id: coachId, archived_at: null, deleted_at: null },
++    });
+     if (plans.length === 0) return [];
+     const ids = [...new Set(plans.map((p) => p.client_id))];
+     const rows = await db.unpaidPlanChoice.findMany({
+-      where: { client_id: { in: ids } },
++      where: { coach_id: coachId, client_id: { in: ids } },
+     });
+     const live = await db.clientPurchase.findMany({
+       where: { client_user_id: { in: ids }, ...liveAccessWhere() },
+       orderBy: { created_at: 'desc' },
+       select: {
+         ...{ client_user_id: true, coach_user_id: true, source: true },
+-        ...{
+-          package: { select: { name: true } },
+-          client: { select: { name: true, coach_id: true } },
+-        },
++        ...{ package: { select: { name: true } }, client: { select: { name: true } } },
+       },
+     });
+     const paid = await db.clientPurchase.findMany({
+-      where: { client_user_id: { in: ids }, ...PAID_WHERE },
++      where: { client_user_id: { in: ids }, coach_user_id: coachId, ...PAID_WHERE },
+       select: { client_user_id: true, coach_user_id: true, source: true, created_at: true },
+     });
+     const settles = (b: (typeof paid)[number], p: ClosedPlan) =>
+-      b.client_user_id === p.client_id &&
+-      b.coach_user_id === p.coach_id &&
+-      b.created_at > p.closed_since &&
+-      !isFreeOf(b, p.coach_id);
++      b.client_user_id === p.client_id && b.created_at > p.closed_since && !isFreeOf(b, coachId);
+     const settled = (p: ClosedPlan) => p.ended && paid.some((b) => settles(b, p));
+     // `plans` stand in the order of their first failed payment, so the entries do too.
+     return ids.flatMap((client_id): Entry[] => {
++      const open = plans.filter(
++        (p) => p.client_id === client_id && !rowOf(rows, p)?.done_at && !settled(p),
++      );
+       const has = live.filter((p) => p.client_user_id === client_id);
+-      const coach_id = has[0]?.client.coach_id;
+-      if (!coach_id || !has.every((p) => isFreeOf(p, coach_id))) return [];
+-      const theirs = { client_id, coach_id };
+-      const of = (r: typeof theirs) => r.client_id === client_id && r.coach_id === coach_id;
+-      const open = plans.filter((p) => of(p) && !rowOf(rows, p)?.done_at && !settled(p));
+-      if (!open.length) return [];
+-      const removing = rows.some((r) => of(r) && !r.done_at);
++      if (!open.length || !has.length || !has.every((p) => isFreeOf(p, coachId))) return [];
++      const removing = rows.some((r) => r.client_id === client_id && !r.done_at);
+       return [
+         {
+-          ...{ ...theirs, client_name: has[0].client.name, plans: open },
++          ...{ client_id, client_name: has[0].client.name, plans: open },
+           ...{ free: has.map((p) => p.package.name), state: removing ? 'removing' : 'waiting' },
+         },
+       ];
+diff --git a/src/notifications/README.md b/src/notifications/README.md
+index 45c7e3e7..af23380e 100644
+--- a/src/notifications/README.md
++++ b/src/notifications/README.md
+@@ -85,8 +85,6 @@ and drives every safety key and every money sender with Mute all on.
+   The payout notice also sends its email through `EmailService` without reading `coach_alert_email`.
+   The daily money check (`checkout/reconciliation-daily.cron.ts`) sends the owner account one inbox row and one push a day,
+   counts only, with `passesMuteAll`; `test/money-daily-reconciliation.spec.ts` drives it with Mute all on.
+-  The daily alert about unpaid plans (`checkout/unpaid-choice/unpaid-alert.service.ts`, one inbox row made new each day and one push a
+-  day until the coach has chosen or the client has paid) passes Mute all too; `test/rls/unpaid-alert-rls.spec.ts` drives it.
+ - Note 2: these senders read the settings themselves, and since FR-1154 Mute all never stops their in-app row: `engagement/workout-reminder.service.ts`
+   (the push obeys Mute all), `notifications/nudges/nudge-engine.service.ts` (push and email obey Mute all; a muted user with no
+   in-app channel on is `suppressed_muted`) and `community/notifications/community-notifications.service.ts` (the push obeys Mute all; it writes its
+diff --git a/src/notifications/current-coach-inbox.ts b/src/notifications/current-coach-inbox.ts
+index c7f8ab2e..48b0c673 100644
+--- a/src/notifications/current-coach-inbox.ts
++++ b/src/notifications/current-coach-inbox.ts
+@@ -27,8 +27,6 @@ export const CLIENT_LINKS = [COACH_CLIENT_LINK, 'tgp://messages/'];
+ export const SESSION_LINKS = ['tgp://coach/sessions/', 'tgp://sessions/'];
+ /** payload.type of the daily money-check row to the owner account (reconciliation-daily.cron.ts alertOwner). */
+ export const MONEY_CHECK_ROW_TYPE = 'money_check';
+-/** payload.type of a coach's daily alert about several unpaid plans (unpaid-alert.service.ts); with one it names the client. */
+-export const UNPAID_PLANS_ROW_TYPE = 'unpaid_plans';
+ /** payload.event of a coach's held-for-refund notice (guest-checkout.service.ts holdForRefund). */
+ export const HELD_FOR_REFUND_EVENT = 'guest_purchase_held_for_refund';
+ 
+@@ -91,7 +89,7 @@ export async function currentCoachInbox(
+           deep_link: { startsWith: p },
+         })),
+       },
+-      // MONEY-ROW-INBOX-BE: link-free money notices that name no client; each is only its own recipient's row.
++      // MONEY-ROW-INBOX-BE: two link-free money notices that name no client; each is only its own recipient's row.
+       {
+         deep_link: null,
+         kind: NotificationKind.COACH_ALERT,
+@@ -102,11 +100,6 @@ export async function currentCoachInbox(
+         kind: NotificationKind.COACH_ALERT,
+         payload: { path: ['event'], equals: HELD_FOR_REFUND_EVENT },
+       },
+-      {
+-        deep_link: null,
+-        kind: NotificationKind.COACH_ALERT,
+-        payload: { path: ['type'], equals: UNPAID_PLANS_ROW_TYPE },
+-      },
+       { deep_link: null, kind: { not: NotificationKind.COACH_ALERT } },
+       ...mine.map((id) => ({ deep_link: null, payload: { path: ['client_id'], equals: id } })),
+     ],
+diff --git a/src/notifications/notifications.service.ts b/src/notifications/notifications.service.ts
+index e403a047..3a42a0cb 100644
+--- a/src/notifications/notifications.service.ts
++++ b/src/notifications/notifications.service.ts
+@@ -118,8 +118,6 @@ export interface CreateNotificationInput {
+    * whose body is short composed text; unset keeps the 160 cut.
+    */
+   sender_words?: true;
+-  /** UNPAID-ALERT-BE: the reader's row this one takes the place of, now with the new words and time, and unread. */
+-  replaces?: string | null;
+ }
+ 
+ /** Whether a user receives a kind on a channel (createNotification's gate). */
+@@ -676,20 +674,12 @@ export class NotificationsService implements OnModuleInit {
+       input.push_twin === true &&
+       (await this.inboxCounterpartExists(db, input, body));
+ 
+-    const payload = (input.payload ?? undefined) as Prisma.InputJsonValue | undefined;
+-    if (input.replaces) {
+-      const [row] = await db.notification.updateManyAndReturn({
+-        where: { id: input.replaces, user_id: input.user_id },
+-        data: { body, payload, read_at: null, created_at: new Date() },
+-      });
+-      if (row) return row;
+-    }
+     return db.notification.create({
+       data: {
+         user_id: input.user_id,
+         kind: input.kind,
+         body,
+-        payload,
++        payload: (input.payload ?? undefined) as Prisma.InputJsonValue | undefined,
+         deep_link: input.deep_link,
+         channel,
+         ...(inboxHidden ? { inbox_hidden: true } : {}),
+diff --git a/src/public-pages/trust-pages.html.ts b/src/public-pages/trust-pages.html.ts
+index ea291de7..cea1933f 100644
+--- a/src/public-pages/trust-pages.html.ts
++++ b/src/public-pages/trust-pages.html.ts
+@@ -36,7 +36,7 @@ export const SUPPORT_EMAIL = 'support@thegrowthproject.site';
+ // live. If the release slips, move it first. A page carries no note about how
+ // its own words were drafted (test/public-pages-legal-note.spec.ts).
+ // Format ISO-8601 (UTC) so it sorts and renders consistently.
+-export const POLICY_LAST_REVIEWED = '2026-12-31';
++export const POLICY_LAST_REVIEWED = '2026-12-30';
+ 
+ // WEAR-AI (owner 161-1 op 1, wording WEAR-AI-03 / WEAR-AI-04 approved): the
+ // Health and Sleep insight notes, in /privacy "Roman and AI" and
+diff --git a/test/notifications/money-push-tap.spec.ts b/test/notifications/money-push-tap.spec.ts
+index 36a96523..9983a5e0 100644
+--- a/test/notifications/money-push-tap.spec.ts
++++ b/test/notifications/money-push-tap.spec.ts
+@@ -37,9 +37,7 @@ const LIST = { root: 'ClientsStack', screen: 'NotificationCenter' };
+ const TAP = { actionScreen: 'NotificationCenter' };
+ /** The push data at main (7f566a59): what a row queued before the deploy holds. */
+ const AT_MAIN = (verdict: string) => ({ type: 'money_check', verdict });
+-const ALL_OFF: PhoneFlags = Object.fromEntries(
+-  Object.keys(ALL_ON).map((k) => [k, false]),
+-) as unknown as PhoneFlags;
++const ALL_OFF: PhoneFlags = Object.fromEntries(Object.keys(ALL_ON).map((k) => [k, false])) as unknown as PhoneFlags;
+ 
+ type Outcome = 'ok' | 'drift' | 'fail';
+ 
+@@ -55,10 +53,7 @@ function purchases(outcome: Outcome) {
+         failed: 0,
+         outcomes: [
+           { purchase_id: 'pu-1', status: 'ok' as const },
+-          {
+-            purchase_id: 'pu-2',
+-            status: outcome === 'drift' ? ('drift' as const) : ('ok' as const),
+-          },
++          { purchase_id: 'pu-2', status: outcome === 'drift' ? ('drift' as const) : ('ok' as const) },
+         ],
+         timedOut: false,
+       };
+@@ -84,11 +79,7 @@ function world(opts: { outcome?: Outcome; zone?: string; muted?: boolean } = {})
+     ...outbox.db,
+     notification: {
+       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+-        const row = {
+-          id: `n-${inbox.length + 1}`,
+-          created_at: new Date(clock.at.getTime()),
+-          ...data,
+-        };
++        const row = { id: `n-${inbox.length + 1}`, created_at: new Date(clock.at.getTime()), ...data };
+         inbox.push(row);
+         return row;
+       }),
+@@ -97,9 +88,7 @@ function world(opts: { outcome?: Outcome; zone?: string; muted?: boolean } = {})
+     user: { ...outbox.db.user, findFirst: jest.fn(async () => ({ id: OWNER })) },
+   };
+   jest.spyOn(Expo, 'isExpoPushToken').mockReturnValue(true);
+-  const sent = jest.fn(async (messages: unknown[]) =>
+-    messages.map((_m, i) => ({ status: 'ok', id: `tap-${i}` })),
+-  );
++  const sent = jest.fn(async (messages: unknown[]) => messages.map((_m, i) => ({ status: 'ok', id: `tap-${i}` })));
+   class Clocked extends PushDeliveryService {
+     protected now(): Date {
+       return new Date(clock.at.getTime());
+@@ -131,19 +120,7 @@ function world(opts: { outcome?: Outcome; zone?: string; muted?: boolean } = {})
+     if (due > clock.at.getTime()) clock.at = new Date(due);
+     return delivery.drain();
+   };
+-  return {
+-    clock,
+-    db,
+-    inbox,
+-    outbox,
+-    delivery,
+-    notifications,
+-    cron,
+-    status,
+-    tick,
+-    expo,
+-    sendWhenDue,
+-  };
++  return { clock, db, inbox, outbox, delivery, notifications, cron, status, tick, expo, sendWhenDue };
+ }
+ 
+ beforeAll(() => {
+@@ -156,13 +133,7 @@ beforeEach(() => {
+   delete process.env.RECONCILIATION_DAILY_ENABLED;
+ });
+ 
+-const RUNS: Array<{
+-  name: string;
+-  outcome: Outcome;
+-  verdict: string;
+-  title: string;
+-  body: string;
+-}> = [
++const RUNS: Array<{ name: string; outcome: Outcome; verdict: string; title: string; body: string }> = [
+   {
+     name: 'a clean run',
+     outcome: 'ok',
+@@ -187,23 +158,12 @@ const RUNS: Array<{
+ ];
+ 
+ describe('MONEY-TAP-BE: the money push carries the tap target the phone routes (red at main)', () => {
+-  it.each(RUNS)(
+-    '1. $name: the queued push data is exactly { type, verdict, actionScreen }',
+-    async (run) => {
+-      const w = world({ outcome: run.outcome });
+-      await expect(w.tick()).resolves.toMatchObject({
+-        ran: true,
+-        verdict: run.verdict,
+-        alerted: true,
+-      });
+-      expect(w.outbox.rows).toHaveLength(1);
+-      expect(w.outbox.rows[0].data).toEqual({
+-        type: 'money_check',
+-        verdict: run.verdict,
+-        actionScreen: 'NotificationCenter',
+-      });
+-    },
+-  );
++  it.each(RUNS)('1. $name: the queued push data is exactly { type, verdict, actionScreen }', async (run) => {
++    const w = world({ outcome: run.outcome });
++    await expect(w.tick()).resolves.toMatchObject({ ran: true, verdict: run.verdict, alerted: true });
++    expect(w.outbox.rows).toHaveLength(1);
++    expect(w.outbox.rows[0].data).toEqual({ type: 'money_check', verdict: run.verdict, actionScreen: 'NotificationCenter' });
++  });
+ 
+   it.each(RUNS)(
+     '2. $name: held for the owner night, then the Expo message carries that data with no kind key added',
+@@ -219,11 +179,7 @@ describe('MONEY-TAP-BE: the money push carries the tap target the phone routes (
+       expect(await w.sendWhenDue()).toBe(1);
+       const messages = w.expo();
+       expect(messages).toHaveLength(1);
+-      expect(messages[0].data).toEqual({
+-        type: 'money_check',
+-        verdict: run.verdict,
+-        actionScreen: 'NotificationCenter',
+-      });
++      expect(messages[0].data).toEqual({ type: 'money_check', verdict: run.verdict, actionScreen: 'NotificationCenter' });
+       expect(messages[0].data).not.toHaveProperty('kind');
+     },
+   );
+@@ -236,78 +192,64 @@ describe('MONEY-TAP-BE: the money push carries the tap target the phone routes (
+     expect(w.expo().map((m) => m.data)).toEqual([{ ...AT_MAIN('clean'), ...TAP }]);
+   });
+ 
+-  it.each(RUNS)(
+-    "3. $name: the owner's device tap opens ClientsStack > NotificationCenter; main's data opens nothing",
+-    async (run) => {
+-      const w = world({ outcome: run.outcome });
+-      await w.tick();
+-      await w.sendWhenDue();
+-      const data = w.expo()[0].data as Record<string, unknown>;
+-      // The owner account runs the coach app (phone RootNavigator.tsx:761-767): its taps use COACH_PUSH_ROUTES.
+-      expect(devicePushTap('coach', data)).toEqual(LIST);
+-      expect(devicePushTap('coach', data, ALL_OFF)).toEqual(LIST);
+-      expect(devicePushTap('coach', AT_MAIN(run.verdict))).toBe('nothing');
+-    },
+-  );
++  it.each(RUNS)("3. $name: the owner's device tap opens ClientsStack > NotificationCenter; main's data opens nothing", async (run) => {
++    const w = world({ outcome: run.outcome });
++    await w.tick();
++    await w.sendWhenDue();
++    const data = w.expo()[0].data as Record<string, unknown>;
++    // The owner account runs the coach app (phone RootNavigator.tsx:761-767): its taps use COACH_PUSH_ROUTES.
++    expect(devicePushTap('coach', data)).toEqual(LIST);
++    expect(devicePushTap('coach', data, ALL_OFF)).toEqual(LIST);
++    expect(devicePushTap('coach', AT_MAIN(run.verdict))).toBe('nothing');
++  });
+ });
+ 
+ describe('MONEY-TAP-BE: guards (green at main and with the fix)', () => {
+-  it.each(RUNS)(
+-    '4. $name: title, body, user, kind, dedupe key and context as at main',
+-    async (run) => {
+-      const w = world({ outcome: run.outcome });
+-      await w.tick();
+-      const [row] = w.outbox.rows;
+-      expect({
+-        user_id: row.user_id,
+-        kind: row.kind,
+-        dedupe_key: row.dedupe_key,
+-        collapse_key: row.collapse_key,
+-        title: row.title,
+-        body: row.body,
+-        context: row.context,
+-        urgent: row.urgent,
+-      }).toEqual({
+-        user_id: OWNER,
+-        kind: NotificationKind.COACH_ALERT,
+-        dedupe_key: `money_daily:${DAY}`,
+-        collapse_key: `money_daily:${DAY}`,
+-        title: run.title,
+-        body: run.body,
+-        context: { senderWords: true, passesMuteAll: true },
+-        urgent: false,
+-      });
+-      await w.sendWhenDue();
+-      const [message] = w.expo();
+-      expect([message.to, message.title, message.body]).toEqual([TOKEN, run.title, run.body]);
+-    },
+-  );
++  it.each(RUNS)('4. $name: title, body, user, kind, dedupe key and context as at main', async (run) => {
++    const w = world({ outcome: run.outcome });
++    await w.tick();
++    const [row] = w.outbox.rows;
++    expect({
++      user_id: row.user_id,
++      kind: row.kind,
++      dedupe_key: row.dedupe_key,
++      collapse_key: row.collapse_key,
++      title: row.title,
++      body: row.body,
++      context: row.context,
++      urgent: row.urgent,
++    }).toEqual({
++      user_id: OWNER,
++      kind: NotificationKind.COACH_ALERT,
++      dedupe_key: `money_daily:${DAY}`,
++      collapse_key: `money_daily:${DAY}`,
++      title: run.title,
++      body: run.body,
++      context: { senderWords: true, passesMuteAll: true },
++      urgent: false,
++    });
++    await w.sendWhenDue();
++    const [message] = w.expo();
++    expect([message.to, message.title, message.body]).toEqual([TOKEN, run.title, run.body]);
++  });
+ 
+-  it.each(RUNS)(
+-    '5. $name: the inbox row is as at main (no tap key in its payload)',
+-    async (run) => {
+-      const w = world({ outcome: run.outcome });
+-      await w.tick();
+-      expect(w.inbox).toHaveLength(1);
+-      const row = w.inbox[0];
+-      expect([row.user_id, row.kind, row.body, row.channel]).toEqual([
+-        OWNER,
+-        NotificationKind.COACH_ALERT,
+-        run.body,
+-        'inapp',
+-      ]);
+-      expect(row.payload).toEqual({
+-        type: 'money_check',
+-        title: run.title,
+-        verdict: run.verdict,
+-        checked: run.outcome === 'fail' ? 0 : 2,
+-        drift: run.outcome === 'drift' ? 1 : 0,
+-        unknown: 0,
+-        failed: 0,
+-        day: DAY,
+-      });
+-    },
+-  );
++  it.each(RUNS)('5. $name: the inbox row is as at main (no tap key in its payload)', async (run) => {
++    const w = world({ outcome: run.outcome });
++    await w.tick();
++    expect(w.inbox).toHaveLength(1);
++    const row = w.inbox[0];
++    expect([row.user_id, row.kind, row.body, row.channel]).toEqual([OWNER, NotificationKind.COACH_ALERT, run.body, 'inapp']);
++    expect(row.payload).toEqual({
++      type: 'money_check',
++      title: run.title,
++      verdict: run.verdict,
++      checked: run.outcome === 'fail' ? 0 : 2,
++      drift: run.outcome === 'drift' ? 1 : 0,
++      unknown: 0,
++      failed: 0,
++      day: DAY,
++    });
++  });
+ 
+   it('6. the status route reads the finished record as at main: on time with that day', async () => {
+     const w = world();
+@@ -322,23 +264,13 @@ describe('MONEY-TAP-BE: guards (green at main and with the fix)', () => {
+   it('7. one push per UTC day: a second run the same day queues nothing new', async () => {
+     const w = world();
+     await w.tick();
+-    await expect(w.tick(`${DAY}T15:00:00Z`, 'machine-b')).resolves.toEqual({
+-      ran: false,
+-      reason: 'lock_held',
+-    });
++    await expect(w.tick(`${DAY}T15:00:00Z`, 'machine-b')).resolves.toEqual({ ran: false, reason: 'lock_held' });
+     // A second call of the same day's send (a retry inside one run) is the same dedupe key: still one row.
+-    await w.notifications.pushToUser(
+-      OWNER,
+-      'Money check: clean',
+-      'x',
+-      { ...AT_MAIN('clean'), ...TAP },
+-      undefined,
+-      {
+-        kind: NotificationKind.COACH_ALERT,
+-        passesMuteAll: true,
+-        dedupeKey: `money_daily:${DAY}`,
+-      },
+-    );
++    await w.notifications.pushToUser(OWNER, 'Money check: clean', 'x', { ...AT_MAIN('clean'), ...TAP }, undefined, {
++      kind: NotificationKind.COACH_ALERT,
++      passesMuteAll: true,
++      dedupeKey: `money_daily:${DAY}`,
++    });
+     expect(w.outbox.rows).toHaveLength(1);
+     await w.sendWhenDue();
+     expect(w.expo()).toHaveLength(1);
+@@ -354,21 +286,16 @@ describe('MONEY-TAP-BE: guards (green at main and with the fix)', () => {
+     ]);
+   });
+ 
+-  it.each(RUNS)(
+-    '8. $name: no user text and no other key: only type, verdict and actionScreen, each a fixed value',
+-    async (run) => {
+-      const w = world({ outcome: run.outcome });
+-      await w.tick();
+-      const { data } = w.outbox.rows[0];
+-      // No kind, link, params, counts or words: the keys are a subset of the three (main has the first two).
+-      expect(
+-        Object.keys(data).filter((k) => !['type', 'verdict', 'actionScreen'].includes(k)),
+-      ).toEqual([]);
+-      expect(data.type).toBe('money_check');
+-      expect(data.verdict).toBe(run.verdict);
+-      if ('actionScreen' in data) expect(data.actionScreen).toBe('NotificationCenter');
+-    },
+-  );
++  it.each(RUNS)('8. $name: no user text and no other key: only type, verdict and actionScreen, each a fixed value', async (run) => {
++    const w = world({ outcome: run.outcome });
++    await w.tick();
++    const { data } = w.outbox.rows[0];
++    // No kind, link, params, counts or words: the keys are a subset of the three (main has the first two).
++    expect(Object.keys(data).filter((k) => !['type', 'verdict', 'actionScreen'].includes(k))).toEqual([]);
++    expect(data.type).toBe('money_check');
++    expect(data.verdict).toBe(run.verdict);
++    if ('actionScreen' in data) expect(data.actionScreen).toBe('NotificationCenter');
++  });
+ 
+   it('2. a push queued before the deploy sends as stored: no key added, and its tap still opens nothing', async () => {
+     const w = world({ zone: 'UTC' });
+@@ -395,7 +322,6 @@ const PUSH_TO_USER_CALLERS = [
+   'src/checkout/dunning-v2/dunning-v2.dispatcher.ts', // kind + actionScreen
+   'src/checkout/payout-notice.service.ts', // deep_link (b#1247 "Found, not fixed")
+   'src/checkout/reconciliation-daily.cron.ts', // this job: actionScreen
+-  'src/checkout/unpaid-choice/unpaid-alert.service.ts', // kind + actionScreen (UNPAID-ALERT-BE)
+   'src/coach/brief/coach-brief.scheduler.ts', // actionScreen + deep_link
+   'src/community/notifications/community-notifications.service.ts', // kind (+ deepLink)
+   'src/engagement/workout-reminder.service.ts', // kind + deep_link
+@@ -415,7 +341,7 @@ function sourceFiles(dir: string): string[] {
+ }
+ 
+ describe('MONEY-TAP-BE: the class', () => {
+-  it('9. the pushToUser callers are the twelve in the class table (a new sender is classified before it lands)', () => {
++  it('9. the pushToUser callers are the eleven in the class table (a new sender is classified before it lands)', () => {
+     const root = join(__dirname, '..', '..');
+     const callers = sourceFiles(join(root, 'src'))
+       .filter((f) => /\.pushToUser\(/.test(readFileSync(f, 'utf8')))
+diff --git a/test/pf-3-push-send-path.spec.ts b/test/pf-3-push-send-path.spec.ts
+index 610d2016..7943446c 100644
+--- a/test/pf-3-push-send-path.spec.ts
++++ b/test/pf-3-push-send-path.spec.ts
+@@ -136,18 +136,6 @@ const SENDERS: Sender[] = [
+     data: { type: 'money_check', verdict: 'clean' },
+     passesMuteAll: true,
+   },
+-  {
+-    id: 'UNPAID-ALERT-BE (a coach has unpaid plans to choose about)',
+-    file: 'src/checkout/unpaid-choice/unpaid-alert.service.ts',
+-    to: COACH,
+-    route: {
+-      kind: NotificationKind.COACH_ALERT,
+-      passesMuteAll: true,
+-      dedupeKey: 'unpaid_choice:pf3-coach:2026-10-06',
+-    },
+-    data: { kind: NotificationKind.COACH_ALERT, actionScreen: 'UnpaidChoices' },
+-    passesMuteAll: true,
+-  },
+   {
+     id: 'KG-QH-CHURN',
+     // NUDGE-REACH-BE: the churn send and POST /coach/clients/:id/nudges push here.
+diff --git a/test/rls/unpaid-alert-rls.spec.ts b/test/rls/unpaid-alert-rls.spec.ts
+deleted file mode 100644
+index 7b8c1bb4..00000000
+--- a/test/rls/unpaid-alert-rls.spec.ts
++++ /dev/null
+@@ -1,699 +0,0 @@
+-/**
+- * UNPAID-ALERT-BE: once a day the coach is told of a plan that stayed unpaid, until the coach chooses or the client
+- * pays (owner #203-E232, #203-E233). Sam is the coach; Riley, Jordan and Kim are clients whose plan closed on day 10
+- * and who have a free package (all made up). The hours go by one after the other: the real day 10 sweep at 7 past, the
+- * real alert job at 20 past and the real push outbox after it; the bell, the list and the choice are asked over HTTP.
+- * Stand-ins: the sign-in check (the bearer token is the user's id), the rate limit, the payment service and the push
+- * service, which here writes down what stands on Sam's lock screen. Gate: TEST_DATABASE_URL (CI=true without it fails).
+- */
+-import 'reflect-metadata';
+-import { readFileSync } from 'fs';
+-import { join } from 'path';
+-import { randomUUID } from 'crypto';
+-import type { AddressInfo } from 'node:net';
+-import { type INestApplication, ValidationPipe } from '@nestjs/common';
+-import { SchedulerRegistry } from '@nestjs/schedule';
+-import { Test } from '@nestjs/testing';
+-import { AppModule } from '../../src/app.module';
+-import { ERASURE_MANIFEST } from '../../src/account-deletion/account-deletion.manifest';
+-import { JwksVerifierService } from '../../src/auth/jwks.service';
+-import { BillingService } from '../../src/billing/billing.service';
+-import { zonedWallTimeToUtc } from '../../src/broadcasts/tz';
+-import { DunningV2Service } from '../../src/checkout/dunning-v2/dunning-v2.service';
+-import {
+-  COACHES_A_RUN,
+-  UnpaidAlertService,
+-} from '../../src/checkout/unpaid-choice/unpaid-alert.service';
+-import {
+-  StripeConnectApiError,
+-  StripeConnectApiService,
+-} from '../../src/connect/stripe-connect-api.service';
+-import { NotificationsService } from '../../src/notifications/notifications.service';
+-import { ExpoHttpError } from '../../src/notifications/push/expo-push-client';
+-import { PushDeliveryService } from '../../src/notifications/push/push-delivery.service';
+-import { PrismaService } from '../../src/prisma.service';
+-import { UserThrottlerGuard } from '../../src/throttler/user-throttler.guard';
+-import { liveTestDatabaseUrl } from '../utils/live-test-db';
+-
+-const DB_URL = liveTestDatabaseUrl();
+-if (!DB_URL && process.env.CI === 'true') {
+-  throw new Error('unpaid-alert-rls: CI=true but no TEST_DATABASE_URL; refusing to skip.');
+-}
+-jest.setTimeout(300_000);
+-
+-const [HOUR, DAY] = [3_600_000, 86_400_000];
+-const LA = 'America/Los_Angeles';
+-const READY = { charges_enabled: true, payouts_enabled: true, details_submitted: true };
+-const NEXT = 'Choose what happens next.';
+-/** "12-28 09:20" on somebody's clock, in the winter of 2031: after today, as the database's own clock says. */
+-const on = (when: string, zone = LA) => {
+-  const [month, day, hour, minute] = when.split(/[- :]/).map(Number);
+-  return zonedWallTimeToUtc(month > 6 ? 2031 : 2032, month, day, hour, minute, zone).getTime();
+-};
+-const says = (ms: number, zone: string) =>
+-  new Intl.DateTimeFormat('en-US', {
+-    ...{ timeZone: zone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' },
+-  })
+-    .format(ms)
+-    .replace(/\u202f/g, ' ');
+-
+-(DB_URL ? describe : describe.skip)('UNPAID-ALERT-BE', () => {
+-  const prisma = new PrismaService({
+-    datasources: { db: { url: DB_URL.replace('connection_limit=1', 'connection_limit=8') } },
+-  });
+-  let app: INestApplication;
+-  let base = '';
+-
+-  // ── The payment service and the push service ─────────────────────────────
+-  const books = new Map<string, 'past_due' | 'active' | 'canceled'>();
+-  let stripeDown = false;
+-  const shown = (id: string) => ({
+-    ...{ id, status: books.get(id), cancel_at_period_end: false, latest_invoice: `in_${id}` },
+-    current_period_end: on('1-20 12:00') / 1000,
+-  });
+-  const invoice = (id: string) => {
+-    const paid = books.get(id.slice(3)) === 'active';
+-    const due = { currency: 'usd', amount_due: 4900, amount_remaining: paid ? 0 : 4900 };
+-    return { id, status: paid ? 'paid' : 'open', ...due };
+-  };
+-  const pay: Record<string, (id: string) => unknown> = {
+-    retrieveSubscription: shown,
+-    retrieveInvoice: invoice,
+-    listOpenInvoices: (id) => (books.get(id) === 'past_due' ? [invoice(`in_${id}`)] : []),
+-    retrieveAccount: (id) => ({ id, ...READY }),
+-    voidInvoice: (id) => ({ ...invoice(id), status: 'void' }),
+-  };
+-  const payments = new Proxy(pay, {
+-    get: (t, key) => {
+-      if (typeof key === 'symbol' || key === 'then') return undefined;
+-      return async (id: string) => {
+-        if (stripeDown && key === 'cancelSubscription')
+-          throw new StripeConnectApiError('no answer', 500, null, 'api_error');
+-        return t[key]?.(id) ?? {};
+-      };
+-    },
+-  });
+-  type Push = Record<'to' | 'title' | 'body', string> & { data: object };
+-  const lock: Array<Push & { at: number }> = [];
+-  let pushDown = false;
+-  const phones = {
+-    send: async ([{ to, title, body, data }]: Push[]) => {
+-      if (pushDown) throw new ExpoHttpError(503, true, null);
+-      lock.push({ to, title, body, data, at: Date.now() });
+-      return [{ status: 'ok', id: randomUUID() }];
+-    },
+-    getReceipts: async () => ({}),
+-  };
+-
+-  // ── Asking the server ────────────────────────────────────────────────────
+-  const call = async (who: string, method: string, path: string, body?: object) => {
+-    const res = await fetch(`${base}${path}`, {
+-      method,
+-      headers: { 'content-type': 'application/json', authorization: `Bearer ${who}` },
+-      body: body && JSON.stringify(body),
+-    });
+-    return { status: res.status, json: JSON.parse((await res.text()) || 'null') };
+-  };
+-  const LIST = '/v1/coach/unpaid-choices';
+-  /** Sam's Home opens on a phone that has the page. */
+-  const opensHome = async (sam: string) => (await call(sam, 'GET', LIST)).status;
+-  const choose = async (sam: string, id: string, choice = 'keep') =>
+-    (await call(sam, 'POST', `${LIST}/${id}`, { choice })).status;
+-  type Row = Record<'id' | 'body' | 'created_at', string> &
+-    Record<'read_at', string | null> & { payload: Record<string, unknown> | null };
+-  /** The alert's rows in Sam's bell; the ones of day 7 and others are left out. */
+-  const rows = async (sam: string) => {
+-    const { json } = await call(sam, 'GET', '/notifications?limit=100');
+-    return (json.items as Row[]).filter((r) => r.payload?.actionScreen === 'UnpaidChoices');
+-  };
+-  const bell = async (sam: string) =>
+-    (await rows(sam)).map((r) => `${r.read_at ? 'read' : 'NEW'}: ${r.payload?.title} ${r.body}`);
+-  const pushes = (sam: string) =>
+-    lock.filter((p) => p.to.includes(sam) && p.title.startsWith('Unpaid plan'));
+-  const told = (sam: string, zone = LA) => pushes(sam).map((p) => says(p.at, zone));
+-
+-  // ── The people ───────────────────────────────────────────────────────────
+-  const person = async (role: 'coach' | 'student', name: string, coach_id?: string) => {
+-    const id = randomUUID();
+-    const who = { id, supabase_id: id, email: `${id}@example.org`, name, role, coach_id };
+-    await prisma.user.create({ data: { ...who, expo_push_token: `ExponentPushToken[${id}]` } });
+-    return id;
+-  };
+-  /** Sam's phone gives its zone; without a time it is only what the column holds by default. */
+-  const flies = async (user_id: string, timezone: string, given_at: Date | null = new Date()) => {
+-    const given = { timezone, timezone_updated_at: given_at };
+-    const create = { user_id, ...given };
+-    await prisma.notificationPreferences.upsert({ where: { user_id }, create, update: given });
+-  };
+-  const coach = async (zone?: string, asks = true) => {
+-    const id = await person('coach', 'Sam');
+-    await prisma.coachProfile.create({ data: { user_id: id, invite_code: `ua-${id}` } });
+-    const account = { coach_user_id: id, stripe_account_id: `acct_${id}`, ...READY };
+-    await prisma.connectAccount.create({ data: account });
+-    if (zone) await flies(id, zone);
+-    if (asks) expect(await opensHome(id)).toBe(200);
+-    return id;
+-  };
+-  const tell = (type: string, id: string, object: object) =>
+-    app.get(BillingService).handleEvent({
+-      ...{ id: `evt_${randomUUID()}`, type },
+-      data: {
+-        object: {
+-          ...{ id: `in_${id}`, subscription: id, billing_reason: 'subscription_cycle' },
+-          ...{ currency: 'usd', amount_due: 4900, ...object },
+-        },
+-      },
+-    });
+-  const buy = async (client_user_id: string, coach_id: string, name: string, terms: object) => {
+-    const pkg = await prisma.coachPackage.create({ data: { coach_id, name, amount_cents: 4900 } });
+-    const key = randomUUID();
+-    const keys = { stripe_checkout_session_id: `cs_${key}`, idempotency_key: key };
+-    const who = { client_user_id, coach_user_id: coach_id, package_id: pkg.id };
+-    // The database would stamp the day of the sale by its own clock.
+-    const sale = { created_at: new Date(), amount_cents: 4900, status: 'paid' };
+-    const data = { ...who, ...keys, ...sale, entitlement_active: true, ...terms };
+-    return (await prisma.clientPurchase.create({ data })).id;
+-  };
+-  /** A client of Sam with a free package and a plan whose renewal failed ten days before `closes`. */
+-  const client = async (sam: string, name: string, closes: number) => {
+-    jest.setSystemTime(closes - 10 * DAY);
+-    const id = await person('student', name, sam);
+-    const sub = `sub_${randomUUID()}`;
+-    await buy(id, sam, 'Getting started', { source: 'invite_grant:free' });
+-    const plan = await buy(id, sam, 'Strength Coaching', {
+-      ...{ status: 'active', billing_type: 'recurring', stripe_subscription_id: sub },
+-    });
+-    books.set(sub, 'past_due');
+-    await tell('invoice.payment_failed', sub, { attempt_count: 1, status: 'open' });
+-    return { id, plan, sub };
+-  };
+-  const pays = async (sub: string) => {
+-    books.set(sub, 'active');
+-    await tell('invoice.paid', sub, { amount_paid: 4900, status: 'paid' });
+-  };
+-
+-  // ── The hours ────────────────────────────────────────────────────────────
+-  const cron = () => app.get(SchedulerRegistry).getCronJobs().get('unpaid-plan-alert');
+-  const alertJob = async () => {
+-    await cron()?.fireOnTick();
+-    await app.get(PushDeliveryService).drain();
+-  };
+-  const sweep = () => app.get(DunningV2Service).runSweep(new Date());
+-  /** From now to `end`, hour by hour. */
+-  const until = async (end: number) => {
+-    const start = Date.now();
+-    for (let hour = Math.floor(start / HOUR) * HOUR; hour <= end; hour += HOUR)
+-      for (const [minute, job] of [[7, sweep] as const, [20, alertJob] as const]) {
+-        const at = hour + minute * 60_000;
+-        if (at <= start || at > end) continue;
+-        jest.setSystemTime(at);
+-        await job();
+-      }
+-    jest.setSystemTime(end);
+-  };
+-  /** The clients' plans have closed by `from`; nothing before it is looked at. */
+-  const starts = (from: number) => jest.setSystemTime(from);
+-
+-  beforeAll(async () => {
+-    process.env.FEATURE_COACH_PAYMENT_ACTIONS = 'true';
+-    // Only the date is held still.
+-    const timers = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] as const;
+-    const ticks = ['setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask'] as const;
+-    const doNotFake = [...timers, ...ticks, 'performance' as const, 'hrtime' as const];
+-    jest.useFakeTimers({ now: on('10-1 12:00'), doNotFake });
+-    jest.spyOn(UserThrottlerGuard.prototype, 'canActivate').mockResolvedValue(true);
+-    const verify = async (id: string) => ({ sub: id });
+-    const ref = await Test.createTestingModule({ imports: [AppModule] })
+-      .overrideProvider(PrismaService)
+-      .useValue(prisma)
+-      .overrideProvider(JwksVerifierService)
+-      .useValue({ verify, verifyForDeletionReceipt: verify })
+-      .overrideProvider(StripeConnectApiService)
+-      .useValue(payments)
+-      .compile();
+-    app = ref.createNestApplication({ logger: false });
+-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+-    await app.listen(0, '127.0.0.1');
+-    base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+-    const outbox = app.get(PushDeliveryService);
+-    outbox.autoDrain = false;
+-    // No module gives the outbox its client, so the stand-in is put in by hand: nothing leaves this machine.
+-    Reflect.set(outbox, 'client', phones);
+-    expect(Reflect.get(outbox, 'client')).toBe(phones);
+-    const jobs = ref.get(SchedulerRegistry);
+-    jobs.getCronJobs().forEach((job) => void job.stop());
+-    jobs.getIntervals().forEach((name) => jobs.deleteInterval(name));
+-    jobs.getTimeouts().forEach((name) => jobs.deleteTimeout(name));
+-  });
+-  beforeEach(async () => {
+-    [stripeDown, pushDown, process.env.FEATURE_DUNNING_V2] = [false, false, 'true'];
+-    lock.length = 0;
+-    // Nobody of an earlier case waits any more.
+-    await prisma.dunningState.updateMany({
+-      data: { status: 'resolved', resolved_at: new Date() },
+-    });
+-  });
+-  afterAll(async () => {
+-    jest.useRealTimers();
+-    jest.restoreAllMocks();
+-    delete process.env.FEATURE_DUNNING_V2;
+-    delete process.env.FEATURE_COACH_PAYMENT_ACTIONS;
+-    await app?.close();
+-    await prisma.$disconnect();
+-  });
+-
+-  it('the job runs once an hour, at 20 past', () => {
+-    expect(cron()?.cronTime.source).toBe('20 * * * *');
+-  });
+-
+-  it.each(['the choice', 'the payment'])('1: once a day until %s', async (how) => {
+-    const sam = await coach();
+-    const riley = await client(sam, 'Riley Hart', on('12-28 07:30'));
+-    starts(on('12-28 05:00'));
+-    await until(on('12-30 12:00'));
+-    const three = ['Dec 28, 9:20 AM', 'Dec 29, 9:20 AM', 'Dec 30, 9:20 AM'];
+-    expect(told(sam)).toEqual(three);
+-    expect(await bell(sam)).toEqual([`NEW: Riley's plan is unpaid ${NEXT}`]);
+-    if (how === 'the choice') expect(await choose(sam, riley.plan)).toBe(200);
+-    else {
+-      await pays(riley.sub);
+-      await until(on('12-30 13:00'));
+-    }
+-    // The last one no longer counts as unread, and none comes after it.
+-    expect(await bell(sam)).toEqual([`read: Riley's plan is unpaid ${NEXT}`]);
+-    await until(on('1-1 12:00'));
+-    expect(told(sam)).toEqual(three);
+-    // Somebody else, later: a new alert, and the old one stays as it was.
+-    await client(sam, 'Jordan', on('1-4 07:30'));
+-    starts(on('1-4 05:00'));
+-    await until(on('1-4 12:00'));
+-    expect(told(sam)).toEqual([...three, 'Jan 4, 9:20 AM']);
+-    expect((await bell(sam)).sort()).toEqual([
+-      `NEW: Jordan's plan is unpaid ${NEXT}`,
+-      `read: Riley's plan is unpaid ${NEXT}`,
+-    ]);
+-  });
+-
+-  it('2: to read it, to clear the bell, to open the page or to leave it ends nothing', async () => {
+-    const sam = await coach();
+-    await client(sam, 'Riley', on('12-28 07:30'));
+-    starts(on('12-28 05:00'));
+-    const ways = [
+-      async () => call(sam, 'POST', `/notifications/${(await rows(sam))[0].id}/read`),
+-      async () => call(sam, 'POST', '/notifications/mark-all-read'),
+-      async () => opensHome(sam),
+-    ];
+-    for (const [i, way] of ways.entries()) {
+-      await until(on(`12-${28 + i} 10:00`));
+-      expect(await bell(sam)).toEqual([`NEW: Riley's plan is unpaid ${NEXT}`]);
+-      await way();
+-    }
+-    await until(on('12-31 10:00'));
+-    expect(told(sam)).toHaveLength(4);
+-    expect(await bell(sam)).toEqual([`NEW: Riley's plan is unpaid ${NEXT}`]);
+-  });
+-
+-  it('3: one alert for all who wait, with their number; one who is being removed is answered', async () => {
+-    const sam = await coach();
+-    await client(sam, 'Riley', on('12-28 07:30'));
+-    const jordan = await client(sam, 'Jordan', on('12-28 07:00'));
+-    const kim = await client(sam, 'Kim', on('12-28 06:30'));
+-    starts(on('12-28 05:00'));
+-    const seen: unknown[] = [];
+-    const look = async (day: string) => {
+-      await until(on(`${day} 10:00`));
+-      seen.push([...(await bell(sam)), pushes(sam).slice(-1)[0].title, pushes(sam).length]);
+-    };
+-    await look('12-28');
+-    expect(await choose(sam, jordan.plan)).toBe(200);
+-    await look('12-29');
+-    stripeDown = true;
+-    expect(await choose(sam, kim.plan, 'remove')).toBe(503);
+-    await look('12-30');
+-    expect(seen).toEqual([
+-      [`NEW: 3 unpaid plans ${NEXT}`, 'Unpaid plans', 1],
+-      [`NEW: 2 unpaid plans ${NEXT}`, 'Unpaid plans', 2],
+-      [`NEW: Riley's plan is unpaid ${NEXT}`, 'Unpaid plan', 3],
+-    ]);
+-  });
+-
+-  it.each([
+-    ['11 PM', '12-28 23:00', ['Dec 29, 9:20 AM']],
+-    ['9 PM', '12-28 21:00', ['Dec 29, 9:20 AM']],
+-    ['3 AM', '12-28 03:00', ['Dec 28, 9:20 AM', 'Dec 29, 9:20 AM']],
+-    ['3 PM', '12-28 15:00', ['Dec 28, 3:20 PM', 'Dec 29, 9:20 AM']],
+-    ['8 PM', '12-28 20:00', ['Dec 28, 8:20 PM', 'Dec 29, 9:20 AM']],
+-  ])('4: day 10 falls at %s', async (_at, closes, alerts) => {
+-    const sam = await coach();
+-    await client(sam, 'Riley', on(closes));
+-    starts(on('12-28 00:00'));
+-    await until(on('12-29 12:00'));
+-    expect(told(sam)).toEqual(alerts);
+-  });
+-
+-  describe("5: on Sam's own clock", () => {
+-    it.each([
+-      ['Honolulu', 'Pacific/Honolulu', '9:20 AM'],
+-      ['New York', 'America/New_York', '9:20 AM'],
+-      ['Kolkata', 'Asia/Kolkata', '9:50 AM'],
+-    ])('%s', async (_city, zone, time) => {
+-      const sam = await coach(zone);
+-      await client(sam, 'Riley', on('12-28 03:00', zone));
+-      starts(on('12-28 00:00', zone));
+-      await until(on('12-29 12:00', zone));
+-      expect(told(sam, zone)).toEqual([`Dec 28, ${time}`, `Dec 29, ${time}`]);
+-    });
+-
+-    it('no phone gave a zone: the one of the profile, else Los Angeles', async () => {
+-      const [profile, none] = [await coach(), await coach()];
+-      // The column's own default is nobody's zone.
+-      for (const id of [profile, none]) await flies(id, 'Europe/Berlin', null);
+-      const timezone = 'America/New_York';
+-      await prisma.coachProfile.update({ where: { user_id: profile }, data: { timezone } });
+-      for (const id of [profile, none]) await client(id, 'Riley', on('12-28 03:00'));
+-      starts(on('12-28 00:00'));
+-      await until(on('12-28 12:00'));
+-      expect([told(profile), told(none)]).toEqual([['Dec 28, 6:20 AM'], ['Dec 28, 9:20 AM']]);
+-    });
+-
+-    it.each([
+-      ['back', '11', 1],
+-      ['forward', '3', 13],
+-    ])('the night the clocks go %s', async (_way, month, day) => {
+-      const sam = await coach();
+-      await client(sam, 'Riley', on(`${month}-${day} 05:30`));
+-      starts(on(`${month}-${day} 00:00`));
+-      await until(on(`${month}-${day + 2} 12:00`));
+-      const name = month === '11' ? 'Nov' : 'Mar';
+-      const days = [day, day + 1, day + 2];
+-      expect(told(sam)).toEqual(days.map((d) => `${name} ${d}, 9:20 AM`));
+-    });
+-
+-    const flights: Array<[string, string, string, string, string]> = [
+-      // Told in the morning; three hours later it is 9:20 AM of the same day again.
+-      ['New York to Los Angeles', 'America/New_York', '03:00', LA, 'Dec 29, 9:20 AM'],
+-      // Told at 8:20 PM; 9:20 AM in New York is ten hours later, so it waits until twelve have gone by.
+-      ['Los Angeles to New York', LA, '20:00', 'America/New_York', 'Dec 29, 11:20 AM'],
+-      // The 28th comes a second time.
+-      ['Auckland to Honolulu', 'Pacific/Auckland', '03:00', 'Pacific/Honolulu', 'Dec 29, 9:20 AM'],
+-    ];
+-    it.each(flights)('a flight from %s', async (_flight, from, closes, to, next) => {
+-      const sam = await coach(from);
+-      await client(sam, 'Riley', on(`12-28 ${closes}`, from));
+-      starts(on('12-28 00:00', from));
+-      await until(on(closes === '20:00' ? '12-28 20:30' : '12-28 09:30', from));
+-      expect(told(sam)).toHaveLength(1);
+-      await flies(sam, to);
+-      const inBell = jest.spyOn(app.get(NotificationsService), 'createNotification');
+-      await until(on('12-29 12:00', to));
+-      const renewed = inBell.mock.calls.filter(([row]) => row.user_id === sam).length;
+-      inBell.mockRestore();
+-      // Nor is the row in the bell made new in between.
+-      expect([told(sam, to).slice(1), renewed]).toEqual([[next], 1]);
+-    });
+-  });
+-
+-  it('6: only a coach whose phone has asked for the list is told, from the next hour that fits', async () => {
+-    const sam = await coach(undefined, false);
+-    await client(sam, 'Riley', on('12-28 03:00'));
+-    starts(on('12-28 00:00'));
+-    await until(on('12-29 13:00'));
+-    expect([told(sam), await bell(sam)]).toEqual([[], []]);
+-    const asked = () =>
+-      prisma.unpaidChoiceAlert.findMany({ where: { coach_id: sam }, select: { asked_at: true } });
+-    // The note fails once: the list is answered all the same, and the next opening writes it.
+-    const note = jest.spyOn(prisma.unpaidChoiceAlert, 'createMany');
+-    note.mockRejectedValueOnce(new Error('down'));
+-    expect([await opensHome(sam), await asked()]).toEqual([200, []]);
+-    const first = [{ asked_at: new Date(on('12-29 13:00')) }];
+-    expect([await opensHome(sam), await asked()]).toEqual([200, first]);
+-    await until(on('12-29 14:00'));
+-    expect(told(sam)).toEqual(['Dec 29, 1:20 PM']);
+-    await opensHome(sam);
+-    expect(await asked()).toEqual(first);
+-  });
+-
+-  it('7: two machines at the same minute send one', async () => {
+-    const sam = await coach();
+-    await client(sam, 'Riley', on('12-28 07:30'));
+-    starts(on('12-28 05:00'));
+-    await until(on('12-28 09:00'));
+-    jest.setSystemTime(on('12-28 09:20'));
+-    // What the timer calls, without its own guard against a second start in one process.
+-    const [tick] = Reflect.get(cron()!, '_callbacks') as Array<() => Promise<void>>;
+-    const queue = jest.spyOn(app.get(PushDeliveryService), 'enqueue');
+-    await Promise.all([1, 2, 3, 4].map(() => tick()));
+-    expect(queue).toHaveBeenCalledTimes(1);
+-    queue.mockRestore();
+-    await app.get(PushDeliveryService).drain();
+-    expect([told(sam).length, (await bell(sam)).length]).toEqual([1, 1]);
+-    const queued = { user_id: sam, title: { startsWith: 'Unpaid' } };
+-    expect(await prisma.pushOutbox.count({ where: queued })).toBe(1);
+-  });
+-
+-  it.each(['answers with an error', 'can not be handed anything'])(
+-    '7: the push service %s: the bell has it, and nothing is sent again that day',
+-    async (how) => {
+-      const sam = await coach();
+-      await client(sam, 'Riley', on('12-28 07:30'));
+-      starts(on('12-28 05:00'));
+-      pushDown = true;
+-      const queue = jest.spyOn(app.get(PushDeliveryService), 'enqueue');
+-      if (how !== 'answers with an error') queue.mockRejectedValue(new Error('down'));
+-      await until(on('12-28 20:59'));
+-      expect(await bell(sam)).toEqual([`NEW: Riley's plan is unpaid ${NEXT}`]);
+-      const mine = queue.mock.calls.filter(([p]) => p.userId === sam && /^Unpaid/.test(p.title));
+-      expect(mine).toHaveLength(1);
+-      queue.mockRestore();
+-      pushDown = false;
+-      await until(on('12-29 12:00'));
+-      expect(told(sam)).toEqual(['Dec 29, 9:20 AM']);
+-    },
+-  );
+-
+-  it('one coach who can not be told holds up nobody, and is told the next hour', async () => {
+-    const [sam, alex] = [await coach(), await coach()];
+-    await client(sam, 'Riley', on('12-28 06:30'));
+-    await client(alex, 'Kim', on('12-28 07:30'));
+-    starts(on('12-28 05:00'));
+-    await until(on('12-28 09:00'));
+-    const write = jest.spyOn(app.get(NotificationsService), 'createNotification');
+-    write.mockRejectedValueOnce(new Error('down'));
+-    await until(on('12-28 12:00'));
+-    write.mockRestore();
+-    expect([told(sam), told(alex)]).toEqual([['Dec 28, 10:20 AM'], ['Dec 28, 9:20 AM']]);
+-  });
+-
+-  it('a run tells 500 coaches at the most, the longest waiting first; the others the next hour', async () => {
+-    expect(COACHES_A_RUN).toBe(500);
+-    const [late, early] = [await coach(), await coach()];
+-    await client(late, 'Riley', on('12-28 07:30'));
+-    await client(early, 'Kim', on('12-28 06:30'));
+-    jest.setSystemTime(on('12-28 09:20'));
+-    await sweep();
+-    const seen = [];
+-    for (let hour = 9; hour < 12; hour++) {
+-      jest.setSystemTime(on(`12-28 ${hour}:20`));
+-      await app.get(UnpaidAlertService).run(new Date(), 1);
+-      await app.get(PushDeliveryService).drain();
+-      seen.push(`${told(early).length} early, ${told(late).length} late`);
+-    }
+-    expect(seen).toEqual(['1 early, 0 late', '1 early, 1 late', '1 early, 1 late']);
+-  });
+-
+-  describe('9: what stands on the lock screen, and what the switches do', () => {
+-    const switched = async (data: object) => {
+-      const sam = await coach();
+-      await flies(sam, LA);
+-      await prisma.notificationPreferences.update({ where: { user_id: sam }, data });
+-      await client(sam, 'Riley Hart', on('12-28 07:30'));
+-      starts(on('12-28 05:00'));
+-      await until(on('12-28 12:00'));
+-      return [pushes(sam).length, (await bell(sam)).length];
+-    };
+-
+-    it('no name, no amount, no plan; the page it opens has no other parts', async () => {
+-      const sam = await coach();
+-      const riley = await client(sam, 'Riley Hart', on('12-28 07:30'));
+-      starts(on('12-28 05:00'));
+-      await until(on('12-28 12:00'));
+-      const [{ title, body, data }] = pushes(sam);
+-      expect({ title, body, data }).toEqual({
+-        ...{ title: 'Unpaid plan', body: NEXT },
+-        data: { kind: 'coach_alert', actionScreen: 'UnpaidChoices' },
+-      });
+-      const [row] = await rows(sam);
+-      expect(row).toMatchObject({ kind: 'coach_alert', channel: 'inapp', deep_link: null });
+-      expect(row.payload).toEqual({
+-        ...{ title: "Riley's plan is unpaid", actionScreen: 'UnpaidChoices' },
+-        client_id: riley.id,
+-      });
+-      // Riley is told nothing by it.
+-      expect(lock.filter((p) => p.to.includes(riley.id) && p.title.includes('Unpaid'))).toEqual([]);
+-    });
+-
+-    it('a name that is missing or only an address is not written', async () => {
+-      const sam = await coach();
+-      const riley = await client(sam, 'riley@example.org', on('12-28 07:30'));
+-      starts(on('12-28 05:00'));
+-      await until(on('12-28 12:00'));
+-      expect(await bell(sam)).toEqual([`NEW: This client's plan is unpaid ${NEXT}`]);
+-      await prisma.user.update({ where: { id: riley.id }, data: { name: ' ' } });
+-      await until(on('12-29 12:00'));
+-      expect(await bell(sam)).toEqual([`NEW: This client's plan is unpaid ${NEXT}`]);
+-    });
+-
+-    it.each([
+-      ['Mute all: it comes all the same', { muted: true }, [1, 1]],
+-      ['coach alerts off as a push', { coach_alert_push: false }, [0, 1]],
+-      ['coach alerts off in the app', { coach_alert_inapp: false }, [1, 0]],
+-    ])('%s', async (_what, data, got) => expect(await switched(data)).toEqual(got));
+-  });
+-
+-  it.each([
+-    ['from Sam and paid it: nobody is asked any more', 'Sam', []],
+-    ['from another coach: Sam is still asked', 'Alex', ['Dec 28, 9:20 AM']],
+-  ])(
+-    'an unpaid plan that ended and was refunded; the client bought again %s',
+-    async (...[, by, alerts]) => {
+-      const [sam, alex] = [await coach(), await coach()];
+-      const riley = await client(sam, 'Riley', on('12-18 07:30'));
+-      await client(alex, 'Kim', on('12-28 07:30'));
+-      jest.setSystemTime(on('12-18 08:07'));
+-      await sweep();
+-      jest.setSystemTime(on('12-20 12:00'));
+-      books.set(riley.sub, 'canceled');
+-      const end = { id: riley.sub, status: 'canceled', canceled_at: Date.now() / 1000 };
+-      await tell('customer.subscription.deleted', riley.sub, end);
+-      // The status tells of the money from here on, and only the cycle of the end.
+-      await prisma.clientPurchase.update({
+-        where: { id: riley.plan },
+-        data: { status: 'refunded' },
+-      });
+-      const over = {
+-        source: 'invite_grant:prepaid',
+-        access_expires_at: new Date(on('12-27 12:00')),
+-      };
+-      await buy(riley.id, by === 'Sam' ? sam : alex, 'Four weeks', over);
+-      starts(on('12-28 05:00'));
+-      await until(on('12-28 12:00'));
+-      expect([told(sam), told(alex)]).toEqual([alerts, ['Dec 28, 9:20 AM']]);
+-    },
+-  );
+-
+-  it("a client who goes to another coach takes the name out of Sam's bell at once", async () => {
+-    const [sam, alex] = [await coach(), await coach()];
+-    const riley = await client(sam, 'Riley', on('12-28 07:30'));
+-    starts(on('12-28 05:00'));
+-    await until(on('12-28 12:00'));
+-    expect(await bell(sam)).toHaveLength(1);
+-    await prisma.user.update({ where: { id: riley.id }, data: { coach_id: alex } });
+-    expect(await bell(sam)).toEqual([]);
+-    // Alex gives a free package too, and Sam's is over: Alex is told when, and only when, the list names Riley.
+-    const free = { client_user_id: riley.id, source: 'invite_grant:free' };
+-    const data = { access_expires_at: new Date() };
+-    await prisma.clientPurchase.updateMany({ where: free, data });
+-    await buy(riley.id, alex, 'Welcome', { source: free.source });
+-    await until(on('12-29 12:00'));
+-    const { total } = (await call(alex, 'GET', LIST)).json;
+-    expect([told(sam).length, told(alex).length]).toEqual([1, total]);
+-  });
+-
+-  it('10: an account that is closing is told as on day 7; a deleted one keeps no row and hears nothing', async () => {
+-    const sam = await coach();
+-    const closing = { deletion_scheduled_at: new Date() };
+-    await prisma.user.update({ where: { id: sam }, data: closing });
+-    await client(sam, 'Riley', on('12-28 07:30'));
+-    starts(on('12-25 08:00'));
+-    await until(on('12-28 12:00'));
+-    const mine = lock.filter((p) => p.to.includes(sam)).map((p) => p.title);
+-    expect(mine).toEqual(['Client update', 'Unpaid plan']);
+-    const erased = ERASURE_MANIFEST.filter((e) => e.model === 'UnpaidChoiceAlert');
+-    expect(erased.map((e) => [e.field, e.action.op])).toEqual([['coach_id', 'delete']]);
+-    await prisma.unpaidChoiceAlert.delete({ where: { coach_id: sam } });
+-    await until(on('12-30 12:00'));
+-    expect(told(sam)).toHaveLength(1);
+-  });
+-
+-  it('with FEATURE_DUNNING_V2 off nothing is sent and nothing in the bell changes', async () => {
+-    const sam = await coach();
+-    await client(sam, 'Riley', on('12-28 07:30'));
+-    starts(on('12-28 05:00'));
+-    await until(on('12-28 12:00'));
+-    process.env.FEATURE_DUNNING_V2 = 'false';
+-    await until(on('12-29 12:00'));
+-    expect(told(sam)).toHaveLength(1);
+-    expect(await bell(sam)).toEqual([`NEW: Riley's plan is unpaid ${NEXT}`]);
+-  });
+-
+-  // 8, and be the coach: ten days in a row, each looked at after ten in the morning.
+-  const day = (d: number) => (d <= 31 ? `Dec ${d}` : `Jan ${d - 31}`);
+-  const ten = [28, 29, 30, 31, 32, 33, 34, 35, 36, 37];
+-  it.each([
+-    ['one client', 1, 0, ten.map(() => 1)],
+-    ['three clients', 3, 0, ten.map(() => 3)],
+-    ['one client who pays on the sixth day', 1, 6, ten.map((_, i) => (i < 6 ? 1 : 0))],
+-  ])('8: ten days of Sam with %s', async (what, clients, paysOn, waiting) => {
+-    const sam = await coach();
+-    const all = [];
+-    for (const name of ['Riley', 'Jordan', 'Kim'].slice(0, clients))
+-      all.push(await client(sam, name, on('12-28 07:30')));
+-    starts(on('12-28 05:00'));
+-    process.stdout.write(`COACH ten days with ${what}\n`);
+-    for (const [i, d] of ten.entries()) {
+-      const before = pushes(sam).length;
+-      await until(on(`${d <= 31 ? `12-${d}` : `1-${d - 31}`} 10:00`));
+-      const screen = pushes(sam)
+-        .slice(before)
+-        .map((p) => `${says(p.at, LA)} | ${p.title} | ${p.body}`);
+-      const inBell = await rows(sam);
+-      const line = `COACH ${day(d)}, 10:00 AM. Lock screen: ${screen.join() || 'nothing'}. Bell: ${(await bell(sam)).join()}\n`;
+-      process.stdout.write(line);
+-      const n = waiting[i];
+-      expect(screen).toEqual(
+-        n ? [`${day(d)}, 9:20 AM | Unpaid plan${n > 1 ? 's' : ''} | ${NEXT}`] : [],
+-      );
+-      const title = clients > 1 ? '3 unpaid plans' : "Riley's plan is unpaid";
+-      expect(await bell(sam)).toEqual([`${n ? 'NEW' : 'read'}: ${title} ${NEXT}`]);
+-      // The one row carries the time of the last alert.
+-      const last = i > 0 && paysOn ? Math.min(d, 27 + paysOn) : d;
+-      if (i > 0) expect(says(Date.parse(inBell[0].created_at), LA)).toBe(`${day(last)}, 9:20 AM`);
+-      if (paysOn === i + 1) await pays(all[0].sub);
+-    }
+-  });
+-
+-  describe('the table', () => {
+-    const apply = (name: string) =>
+-      prisma.$transaction(async (tx) => {
+-        const at = '../../prisma/migrations/20270502015700_unpaid_choice_alert';
+-        const text = readFileSync(join(__dirname, at, name), 'utf8').replace(/^\s*--.*$/gm, '');
+-        for (const s of text.split(/;\s*$/m).map((part) => part.trim()))
+-          if (s && !/^(BEGIN|COMMIT)$/i.test(s)) await tx.$executeRawUnsafe(s);
+-      });
+-
+-    it("is the server's alone, and comes and goes with its migration", async () => {
+-      for (const role of ['anon', 'authenticated'])
+-        for (const sql of ['SELECT "coach_id" FROM', 'DELETE FROM'])
+-          await expect(
+-            prisma.$transaction(async (tx) => {
+-              await tx.$executeRawUnsafe(`SET LOCAL ROLE ${role}`);
+-              await tx.$queryRawUnsafe(`${sql} "UnpaidChoiceAlert"`);
+-            }),
+-          ).rejects.toThrow(/42501|permission denied/);
+-      const tables = () =>
+-        prisma.$queryRaw<Array<{ name: string; forced: boolean }>>`
+-          SELECT relname AS name, relrowsecurity AND relforcerowsecurity AS forced FROM pg_class
+-           WHERE relnamespace = 'public'::regnamespace ORDER BY 1`;
+-      const before = await tables();
+-      expect(before.find((t) => t.name === 'UnpaidChoiceAlert')?.forced).toBe(true);
+-      await apply('down.sql');
+-      const left = new Set((await tables()).map((t) => t.name));
+-      expect(before.map((t) => t.name).filter((name) => !left.has(name))).toEqual([
+-        'UnpaidChoiceAlert',
+-        'UnpaidChoiceAlert_pkey',
+-      ]);
+-      await apply('migration.sql');
+-      expect(await tables()).toEqual(before);
+-    });
+-  });
+-});
+diff --git a/test/support/dunning-v2-fake-prisma.ts b/test/support/dunning-v2-fake-prisma.ts
+index 7569cd69..7e18bcff 100644
+--- a/test/support/dunning-v2-fake-prisma.ts
++++ b/test/support/dunning-v2-fake-prisma.ts
+@@ -71,7 +71,6 @@ const MODELS = [
+   'connectAccount',
+   'cronLease',
+   'unpaidPlanChoice',
+-  'unpaidChoiceAlert',
+ ] as const;
+ 
+ export type FakeModelName = (typeof MODELS)[number];
+diff --git a/test/utils/notify-sender-registry.ts b/test/utils/notify-sender-registry.ts
+index 006d0bf9..73eac9e2 100644
+--- a/test/utils/notify-sender-registry.ts
++++ b/test/utils/notify-sender-registry.ts
+@@ -564,22 +564,6 @@ export const SENDERS: SenderRow[] = [
+     covered:
+       'not driven here (reconciliation world); test/money-daily-reconciliation.spec.ts drives it',
+   },
+-  {
+-    file: 'src/checkout/unpaid-choice/unpaid-alert.service.ts',
+-    fn: 'UnpaidAlertService.tell',
+-    via: ['createNotification', 'pushToUser'],
+-    kinds: ['coach_alert'],
+-    sends: 'inapp + push (pushToUser)',
+-    muteAll: {
+-      does: 'passes',
+-      why: 'money, as the Day 7 alert: pushToUser route with passesMuteAll (README note 1)',
+-    },
+-    quietHours: QH_OUTBOX,
+-    mute: NO_MUTE,
+-    blockBan: NO_ACTOR,
+-    recipient: 'the coach who has clients with an unpaid plan to choose about (once a day)',
+-    covered: 'not driven here (dunning world); test/rls/unpaid-alert-rls.spec.ts drives it',
+-  },
+   {
+     file: 'src/checkout/plan-renewal/plan-renewal.service.ts',
+     fn: 'PlanRenewalService.advance',
