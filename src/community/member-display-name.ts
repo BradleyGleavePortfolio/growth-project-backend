@@ -11,18 +11,17 @@ import { realNameOrEmpty } from '../common/person-name';
  * place of #C6-MEMBER-NAMES and #C6-NAMES-EVERYWHERE).
  *
  * Returns the first whitespace-separated token of the stored name, or
- * "Member" when no name is stored.
+ * "Member" when no name is stored or only an address is.
  */
 export const MEMBER_NAME_FALLBACK = 'Member';
 
 export function memberFirstName(name: string | null | undefined): string {
-  const first = (name ?? '').trim().split(/\s+/)[0] ?? '';
-  return first.length > 0 ? first : MEMBER_NAME_FALLBACK;
+  return realNameOrEmpty(name, null).split(/\s+/)[0] || MEMBER_NAME_FALLBACK;
 }
 
-/** #C6-MEMBER-NAMES: the stored name in full, or "Member" when none is stored. */
+/** #C6-MEMBER-NAMES: the stored name in full, or "Member" when none is stored or only an address is. */
 export function memberFullName(name: string | null | undefined): string {
-  return name?.trim() || MEMBER_NAME_FALLBACK;
+  return realNameOrEmpty(name, null) || MEMBER_NAME_FALLBACK;
 }
 
 /** The one kind of space with full names in it (fullNamesFor says whose, and for whom). */

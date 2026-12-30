@@ -296,12 +296,14 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
   wins, the coach reads full names and is read by the full name; a client reads
   another client's first name, or the full name of one who said yes for this
   coach (`fullNamesFor`: the one rule). The answer is `full_name_choice` on
-  `GET /community/me`, set by `PUT /community/me/full-name { show }`
-  (`full-name-choice.ts`): off for everybody, asked again with another coach, 404
-  `community.full_name.nothing_to_choose` where no space is open to all of the
-  coach's clients or no full name is stored. Names are read, not copied, so
-  what was written earlier follows the answer. The workout leaderboard has names
-  of its own (`src/leaderboard/README.md`).
+  `GET /community/me`, set by `PUT /community/me/full-name { show, mark }`
+  (`full-name-choice.ts`): off for everybody, ended by every change of coach
+  (20270502015850) and then asked again. `mark` comes with the question and says
+  which coach it was about; 404 `community.full_name.nothing_to_choose` with
+  another coach by then, where no space is open to all of the coach's clients or
+  no full name is stored. Names are read, not copied, so what was written earlier
+  follows the answer. The workout leaderboard has names of its own
+  (`src/leaderboard/README.md`).
   A message's words hold "@" and the first name where they name a person, also
   when the sender picked a full name (`inFirstNames`); each reader is given them
   with the name they may see (`inReadersNames`); `mentions[].name` is

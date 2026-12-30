@@ -23,6 +23,7 @@ import { CommunityController } from '../../src/community/community.controller';
 import { CommunityRepository } from '../../src/community/community.repository';
 import { CommunityService } from '../../src/community/community.service';
 import { fullNamesFor } from '../../src/community/community-space-access';
+import { setFullNameChoice } from '../../src/community/full-name-choice';
 import { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
 import type { PrismaService } from '../../src/prisma.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -84,7 +85,11 @@ const MISSING = { code: 'community.full_name.nothing_to_choose' };
     expect(status).toBe(200);
     return body.full_name_choice;
   };
-  const answer = (who: Who, show: unknown) => call(who, 'PUT', 'me/full-name', { show });
+  /** The mark of the question as it stands now; 'none' where there is no question. */
+  const markOf = async (who: Who): Promise<string> =>
+    ((await choice(who)) as { mark: string } | undefined)?.mark ?? 'none';
+  const answer = async (who: Who, show: unknown, mark?: unknown) =>
+    call(who, 'PUT', 'me/full-name', { show, mark: mark === undefined ? await markOf(who) : mark });
   const stored = (who: Who) =>
     prisma.user.findUniqueOrThrow({
       where: { id: id[who] },
@@ -166,7 +171,7 @@ const MISSING = { code: 'community.full_name.nothing_to_choose' };
   });
 
   it('off for everybody, and not yet asked; a yes, then a no, on the server for every phone', async () => {
-    const oscar = { first_name: 'Oscar', full_name: 'Oscar Reed' };
+    const oscar = { first_name: 'Oscar', full_name: 'Oscar Reed', mark: await markOf('oscar') };
     expect(await choice('oscar')).toEqual({ on: false, asked: false, ...oscar });
     expect(await readByIvy('oscar')).toEqual([false, false]);
 
@@ -188,6 +193,7 @@ const MISSING = { code: 'community.full_name.nothing_to_choose' };
       asked: true,
       first_name: 'Ivy',
       full_name: 'Ivy Mae  Stone',
+      mark: await markOf('ivy'),
     });
   });
 
@@ -209,6 +215,15 @@ const MISSING = { code: 'community.full_name.nothing_to_choose' };
   ])('an answer that is %s is no answer', async (_what, show) => {
     const before = await stored('oscar');
     expect((await answer('oscar', show)).status).toBe(400);
+    expect(await stored('oscar')).toEqual(before);
+  });
+
+  it('an answer says which question it is to: without a mark, or with the one of somebody else, nothing is stored', async () => {
+    const before = await stored('oscar');
+    expect((await call('oscar', 'PUT', 'me/full-name', { show: true })).status).toBe(400);
+    expect((await answer('oscar', true, 7)).status).toBe(400);
+    for (const mark of ['', await markOf('ivy')])
+      expect(await answer('oscar', true, mark)).toMatchObject({ status: 404, body: MISSING });
     expect(await stored('oscar')).toEqual(before);
   });
 
@@ -281,6 +296,44 @@ const MISSING = { code: 'community.full_name.nothing_to_choose' };
       expect(await readByIvy('oscar')).toEqual([false, false]);
       await answer('oscar', true);
       expect(await readByIvy('oscar')).toEqual([true, true]);
+    });
+
+    it('the coach changed while the question was open: the tap counts for nobody, and the client is asked anew', async () => {
+      const mark = await markOf('oscar');
+      await move('Y');
+      expect(await answer('oscar', true, mark)).toMatchObject({ status: 404, body: MISSING });
+      expect(await stored('oscar')).toEqual(NONE);
+      expect(await choice('oscar')).toMatchObject({ on: false, asked: false });
+      expect((await answer('oscar', true)).status).toBe(200);
+    });
+
+    it('the coach changes between the check of the question and the write: nothing is stored', async () => {
+      const between = prisma.$extends({
+        query: {
+          user: {
+            async updateMany({ args, query }) {
+              await move('Y');
+              return query(args);
+            },
+          },
+        },
+      });
+      const mark = await markOf('oscar');
+      await expect(
+        setFullNameChoice(stub<PrismaService>(between), id.oscar, { show: true, mark }),
+      ).rejects.toMatchObject({ response: MISSING });
+      expect(await stored('oscar')).toEqual(NONE);
+    });
+
+    it('the tap and the change of coach at the same moment, 40 times: never a yes for the new coach', async () => {
+      for (let i = 0; i < 40; i += 1) {
+        const mark = await markOf('oscar');
+        const to = i % 2 ? 'X' : 'Y';
+        const tap = answer('oscar', true, mark);
+        await new Promise((r) => setTimeout(r, i % 8));
+        await Promise.all([tap, move(to)]);
+        expect(await stored('oscar')).toEqual(NONE);
+      }
     });
 
     it('a "no" ends too, so a client who comes back is asked', async () => {
