@@ -33,7 +33,7 @@ const names = (typed: string, many = 1) =>
 describe('the file', () => {
   it('names its source and the day it was read for each chain', () => {
     const chains = lines.filter((line) => line.names);
-    expect(chains.map((c) => c.chain)).toEqual(['Chick-fil-A', 'Subway', 'Chipotle']);
+    expect(chains.map((c) => c.chain)).toEqual(['Chick-fil-A', 'Subway', 'Chipotle', "McDonald's"]);
     for (const c of chains) {
       expect(String(c.source)).toMatch(/^https:\/\//);
       expect(String(c.read_on)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -273,7 +273,6 @@ describe('the food a typed text means', () => {
 
   // Chipotle is a pepper and a flavour too, and a dish the menu does not hold is no other dish.
   it.each([
-    'big mac',
     'turkey sub',
     'nuggets',
     'chipotle mayo',

@@ -376,11 +376,13 @@ describe('BRAND-FOODS-BE: search reads our own brand list', () => {
   it("USDA's own record of a brand's food comes before the public's rows of it", async () => {
     const s = setup({
       catalog: [
-        storedRow('usda-big-mac', "McDONALD'S, BIG MAC", null, { tags: ['usda:9', 'basic-food'] }),
+        storedRow('usda-whopper', 'BURGER KING, WHOPPER, no cheese', null, {
+          tags: ['usda:9', 'basic-food'],
+        }),
       ],
-      list: [listRow('off:31', 'Big Mac', 'Mcdonalds'), listRow('off:32', 'Big Mac', 'Big Mac')],
+      list: [listRow('off:31', 'Whopper', 'Burger King'), listRow('off:32', 'Whopper', 'Whopper')],
     });
-    expect(ids(await search(s, 'big mac'))).toEqual(['usda-big-mac', 'off_31', 'off_32']);
+    expect(ids(await search(s, 'whopper'))).toEqual(['usda-whopper', 'off_31', 'off_32']);
   });
 
   it('"market pantry": the rows of the brand typed come before a name that holds both words', async () => {
@@ -2076,10 +2078,10 @@ describe('BRAND-FOODS-BE: one log of a list food while its own product page answ
     ...beef,
     tags: ['usda:7', 'basic-food'],
   });
-  const chainBurger = storedRow('usda-own', "McDONALD'S, BIG MAC", null, {
+  const chainBurger = storedRow('usda-own', 'BURGER KING, WHOPPER, no cheese', null, {
     ...burger,
     serving_description: '1 item',
-    serving_size_grams: 219,
+    serving_size_grams: 291,
     tags: ['usda:8', 'usda-category:Fast Foods', 'basic-food'],
   });
   const jif = usdaFood(93, 'JIF, CREAMY PEANUT BUTTER', 'The J.M. Smucker Company', {
@@ -2090,7 +2092,7 @@ describe('BRAND-FOODS-BE: one log of a list food while its own product page answ
   const vocabulary = [{ name: 'Peanut butter, smooth', brand_or_restaurant: null }];
   const cases: [string, string, [string, string, typeof beef], Setup, string][] = [
     ['ground beef 90/10', 'plain', ['90 10 Ground Beef', 'The Kwikery', beef], {}, 'plain'],
-    ['big mac', 'chain', ['Big Mac', "McDonald's", burger], {}, 'usda-own'],
+    ['whopper', 'chain', ['Whopper', 'Burger King', burger], {}, 'usda-own'],
     ['jif peanut butter', 'USDA', ['Peanut Butter', 'Jif', spread], { vocabulary }, 'usda_93'],
   ];
   const code = '0000000000071';

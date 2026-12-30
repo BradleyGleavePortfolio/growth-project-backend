@@ -1305,11 +1305,16 @@ export class FoodService implements OnModuleInit {
 
     // 1) Parse natural-language quantity/unit out of the query so users can
     //    type "6oz chicken breast" and get usable results.
-    const parsed = parseFoodQuery(rawQ);
+    // 2) The caller's own custom foods: per request, never cached. FOOD-PORTION-WORDS-BE: a count behind the first word is
+    //    read as an amount, unless a food of theirs is found with it ("Wings 10 pcs").
+    const [typed, counted] = [parseFoodQuery(rawQ, false), parseFoodQuery(rawQ)];
+    const named =
+      typed.foodName === counted.foodName
+        ? []
+        : await this.searchLocalDB(typed.foodName, 10, viewerId);
+    const parsed = named.length ? typed : counted;
     const q = parsed.foodName || rawQ;
-
-    // 2) The caller's own custom foods: per request, never cached.
-    const ownPromise = this.searchLocalDB(q, 10, viewerId);
+    const ownPromise = named.length ? named : this.searchLocalDB(q, 10, viewerId);
 
     // CHAIN-FOODS-BE: a typed restaurant chain is answered from its own menu, and no outside service is asked.
     const chain = chainAnswer(rawQ);
