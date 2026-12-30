@@ -156,7 +156,7 @@ export class CommunityLeaveMuteService {
   /** GET .../left (D2d): each time someone left this space, for the "{name} left" line in its chat: one row
    *  per leave, kept when they join again (FR-1168, LS-1168 B4), the newest 200, oldest first (LO-1168 C2).
    *  The chat's own rule: nobody blocked either way, banned from the community or gone from it. Names follow
-   *  the chat (full names in a space open to all of a coach's clients, first names elsewhere). Ids, names and
+   *  the chat (memberName with fullNamesFor). Ids, names and
    *  times only. */
   async leftMembers(user: User, cohortId: string): Promise<LeftMembers> {
     const cohort = await this.readable(user, cohortId);

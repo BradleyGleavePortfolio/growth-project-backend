@@ -205,8 +205,7 @@ async function activityUnread(
 /** A person in a space, as a row of the feed or of the list of threads names them. */
 export type ActorIn = Pick<ActivityRow, 'actor_id' | 'space_id' | 'workspace_id' | 'coach_id'>;
 
-/** People as the chat names them (#C6-NAMES-EVERYWHERE: a full name in a space open to all of a coach's clients, a
- *  first name elsewhere), the coach marked, asked once for all of `seen`. */
+/** People as the chat names them (memberName with fullNamesFor), the coach marked, asked once for all of `seen`. */
 export async function activityActors(
   prisma: PrismaService,
   viewerId: string,
