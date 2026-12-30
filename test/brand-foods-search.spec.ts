@@ -1592,10 +1592,10 @@ describe('BRAND-FOODS-BE: the list never makes a search start worse than today',
     ['the last word half typed', 'birds eye brocc', 'USDA', starts[4][2], starts[4][3]],
     [
       'the last word half typed',
-      'chick fil a sandwi',
+      'burger king french fri',
       'catalog',
-      ['CHICK-FIL-A, chicken sandwich', null, '1 sandwich', 187, 249],
-      [['Chick-Fil-A, Spicy Sandwich', 'Chick-Fil-A', HUNDRED, 100, 451]],
+      ['BURGER KING, french fries', null, '1 small serving', 74, 280],
+      [['Burger King, Sweet French Fries', 'Burger King', HUNDRED, 100, 451]],
     ],
     [
       'the last word half typed',
