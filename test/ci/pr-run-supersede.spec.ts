@@ -576,6 +576,7 @@ const IN_CI = [
   'Part - guards, lint, type check, build',
   'Part - tests 1',
   'Part - tests 2',
+  'Part - tests 3',
   'rls-floor-guard',
   'rls-live-tests',
   'Part - live database 1',

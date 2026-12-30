@@ -23,7 +23,7 @@
 //   STALE          a pending suite now passes, or a listed file is gone
 // The job fails on any FAIL or STALE. Usage: node scripts/ci/run-rls-suites.mjs [paths...]
 //   --part=2/4  runs one of four parts (the rls-suites jobs; each suite is in exactly one part)
-//               and writes its result for scripts/ci/collect-parts.mjs
+//               and writes parts/tests-2.json for scripts/ci/collect-parts.mjs
 //   --list      prints the suites it would run, one per line, and connects to nothing
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -223,7 +223,8 @@ if (process.env.GITHUB_STEP_SUMMARY) {
 if (part) {
   const sum = (k) => results.reduce((t, x) => t + (x.n ? x.n[k] : 0), 0);
   const bad = (x) => x.verdict === 'FAIL' || x.verdict === 'STALE';
-  writeFileSync(join(OUT_DIR, `tests-${part}.json`), JSON.stringify({
+  mkdirSync('parts', { recursive: true });
+  writeFileSync(`parts/tests-${part}.json`, JSON.stringify({
     success: !results.some(bad),
     numTotalTestSuites: results.length,
     numTotalTests: sum('total'),
