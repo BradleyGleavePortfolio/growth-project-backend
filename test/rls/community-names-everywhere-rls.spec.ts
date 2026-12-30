@@ -1,7 +1,7 @@
 // C6-NAMES-ALL (agent 158), then the owner, 12-30: a client's full name only where that client agreed to show it.
 // In a space open to all of a coach's clients, posts, comments, wins and the leaderboard name people as its roster
-// does: the coach reads full names and is read by the full name, clients read each other's first names; every other
-// space keeps first names, and no full name goes wider than that space.
+// does: the coach reads full names and is read by the full name, clients read each other's first names until one says
+// yes; every other space keeps first names, and no full name goes wider than that space.
 // Live, on the replayed migration chain: the real services (gated by app.community_can_access); row reads
 // run as role authenticated. X, Y coach; I and O are X's clients (in cli by the rule with no row; active
 // rows in mem, I also in pub); R is X's client removed from cli (an active row in mem keeps the Hall and
@@ -120,12 +120,15 @@ const WINS: Record<string, [Key, Coach]> = {
   vZ: ['Z', 'Y'],
 };
 const ROLE = (k: Key) => (k === 'X' || k === 'Y' ? 'coach' : 'student');
-// The ruling: k sees p's full name only when one of them is the coach and both are in the space open to all of the
-// coach's clients that the place asks (a space itself; the Hall, wins and the leaderboard ask the community's).
+// Who said yes, and about which coach's clients (NAMES-OPT-IN); a case sets it before it reads.
+let agreed: Partial<Record<Key, Coach>> = {};
+// The ruling: k sees p's full name only when one of them is the coach, or p said yes for this coach, and both are in
+// the space open to all of the coach's clients that the place asks (a space itself; the Hall, wins and the leaderboard
+// ask the community's).
 const shown = (k: Key, p: Key, place: Place, c: Coach) => {
   const s = place === 'hall' ? CLIENTS_SPACE[c] : place;
-  const coach = k === c || p === c;
-  return coach && VISIBILITY[s] === 'clients' && IN[s].includes(k) && IN[s].includes(p)
+  const may = k === c || p === c || agreed[p] === c;
+  return may && VISIBILITY[s] === 'clients' && IN[s].includes(k) && IN[s].includes(p)
     ? NAME[p]
     : NAME[p].split(' ')[0];
 };
@@ -381,26 +384,46 @@ const CONTROL: Record<Key, string> = {
       expect(forced.map((r) => r.t).sort()).toEqual([...tables].sort());
     });
 
-    it('every person reads every name as the ruling says (control read first)', async () => {
-      for (const k of PEOPLE) {
-        const mine = READS.filter(([, , , clientOnly]) => !clientOnly || ROLE(k) === 'student');
-        const order = [
-          ...mine.filter(([path]) => path === CONTROL[k]),
-          ...mine.filter(([path]) => path !== CONTROL[k]),
-        ];
-        expect({ who: k, control: order[0][0], opens: order[0][2](k) !== null }).toEqual({
-          who: k,
-          control: CONTROL[k],
-          opens: true,
-        });
-        const seen: Record<string, Names> = {};
-        for (const [path, take] of order) seen[path] = await take(k);
-        expect({ who: k, seen }).toEqual({
-          who: k,
-          seen: Object.fromEntries(order.map(([path, , want]) => [path, want(k)])),
-        });
-      }
-    });
+    // The posts, comments and wins were written once, before the first case: a name follows the answer of now.
+    it.each<[string, Partial<Record<Key, Coach>>]>([
+      ['nobody said yes', {}],
+      [
+        "O said yes; R, N and Z too, who are not in the space X's clients share",
+        { O: 'X', R: 'X', N: 'X', Z: 'X' },
+      ],
+      ['O said no again; I said yes', { I: 'X' }],
+      ['I said yes to an earlier coach', { I: 'Y' }],
+    ])(
+      'every person reads every name as the ruling says (control read first): %s',
+      async (_what, said) => {
+        agreed = said;
+        for (const k of PEOPLE) {
+          const c = said[k];
+          await prisma.user.update({
+            where: { id: id[k] },
+            data: { full_name_shown: !!c, full_name_coach_id: c ? id[c] : null },
+          });
+        }
+        for (const k of PEOPLE) {
+          const mine = READS.filter(([, , , clientOnly]) => !clientOnly || ROLE(k) === 'student');
+          const order = [
+            ...mine.filter(([path]) => path === CONTROL[k]),
+            ...mine.filter(([path]) => path !== CONTROL[k]),
+          ];
+          expect({ who: k, control: order[0][0], opens: order[0][2](k) !== null }).toEqual({
+            who: k,
+            control: CONTROL[k],
+            opens: true,
+          });
+          const seen: Record<string, Names> = {};
+          for (const [path, take] of order) seen[path] = await take(k);
+          expect({ who: k, seen }).toEqual({
+            who: k,
+            seen: Object.fromEntries(order.map(([path, , want]) => [path, want(k)])),
+          });
+        }
+      },
+    );
 
     it("the row layer still gives a client their own name and their coach's, nobody else's", async () => {
       const reads = (k: Key, of: Key) =>

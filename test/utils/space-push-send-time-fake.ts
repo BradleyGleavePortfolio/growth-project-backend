@@ -13,7 +13,10 @@ type Msg = {
 type Where = Record<string, unknown>;
 
 export function spaceAtSendTime(
-  db: { $queryRaw: (sql: TemplateStringsArray, ...v: unknown[]) => unknown },
+  db: {
+    $queryRaw: (sql: TemplateStringsArray, ...v: unknown[]) => unknown;
+    user?: { findUnique?: (q: { where: { id: string } }) => Promise<object | null> };
+  },
   kind = 'announcement',
 ) {
   const s = {
@@ -30,6 +33,9 @@ export function spaceAtSendTime(
     /** LEAVE-MUTE-PUSH: community_thread_prefs, `${user}:${first message}` -> 'muted' | 'left' | 'followed' (FR-1168) */
     threads: {} as Record<string, string>,
     unread: 1,
+    /** NAMES-OPT-IN: people whose full name other clients may read, here where the space is one for all clients. */
+    fullNames: new Set<string>(),
+    names: { sam: 'Sam Rivera' } as Record<string, string>,
     /** Sol B1 (FR-1138R5), app.community_author_stays: each client's coach now (the workspace's coach is 'coach').
      * A client on another coach has left the community, except in a public space or with a helper row there. */
     coachOf: { sam: 'coach' } as Record<string, string>,
@@ -62,7 +68,21 @@ export function spaceAtSendTime(
         async ({ where }: { where: { user_id: string } }) => s.reads[where.user_id] ?? null,
       ),
     },
-    communityCohort: { findUnique: jest.fn(async () => ({ kind })) },
+    communityCohort: {
+      findUnique: jest.fn(async () => ({ kind, workspace_id: 'w' })),
+      findMany: jest.fn(async () => [{ id: 'c1', workspace: { coach_id: 'coach' } }]),
+    },
+    user: {
+      ...db.user,
+      // The push token as the outbox world answers it, and the name that senderNameNow asks for.
+      findUnique: jest.fn(async (q: { where: { id: string } }) => ({
+        ...(await db.user?.findUnique?.(q)),
+        name: s.names[q.where.id] ?? null,
+      })),
+      findMany: jest.fn(async ({ where }: { where: { id?: { in?: string[] } } }) =>
+        (where.id?.in ?? []).filter((u) => s.fullNames.has(u)).map((u) => ({ id: u })),
+      ),
+    },
     communityThreadPref: {
       findFirst: jest.fn(
         async ({

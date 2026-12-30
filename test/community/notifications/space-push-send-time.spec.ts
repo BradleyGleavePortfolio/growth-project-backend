@@ -75,7 +75,13 @@ function world() {
     undefined,
     delivery,
   );
-  const queue = (userId: string, kind: SpacePushKind, messageId: string, source = true) =>
+  const queue = (
+    userId: string,
+    kind: SpacePushKind,
+    messageId: string,
+    source = true,
+    from?: string,
+  ) =>
     notifications.sendPush({
       user_id: userId,
       kind: K,
@@ -89,6 +95,7 @@ function world() {
           unread: 1,
           space: 'Team',
           cohortId: 'c1',
+          ...(from ? { from } : {}),
           ...(source ? { messageId, senderId: 'sam' } : {}),
         },
       },
@@ -96,7 +103,9 @@ function world() {
   const row = (userId: string, messageId: string) =>
     w.rows.find((r) => r.dedupe_key === `space-push:${messageId}:${userId}`);
   const sent = () => send.mock.calls.flatMap((c) => c[0]).map((x) => x.to);
-  return { w, at, delivery, queue, row, sent };
+  const words = () =>
+    send.mock.calls.flatMap((c) => c[0]).map((x) => (x as unknown as { body: string }).body);
+  return { w, at, delivery, queue, row, sent, words };
 }
 
 it.each([
@@ -240,6 +249,24 @@ it('the send step reads the same rows as enqueue: a chat message of that space b
     }),
   );
 });
+
+// NAMES-OPT-IN: the name on a push that waited is read again too, so a "no" said meanwhile holds on the lock screen.
+it.each([
+  ['said no since', 'Sam Rivera', false, 'Sam replied to your message in Team'],
+  ['still says yes', 'Sam Rivera', true, 'Sam Rivera replied to your message in Team'],
+  ['said yes since', 'Sam', true, 'Sam Rivera replied to your message in Team'],
+])(
+  'held reply, its sender %s: the name at 08:00 is the one the reader sees in the space',
+  async (_what, from, shows, line) => {
+    const { at, delivery, queue, words } = world();
+    await queue('ana', 'reply', 'm2', true, from);
+    await delivery.drain();
+    if (shows) at.s.fullNames.add('sam');
+    clock = MORNING;
+    await delivery.drain();
+    expect(words()).toEqual([line]);
+  },
+);
 
 it('unblock: the next push goes', async () => {
   const { at, delivery, queue, row, sent } = world();
