@@ -7,6 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Logger } from '@nestjs/common';
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { describeFailure } from '../observability/log-pii';
 import { sharedFoodId } from './food-brand-list';
 import { foldWord, oneEditApart } from './food-spelling';
 import { CHAIN_TAG } from './food-truth';
@@ -195,7 +196,8 @@ export function readChainFoods(text: string): ChainMenus {
     try {
       readLine(JSON.parse(line) as Partial<ChainLine & ChainFood>, menus, foods);
     } catch (err) {
-      throw new Error(`line ${i + 1}: ${(err as Error).message}`);
+      const line = i + 1;
+      throw Object.assign(new Error(`line ${line}: ${(err as Error).message}`), { line });
     }
   });
   if (!menus.length || menus.some((m) => !m.rows.length)) throw new Error('a chain has no food');
@@ -464,8 +466,9 @@ export function chainMenus(): ChainMenus {
     ofRelease = readChainFoods(fs.readFileSync(FILE, 'utf8'));
   } catch (err) {
     ofRelease = { menus: [], foods: new Map() };
+    const at = (err as { line?: number }).line;
     new Logger('ChainFoods').error(
-      `prisma/data/chain-foods.jsonl cannot be read, the restaurant menus are off: ${(err as Error).message}`,
+      `prisma/data/chain-foods.jsonl cannot be read${at ? ` at line ${at}` : ''}, the restaurant menus are off: ${describeFailure(err)}`,
     );
   }
   return ofRelease;
