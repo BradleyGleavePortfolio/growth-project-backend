@@ -16,6 +16,7 @@ import {
 import { Test } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import { executeErasureManifest } from '../../../src/account-deletion/account-deletion.manifest';
+import { AuditService } from '../../../src/audit/audit.service';
 import { JwtAuthGuard } from '../../../src/auth/auth.guard';
 import { RolesGuard } from '../../../src/auth/roles.guard';
 import { ClientEntitlementGuard } from '../../../src/common/guards/client-entitlement.guard';
@@ -26,6 +27,7 @@ import { CommunityService } from '../../../src/community/community.service';
 import { CommunityRealtimeService } from '../../../src/community/realtime/community-realtime.service';
 import { CommunitySafetyController } from '../../../src/community/safety/community-safety.controller';
 import { CommunitySafetyService } from '../../../src/community/safety/community-safety.service';
+import { DataExportService } from '../../../src/data-export/data-export.service';
 import { attachPaidJoinTx } from '../../../src/invite-codes/join-package';
 import { LeaderboardController } from '../../../src/leaderboard/leaderboard.controller';
 import { LeaderboardService } from '../../../src/leaderboard/leaderboard.service';
@@ -526,6 +528,50 @@ describeLive(
         await call(ana, 'POST', '/me/leaderboard/opt-in', { enabled: false });
         expect((await fromCommunity(anaRow)).status).toBe(200); // tapped on a page opened before
         expect(await lists()).toEqual(listed([anaRow, 'Member'], [jb, 'Member']));
+      });
+
+      it('a block stays silent everywhere, also in the data export', async () => {
+        const audit = new AuditService(prisma);
+        const written: Promise<void>[] = [];
+        const write: AuditService['write'] = (row) => {
+          written.push(audit.write(row));
+          return written[written.length - 1];
+        };
+        const safety = new MessagesSafetyService(
+          prisma,
+          stub({ write }),
+          stub({ capture: () => undefined }),
+        );
+        const { id: messageId } = await prisma.coachMessage.create({
+          data: { coach_id: sam, client_id: jordan, sender_id: jordan, body: 'Hello' },
+        });
+        try {
+          await safety.blockUser(kim, jordan);
+          await safety.unblockUser(kim, jordan);
+          await safety.reportMessage(sam, { messageId, reason: 'harassment' });
+          await write({ action: 'coach.client_archived', actorId: sam, targetUserId: jordan });
+          await Promise.all(written);
+          const rows = await prisma.auditLog.findMany({ where: { target_user_id: jordan } });
+          expect(rows.map((row) => row.action).sort()).toEqual([
+            'coach.client_archived',
+            'safety.message_reported',
+            'safety.user_blocked',
+            'safety.user_unblocked',
+          ]);
+          const exporter = new DataExportService(prisma);
+          const build: (user: string, id: string) => Promise<{ buffer: Buffer }> = Reflect.get(
+            exporter,
+            '_buildArchive',
+          ).bind(exporter);
+          const copy = JSON.parse((await build(jordan, randomUUID())).buffer.toString('utf8'));
+          expect(
+            copy.audit_log_entries_about_user.map((row: { action: string }) => row.action),
+          ).toEqual(['coach.client_archived']);
+          expect(JSON.stringify(copy)).not.toMatch(new RegExp(`safety\\.|${kim}`));
+        } finally {
+          await prisma.auditLog.deleteMany({ where: { target_user_id: jordan } });
+          await prisma.coachMessage.deleteMany({ where: { id: messageId } });
+        }
       });
     });
 
