@@ -7310,7 +7310,7 @@
       "1/2 tsp black pepper (1 g)",
       "4 cups low-sodium chicken broth (960 g)",
       "2 cans diced tomatoes (822 g), 14.5 oz each",
-      "10 oz cheese tortellini (284 g), fresh",
+      "10 oz cheese tortellini (284 g), fresh pasta",
       "1 bag frozen chopped spinach (312 g), 11 oz",
       "1 lb chicken breast (454 g), boneless, skinless, cut into small pieces",
       "1 cup water (240 g)",
@@ -8839,7 +8839,7 @@
       "Top them with the bell pepper, chickpeas and mozzarella.",
       "Bake for 9 to 11 minutes more, until the mozzarella is melted."
     ],
-    "tags": ["lunch", "vegetarian", "pescatarian", "quick"],
+    "tags": ["lunch", "pescatarian", "quick"],
     "contains": ["tree_nuts", "dairy", "gluten"],
     "may_contain": ["peanuts", "eggs", "soy", "sesame"],
     "source_name": "Pesto and Chickpea Pita Pizzas, December 2021, US Department of Veterans Affairs",

@@ -31,7 +31,7 @@ describe('the two checks', () => {
     expect(faultsOfLibrary(recipes)).toEqual([]);
   });
 
-  it('there are 185: 69 of the 80 of the phone, whose titles and lines are unchanged, 11 more, and the 105 people type', () => {
+  it('there are 257: 69 of the 80 of the phone, whose titles and lines are unchanged, 11 more, and the 177 people type', () => {
     const phone = JSON.parse(readFileSync(join(__dirname, 'phone-copy.json'), 'utf8')) as {
       recipes: Record<string, [number, number, string]>;
     };
@@ -40,7 +40,7 @@ describe('the two checks', () => {
         .update([r.title, ...r.ingredients].join('\n'))
         .digest('hex');
     const old = recipes.filter((r) => phone.recipes[r.library_key]);
-    expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([185, 69, 80]);
+    expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([257, 69, 80]);
     expect(old.filter((r) => !sum(r).startsWith(phone.recipes[r.library_key][2]))).toEqual([]);
 
     // More than 5 percent from the phone's copy: its pork counted the sauce that is thrown away.
@@ -124,8 +124,8 @@ describe('the two checks', () => {
     [
       'a line is another food',
       'simple-guacamole',
-      (r) => ({ ingredients: r.ingredients.map((l) => l.replace('garlic', 'pecans')) }),
-      ['check 1, line 3', 'check 2, no food for "pecans, minced"'],
+      (r) => ({ ingredients: r.ingredients.map((l) => l.replace('garlic', 'hazelnuts')) }),
+      ['check 1, line 3', 'check 2, no food for "hazelnuts, minced"'],
     ],
   ])('name a recipe when %s', (_what, key, change, expected) => {
     const faults = faultsOfLibrary(withChange(key, change));
@@ -182,11 +182,13 @@ describe('the two checks', () => {
     );
     expect([...new Set(why)].sort()).toEqual([
       '38 percent of a wing is bone: baked-buffalo-chicken-wings',
+      'a third of a drumstick is bone: air-fryer-chicken-drumsticks',
       'a quarter is left in the bag: roast-pork-chimichurri',
       'half is left in the bag: baked-balsamic-tofu',
       'the beans without the pods: garlic-edamame',
       expect.stringContaining('the juice of the wedges: '),
       expect.stringContaining('the juice of the wedges: '),
+      'the stems are 43 percent: smothered-greens',
     ]);
   });
 
@@ -336,18 +338,18 @@ describe('safe to cook', () => {
   const RAW: [string, RegExp, number[], number][] = [
     [
       'poultry',
-      /(?<!cooked )chicken (breast|tenders|wings|thighs)(?! in water)|ground (chicken|turkey)/,
+      /(?<!cooked )chicken (breast|tenders|wings|thighs|drumsticks)(?! in water)|ground (chicken|turkey)/,
       [165],
       25,
     ],
     ['ground beef', /ground beef/, [160, 165], 13],
     ['steak', /steak/, [145], 1],
-    ['beef stew meat', /beef stew meat/, [145], 1],
+    ['beef in pieces', /beef (stew meat|eye of round)/, [145], 1],
     ['pork', /pork(?! shoulder)/, [145], 5],
     // Past the safe 145, up to where it can be pulled apart.
     ['pork shoulder', /pork shoulder/, [195], 1],
     // 165 for what a microwave cooks, because it heats unevenly.
-    ['fish and shrimp', /salmon fillet|white fish|shrimp/, [145, 165], 11],
+    ['fish and shrimp', /salmon fillet|white fish|\bcod\b|tilapia|shrimp/, [145, 165], 11],
     // 200 is the middle of a loaf that is done.
     ['eggs', /\beggs?\b(?! noodles)/, [160, 165, 200], 38],
   ];
@@ -369,8 +371,8 @@ describe('safe to cook', () => {
 
   it('no raw food is missed: any other meat, fish or egg in a line is cooked, canned or cured', () => {
     const animal =
-      /chicken|turkey|beef|steak|pork|lamb|\bham\b|sausage|kielbasa|pepperoni|salmon|tuna|fish|shrimp|\beggs?\b/;
-    const done = /(?<!un)cooked|in water|deli|pepperoni|broth|soup|egg noodles/;
+      /chicken|turkey|beef|steak|pork|lamb|\bham\b|sausage|kielbasa|pepperoni|salmon|tuna|fish|\bcod\b|tilapia|shrimp|\beggs?\b/;
+    const done = /(?<!un)cooked|in water|deli|smoked turkey|pepperoni|broth|soup|egg noodles/;
     const left = recipes.flatMap((r) =>
       r.ingredients.filter((l) => animal.test(l) && !done.test(l)),
     );
@@ -392,9 +394,9 @@ describe('safe to cook', () => {
 
 describe('true to its words', () => {
   const meat = /chicken|turkey|beef|steak|pork|lamb|\bham\b|sausage|kielbasa|pepperoni/;
-  const fish = /salmon|tuna|fish\b|shrimp|worcestershire/i;
-  // Parmesan is made with animal rennet as a rule.
-  const none = [meat, fish, /parmesan|gelatin/i];
+  const fish = /salmon|tuna|fish\b|\bcod\b|tilapia|shrimp|worcestershire/i;
+  // Parmesan is made with animal rennet as a rule, and pesto holds it.
+  const none = [meat, fish, /parmesan|pesto|gelatin/i];
 
   it.each<[string, (r: LibraryRecipe) => boolean]>([
     ['low-carb', (r) => r.carbs <= 15],
@@ -538,7 +540,7 @@ describe('true to its words', () => {
   });
 
   it('dry pasta says so: whoever types "pasta" finds the dish', () => {
-    const dry = /spaghetti(?! squash)|macaroni|fettuccine|lasagna noodles|pasta/;
+    const dry = /spaghetti(?! squash)|macaroni|fettuccine|lasagna noodles|tortellini|pasta/;
     const lines = recipes.flatMap((r) => r.ingredients.filter((l) => dry.test(l)));
     expect(lines.filter((l) => !/pasta/.test(l))).toEqual([]);
     expect(lines).toHaveLength(10);
@@ -586,6 +588,26 @@ describe('true to its words', () => {
       ['banana-bread-baked-oatmeal', 'six servings for four'],
       ['pressure-cooker-baked-beans', 'eight servings for six'],
       ['cowboy-caviar', 'canned corn for frozen'],
+      ['sheet-pan-barbecue-pork-chops', 'paprika, garlic powder and pepper for steak seasoning'],
+      ['vegetable-pad-thai', 'reduced-sodium soy sauce'],
+      ['baked-sweet-potato-samosas', 'coconut milk for light coconut milk'],
+      ['honey-baked-pears', 'dried thyme for fresh'],
+      ['tuna-mac-and-cheese', 'four servings for two'],
+      [
+        'chicken-enchiladas',
+        '12 bigger tortillas for 18 small ones, cheddar for the Mexican cheese',
+      ],
+      ['blueberry-mug-muffin', 'sugar for stevia'],
+      ['maple-pecan-granola', '24 servings for 32'],
+      ['scrambled-eggs-with-spinach-and-tomato', 'mozzarella for Oaxaca cheese, no seasoning mix'],
+      ['french-toast', 'two servings for four'],
+      ['cornbread', 'butter for margarine'],
+      ['candied-yams', 'butter for margarine'],
+      ['okra-and-tomatoes', 'five servings for ten'],
+      ['peach-cobbler', 'butter for margarine'],
+      ['sweet-potato-pie', 'eight slices for sixteen'],
+      ['banana-pudding', 'pudding mix with sugar'],
+      ['honey-flan', 'eggs for egg substitute'],
     ]);
   });
 

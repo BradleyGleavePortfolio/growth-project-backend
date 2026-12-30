@@ -1,6 +1,6 @@
 # Where the recipes of the app come from
 
-`library-recipes.json` holds 185 recipes. 151 come from six cookbooks of the US Department of Veterans Affairs (VA),
+`library-recipes.json` holds 257 recipes. 151 come from six cookbooks of the US Department of Veterans Affairs (VA),
 Nutrition and Food Services, and one from a book of the National Heart, Lung, and Blood Institute (NHLBI). They are works
 of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30. The other 33 are our own.
 
