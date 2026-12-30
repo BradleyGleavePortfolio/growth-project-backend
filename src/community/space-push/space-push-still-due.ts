@@ -13,7 +13,8 @@
  * NotificationsService, which imports the worker).
  */
 import type { PrismaService } from '../../prisma.service';
-import { canEnterSpace, rowsByAuthorsWhoStay } from '../community-space-access';
+import { canEnterSpace, fullNamesFor, rowsByAuthorsWhoStay } from '../community-space-access';
+import { memberName } from '../member-display-name';
 import { notifySettingOf, spaceUnreadCounts } from '../space-reads/community-space-reads.service';
 import { mentionsOn } from '../messages/community-message-mentions';
 import { planSpacePush, spacePushOn, type SpacePushContext } from './space-push-policy';
@@ -39,6 +40,23 @@ export type SpacePushDropReason =
   | 'left-space'
   | 'thread-off'
   | 'not-planned';
+
+/** #168-14: the sender's name as `userId` sees it in the space now (memberName); undefined when none is stored. Asked
+ *  at enqueue and again at sending (NAMES-OPT-IN), so a push that waited follows what the sender chose meanwhile. */
+export async function senderNameNow(
+  prisma: PrismaService,
+  userId: string,
+  cohortId: string,
+  senderId: string,
+): Promise<string | undefined> {
+  const [sender, space] = await Promise.all([
+    prisma.user.findUnique({ where: { id: senderId }, select: { name: true } }),
+    prisma.communityCohort.findUnique({ where: { id: cohortId }, select: { workspace_id: true } }),
+  ]);
+  if (!sender?.name?.trim() || !space) return undefined;
+  const full = await fullNamesFor(prisma, userId, space.workspace_id, [[cohortId, senderId]]);
+  return memberName(sender.name, full(cohortId, senderId));
+}
 
 /** Why this space push must not go to `userId` now, or null when it still would be planned. */
 export async function spacePushDropReason(

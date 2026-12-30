@@ -377,6 +377,11 @@ model User {
   show_on_leaderboard      Boolean @default(false)
   leaderboard_display_name String?
 
+  // NAMES-OPT-IN: a client's answer to "Show my full name" and the coach whose other clients it is about. It counts
+  // only with that coach (fullNamesFor); with another one it is off and asked again.
+  full_name_shown    Boolean @default(false)
+  full_name_coach_id String?
+
   // Phase 9 — Notification Center + Digest
   // notifications receives all inbox rows; digest_logs tracks sent digest windows.
   notifications              Notification[]

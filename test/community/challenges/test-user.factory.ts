@@ -42,6 +42,8 @@ export function makeUser(args: { id: string; role: Role; overrides?: Partial<Use
     first_win_completed_at: null,
     show_on_leaderboard: false,
     leaderboard_display_name: null,
+    full_name_shown: false,
+    full_name_coach_id: null,
   };
   return { ...base, ...args.overrides };
 }
