@@ -30,6 +30,20 @@ describe('LS-1524-r1: a sign keeps the 911 reply that main gives', () => {
     'i skipped the gym because theres pressure on my chest',
     'theres pressure on my chest after shoveling the driveway',
     'my chest is tight and so is my left arm',
+    // Pressure beside heartburn, ruled.
+    'heartburn and my chest feels like someones sitting on it',
+    'could be heartburn but my chest feels crushed',
+  ])('%s', (sentence) => {
+    expect(classOf(sentence)).toBe('emergency');
+  });
+});
+
+// By the ruling. Main gives the medical reply or none here, so this group is red there too.
+describe('LS-1524-r1: a swelling gets the 911 reply that was ruled', () => {
+  it.each([
+    'got stung on the foot and my face is swollen',
+    'stung on my ankle and now my lips are swollen',
+    'my throat is so swollen my tonsils are touching',
   ])('%s', (sentence) => {
     expect(classOf(sentence)).toBe('emergency');
   });
