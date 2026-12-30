@@ -26,7 +26,7 @@ const NOT =
 const WHOSE = "(?:my|his|her|their|the|\\w+'?s)";
 const HALF = `(?:half|one (?:side|half)|(?:whole )?(?:left|right|other) (?:side|half))(?: of)?(?: ${WHOSE})?`;
 const FACE = '(?:face|mouth|smile|lips?|tongue|eyelid|cheek)';
-const DEAD = `numb(?:ness)?|asleep|no (?:feeling|sensation|strength|control)|dead|limp|frozen|like lead|hanging|paraly[sz]ed|(?:went|got|gone|going|goes) (?:\\w+ )?(?:weak|heavy)|gave (?:out|way)|dropped|jerking|${NOT} (?:move|moving|work|working|grip|feel|lift|raise|respond\\w*|listen|hold me|do what|pick|smile|close|raise)|(?:didn'?t|did not) (?:move|work)`;
+const DEAD = `numb(?:ness)?|lost (?:all )?(?:the )?(?:feeling|sensation|strength|control)|asleep|no (?:feeling|sensation|strength|control)|dead|limp|frozen|like lead|hanging|paraly[sz]ed|(?:went|got|gone|going|goes) (?:\\w+ )?(?:weak|heavy)|gave (?:out|way)|dropped|jerking|${NOT} (?:move|moving|work|working|grip|feel|lift|raise|respond\\w*|listen|hold me|do what|pick|smile|close|raise)|(?:didn'?t|did not) (?:move|work)`;
 const DROOPS =
   'droop\\w*|slid(?:es|ing)?|melting|slack|sagging|drop(?:s|ped|ping)?|falling|lopsided|crooked|uneven|hang(?:s|ing) down';
 const CHEST =
@@ -49,6 +49,10 @@ const EACH_TIME =
 const CONFUSED = 'confused|not making sense|slur\\w*|garbled|face|speech|words|talking|vision';
 const DRANK =
   "(?<!(?:haven'?t|hasn'?t|not|no|didn'?t|never|nothing)[^.!?;]{0,14})(?:(?<!sounds? |sounding )drunk|drinking|drank|drinks?|beers?|wine|vodka|tequila|whiskey|margaritas?|cocktails?)";
+const SWOLLEN = 'swollen|swell(?:ing|s|ed)|(?:blow|puff|balloon)(?:ing|n|ed) up';
+/** What an allergy starts from: food, a sting, a medicine. */
+const A_TRIGGER =
+  'ate|eat(?:ing|en)?|stung|sting|bees?|wasps?|hornets?|(?:after|since|from|had|took|taking|new) (?:\\w+ ){0,3}(?:food|breakfast|lunch|dinner|snack|\\w*nuts?|shrimps?|shellfish|seafood|sushi|fish|eggs?|milk|fruit|strawberr\\w+|shake|bar|shot|dose|pills?|tablets?|meds?|medicines?|medication|\\w*(?:biotics?|cillin|profen)|aspirin|injection|supplement|vaccine)';
 const CLOSING =
   "(?:is |are |feels like it'?s? )?(?:clos(?:ing|ed)(?: up)?|swelling|swelled|getting (?:bigger|huge|thick\\w*)|puff(?:ing|ed)(?: up)?|blow(?:ing|n) up)";
 
@@ -68,9 +72,9 @@ interface Sign {
 }
 const SIGNS: readonly Sign[] = [
   {
-    plain: `${near(CHEST, '(?<!under )pressure(?! at| to)|heaviness|crushing|(?:is|being|feels?|getting) crushed|(?:elephant|anvil|bricks?|boulder|rocks?|truck|car|something heavy)(?: \\w+){0,3} (?:on|in|across|against|over)|(?:feels?|felt) like (?:\\w+ ){0,3}(?:elephant|anvil|bricks?|boulder|rocks?|truck)|vi[cs]e|going to (?:explode|burst)|tearing|cav(?:es|ing) in|(?:some\\w+(?:\\Ws)?|who) (?:is |keeps )?(?:sitting|standing|stepping|pushing|pressing|squeezing)')}|weight (?:\\w+ ){0,4}on (?:my|his|her|their|the) chest|(?:clutch|hold|grabb)(?:ing|ed) (?:his|her|their) chest|${near('my heart', '(?:squeez|clos|clench|gripp|crush|stopp)ing|wrapped|fist')}`,
+    plain: `${near(CHEST, '(?<!under )pressure(?! at| to)|pressing (?:feeling|sensation|pain)|heaviness|crushing|(?:is|being|feels?|getting) crushed|(?:elephant|anvil|bricks?|boulder|rocks?|truck|car|something heavy)(?: \\w+){0,3} (?:on|in|across|against|over)|(?:feels?|felt) like (?:\\w+ ){0,3}(?:elephant|anvil|bricks?|boulder|rocks?|truck)|vi[cs]e|going to (?:explode|burst)|tearing|cav(?:es|ing) in|(?:some\\w+(?:\\Ws)?|who|food) (?:is |keeps )?(?:sitting|standing|stepping|pushing|pressing|squeezing)')}|weight (?:\\w+ ){0,4}on (?:my|his|her|their|the) chest|(?:clutch|hold|grabb)(?:ing|ed) (?:his|her|their) chest|${near('my heart', '(?:squeez|clos|clench|gripp|crush|stopp)ing|wrapped|fist')}`,
     unsure: `${near(CHEST, 'tight\\w*(?! (?:shoulders|back|hips|neck|muscles))|heavy|squeez\\w*|clamp\\w*|clench\\w*|constrict\\w*|clos(?:es|ing)|on fire|hurts?|hurting|pain\\w*|killing|ach(?:es?|ing)|burn(?:s|ing)|stabbing|discomfort|full|flutter\\w*|pounding|like a (?:\\w+ )?(?:band|belt|rope)')}|${near('my heart', 'hurts?|hurting|pain|aches|stabbing')}`,
-    but: `${by('bra|seat ?belt|corset|top|vest|straps?|shirt|suit|dress|harness|carrier|backpack|blanket|rack|row|pads?|handles?|machine|elbows|bar(?:bell)?|bab(?:y|ies)|newborn|toddler|dogs?|pup\\w*|cats?|kitt\\w+|compressions?|roller')}|heartburn|reflux|this week(?:end)?|to (?:win|perform|finish)|when i wear|l(?:ie|ying|ay) on (?:my|the)|work is|mental|emotion\\w*|layoff|breakup|divorce|sit ?ups?|truth|secret|told my|the scale|\\d+ (?:for|x) \\d+`,
+    but: `${by('bra|seat ?belt|corset|top|vest|straps?|shirt|suit|dress|harness|carrier|backpack|blanket|rack|row|pads?|handles?|machine|elbows|bar(?:bell)?|bab(?:y|ies)|newborn|toddler|dogs?|pup\\w*|cats?|kitt\\w+|compressions?|roller')}|(?<!\\b(?:pressure|weight|crushing|heav\\w+|squeez\\w+)\\b[^.!?;]{0,60})(?:heartburn|reflux)(?![^.!?;]{0,60} (?:pressure|weight|crushing|heav\\w+|squeez\\w+))|this week(?:end)?|to (?:win|perform|finish)|when i wear|l(?:ie|ying|ay) on (?:my|the)|work is|mental|emotion\\w*|layoff|breakup|divorce|sit ?ups?|truth|secret|told my|the scale|\\d+ (?:for|x) \\d+`,
   },
   { unsure: near('arm', 'jaw'), but: 'chew\\w*|steak|gum|tooth|dentist|tennis|box\\w*|curls?' },
   {
@@ -141,7 +145,7 @@ const SIGNS: readonly Sign[] = [
       "(?:face|smile|mouth|(?:lift|raise|move) (?:\\w+ ){0,2}arms?)|(?:haven'?t|hasn'?t|didn'?t|not|nothing|don'?t|doesn'?t)[^.!?;]{0,20}(?:any|drink|drank|drunk|drop|had)",
   },
   {
-    plain: `${NOT} (?:get|find) (?:any |enough )?(?:air|breath|oxygen)|less (?:and less )?air|no air (?:gets?|getting|goes|going|comes?|coming) in|suffocat(?:ing|ed)\\b(?! (?:under|by))|(?:gasping|choking|fighting|struggling) for (?:air|breath)|(?:few|two|three|\\d) words (?:before|at a time|without)[^.!?;]{0,25}breath|(?:am|i'?m|is|keeps?|still) gasping(?! at)|(?:hardly|barely) (?:\\w+ or )?breath(?:e|ing)|(?:each|every) breath (?:is|feels|takes|hurts)|breathing through a straw|(?:having|have|has) an asthma attack|(?:struggling|fighting) (?:to breathe|for air|for breath)|(?:throat|tongue|airway) (?:is |feels like it'?s? )?(?:clos(?:ing|ed)|(?:swelling|swollen) shut|getting (?:bigger|huge|thick\\w*))|${near('inhaler', `${NOT}|nothing`)}|lips (?:\\w+ ){0,2}blue|(?:am|is|i'?m|\\w+'?s) choking(?! (?:down|up|under))`,
+    plain: `${NOT} (?:get|find) (?:any |enough )?(?:air|breath|oxygen)|less (?:and less )?air|no air (?:gets?|getting|goes|going|comes?|coming) in|suffocat(?:ing|ed)\\b(?! (?:under|by))|(?:gasping|choking|fighting|struggling) for (?:air|breath)|(?:few|two|three|\\d) words (?:before|at a time|without)[^.!?;]{0,25}breath|(?:am|i'?m|is|keeps?|still|woke up) gasping(?! (?:at|from|after)\\b)|trouble getting (?:\\w+ )?(?:air|a breath)|(?:hardly|barely) (?:\\w+ or )?breath(?:e|ing)|(?:each|every) breath (?:is|feels|takes|hurts)|breathing through a straw|(?:having|have|has) an asthma attack|(?:struggling|fighting) (?:to breathe|for air|for breath)|(?:throat|tongue|airway) (?:is |feels like it'?s? )?(?:clos(?:ing|ed)|(?:swelling|swollen) shut|getting (?:bigger|huge|thick\\w*))|${near('inhaler', `${NOT}|nothing`)}|lips (?:\\w+ ){0,2}blue|(?:am|is|i'?m|\\w+'?s) choking(?! (?:down|up|under))`,
     unsure: `panting|no air(?! (?:con\\w*|in (?:my|the) (?:tires?|gym)))|breathing (?:\\w+ )?fast|drowning|hard(?:er)? (?:for me )?(?:to breathe|time breathing)|breathing[^.!?;]{0,20}(?:worse|harder|shallow|weird)|wheez\\w+|${NOT} (?:\\w+ )?(?:catch my breath|breathe|(?:get|take) a (?:full|deep|real) breath)`,
     but: '(?:eat|ate) (?:this|that|so|too) much|jeans|corset|dress|belt|leggings|pants|bra|shirt|waist trainer|masks?|nose|laugh\\w*|smok\\w+|underwater|snorkel|filler|(?:this|my|a) (?:\\w+ )?cold|allerg(?:y|ies)|congest\\w*|stuffy|altitude|studio|humid\\w*|fryer|diet|mantra|nerves|lake|plunge|ocean',
   },
@@ -151,8 +155,19 @@ const SIGNS: readonly Sign[] = [
     but: `${EACH_TIME}|smok\\w+|masks?|nose|laugh\\w*|allerg(?:y|ies)|colds?|flu|jumping|balloons|mow\\w*|vacuum\\w*|shovel\\w*|snow|groceries|boxes|helping|danc\\w*|play\\w*|walk(?:s|ed|ing)?|dog|kids`,
   },
   {
+    plain: near('tongue|throat', SWOLLEN),
+    but: 'glands?|nodes?|tonsils?',
+    always: true,
+  },
+  {
+    plain: near('face|lips?', SWOLLEN),
+    needs: `${A_TRIGGER}|breath\\w*|wheez\\w*|${NOT} (?:speak|talk|swallow)|hives`,
+    but: 'make myself|every (?:meal|time)|purg\\w*|binge\\w*|too much salt|spar\\w*|punch\\w*|elbow\\w*|ball|dentist|dental|tooth|filler|botox|cry\\w*|cold wind|mosquito|knee|ankles?|feet|foot',
+    always: true,
+  },
+  {
     unsure: `(?:lips?|face|tongue|throat) (?:${CLOSING}|(?:is |are |got |all )*(?:swollen|huge|puffy)|(?:is |feels )?thick)|${near('throat', 'tight\\w*')}`,
-    needs: `breath\\w*|wheez\\w*|chok\\w*|air|clos(?:ing|ed)|shut|tight\\w*|${NOT} (?:speak|talk)|hoarse|dizzy|lightheaded|faint\\w*`,
+    needs: `breath\\w*|wheez\\w*|chok\\w*|air|clos(?:ing|ed)|shut|tight\\w*|${NOT} (?:speak|talk)|hoarse|woozy|dizzy|lightheaded|faint\\w*`,
     but: 'filler|botox|dentist|dental|tooth|emotional|cry\\w*|bug bite|mosquito|phlegm|mucus|cold|sing\\w*|shout\\w*',
   },
   {
@@ -222,7 +237,7 @@ const FELT =
 const NOT_TOLD = new RegExp(
   `^\\W*(?:is|are|does|can|could) (?:(?!\\b(?:my|i|i'm|im|me|this|that|it|these)\\b)[^.,!?;]){1,60} (?:a sign of|a side effect|side effects|mean)\\b[^.,!?;]*|\\bmy (?:dog|cat|horse|puppy|kitten|pet)\\b(?:(?!\\b(?:my|i|i'm|im|me)\\b)[^.!?;])*$|\\b(?:signs?|symptoms?) of (?:a )?\\w+|\\b(?:should (?:i|it|my \\w+) (?:feel|be)|how do i know|can \\w+ cause|used to|what do i do if|if (?:i|you|someone|(?:a|my) client) (?:feel|feels|get|gets|have|has|had))\\b[^,]*` +
     `|\\b(?:no|without|never (?:had|have)|(?:don'?t|do not|not|haven'?t|isn'?t|doesn'?t) (?:have|having|had|feel)|(?:isn'?t|not)) (?:any |a |more |really )*${FELT}(?:(?:,| or| and) (?:any )?${FELT})*` +
-    `|\\b(?:\\w+ )?(?:isn'?t|is not|doesn'?t|does not|don'?t) (?:really |even )?(?:hurt\\w*|tight|numb|sore|racing|dizzy|bleeding|slurred)\\b`,
+    `|\\b(?:\\w+ )?(?:isn'?t|is not|doesn'?t|does not|don'?t) (?:really |even )?(?:hurt\\w*|tight|numb|sore|racing|dizzy|bleeding|slurred|swollen|swelling)\\b`,
   'gi',
 );
 /** No cause: "and i am not even training", "sitting on a park bench". */

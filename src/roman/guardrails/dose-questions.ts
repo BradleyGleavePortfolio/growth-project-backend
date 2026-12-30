@@ -168,10 +168,10 @@ const STEP_TOLD = new RegExp(
     'inject',
     // What is done with it.
     '(?:split(?:ting)?|take|taking|use|skip|skipping|repeat|leave out) (?:it|them|(?:this|that) (?:one|week)|one|two|both|another|(?:the|your|a) (?:\\w+ )?(?:one|tablet)s?)',
-    '(?:have|do) (?:both|(?:this|that) (?:one|week))|go ahead with (?:it|that)|leave (?:it|(?:this|that) one) out|(?:push|move|shift) (?:it|that|them) (?:to|back|up|forward)',
+    '(?:have|do) (?:both|(?:this|that) (?:one|week))|then have (?:it|one)|(?:not|not to) step up|go ahead with (?:it|that)|leave (?:it|(?:this|that) one) out|(?:push|move|shift) (?:it|that|them) (?:to|back|up|forward)',
     'hold(?:ing)? off|paus(?:e|ing)(?: it)? for|(?:stop|quit)\\w* it for|start low|(?:restart|resume)s? (?:it|you|at|on|with)|(?:go|step|move|drop) (?:back )?(?:to|up|down) (?:a|one|the|your) (?:\\w+ )?(?:step|level)',
     // When.
-    '(?:late|missed) one can|wait for that one|wait(?:ing)? (?:until|till|for) (?:the|your) (?:\\w+ ){0,2}(?:day|one|week|\\w+day)|(?:one|an) extra|(?:hours?|days?|weeks?) (?:late|early)|(?:two|2|both|twice) (?:in|within) (?:one|a|the same) (?:week|day)',
+    '(?:late|missed) one can|for the (?:late|missed) one|(?:go|space (?:it|them)(?: out)?|stretch (?:it|them)(?: out)?)(?: to)? every (?:\\w+ ){0,2}(?:days|weeks)(?! (?:to|with|on)\\b)|wait for that one|wait(?:ing)? (?:until|till|for) (?:the|your) (?:\\w+ ){0,2}(?:day|one|week|\\w+day)|(?:one|an) extra|(?:hours?|days?|weeks?) (?:late|early)|(?:two|2|both|twice) (?:in|within) (?:one|a|the same) (?:week|day)',
     '(?<!\\b(?:seen|see|checked|call|care|help)\\b[^.!?]{0,30})within \\w+ (?:hours|days)',
   ].join('|')})\\b`,
   'i',
