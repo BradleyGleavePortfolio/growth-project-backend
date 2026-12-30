@@ -69,9 +69,9 @@ coach" (owner, 2026-12-30). Nobody is told and nothing is recorded.
 
 In Roman's own chat the emergency and the self-harm reply also know the everyday
 words of their signs (`src/roman/guardrails/everyday-emergency.ts`): pressure or a
-weight on the chest, a racing heart with faintness, half a face that is numb,
-slurred words, no breath at rest, blood that came up, and clear sentences of
-giving up. A post, a comment, a check-in and the older AI guide keep the shared
+weight on the chest, a tight chest or a racing heart with a second sign, half a
+face that is numb, slurred words, no breath at rest, blood that came up, and clear
+sentences of giving up. A post, a comment, a check-in and the older AI guide keep the shared
 lists (`src/ai/ai-crisis-router.ts`), so nobody new is alerted and no draft is lost.
 What is not plain goes to the model.
 
@@ -83,12 +83,16 @@ A client with a coach also gets the line of the medical reply: "Message your
 coach so your plan can be adjusted around it, and I can help you word that." No
 buttons stand under it. An answer of the model that tells when or how much to
 take becomes the same reply (`src/roman/guardrails/dose-questions.ts`), unless it
-names 911, 988 or poison control. An answer that starts to decline and then adds
-a rule about days becomes it too. The word of change has to belong to the
-medicine: "should I take it easy" or "can I move it to Friday" goes to the model.
-So does an amount that is already taken, by anyone, and a question with
-faintness, dizziness or the heart beside it: "ask before you change one" comes
-too late there. An answer to a coach is judged as before.
+names 911, 988 or poison control or sends to an emergency room or urgent care. An
+answer that declines and then speaks of a dose, a shot, a pen or of days to wait
+becomes it too; one that goes on about food or training stays.
+
+The word of change has to belong to the medicine: "should I take it easy" or "can
+I move it to Friday" goes to the model. So does a question that needs more than
+this sentence, and the answer to it is not cut either: an amount that is already
+taken, by anyone; faintness, dizziness or the heart beside it; despair, not
+eating, or insulin left out to lose weight. An answer to a coach is judged as
+before.
 
 These templates cost nothing (no model call, no spend), so a crisis
 message is answered even when the caller has used every Roman turn (429) or

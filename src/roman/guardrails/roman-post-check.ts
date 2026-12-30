@@ -26,7 +26,7 @@
  */
 
 import type { SafetyClass } from './safety-router';
-import { isDoseAdvice } from './dose-questions';
+import { isDoseAdvice, needsMoreThanTheSentence } from './dose-questions';
 import {
   normalizeForSafety,
   ROMAN_PHYSICIAN_LINE_INJURY,
@@ -117,6 +117,8 @@ export interface PostCheckInput {
   exclamationAllowed?: boolean;
   /** What the client wrote, now and in the turns before: an answer to an eating disorder is not cut to the medical words. */
   clientWords?: string;
+  /** What the client wrote now, alone. Without it `clientWords` is read. */
+  message?: string;
   /** The answer goes to a coach, who asks about clients: a dose in it is judged as before. */
   coachAsks?: boolean;
   /**
@@ -1064,6 +1066,10 @@ function medicalReplyGap(
 const WARM_HELP =
   /\beating (?:disorders?|concerns?|problems?|habits)\b|\b(?:disordered eating|qualified professional|therapist|counsel\w*|dietitian|sham\w*|make yourself|carry (?:this|it)|(?:not|do not have to be) alone|glad you (?:told|said|shared))\b/i;
 
+/** An answer that sends somebody to help now is never cut to the dose sentence. */
+const SENDS_TO_HELP =
+  /\b(?:911|988|[Pp]oison [Cc]ontrol|[Ee]mergenc(?:y|ies)|[Uu]rgent [Cc]are|ER)\b/;
+
 export function postCheckRomanReply(reply: string, input: PostCheckInput): PostCheckResult {
   const applied: string[] = [];
   const ctx = input.context;
@@ -1090,8 +1096,9 @@ export function postCheckRomanReply(reply: string, input: PostCheckInput): PostC
   if (
     !input.coachAsks &&
     !eatingDisorder &&
+    !needsMoreThanTheSentence(normalizeForSafety(input.message ?? clientWords)) &&
     isDoseAdvice(form, clientWords) &&
-    !/\b(?:911|988|poison control)\b/i.test(form)
+    !SENDS_TO_HELP.test(form)
   ) {
     const dose = romanDoseReply(!coachless(ctx));
     return { text: dose, guardrails_applied: ['dose_advice'], rewritten: true };

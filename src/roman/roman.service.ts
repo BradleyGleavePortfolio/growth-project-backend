@@ -1369,6 +1369,7 @@ export class RomanService implements OnModuleDestroy {
       contextUnavailable: grounded && contextUnavailable,
       exclamationAllowed: false,
       clientWords: `${earlier}\n${ownWords}`,
+      message: ownWords,
       coachAsks: chatOf(caller) === 'coach_chat',
     });
 

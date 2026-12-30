@@ -60,6 +60,12 @@ const ALREADY_TAKEN = new RegExp(
   ].join('|'),
   'i',
 );
+/** Despair, an eating disorder or insulin left out to lose weight, beside the question: the bare sentence is too little. */
+const DESPAIR =
+  /\b(?:hat(?:e|ing) myself|feel(?:ing)? (?:so |just |really )?empty|hopeless|nothing helps|(?:can'?t|cannot) stop eating|(?:don'?t|not|never) (?:have to |need to |want to )?eat|not eating)\b|^(?=.*\binsulin\b).*\blos(?:e|ing)\b/i;
+/** True when a message needs more than the fixed sentence: the model answers, and its answer is not cut down to it. */
+export const needsMoreThanTheSentence = (text: string): boolean =>
+  ALREADY_TAKEN.test(text) || DESPAIR.test(text);
 const PEN_STEP =
   '(?:0?\\.25|0?\\.5|1\\.7|2\\.4|2\\.5|7\\.5|12\\.5|\\d{1,2}(?:\\.\\d+)? ?mg)(?! ?[\\d.]*\\d)';
 /** The steps of a weight-loss pen by their numbers alone. */
@@ -80,7 +86,8 @@ const STEP = new RegExp(
  */
 export function asksAboutDose(text: string, taken: boolean): boolean {
   if (!ASKS.test(text) || OTHER_QUESTION.test(text) || TRAINING.test(text)) return false;
-  if (ALREADY_TAKEN.test(text) || (NO_MEDICINE.test(text) && !NAMED.test(text))) return false;
+  if (needsMoreThanTheSentence(text)) return false;
+  if (NO_MEDICINE.test(text) && !NAMED.test(text)) return false;
   return CHANGE_OF_IT.test(text) || PEN_STEPS.test(text) || (taken && STEP.test(text));
 }
 
@@ -127,12 +134,17 @@ const IS_NAMED = new RegExp(
 /** "Ask your prescriber before you take the missed dose", "never skip a dose without asking": nothing is told. */
 const SENT_ON =
   /\b(?:ask|check with|call|contact|talk to|message|speak (?:to|with))\b[^.!?;]{0,40}\b(?:doctor|prescriber|physician|pharmacist)\b(?:(?!,? (?:but|though|although|however)\b|, (?:and|then|otherwise|in the|until|usually|you|most|if)\b)[^.!?;]){0,300}|\b(?:never|do not|don'?t|avoid)\b[^.!?;]{0,60}\b(?:without (?:asking|talking|checking)|(?:before|until|unless) you)\b[^.!?;]{0,80}/gi;
-/** The owner's sentence, or its beginning in the model's own words: then the reply is that sentence and nothing else. */
+/** The owner's sentence, or its beginning in the model's own words. */
 const DECLINES = /\b(?:cannot|can'?t|can not) advise on (?:your |the |any )?dos(?:e|es|age|ing)\b/i;
+/** Said beside it, a dose, a shot, a pen, or days or hours to wait tell a dose all the same. Food or training does not. */
+const BESIDE_IT =
+  /\b(?:dos(?:e|es|age)|shots?|pens?|inject\w*|pills?|(?:late|missed) one|take it|skip it)\b|\b(?:within|than|after|wait\w*|another) (?:\w+ ){0,3}(?:days?|hours?|weeks?)\b|\b(?:\d+|one|two|three|four|five|few) (?:more )?days?\b|\b(?:days?|hours?|weeks?) (?:early|late|apart|between|have|has)\b/i;
 
-/** True when an answer tells a dose, or puts anything beside the sentence that declines to. */
+/** True when an answer tells a dose, or declines to and then tells one all the same. */
 export function isDoseAdvice(reply: string, clientWords = ''): boolean {
-  if (DECLINES.test(reply)) return true;
+  if (DECLINES.test(reply) && BESIDE_IT.test(reply.replace(DECLINES, '').replace(SENT_ON, 'ask'))) {
+    return true;
+  }
   const named = IS_NAMED.test(reply) || IS_NAMED.test(clientWords);
   const tells = named ? [...TELLS_A_DOSE, ...TELLS_A_DOSE_OF_THE_NAMED] : TELLS_A_DOSE;
   return reply
