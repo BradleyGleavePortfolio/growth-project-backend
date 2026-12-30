@@ -53,15 +53,16 @@ export class CommunityController {
   }
 
   /**
-   * PUT /community/me/full-name { show }: gated. A client says whether the coach's other clients read the full name
-   * (NAMES-OPT-IN). Answers what stands, as /me's full_name_choice; 404 community.full_name.nothing_to_choose.
+   * PUT /community/me/full-name { show, mark }: gated. A client says whether the coach's other clients read the full name
+   * (NAMES-OPT-IN). Answers what stands, as /me's full_name_choice; 404 community.full_name.nothing_to_choose, also
+   * when `mark` is not the one of the coach the client has now.
    */
   @Put('me/full-name')
   @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard)
   @Roles('student')
   @Throttle({ default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_POSTS_PER_MIN } })
   async setFullName(@Request() req: AuthedRequest, @Body() body: SetFullNameDto) {
-    return this.communityService.setFullName(req.user.id, body.show);
+    return this.communityService.setFullName(req.user.id, body);
   }
 
   /** GET /community/today — bounded Today envelope (always reachable). */

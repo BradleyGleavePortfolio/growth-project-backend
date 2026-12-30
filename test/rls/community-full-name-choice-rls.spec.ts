@@ -1,7 +1,7 @@
 // NAMES-OPT-IN (the owner, 12-30: "if they opt in + agree to show their name"): GET /community/me full_name_choice and
 // PUT /community/me/full-name { show }. Off for everybody, old accounts too; the answer is about the coach the client
-// has now, so with another coach it is off and asked again; names are read, not copied, so what was written before an
-// answer follows it. Over HTTP on the replayed migration chain: the real controller, roles guard, body check, service
+// has now and ends with every change of coach (20270502015850), so a client who comes back is asked again; names are
+// read, not copied, so what was written before an answer follows it. Over HTTP on the replayed migration chain: the real controller, roles guard, body check, service
 // and rule (app.community_can_access); only the sign-in is a stand-in (a header names the caller).
 import 'reflect-metadata';
 import type { AddressInfo } from 'net';
@@ -23,6 +23,7 @@ import { CommunityController } from '../../src/community/community.controller';
 import { CommunityRepository } from '../../src/community/community.repository';
 import { CommunityService } from '../../src/community/community.service';
 import { fullNamesFor } from '../../src/community/community-space-access';
+import { setFullNameChoice } from '../../src/community/full-name-choice';
 import { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
 import type { PrismaService } from '../../src/prisma.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -84,7 +85,11 @@ const MISSING = { code: 'community.full_name.nothing_to_choose' };
     expect(status).toBe(200);
     return body.full_name_choice;
   };
-  const answer = (who: Who, show: unknown) => call(who, 'PUT', 'me/full-name', { show });
+  /** The mark of the question as it stands now; 'none' where there is no question. */
+  const markOf = async (who: Who): Promise<string> =>
+    ((await choice(who)) as { mark: string } | undefined)?.mark ?? 'none';
+  const answer = async (who: Who, show: unknown, mark?: unknown) =>
+    call(who, 'PUT', 'me/full-name', { show, mark: mark === undefined ? await markOf(who) : mark });
   const stored = (who: Who) =>
     prisma.user.findUniqueOrThrow({
       where: { id: id[who] },
@@ -166,7 +171,7 @@ const MISSING = { code: 'community.full_name.nothing_to_choose' };
   });
 
   it('off for everybody, and not yet asked; a yes, then a no, on the server for every phone', async () => {
-    const oscar = { first_name: 'Oscar', full_name: 'Oscar Reed' };
+    const oscar = { first_name: 'Oscar', full_name: 'Oscar Reed', mark: await markOf('oscar') };
     expect(await choice('oscar')).toEqual({ on: false, asked: false, ...oscar });
     expect(await readByIvy('oscar')).toEqual([false, false]);
 
@@ -188,6 +193,7 @@ const MISSING = { code: 'community.full_name.nothing_to_choose' };
       asked: true,
       first_name: 'Ivy',
       full_name: 'Ivy Mae  Stone',
+      mark: await markOf('ivy'),
     });
   });
 
@@ -212,21 +218,156 @@ const MISSING = { code: 'community.full_name.nothing_to_choose' };
     expect(await stored('oscar')).toEqual(before);
   });
 
-  it('with another coach the answer is off and asked again; back with the first coach it stands', async () => {
-    await answer('oscar', true);
-    const move = (c: 'X' | 'Y') =>
-      prisma.user.update({ where: { id: id.oscar }, data: { coach_id: id[c] } });
-    await prisma.communityCohort.create({
-      data: { workspace_id: ws.Y, name: 'Everyone', visibility: 'clients' },
+  it('an answer says which question it is to: without a mark, or with the one of somebody else, nothing is stored', async () => {
+    const before = await stored('oscar');
+    expect((await call('oscar', 'PUT', 'me/full-name', { show: true })).status).toBe(400);
+    expect((await answer('oscar', true, 7)).status).toBe(400);
+    for (const mark of ['', await markOf('ivy')])
+      expect(await answer('oscar', true, mark)).toMatchObject({ status: 404, body: MISSING });
+    expect(await stored('oscar')).toEqual(before);
+  });
+
+  describe('the answer ends with every change of coach', () => {
+    type Db = Pick<PrismaClient, 'user'>;
+    const move = (to: 'X' | 'Y' | null, tx: Db = prisma) =>
+      tx.user.update({ where: { id: id.oscar }, data: { coach_id: to && id[to] } });
+    const NONE = { full_name_shown: false, full_name_coach_id: null };
+    beforeAll(async () => {
+      await prisma.communityCohort.create({
+        data: { workspace_id: ws.Y, name: 'Everyone', visibility: 'clients' },
+      });
     });
-    await move('Y');
-    expect(await choice('oscar')).toMatchObject({ on: false, asked: false });
-    const yara = await fullNamesFor(db, id.yara, ws.Y, [[null, id.oscar]]);
-    expect(yara(null, id.oscar)).toBe(false);
-    expect(await readByIvy('oscar')).toEqual([false, false]);
-    await move('X');
-    expect(await choice('oscar')).toMatchObject({ on: true, asked: true });
-    expect(await readByIvy('oscar')).toEqual([true, true]);
+    beforeEach(async () => {
+      await move('X');
+      expect((await answer('oscar', true)).body).toMatchObject({ on: true, asked: true });
+      expect(await readByIvy('oscar')).toEqual([true, true]);
+    });
+
+    it.each<[string, () => Promise<unknown>]>([
+      [
+        'to another coach and back',
+        async () => {
+          await move('Y');
+          expect(await choice('oscar')).toMatchObject({ on: false, asked: false });
+          const yara = await fullNamesFor(db, id.yara, ws.Y, [[null, id.oscar]]);
+          expect(yara(null, id.oscar)).toBe(false);
+          expect(await readByIvy('oscar')).toEqual([false, false]);
+          await move('X');
+        },
+      ],
+      [
+        'to none and back to the same coach',
+        async () => {
+          await move(null);
+          expect(await choice('oscar')).toBeUndefined();
+          await move('X');
+        },
+      ],
+      [
+        'to none and back in one step',
+        () =>
+          prisma.$transaction(async (tx) => {
+            await move(null, tx);
+            await move('X', tx);
+          }),
+      ],
+      [
+        'all clients moved at once, and back',
+        async () => {
+          const both = { id: { in: [id.oscar, id.ivy] } };
+          await prisma.user.updateMany({ where: both, data: { coach_id: id.Y } });
+          await prisma.user.updateMany({ where: both, data: { coach_id: id.X } });
+        },
+      ],
+      [
+        'a write that gives the coach back and says yes in the same breath',
+        async () => {
+          await move(null);
+          await prisma.user.update({
+            where: { id: id.oscar },
+            data: { coach_id: id.X, full_name_shown: true, full_name_coach_id: id.X },
+          });
+        },
+      ],
+    ])('%s: off, asked again, and a new yes counts', async (_what, change) => {
+      await change();
+      expect(await stored('oscar')).toEqual(NONE);
+      expect(await choice('oscar')).toMatchObject({ on: false, asked: false });
+      expect(await readByIvy('oscar')).toEqual([false, false]);
+      await answer('oscar', true);
+      expect(await readByIvy('oscar')).toEqual([true, true]);
+    });
+
+    it('the coach changed while the question was open: the tap counts for nobody, and the client is asked anew', async () => {
+      const mark = await markOf('oscar');
+      await move('Y');
+      expect(await answer('oscar', true, mark)).toMatchObject({ status: 404, body: MISSING });
+      expect(await stored('oscar')).toEqual(NONE);
+      expect(await choice('oscar')).toMatchObject({ on: false, asked: false });
+      expect((await answer('oscar', true)).status).toBe(200);
+    });
+
+    it('the coach changes between the check of the question and the write: nothing is stored', async () => {
+      const between = prisma.$extends({
+        query: {
+          user: {
+            async updateMany({ args, query }) {
+              await move('Y');
+              return query(args);
+            },
+          },
+        },
+      });
+      const mark = await markOf('oscar');
+      await expect(
+        setFullNameChoice(stub<PrismaService>(between), id.oscar, { show: true, mark }),
+      ).rejects.toMatchObject({ response: MISSING });
+      expect(await stored('oscar')).toEqual(NONE);
+    });
+
+    it('the tap and the change of coach at the same moment, 40 times: never a yes for the new coach', async () => {
+      for (let i = 0; i < 40; i += 1) {
+        const mark = await markOf('oscar');
+        const to = i % 2 ? 'X' : 'Y';
+        const tap = answer('oscar', true, mark);
+        await new Promise((r) => setTimeout(r, i % 8));
+        await Promise.all([tap, move(to)]);
+        expect(await stored('oscar')).toEqual(NONE);
+      }
+    });
+
+    it('a "no" ends too, so a client who comes back is asked', async () => {
+      await answer('oscar', false);
+      await move(null);
+      await move('X');
+      expect(await choice('oscar')).toMatchObject({ on: false, asked: false });
+    });
+
+    it('the account of the coach is gone: nothing is left of the answer', async () => {
+      const gone = randomUUID();
+      await prisma.$executeRaw`INSERT INTO "User" ("id", "supabase_id", "email", "name", "role")
+        VALUES (${gone}, ${randomUUID()}, ${`full-name-${gone}@example.test`}, 'Gone Coach', 'coach'::"Role")`;
+      await prisma.user.update({ where: { id: id.oscar }, data: { coach_id: gone } });
+      const yes = { full_name_shown: true, full_name_coach_id: gone };
+      await prisma.user.update({ where: { id: id.oscar }, data: yes });
+      expect(await stored('oscar')).toEqual(yes);
+      await prisma.user.delete({ where: { id: gone } });
+      expect(await stored('oscar')).toEqual(NONE);
+    });
+
+    it('the same coach written again, another field, or a change that was taken back: it stands', async () => {
+      await move('X');
+      await prisma.user.updateMany({ where: { coach_id: id.X }, data: { coach_id: id.X } });
+      await prisma.user.update({ where: { id: id.oscar }, data: { name: NAME.oscar } });
+      await expect(
+        prisma.$transaction(async (tx) => {
+          await move(null, tx);
+          throw new Error('taken back');
+        }),
+      ).rejects.toThrow('taken back');
+      expect(await choice('oscar')).toMatchObject({ on: true, asked: true });
+      expect(await readByIvy('oscar')).toEqual([true, true]);
+    });
   });
 
   it('the coach reads everybody in full whatever they answered', async () => {
