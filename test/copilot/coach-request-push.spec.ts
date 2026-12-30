@@ -128,10 +128,7 @@ function studio(now: string, prefs: Record<string, unknown> | null = {}) {
       return id;
     },
     answer: (id: string, status = 'approved') =>
-      Object.assign(
-        drafts.find((d) => d.id === id)!,
-        { status },
-      ),
+      Object.assign(drafts.find((d) => d.id === id)!, { status }),
     person: (id: string) => people.find((p) => p.id === id)!,
     /** Every message handed to the phones so far, after the worker's pass at `when`. */
     phones: async (when?: string | number): Promise<any[]> => {
