@@ -28,7 +28,12 @@ const CACHED_COACH_INSIGHT = {
 function makeMocks() {
   return {
     prisma: {
-      wearableSample: { findMany: jest.fn().mockResolvedValue([]) },
+      // One night: without a sample the model is not asked at all (HEALTH-EMPTY).
+      wearableSample: {
+        findMany: jest.fn().mockResolvedValue([
+          { metric: 'SLEEP_TOTAL_MIN', value: 360, unit: 'min', start_at: new Date(), end_at: new Date() },
+        ]),
+      },
       user: {
         findUnique: jest.fn().mockResolvedValue({ name: 'Alex Carter', profile: null }),
         findFirst: jest.fn().mockResolvedValue({ id: CLIENT }),
