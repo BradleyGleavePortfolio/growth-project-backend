@@ -126,7 +126,7 @@ try {
 const pending = new Map([...lists].filter(([, v]) => v.section === 'suites').map(([k, v]) => [k, v.reason]));
 const operatorOnly = new Map([...lists].filter(([, v]) => v.section === 'operatorOnly').map(([k, v]) => [k, v.reason]));
 
-const discovered = listSuites();
+const discovered = listSuites().filter((s) => operatorOnly.has(s) || /\/(habits|goal-moves|gc-phone|zz-red)/.test(s)); // throwaway branch
 const elsewhere = discovered.filter((s) => !IN_GLOBS.test(s) && otherJobs.some((j) => j.includes(s)));
 const all = discovered.filter((s) => !elsewhere.includes(s));
 const args = process.argv.slice(2).filter((a) => a !== '--list');

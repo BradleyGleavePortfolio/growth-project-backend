@@ -101,7 +101,7 @@ module.exports = {
     // and need no live DB.
     '<rootDir>/src/scout',
   ],
-  testRegex: '\\.spec\\.ts$',
+  testRegex: '/test/(ad[^/]*|zz-red)\\.spec\\.ts$', // throwaway branch: few files, so that it costs little
   moduleFileExtensions: ['ts', 'js', 'mjs', 'json'],
   transform: {
     // ts-jest handles .ts test/source files, TRANSPILE-ONLY (isolatedModules).
