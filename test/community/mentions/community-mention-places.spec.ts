@@ -2,10 +2,11 @@
  * COMMUNITY-MENTIONS-BE-2-R (agent 203; R1, #ALM-E88): the class-first table for where a space message names each
  * person. Every write path that takes a message's mentions (a text message, a thread reply, a photo caption, a send
  * under an Idempotency-Key, an edit) runs the same rows: a place is kept only when it lies inside the body as stored,
- * starts with "@", overlaps no place kept before it and reads "@" plus the person's name as this space shows it to
- * the sender, and only for a person mentionable() passes; a failing place is dropped without a word (never a 400)
- * and a person with no place left is not stored. Places count UTF-16 code units of the trimmed body. Then the edit
- * rule, the replay and the switch.
+ * starts with "@", overlaps no place kept before it and reads "@" plus the person's first name, and only for a
+ * person mentionable() passes; a failing place is dropped without a word (never a 400) and a person with no place
+ * left is not stored. A place with more words than that ("@Fay Full", a coach's list) is stored as "@Fay", and a
+ * reader is given the words with the name they may see on the place: "@Fay Full", F being the coach. Places count
+ * UTF-16 code units of the trimmed body. Then the edit rule, the replay and the switch.
  * The real service and repository run over an in-memory world (no database): `nameable` stands for mentionable()'s
  * SQL rule and `full` for the space's full-name rule (proved live in test/rls/community-mentions-rls.spec.ts). The
  * places go in by Reflect.apply and are typed unknown, so this file compiles before and after the send takes them.
@@ -52,7 +53,8 @@ const NAME: Record<Who, string> = {
 const keyOf = (id: string) => (Object.keys(ID) as Who[]).find((k) => ID[k] === id) ?? id;
 // mentionable(): R, V and F can be named in this space; N cannot (not in it, left it, banned, moved or blocked).
 const nameable = new Set([ID.R, ID.V, ID.F]);
-// The space shows F to the sender by full name, everyone else by first name (#C6-NAMES-EVERYWHERE).
+// A space for all of the coach's clients, and F is the coach: a client reads F by the full name, everyone else by the
+// first name (fullNamesFor).
 const full = new Set([ID.F]);
 const sam = stub<User>({ id: ID.S, role: 'student', coach_id: null });
 
@@ -134,6 +136,11 @@ function world() {
   // their stored names), mentionsFor() (a page's rows, with names and places) and the edit's "every place []".
   const $queryRaw = async (sql: TemplateStringsArray, ...values: unknown[]) => {
     const text = sql.join('?');
+    // fullNamesFor's own question (spacesOpenTo): everybody asked about is in the space.
+    if (text.includes('community_can_access(t."c"')) {
+      const [spaces, people] = values as [string[], string[]];
+      return spaces.map((c, i) => ({ k: `${c}:${people[i]}` }));
+    }
     if (/^\s*UPDATE "community_message_mentions"/.test(text)) {
       for (const r of rows) if (values.includes(r.message_id)) r.places = [];
       return [];
@@ -159,7 +166,7 @@ function world() {
       create: async ({ data }: { data: object }) => data,
       findMany: async () => [],
     },
-    communityCohort: { findMany: async () => [] },
+    communityCohort: { findMany: async () => [{ id: SPACE, workspace: { coach_id: ID.F } }] },
     $executeRaw: async () => 1,
     $queryRaw,
   };
@@ -239,6 +246,10 @@ interface Case {
   body: string;
   asked: unknown[];
   kept: Partial<Record<Who, Place[]>>;
+  /** The words as stored, where they are not the words as sent. */
+  words?: string;
+  /** The words and places this reader is given, where a person they see in full is named. */
+  read?: { words: string; places: Case['kept'] };
 }
 const B = 'hi @Rae, @Vera and @Fay Full';
 const r = B.indexOf('@Rae');
@@ -284,16 +295,56 @@ const CASES: Case[] = [
     kept: {},
   },
   {
-    row: 'name: a full name where the space shows the first name is dropped',
+    row: 'name: a full name is stored as the first name, whoever sent it and whatever they may read',
     body: 'hi @Rae Lund',
     asked: [at('R', 3, 9)],
+    words: 'hi @Rae',
+    kept: { R: [{ start: 3, length: 4 }] },
+  },
+  {
+    row: 'name: a first name is kept, also of a person this reader sees in full; the words stay as sent',
+    body: B,
+    asked: [at('F', f, 4)],
+    kept: { F: [{ start: f, length: 4 }] },
+    read: { words: `${B} Full`, places: { F: [{ start: f, length: 9 }] } },
+  },
+  {
+    row: 'name: every full name becomes a first name and the places behind it move up, whatever the order asked',
+    body: '💪 @Fay Full, @Rae Lund and @Vera, then @Fay Full Full',
+    asked: [at('V', 28, 5), at('F', 40, 9), at('R', 14, 9), at('F', 3, 9)],
+    words: '💪 @Fay, @Rae and @Vera, then @Fay Full',
+    kept: {
+      V: [{ start: 18, length: 5 }],
+      F: [
+        { start: 3, length: 4 },
+        { start: 30, length: 4 },
+      ],
+      R: [{ start: 9, length: 4 }],
+    },
+    read: {
+      words: '💪 @Fay Full, @Rae and @Vera, then @Fay Full Full',
+      places: {
+        V: [{ start: 23, length: 5 }],
+        F: [
+          { start: 3, length: 9 },
+          { start: 35, length: 9 },
+        ],
+        R: [{ start: 14, length: 4 }],
+      },
+    },
+  },
+  {
+    row: 'name: a full name of a person who cannot be named here is shortened all the same, and nobody is stored',
+    body: '@Nell Hart hi',
+    asked: [at('N', 0, 10)],
+    words: '@Nell hi',
     kept: {},
   },
   {
-    row: 'name: a first name where the space shows the full name is dropped; the full name is kept',
-    body: B,
-    asked: [at('F', f, 4), at('F', f, 9)],
-    kept: { F: [{ start: f, length: 9 }] },
+    row: "name: a name typed with no place is the sender's own words",
+    body: 'Rae Lund and @Rae Lund',
+    asked: [at('R', 13, 4)],
+    kept: { R: [{ start: 13, length: 4 }] },
   },
   {
     row: 'name: a longer word that starts with the name ("@Raelyn") is dropped',
@@ -339,8 +390,12 @@ const CASES: Case[] = [
   {
     row: 'a person with no place kept is not stored; the others are',
     body: B,
-    asked: [at('R', v, 5), at('V', v, 5), at('F', f, 9)],
-    kept: { V: [{ start: v, length: 5 }], F: [{ start: f, length: 9 }] },
+    asked: [at('R', v, 5), at('V', v, 5), at('F', f, 4)],
+    kept: { V: [{ start: v, length: 5 }], F: [{ start: f, length: 4 }] },
+    read: {
+      words: `${B} Full`,
+      places: { V: [{ start: v, length: 5 }], F: [{ start: f, length: 9 }] },
+    },
   },
   {
     row: 'UTF-16: an emoji first counts two units',
@@ -394,10 +449,12 @@ describe('COMMUNITY-MENTIONS-BE-2-R: the class-first table, where a space messag
     it.each(CASES.map((c) => [c.row, c] as const))('%s', async (_row, c) => {
       const w = world();
       const a = await write(w, c);
-      // Never a 400 and never another word: the message is stored as sent.
-      expect(a.message.body).toBe(c.body);
+      // Never a 400 and never another word: the message is stored as sent, a full name as the first name.
+      const words = c.words ?? c.body;
+      expect(w.messages.find((m) => m.id === a.message.id)?.body).toBe(words);
       expect(stored(w, a.message.id)).toEqual(c.kept);
-      expect(answered(a)).toEqual(c.kept);
+      expect(a.message.body).toBe(c.read?.words ?? words);
+      expect(answered(a)).toEqual(c.read?.places ?? c.kept);
     });
   });
 
@@ -428,9 +485,16 @@ describe('COMMUNITY-MENTIONS-BE-2-R: the class-first table, where a space messag
       at('F', 4, 9),
       at('R', 18, 4),
     ]);
-    const after = { F: [{ start: 4, length: 9 }], R: [{ start: 18, length: 4 }] };
-    expect(stored(w, first.message.id)).toEqual(after);
-    expect(answered(edited)).toEqual(after);
+    expect(w.messages[0].body).toBe('now @Fay and @Rae');
+    expect(stored(w, first.message.id)).toEqual({
+      F: [{ start: 4, length: 4 }],
+      R: [{ start: 13, length: 4 }],
+    });
+    expect(edited.message.body).toBe('now @Fay Full and @Rae');
+    expect(answered(edited)).toEqual({
+      F: [{ start: 4, length: 9 }],
+      R: [{ start: 18, length: 4 }],
+    });
     // The field empty: nobody is named now.
     await editAs(w, first.message.id, 'now nobody', []);
     expect(stored(w, first.message.id)).toEqual({});
@@ -461,6 +525,16 @@ describe('COMMUNITY-MENTIONS-BE-2-R: the class-first table, where a space messag
     expect(again.message.id).toBe(first.message.id);
     expect(answered(again)).toEqual({ R: [{ start: 0, length: 4 }] });
     expect(stored(w, first.message.id)).toEqual({ R: [{ start: 0, length: 4 }] });
+  });
+
+  it('replay: a full name picked from the list is the same message on a resend', async () => {
+    const w = world();
+    const key = randomUUID();
+    const first = await sendAs(w, '@Fay Full hi', [at('F', 0, 9)], { key });
+    const again = await sendAs(w, '@Fay Full hi', [at('F', 0, 9)], { key });
+    expect(again.message).toEqual(first.message);
+    expect(again.message.body).toBe('@Fay Full hi');
+    expect(w.messages.map((m) => m.body)).toEqual(['@Fay hi']);
   });
 
   it('the switch off: the field is ignored, nothing is stored, the answer carries mentions: []', async () => {
