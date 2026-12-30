@@ -2,8 +2,8 @@
  * WATCH-PROMPTS-OFF-BE (#CABO-E35, owner 12-30: coach prompts from wearable data stay off until
  * wearable connections are settled): the production switch list takes
  * FEATURE_COMMUNITY_WEARABLE_PROMPTS off. Its gate says who turned it off and what the next apply
- * does, the registry row goes OFF, and the Env Sync plan over what Fly holds today takes exactly that
- * one name away. The other lines are pinned in switch-on-be.spec.ts and photos-on-be.spec.ts. What a
+ * does, the registry row goes OFF, and the Env Sync plan over a server that still holds the switch
+ * takes that one name away. The other lines are pinned in switch-on-be.spec.ts and photos-on-be.spec.ts. What a
  * coach's app gets with the switch off: test/watch-prompts-off-be-paths.spec.ts.
  */
 
@@ -46,7 +46,7 @@ describe('WATCH-PROMPTS-OFF-BE: coach prompts from wearable data off in the prod
     expect(gate).not.toContain('Declared "true"');
   });
 
-  it('WP3 the Env Sync plan over what Fly holds today takes the prompts away and nothing else', () => {
+  it('WP3 the Env Sync plan over a server that still holds the prompts takes that one name away', () => {
     expect(fem.validateManifest(manifest, rules)).toEqual([]);
     const fly = new Map<string, string>([[PROMPTS, 'Deployed']]);
     const results: Record<string, string> = { [PROMPTS]: 'present' };
