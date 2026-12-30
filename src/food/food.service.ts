@@ -1233,7 +1233,8 @@ export class FoodService implements OnModuleInit {
         where: {
           AND: [
             visibleFoodsWhere(viewerId),
-            { NOT: { created_by_user_id: null, tags: { hasSome: [BASIC_TAG, CHAIN_TAG] } } },
+            { NOT: { created_by_user_id: null, tags: { has: BASIC_TAG } } },
+            { NOT: { created_by_user_id: null, tags: { has: CHAIN_TAG } } },
           ],
         },
         take: limit,
@@ -1484,11 +1485,14 @@ export class FoodService implements OnModuleInit {
     let rows: VocabularyRow[] = [];
     try {
       const found = await this.prisma.foodItem.findMany({
-        where: { created_by_user_id: null, NOT: { tags: { has: CHAIN_TAG } } },
+        where: { created_by_user_id: null },
         select: { name: true, brand_or_restaurant: true, tags: true },
       });
-      // FIX-1343-1: a stored copy of a brand list row teaches the search no word, as the list itself does not.
-      rows = Array.isArray(found) ? found.filter((row) => !storedFromList(row)) : [];
+      // FIX-1343-1: a stored copy of a brand list row teaches the search no word, as the list itself does not; nor does
+      // one of a chain's menu.
+      rows = Array.isArray(found)
+        ? found.filter((row) => !storedFromList(row) && !row.tags?.includes(CHAIN_TAG))
+        : [];
     } catch (err) {
       this.logger.warn(`FoodService: food vocabulary not read: ${describeFailure(err)}`);
     }
