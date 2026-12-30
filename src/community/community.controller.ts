@@ -115,13 +115,14 @@ export class CommunityController {
 
   /**
    * GET /community/leaderboard
-   * Returns workout-volume leaderboard for the caller's coach roster.
+   * No version of the app reads it: an empty list, in the shape it had
+   * (LEADERBOARD-PRIVATE-BE). The board is GET /me/leaderboard.
    */
   @Get('leaderboard')
   @UseGuards(JwtAuthGuard, ClientEntitlementGuard, RolesGuard)
   @Roles('student')
-  async getLeaderboard(@Request() req: AuthedRequest, @Query('period') period?: 'week' | 'month') {
-    return this.communityService.getLeaderboard(req.user.id, period || 'week');
+  getLeaderboard(): never[] {
+    return [];
   }
 
   /**
