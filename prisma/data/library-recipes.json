@@ -7158,9 +7158,9 @@
   {
     "library_key": "tgp/honey-cream-cheese-dip",
     "title": "Honey Cream Cheese Dip",
-    "description": "A sweet dip for apple slices, ready in 5 minutes.",
+    "description": "A sweet dip for apple slices, made of three things.",
     "meal": "snack",
-    "prep_time_min": 5,
+    "prep_time_min": 15,
     "cook_time_min": 0,
     "servings": 5,
     "calories": 105,
@@ -7174,8 +7174,8 @@
       "1 pinch ground cinnamon"
     ],
     "instructions": [
-      "Let the cream cheese stand on the counter until it is soft.",
-      "Whisk it with the honey and cinnamon until smooth.",
+      "Soften the cream cheese, still in its foil, in a bowl of hot water for 5 to 10 minutes.",
+      "Take off the foil and whisk the cream cheese with the honey and cinnamon until smooth.",
       "Serve it with fruit, or keep it cold until then."
     ],
     "tags": ["snack", "vegetarian", "pescatarian", "gluten-free", "low-carb", "quick"],
@@ -7218,10 +7218,10 @@
   {
     "library_key": "tgp/pancake-mug-cake",
     "title": "Pancake Mug Cake",
-    "description": "A soft cake with jam in the middle, in 5 minutes.",
+    "description": "A soft cake with jam in the middle, from the microwave.",
     "meal": "snack",
     "prep_time_min": 5,
-    "cook_time_min": 2,
+    "cook_time_min": 5,
     "servings": 1,
     "calories": 192,
     "protein": 4.3,
@@ -7252,7 +7252,7 @@
     "description": "Creamy bulgur with chicken, kale, lemon and feta.",
     "meal": "dinner",
     "prep_time_min": 20,
-    "cook_time_min": 45,
+    "cook_time_min": 65,
     "servings": 4,
     "calories": 510,
     "protein": 43,
@@ -7279,7 +7279,7 @@
       "Cook the onion, bell pepper and garlic in the rest of the oil for 6 to 8 minutes, until soft.",
       "Stir in the bulgur, pepper and oregano for 2 minutes. Add the kale and half of the broth, and bring it to a boil.",
       "Turn the heat to low, cover, and simmer for 12 to 15 minutes, until the broth is gone.",
-      "Pour in the rest of the broth in four parts. Stir each time until the bulgur has taken it up, about 5 minutes.",
+      "Pour in the rest of the broth in four parts. Stir each time until the bulgur has taken it up, 5 to 7 minutes for each part.",
       "Stir in the chicken, dill and lemon juice. Top each plate with feta.",
       "Leftovers keep 4 days in the fridge. Reheat them until steaming hot (165°F)."
     ],
@@ -7471,7 +7471,7 @@
     "instructions": [
       "Heat the oven to 400°F. Toss the beets with half of the salt and pepper and 2 tbsp of the oil. Roast them for 30 to 40 minutes, until tender.",
       "Meanwhile, cook the carrots, onion and the rest of the salt and pepper in 1 tbsp of oil in a large pot over medium heat for 10 minutes. Stir in the garlic and thyme for 1 minute.",
-      "Add the broth and simmer for 15 to 20 minutes, until the carrots are tender.",
+      "While the beets are still in the oven, add the broth and simmer for 15 to 20 minutes, until the carrots are tender.",
       "Blend the beets with the vegetables and some of the broth until smooth. Hold a towel over the hole of the lid, so that the steam can get out.",
       "Pour it back into the pot and stir in the vinegar and sugar.",
       "Stir the yogurt with the dill. Top each bowl with the yogurt and apple.",
@@ -7668,7 +7668,7 @@
     "description": "Roasted summer vegetables in a quick tomato sauce.",
     "meal": "dinner",
     "prep_time_min": 20,
-    "cook_time_min": 40,
+    "cook_time_min": 45,
     "servings": 4,
     "calories": 166,
     "protein": 4.6,
@@ -8457,7 +8457,7 @@
       "Heat the oven to 375°F and coat a baking sheet with cooking spray. Pat the cod dry.",
       "Beat the egg in a shallow bowl. Mix the cornmeal, flour, Parmesan, garlic powder, paprika, dill and pepper in a second one.",
       "Dip each fillet in the egg, then in the crumbs, on both sides. Shake off what is loose and lay it on the sheet.",
-      "Bake for 10 to 15 minutes, until the cod reaches 145°F and flakes with a fork."
+      "Bake for 10 to 15 minutes, until the cod reaches 145°F and flakes with a fork. The egg crust is done when it is dry and firm (160°F)."
     ],
     "tags": ["dinner", "pescatarian", "low-carb", "quick"],
     "contains": ["dairy", "eggs", "fish", "gluten"],
@@ -8526,7 +8526,7 @@
       "1/3 cup raisins (48 g)"
     ],
     "instructions": [
-      "Heat the oven to 350°F and line a baking sheet with baking paper.",
+      "Heat the oven to 350°F and line a baking sheet with parchment.",
       "Stir the peanut butter and maple syrup until smooth. Stir in the baking soda and salt, then the oats, walnuts and raisins.",
       "Drop 12 heaped spoonfuls onto the sheet and press them a little flat.",
       "Bake for 13 minutes. They are soft when they come out.",
@@ -8612,7 +8612,7 @@
     "description": "Lime chicken, black beans, corn and avocado on crisp lettuce.",
     "meal": "dinner",
     "prep_time_min": 25,
-    "cook_time_min": 15,
+    "cook_time_min": 20,
     "servings": 4,
     "calories": 393,
     "protein": 37.9,
@@ -8644,7 +8644,7 @@
       "Heat a grill or a grill pan to medium-high. Cook the chicken for 4 to 7 minutes on each side, until it reaches 165°F.",
       "Let the chicken rest for 5 minutes, then cut it into strips.",
       "Stir the yogurt, cilantro, salt, pepper and the rest of the lime juice for the dressing.",
-      "Share the lettuce, tomatoes, corn, beans, avocado and onion between four bowls. Top them with the chicken and the dressing."
+      "Divide the lettuce, tomatoes, corn, beans, avocado and onion between four bowls. Top them with the chicken and the dressing."
     ],
     "tags": ["dinner", "gluten-free", "high-protein"],
     "contains": ["dairy"],
@@ -8756,7 +8756,7 @@
       "1 1/2 cups pecans (164 g), chopped"
     ],
     "instructions": [
-      "Heat the oven to 350°F and line a baking sheet with baking paper.",
+      "Heat the oven to 350°F and line a baking sheet with parchment.",
       "Whisk the oil, maple syrup, vanilla, salt and cinnamon in a large bowl. Stir in the oats and pecans until they are coated.",
       "Spread them on the sheet in one layer.",
       "Bake for 20 to 25 minutes, until golden brown. Stir every 7 to 10 minutes.",
@@ -8811,7 +8811,7 @@
     "description": "Two small pizzas with pesto, bell pepper and chickpeas.",
     "meal": "lunch",
     "prep_time_min": 5,
-    "cook_time_min": 15,
+    "cook_time_min": 20,
     "servings": 2,
     "calories": 409,
     "protein": 16,
@@ -8826,12 +8826,12 @@
       "1/4 cup shredded mozzarella (28 g)"
     ],
     "instructions": [
-      "Heat the oven to 400°F and line a baking sheet with baking paper. Bake the pitas for 5 minutes.",
+      "Heat the oven to 400°F and line a baking sheet with parchment. Bake the pitas for 5 minutes.",
       "Spread the pesto over the pitas. Leave a small edge free.",
       "Top them with the bell pepper, chickpeas and mozzarella.",
       "Bake for 9 to 11 minutes more, until the mozzarella is melted."
     ],
-    "tags": ["lunch", "pescatarian", "quick"],
+    "tags": ["lunch", "pescatarian"],
     "contains": ["tree_nuts", "dairy", "gluten"],
     "may_contain": ["peanuts", "eggs", "soy", "sesame"],
     "source_name": "Pesto and Chickpea Pita Pizzas, December 2021, US Department of Veterans Affairs",
@@ -8898,7 +8898,7 @@
       "1/4 cup grated Parmesan (20 g)"
     ],
     "instructions": [
-      "Heat the oven to 400°F and line a baking sheet with baking paper.",
+      "Heat the oven to 400°F and line a baking sheet with parchment.",
       "Toss the sweet potato with half of the oil, salt and pepper. Spread it on the sheet and bake for 10 minutes.",
       "Toss the chicken, broccoli, bell pepper and zucchini with the rest of the oil, salt and pepper, the lemon zest and juice, Italian seasoning and garlic powder.",
       "Spread them on the sheet with the sweet potato. Bake for 20 minutes, until the chicken reaches 165°F. Toss everything halfway.",
@@ -8951,7 +8951,7 @@
     "description": "A juicy turkey meatloaf with apple, sage and a sweet glaze.",
     "meal": "dinner",
     "prep_time_min": 20,
-    "cook_time_min": 50,
+    "cook_time_min": 55,
     "servings": 6,
     "calories": 239,
     "protein": 17.2,
@@ -8977,7 +8977,7 @@
       "1 lb lean ground turkey (454 g), 93% lean"
     ],
     "instructions": [
-      "Heat the oven to 375°F and line a baking sheet with baking paper. Whisk the cranberry sauce, ketchup and mustard. Stir the bread with the egg in a large bowl.",
+      "Heat the oven to 375°F and line a baking sheet with parchment. Whisk the cranberry sauce, ketchup and mustard. Stir the bread with the egg in a large bowl.",
       "Heat the butter and oil in a pan over medium heat. Cook the apple, celery and onion for 8 to 10 minutes, until soft.",
       "Stir in the garlic, thyme, sage, salt and pepper for 1 minute. Let it cool a little.",
       "Mix the turkey and the apple mix into the bread with a light hand. Shape a loaf about 4 inches wide on the sheet.",
@@ -9401,7 +9401,7 @@
     ],
     "instructions": [
       "Heat the oven to 350°F. Mix the flour with a pinch of the sugar. Stir in the milk and oil with a fork until a smooth ball forms.",
-      "Roll the dough out between two sheets of baking paper to 12 inches. Peel off the top sheet and turn the dough into a 9-inch pie dish.",
+      "Roll the dough out between two sheets of parchment to 12 inches. Peel off the top sheet and turn the dough into a 9-inch pie dish.",
       "Whisk the rest of the sugar, the brown sugar, salt, nutmeg and eggs. Stir in the evaporated milk and vanilla, then the sweet potatoes.",
       "Pour it into the crust and bake for about 60 minutes, until the crust is golden brown and the middle is set (160°F).",
       "Let it cool before you cut it into 8 slices.",
@@ -9735,7 +9735,7 @@
     "instructions": [
       "Heat the oven to 325°F and bring a pot of water to a boil. Coat four small ovenproof cups with cooking spray.",
       "Whisk the eggs, milk, 5 tbsp of the honey, the lemon zest and vanilla. Do not let it foam.",
-      "Stir the rest of the honey with the cinnamon and share it between the cups. Pour the egg mix on top.",
+      "Stir the rest of the honey with the cinnamon and divide it between the cups. Pour the egg mix on top.",
       "Stand the cups in a baking dish and set it in the oven. Pour the boiling water into the dish, 1 inch deep.",
       "Bake for 45 minutes, until a knife comes out clean and the middle is set (160°F).",
       "Loosen the edges with a knife and turn the flans out onto plates. They taste good warm or cold."

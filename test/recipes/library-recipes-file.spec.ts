@@ -182,8 +182,8 @@ describe('the two checks', () => {
     );
     expect([...new Set(why)].sort()).toEqual([
       '38 percent of a wing is bone: baked-buffalo-chicken-wings',
-      'a third of a drumstick is bone: air-fryer-chicken-drumsticks',
       'a quarter is left in the bag: roast-pork-chimichurri',
+      'a third of a drumstick is bone: air-fryer-chicken-drumsticks',
       'half is left in the bag: baked-balsamic-tofu',
       'the beans without the pods: garlic-edamame',
       expect.stringContaining('the juice of the wedges: '),
@@ -340,18 +340,18 @@ describe('safe to cook', () => {
       'poultry',
       /(?<!cooked )chicken (breast|tenders|wings|thighs|drumsticks)(?! in water)|ground (chicken|turkey)/,
       [165],
-      25,
+      35,
     ],
-    ['ground beef', /ground beef/, [160, 165], 13],
-    ['steak', /steak/, [145], 1],
-    ['beef in pieces', /beef (stew meat|eye of round)/, [145], 1],
-    ['pork', /pork(?! shoulder)/, [145], 5],
+    ['ground beef', /ground beef/, [160, 165], 15],
+    ['steak', /steak/, [145], 2],
+    ['beef in pieces', /beef (stew meat|eye of round)/, [145], 2],
+    ['pork', /pork(?! shoulder)/, [145], 6],
     // Past the safe 145, up to where it can be pulled apart.
     ['pork shoulder', /pork shoulder/, [195], 1],
     // 165 for what a microwave cooks, because it heats unevenly.
-    ['fish and shrimp', /salmon fillet|white fish|\bcod\b|tilapia|shrimp/, [145, 165], 11],
+    ['fish and shrimp', /salmon fillet|white fish|\bcod\b|tilapia|shrimp/, [145, 165], 13],
     // 200 is the middle of a loaf that is done.
-    ['eggs', /\beggs?\b(?! noodles)/, [160, 165, 200], 38],
+    ['eggs', /\beggs?\b(?! noodles)/, [160, 165, 200], 55],
   ];
   /** The steps without the line on leftovers, which has a temperature of its own. */
   const cooking = (r: LibraryRecipe) => r.instructions.filter((s) => !/reheat/i.test(s)).join(' ');
@@ -427,7 +427,7 @@ describe('true to its words', () => {
     const low = recipes.filter((r) => r.tags.includes('low-carb'));
     expect(low.filter((r) => Math.max(...carbs(r)) > 15).map(slug)).toEqual([]);
     const count = MEALS.map((meal) => low.filter((r) => r.meal === meal).length);
-    expect(count).toEqual([8, 7, 14, 8]);
+    expect(count).toEqual([10, 8, 24, 16]);
   });
 
   it('the time to prepare has the waiting in it, but for what stands overnight', () => {
@@ -471,7 +471,7 @@ describe('true to its words', () => {
         })
         .reduce((sum, minutes) => sum + minutes, 0);
     const day = recipes.filter((r) => !r.tags.includes('overnight'));
-    expect(naming((r) => longest(r, /./) > 0).length).toBeGreaterThan(140);
+    expect(naming((r) => longest(r, /./) > 0).length).toBeGreaterThan(200);
     const all = (r: LibraryRecipe) => r.prep_time_min + r.cook_time_min;
     expect(day.filter((r) => longest(r, /./) > all(r)).map(slug)).toEqual([]);
     // At the stove, but for what is chilled, pressed or blended while preparing.
@@ -579,7 +579,7 @@ describe('true to its words', () => {
     const dry = /spaghetti(?! squash)|macaroni|fettuccine|lasagna noodles|tortellini|pasta/;
     const lines = recipes.flatMap((r) => r.ingredients.filter((l) => dry.test(l)));
     expect(lines.filter((l) => !/pasta/.test(l))).toEqual([]);
-    expect(lines).toHaveLength(10);
+    expect(lines).toHaveLength(14);
   });
 
   it('no recipe after the first 80 lists a food twice', () => {
@@ -590,7 +590,7 @@ describe('true to its words', () => {
     expect(twice.map(slug)).toEqual([]);
   });
 
-  it('every source is one of the seven books that library-recipes.sources.md names, with as many recipes', () => {
+  it('every source is one of the eight books or 23 single pages that library-recipes.sources.md names', () => {
     const by = /, (US Department of Veterans Affairs|National Heart, Lung, and Blood Institute)$/;
     const books = new Map<string, number>();
     for (const { source_name } of recipes) {
@@ -598,10 +598,19 @@ describe('true to its words', () => {
       const book = source_name?.replace(/, changed: [^"]+$/, '').replace(/^the book "(.+?)"/, '$1');
       if (book) books.set(book, (books.get(book) ?? 0) + 1);
     }
-    expect(books.size).toBe(7);
-    const named = ([book, count]: [string, number]) =>
-      new RegExp(`^\\| ${book.replace(by, '')} +\\| ${count} +\\|`, 'm').test(sources);
-    expect([...books].filter((b) => !by.test(b[0]) || !named(b))).toEqual([]);
+    const row = (first: string, second: string | number) =>
+      new RegExp(`^\\| ${first} +\\| ${second} +\\|`, 'm').test(sources);
+    const isBook = ([book, count]: [string, number]) => row(book.replace(by, ''), count);
+    expect([...books.keys()].filter((name) => !by.test(name))).toEqual([]);
+    expect([...books].filter(isBook)).toHaveLength(8);
+    // A page of its own holds one recipe, and the file says which.
+    const single = new Map([...books].filter((book) => !isBook(book)));
+    const from = recipes.filter((r) =>
+      [...single.keys()].some((page) => r.source_name?.startsWith(page)),
+    );
+    expect([single.size, from.length]).toEqual([23, 23]);
+    const pageOf = (r: LibraryRecipe) => (r.source_name ?? '').split(', US Department')[0];
+    expect(from.filter((r) => !row(r.title, pageOf(r))).map(slug)).toEqual([]);
   });
 
   it('the credit line of a dish that differs from the book says how', () => {
@@ -647,17 +656,17 @@ describe('true to its words', () => {
     ]);
   });
 
-  it('the 23 that another author may have written stay out, under any title: no recipe has their book and page', () => {
+  it('the 41 that another author may have written stay out, under any title: no recipe has their book and page', () => {
     const section = /\n## Recipes that are out\n([^]*?)\n## /.exec(sources)?.[1] ?? '';
     const out = [...section.matchAll(/^\| (.+?) +\| (.+?) +\| (\d+) +\|/gm)];
     const pages = out.map(([, , book, page]) => `${book} p. ${page}`);
-    expect([out.length, new Set(pages).size]).toEqual([23, 23]);
+    expect([out.length, new Set(pages).size]).toEqual([41, 41]);
     const from = recipes.map(
       (r) => `${r.source_name?.split(', US Department')[0]} p. ${r.source_page}`,
     );
     expect(recipes.filter((_, i) => pages.includes(from[i])).map(slug)).toEqual([]);
     // Book and page are written as the recipes write them: the same words find a dish that is here.
-    expect(from.filter((page) => page.startsWith('Garden to Table, 2021 p. '))).toHaveLength(11);
+    expect(from.filter((page) => page.startsWith('Garden to Table, 2021 p. '))).toHaveLength(22);
   });
 
   it('a recipe without a book is one of our own, and the sources say so by its title', () => {

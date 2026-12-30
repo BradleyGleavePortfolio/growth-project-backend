@@ -214,7 +214,7 @@ describe('points 8 and 9: the list and what leaves the API', () => {
         { created_at: 'desc' },
         { id: 'asc' },
       ],
-      take: 200,
+      take: 500,
     });
   });
 

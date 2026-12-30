@@ -169,10 +169,22 @@ One rule for foods that are made alike, in `library-recipes.foods.json` and agai
 - Almonds: peanuts, dairy, soy, sesame, gluten. Of 240 labels that list almonds alone, 26 name peanuts, 20 soy and 11
   wheat. A second count of 44 found 10 with peanuts, 9 soy, 7 milk, 7 wheat and 4 sesame, the house brands of the big
   US chains among them.
+- Pecans: peanuts, dairy, soy, gluten. Of 38 labels, 8, 6, 8 and 5 name them. Pistachios are taken like pecans; their
+  labels could not be counted.
+- Cashews: peanuts, dairy, eggs, soy, sesame, gluten. Of 40 labels, 27 name peanuts, 10 soy, 10 wheat, 9 milk, 4 egg and
+  4 sesame.
+- Sunflower seeds: peanuts, tree nuts, dairy, soy, sesame, gluten; pumpkin seeds the same and eggs. Of 46 labels of the
+  first, 3 to 10 name each of them; of 48 of the second, 4 to 10.
+- Pesto holds tree nuts and dairy: peanuts, eggs, soy. Of 70 labels, 13 name egg, 9 soy and 8 peanuts.
+- Cornflakes hold gluten from malt: soy, named by 7 of 42 labels. Cornmeal: soy and gluten; 2 of 13 labels name soy.
 - Cocoa: peanuts, tree nuts, dairy, eggs, soy, gluten. Chocolate chips hold soy and may hold the rest but eggs.
 - Broth, deli meat, pepperoni, sausage, kielbasa, taco and fajita seasoning, tortilla chips, tater tots: dairy, soy,
   gluten.
 - Condensed cream soups hold dairy, soy and gluten.
+- Mixes and ready sweets, as most of their labels print them: buttermilk pancake mix holds dairy, eggs, soy and gluten
+  and may hold tree nuts; vanilla wafers hold dairy, eggs, soy and gluten and may hold peanuts, tree nuts and sesame;
+  instant pudding mix may hold dairy, soy and gluten; whipped topping holds dairy and may hold soy.
+- Fresh tortellini and wonton wrappers hold egg and gluten and may hold soy. Smoked turkey is taken like deli meat.
 - Cheese in blocks, slices or shreds: nothing beside its dairy.
 
 A warning goes in when one label in ten or more names it, and for lentils, seeds and nuts when one in fifteen does: the
