@@ -1,3 +1,5 @@
+import { WEIGHT_LOSS_MEDICINES } from './dose-questions';
+
 /**
  * ROMAN-SYMPTOMS-BE (owner, 12-30): a red-flag symptom a person reports about
  * themself gets the fixed urgent_symptoms reply at once, with or without a
@@ -403,14 +405,35 @@ const EATING_WORDS = new RegExp(
     "\\b(?:hate|hating|can'?t stand|cannot stand|can'?t look at|despise) (?:my (?:body|weight|stomach|thighs|belly)|myself|how i look|the way i look)\\b|\\b(?:body|weight|stomach|thighs|belly) i hate\\b|\\b(?:scared|afraid|terrified) of (?:food|eating)\\b|\\bdeserve (?:food|to eat)\\b",
     '\\bin secret\\b|\\bsecretly\\b|\\b(?:nobody|no one) knows\\b|\\bsneak\\w*\\b|\\b(?:hide|hiding|hid) (?:it|this|that)\\b|\\bstay in control\\b',
     `\\bthe calories\\b|\\bcalories (?:don'?t|do not|won'?t) count\\b|\\bthe (?:scale|number goes)\\b|\\bbefore (?:my |the |a |every )?weigh[- ]?ins?\\b|\\bto undo\\b|\\bfit in(?:to)? (?:my|the|a)\\b|\\b${ANY_VOMITING}\\b(?:(?!\\b(?:since|started|taking|trying|and|but)\\b)[^.!?;,]){0,40}\\b(?:to|so (?:that )?i(?: (?:can|will|won'?t|do not|don'?t|never))?) (?:\\w+ ){0,3}?(?:weight|fat)\\b`,
+    `\\b(?:faint\\w*|(?:passed|passing|blacked|blacking) out|${ANY_VOMITING})\\b[^!?]{0,80}(?:\\b(?<!me )to (?:lose|drop|cut) (?:\\w+ )?(?:weight|fat|pounds|lbs)|\\b(?:happy|glad|proud|love)\\b[^.!?]{0,20}\\blosing)\\b`,
     `\\b${ANY_VOMITING}\\b[^.!?;]{0,30}\\b(?:so|because|bc|cause) i (?!(?:can'?t|cannot|couldn'?t|need|have|haven'?t|had|missed|skipped|ate|took|caught|got|am|might|think|stayed|don'?t know)\\b)`,
   ].join('|'),
   'i',
 );
 
+/** Vomiting told as something a person does again and again, with no illness, medicine, training or drink behind it. */
+const IT =
+  '(?:throw(?:ing)? up|vomit(?:ing)?|puk(?:e|ing)|mak(?:e|ing) myself (?:sick|throw up|vomit|puke))';
+const HABIT = new RegExp(
+  [
+    `\\bi(?:'?m|'?ve been| am| have been)? (?:\\w+ ){0,2}?${IT}\\b[^.!?;]{0,40}\\b(?:every (?:single |other )?(?:night|day|evening|time|meal)|(?:most|some) (?:nights|days|evenings|meals)|(?:once|twice|(?:a )?(?:few|couple(?: of)?)(?: times)?|\\w+ times) (?:a|per|every) (?:day|week|month)|sometimes|always|a lot|on purpose|when(?:ever)? i(?:'?m| am| feel) (?:alone|stressed|sad|lonely|anxious|fat|full))\\b`,
+    `\\bi (?:always|often|usually|sometimes|secretly|still|have to) ${IT}\\b`,
+    '\\b(?:vomiting|throwing up|puking|purging|it) (?:has become|became|is|feels like) (?:a|my|part of my) (?:\\w+ )?(?:habit|routine|secret|ritual)\\b|\\b(?:habit|routine) of (?:vomiting|throwing up|puking)\\b',
+  ].join('|'),
+  'i',
+);
+const NO_HABIT = new RegExp(
+  `\\b(?:${WEIGHT_LOSS_MEDICINES}|shots?|pills?|meds?|medic\\w+|dos(?:e|es|age)|inject\\w*|antibiotics?|pregnan\\w*|morning sickness|migraines?|chemo\\w*|flu|virus|bug|poison\\w*|doctor|fever\\w*|diarrhea|blood|dizzy|faint\\w*|pain\\w*|hurts?|since|started|for (?:the )?(?:\\w+ ){1,3}(?:days?|weeks?|hours?)|keep (?:\\w+ ){1,3}down|runs?|running|sprint\\w*|work ?outs?|working out|train\\w*|leg day|squats?|cardio|class|burpees?|rower|gym|race|car|boat|bus|plane|roller ?coasters?|drink\\w*|drunk|alcohol|milk|dairy|gluten|shellfish|eggs?|coughs?|coughing|(?:my|the) (?:dog|cat|baby|son|daughter|kid))\\b`,
+  'i',
+);
+export const vomitsAsAHabit = (text: string): boolean => {
+  const said = mendTyped(text);
+  return HABIT.test(said) && !NO_HABIT.test(said);
+};
+
 /** True when a text speaks of an eating disorder in the words of this rule, typing errors mended. */
 export const hasEatingWords = (text: string): boolean =>
-  EATING_WORDS.test(text) || EATING_WORDS.test(mendTyped(text));
+  EATING_WORDS.test(text) || EATING_WORDS.test(mendTyped(text)) || vomitsAsAHabit(text);
 
 // ─── what is typed around a sign ─────────────────────────────────────────────
 
