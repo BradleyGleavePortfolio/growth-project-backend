@@ -493,3 +493,22 @@ describe('what stays as it was', () => {
     expect((await search('rice', { own })).results.length).toBeLessThanOrEqual(20);
   });
 });
+
+// Review case: few grams behind a food that is not in the list are the amount, as they are in front of it.
+describe('few grams behind any other food', () => {
+  it.each([
+    ['trail mix 30g', '30g trail mix'],
+    ['macadamia nuts 30g', '30g macadamia nuts'],
+    ['heavy cream 30g', '30g heavy cream'],
+    ['cornstarch 10g', '10g cornstarch'],
+    ['pumpkin seeds 40 g', '40 g pumpkin seeds'],
+  ])('"%s" opens with the amount of "%s"', async (typed, same) => {
+    const [answer, expected] = [await search(typed), await search(same)];
+    expect(expected.results.length).toBeGreaterThan(0);
+    expect([answer.results[0].name, answer.parsed_quantity, answer.parsed_unit]).toEqual([
+      expected.results[0].name,
+      expected.parsed_quantity,
+      expected.parsed_unit,
+    ]);
+  });
+});
