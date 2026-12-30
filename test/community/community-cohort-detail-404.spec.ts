@@ -63,6 +63,7 @@ function service(): CommunityService {
   const prisma = {
     $queryRaw: jest.fn(async () => []),
     communitySpacePin: { findUnique: jest.fn(async () => null) },
+    communitySpaceRead: { findUnique: jest.fn(async () => null) }, // notifyRowOf: nothing chosen
   };
   return new CommunityService(
     stub<PrismaService>(prisma),
