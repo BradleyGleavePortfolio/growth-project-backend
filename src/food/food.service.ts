@@ -1622,6 +1622,12 @@ export class FoodService implements OnModuleInit {
       // words; a source that answered them keeps its own answer. A refusal set failed, so this answer is not cached.
       if (typed && usdaRefused) usda = typed.usda;
       if (typed && offRefused) off = typed.off;
+      // FOOD-SPEED-BE: the big list holds Open Food Facts' own file, so its rows stand in for the ones that are not there.
+      if (offRefused && list.length)
+        off = list
+          .filter((row) => row.source_key.startsWith('off:'))
+          .flatMap((row) => this.mapBrandFood(row) ?? [])
+          .slice(0, 20);
     }
     // BRAND-FOODS-BE: one food shows once, so the list adds only what the catalog and the live sources did not list. A
     // stored copy of a list row stands in for that row, and shows only where the list is read.
