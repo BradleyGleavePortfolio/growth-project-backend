@@ -46,7 +46,7 @@ interface PlannedMeal {
 }
 
 /** One line to buy and why it is there: a planned meal, a chosen recipe, or (neither) what the client typed. */
-interface ShoppingItem extends ShopFood {
+export interface ShoppingItem extends ShopFood {
   id: string;
   is_checked: boolean;
   meal_id: string | null;

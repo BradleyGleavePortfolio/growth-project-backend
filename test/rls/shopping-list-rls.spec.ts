@@ -122,11 +122,21 @@ const CHILI = [
   };
 
   beforeAll(async () => {
+    // Only the date is held still: no midnight runs through a case, and the seven days run over a year's end.
+    const timers = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] as const;
+    const ticks = ['setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask'] as const;
+    jest.useFakeTimers({
+      now: Date.parse('2026-12-28T12:00:00Z'),
+      doNotFake: [...timers, ...ticks, 'performance', 'hrtime'],
+    });
     await person(null, 'coach', C);
     await person(null, 'coach', D);
     chili = await recipe('Beef and Bean Chili');
   });
-  afterAll(() => prisma.$disconnect());
+  afterAll(async () => {
+    jest.useRealTimers();
+    await prisma.$disconnect();
+  });
 
   it("is one read: planned meals in the client's portion, the chosen recipe whole, what was typed on either old list", async () => {
     const k = await person(C);
@@ -301,6 +311,23 @@ const CHILI = [
       status: 404,
       response: { code: 'RECIPE_HIDDEN_FOR_ALLERGENS' },
     });
+  });
+
+  it('a client who moved gets no recipe on the plan of the earlier coach, as on that plan', async () => {
+    const k = await person(C);
+    const oats = await recipe('Library oats', {
+      ...{ created_by_id: null, library_key: `test/${randomUUID()}`, source_name: 'Test' },
+      ...{ allergens: [], allergens_declared: true, ingredients: ['1 cup rolled oats'] },
+    });
+    for (const [coach, label] of [
+      [C, 'breakfast'],
+      [D, 'dinner'],
+    ]) {
+      const p = await plan([[label, await meal('Oats night', undefined, oats, coach)]], coach);
+      await give(p.id, k, day(), day(), coach);
+    }
+    await prisma.user.update({ where: { id: k }, data: { coach_id: D } });
+    expect((await list(k)).meals.map((m) => m.slot_label)).toEqual(['dinner']);
   });
 
   it('a tick stays for the day it was bought for; tomorrow only the new seventh day is open', async () => {
@@ -524,7 +551,9 @@ const CHILI = [
 
   it('a recipe is on the list once, also when two phones ask at the same time, and goes off as one thing', async () => {
     const k = await person(C);
-    await Promise.all([shop.putRecipe(await by(k), chili), shop.putRecipe(await by(k), chili)]);
+    const me = await by(k);
+    const answers = await Promise.all([1, 2, 3, 4].map(() => shop.putRecipe(me, chili)));
+    expect(answers.map((a) => a.added).sort()).toEqual([0, 0, 0, 3]);
     await shop.putRecipe(await by(k), chili);
     const l = await list(k);
     expect(names(l)).toEqual(['ground beef', 'kidney beans', 'salt']);
@@ -566,7 +595,11 @@ const CHILI = [
 
   it("the phone's own day: today and one day around it, no other", async () => {
     const { k } = await riceEveryDay();
-    for (const n of [-1, 0, 1]) expect((await list(k, day(n))).meals[0].day).toBe(day(n));
+    for (const n of [-1, 0, 1]) {
+      const l = await list(k, day(n));
+      expect(l.meals.map((m) => m.day)).toEqual([0, 1, 2, 3, 4, 5, 6].map((plus) => day(n + plus)));
+      expect(await change(k, { ids: ids(l), is_checked: true })).toEqual({ changed: 7 });
+    }
     expect((await shop.list(await by(k))).date).toBe(day());
     for (const bad of [day(2), day(-2), '2030-01-01', 'today', '2027-13-01', '', [day(), day()]])
       await expect(list(k, bad)).rejects.toMatchObject({
