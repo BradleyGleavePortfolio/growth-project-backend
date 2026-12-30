@@ -146,13 +146,18 @@ function mistake(piece: string, word: string): number | null {
   return lacksALetter(piece, word) ? 1 : lacksALetter(word, piece) ? 2 : null;
 }
 
-/** The known word a word nobody knows is one edit from, or null. */
+/**
+ * The known word a word nobody knows is one edit from, or null. A word that a known one starts with is half typed, so it
+ * is not read as a shorter one: "blueb" is on the way to blueberries, no "blue" with a letter too many.
+ */
 export function correctWord(piece: string, vocab: FoodVocabulary): string | null {
   if (piece.length < MIN_LENGTH || !/^\p{L}+$/u.test(piece)) return null;
   if (vocab.counts.has(piece) || vocab.folded.has(foldWord(piece))) return null;
+  const isHalfTyped = [...vocab.counts.keys()].some((word) => word.startsWith(piece));
+  const shortest = isHalfTyped ? piece.length : MIN_LENGTH;
   let best: { word: string; count: number; how: number } | null = null;
   for (const [word, count] of vocab.counts) {
-    if (count < MIN_COUNT || word[0] !== piece[0] || word.length < MIN_LENGTH) continue;
+    if (count < MIN_COUNT || word[0] !== piece[0] || word.length < shortest) continue;
     const how = mistake(piece, word);
     if (how === null) continue;
     const order = best ? how - best.how || best.count - count || (word < best.word ? -1 : 1) : -1;

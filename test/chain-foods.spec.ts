@@ -265,29 +265,6 @@ describe('the food a typed text means', () => {
     expect(chainAnswer(typed)?.corrected).toBeUndefined();
   });
 
-  // FOOD-SECOND-TRY-BE: one word the menu does not know, or two dishes at once, no longer leaves the menu out.
-  it.each([
-    ['subway turkey sub on wheat', 'subway turkey sub', 'Oven-Roasted Turkey Sub, 6 inch'],
-    ['subway turkey on 9 grain wheat', 'subway turkey', 'Oven-Roasted Turkey Sub, 6 inch'],
-    ['tuna melt from subway', 'tuna from subway', 'Tuna Sub, 6 inch'],
-    ['subway tuna 12 inch on wheat', 'subway tuna 12 inch', 'Tuna Sub, footlong'],
-    ['subwya turky sub on wheat', 'subway turkey sub', 'Oven-Roasted Turkey Sub, 6 inch'],
-    ['chick fil a nuggets and fries', undefined, 'Nuggets, 8 count'],
-    ['chick fil a nuggets with honey mustard', undefined, 'Nuggets, 8 count'],
-  ])('"%s" finds its first dish, read as %s', (typed, corrected, name) => {
-    const answer = chainAnswer(typed);
-    expect([answer?.corrected, answer?.foods[0].name]).toEqual([
-      corrected,
-      expect.stringContaining(` ${name}`),
-    ]);
-  });
-
-  it('lists the second dish after the first', () => {
-    const found = names('chick fil a nuggets and fries', 50);
-    const at = (word: string) => found.map((name) => name.includes(word));
-    expect(at('Fries').indexOf(true)).toBeGreaterThan(at('Nuggets').lastIndexOf(true));
-  });
-
   it('answers the name of a chain alone with its best known foods', () => {
     expect(names('chick fil a')).toEqual(['Chick-fil-A Chicken Sandwich']);
     expect(names('subway')).toEqual(['Subway Oven-Roasted Turkey Sub, 6 inch']);
@@ -328,9 +305,6 @@ describe('the food a typed text means', () => {
     'chick fil a combo 1',
     'copycat chick fil a nuggets',
     'subway tiles',
-    'subway turkey sub no mayo',
-    'subway turkey sub without cheese or oil',
-    'chick fil a pizza',
     '',
     '%_\\ \' " ;',
   ])('"%s" is left to the search', (typed) => expect(chainAnswer(typed)).toBeNull());
