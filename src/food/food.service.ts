@@ -1128,21 +1128,21 @@ const OFF_SECOND_TRY_MS = 500;
  */
 const OFF_SHORT_WAIT_MS = 600;
 /**
- * FOOD-SPEED-BE: how long the first answer waits for the outside services when the typed food is not at hand. After the first
- * time it goes out when a row at hand holds every typed word, after the second whatever is there. 34 of 40 answers of Open
- * Food Facts with rows came within 4 s, and most second tries within 6.
+ * FOOD-SPEED-BE: so long the first answer waits for the outside services when a row at hand holds every typed word, but is not
+ * the typed food. 34 of 40 answers of Open Food Facts with rows came within it. Without such a row there is no limit but the
+ * services' own: a page of other foods, or an empty one, would say that the food is not there.
  */
-const LONGEST_WAITS_MS = [4000, 6000];
+const LONGEST_WAIT_MS = 4000;
 /** What a word that may be a mistake needs of that time: it is still to be searched corrected. */
 const CORRECTED_SEARCH_MS = 600;
 /** Keeps no process open. */
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
 
 /**
- * FOOD-SPEED-BE: the rows at hand that an early answer needs: the typed food, one that holds every word as it was typed,
- * one that holds every word, typed or corrected, or none.
+ * FOOD-SPEED-BE: the row at hand that an early answer needs: the typed food, one that holds every word as it was typed, or
+ * one that holds every word, typed or corrected.
  */
-type AtHand = 'food' | 'typed' | 'words' | 'any';
+type AtHand = 'food' | 'typed' | 'words';
 /** FOOD-SPEED-BE: how one search asks its sources, and when its first answer may go out (firstAnswer). */
 interface SearchReads {
   /** A question of one search is asked once, however often its answer is put together. */
@@ -1431,8 +1431,8 @@ export class FoodService implements OnModuleInit {
 
   /**
    * FOOD-SPEED-BE: the first answer that will do, or the full one (searchShared). The full one goes on without the request and
-   * is kept for the next search; what goes wrong in it then reaches nobody. Whatever the outside services do, an answer goes
-   * out after the last of LONGEST_WAITS_MS, as if they had refused.
+   * is kept for the next search; what goes wrong in it then reaches nobody. An early answer is put together as if the outside
+   * services had refused.
    */
   private firstAnswer(
     q: string,
@@ -1455,12 +1455,12 @@ export class FoodService implements OnModuleInit {
       if (needs === 'food')
         return rows.slice(0, own.length + 1).some((row) => isTypedFood(row, query, brands));
       if (needs === 'typed' && did_you_mean) return false;
-      return needs === 'any' || rows.some(holdsEveryWord(query, brands, rows));
+      return rows.some(holdsEveryWord(query, brands, rows));
     };
     return new Promise((resolve, reject) => {
       let isOut = false;
-      const [firstEnd, lastEnd] = LONGEST_WAITS_MS.map(pause);
-      const lookAfter = async (when: Promise<void>, needs: AtHand, end: Promise<void>) => {
+      const end = pause(LONGEST_WAIT_MS);
+      const lookAfter = async (when: Promise<void>, needs: AtHand) => {
         await when;
         if (isOut) return;
         const answer = await this.searchShared(q, limit, null, vocabulary, own, {
@@ -1473,8 +1473,8 @@ export class FoodService implements OnModuleInit {
         isOut = true;
         resolve(answer);
       };
-      const look = (when: Promise<void>, needs: AtHand, end = firstEnd) =>
-        void lookAfter(when, needs, end).catch((err) => {
+      const look = (when: Promise<void>, needs: AtHand) =>
+        void lookAfter(when, needs).catch((err) => {
           this.logger.warn(`FoodService: no early answer: ${describeFailure(err)}`);
         });
       const reads: SearchReads = {
@@ -1488,9 +1488,7 @@ export class FoodService implements OnModuleInit {
         look,
       };
       const needed = correctFoodQuery(q, vocabulary, own) === null ? 0 : CORRECTED_SEARCH_MS;
-      const [first, last] = LONGEST_WAITS_MS.map((ms) => pause(ms - needed));
-      look(first, 'words');
-      look(last, 'any', lastEnd);
+      look(pause(LONGEST_WAIT_MS - needed), 'words');
       this.searchShared(q, limit, cacheKey, vocabulary, own, reads)
         .then(resolve, reject)
         .finally(() => (isOut = true));
