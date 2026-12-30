@@ -1,0 +1,298 @@
+/**
+ * FOOD-PLAIN-WORDS-BE: an everyday word starts with its own plain food (src/food/plain-foods.ts), with the portion that is
+ * meant. The database is stood in for: it holds the shipped catalog, and both services
+ * refuse.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { Prisma } from '@prisma/client';
+import { chainAnswer } from '../src/food/chain-foods';
+import { FoodService } from '../src/food/food.service';
+import { PLAIN_FOODS, plainFood } from '../src/food/plain-foods';
+import type { PrismaService } from '../src/prisma.service';
+import { stub } from './utils/trial-fakes';
+
+type Json = Record<string, unknown>;
+interface Row {
+  id: string;
+  name: string;
+  calories: number;
+  serving_description: string;
+  serving_size_grams: number;
+  tags: string[];
+}
+const DATA = join(__dirname, '..', 'prisma', 'data');
+const row = (food: Json, id: string, tags: string[]): Row => ({
+  ...{ brand_or_restaurant: null, category: 'generic', sodium_mg: null, search_aliases: [] },
+  ...{ image_url: null, nutrient_basis: 'PER_100G', word_match: 0, created_by_user_id: null },
+  ...(food as object),
+  id,
+  name: String(food.name),
+  calories: Number(food.calories),
+  serving_description: String(food.serving_description ?? '100 g'),
+  serving_size_grams: Number(food.serving_size_grams ?? 100),
+  tags,
+});
+const builtIn = (JSON.parse(readFileSync(join(DATA, 'seed-foods.json'), 'utf8')) as Json[]).map(
+  (food) => row(food, `seed ${String(food.name)}`, ['seed:common-foods']),
+);
+const usda = gunzipSync(readFileSync(join(DATA, 'usda-foods.jsonl.gz')))
+  .toString('utf8')
+  .split('\n')
+  .filter(Boolean)
+  .map((line) => JSON.parse(line) as Json)
+  .filter((food) => food.fdc_id)
+  .map((food) => row(food, `usda ${food.fdc_id}`, [`usda:${food.fdc_id}`, 'basic-food']));
+const catalog = [...builtIn, ...usda];
+const rowOf = (key: number | string) =>
+  typeof key === 'number'
+    ? usda.find((food) => food.tags.includes(`usda:${key}`))
+    : builtIn.find((food) => food.name === key);
+
+/** Every word of the list, one of it and more of it. */
+const words = PLAIN_FOODS.flatMap(([line, key]) => line.split(', ').map((w) => [w, key] as const));
+
+interface Setup {
+  own?: string[];
+  logged?: string[];
+  change?: (found: Row) => Row | null;
+  /** What both services answer: a refusal, or 200 without a food. */
+  status?: number;
+}
+const lookups = jest.fn();
+async function search(typed: string, setup: Setup = {}) {
+  const { own = [], logged = [], change = (r: Row) => r, status = 503 } = setup;
+  const empty = '{"foods":[],"products":[]}';
+  jest.spyOn(global, 'fetch').mockImplementation(async () => new Response(empty, { status }));
+  const mine = own.map((name) => row({ name, calories: 111 }, `own ${name}`, []));
+  const holds = (food: Row, text: string) =>
+    text.split(' ').every((w) => food.name.toLowerCase().includes(w.replace(/s$/, '')));
+  const prisma = {
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const bound = Prisma.sql(strings, ...values).values;
+      const text = String(bound.find((v) => /^%.*%$/.test(String(v)))).slice(1, -1);
+      const foods = bound.includes('member') ? mine : catalog;
+      return foods.filter((food) => holds(food, text.toLowerCase())).slice(0, 40);
+    },
+    foodItem: {
+      findMany: async () => catalog,
+      findFirst: async ({ where }: { where: { name?: string; tags: { has: string } } }) => {
+        lookups();
+        const found = catalog.find(
+          (food) => food.tags.includes(where.tags.has) && (!where.name || food.name === where.name),
+        );
+        return found ? change(found) : null;
+      },
+    },
+    loggedFoodEntry: {
+      findFirst: async ({ where }: { where: { food_item_id: string } }) =>
+        logged.includes(where.food_item_id) ? { id: 'entry' } : null,
+    },
+  };
+  const service = new FoodService(stub<PrismaService>(prisma));
+  return service.search(typed, 20, 'member');
+}
+const names = (answer: { results: { name: string }[] }) => answer.results.map((r) => r.name);
+
+beforeEach(() => lookups.mockClear());
+afterEach(() => jest.restoreAllMocks());
+
+describe('the list', () => {
+  it('names each word once', () => {
+    const all = words.map(([word]) => word);
+    expect(all.filter((word, i) => all.indexOf(word) !== i)).toEqual([]);
+  });
+
+  it('each row is a food of the lists that ship here, with calories and a portion', () => {
+    const wrong = words.filter(([, key]) => {
+      const found = rowOf(key);
+      return !found || !(found.calories > 0) || found.serving_description === '100 g';
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it('each word finds its row, one of it and more of it, and none is a dish of a restaurant', () => {
+    const wrong = words.filter(
+      ([word, key]) =>
+        ![word, `${word}s`, word.replace(/y$/, 'ies')].every((w) => plainFood(w)?.row === key) ||
+        chainAnswer(word) !== null,
+    );
+    expect(wrong).toEqual([]);
+  });
+
+  it('small is less than medium, and medium is less than large', () => {
+    const wrong = PLAIN_FOODS.filter(([, , weights]) => {
+      const { small = 0, medium = small, large = medium } = weights ?? {};
+      return small > medium || medium > large || Object.values(weights ?? {}).some((g) => g <= 0);
+    });
+    expect(wrong).toEqual([]);
+  });
+});
+
+describe('an everyday word starts with its plain food', () => {
+  it.each([
+    ['rice', 'Rice, white, long-grain, cooked', 130],
+    ['white rice', 'Rice, white, long-grain, cooked', 130],
+    ['brown rice', 'Rice, brown, long-grain, cooked', 123],
+    ['oatmeal', 'Cereals, oats, regular and quick and instant, unenriched, cooked with water', 71],
+    ['pasta', 'Pasta, cooked, plain', 158],
+    ['steak', 'Beef, top sirloin, steak, separable lean and fat', 243],
+    ['chicken', 'Chicken breast, cooked, roasted', 165],
+    ['ground turkey', 'Turkey, Ground, cooked', 203],
+    ['salad', "McDONALD'S, Side Salad", 20],
+    ['burger', 'Fast foods, hamburger; single, regular patty; with condiments', 263],
+    ['meatballs', 'Meatballs, frozen, Italian style', 286],
+    ['fried chicken', 'Fast Foods, Fried Chicken, Breast, meat and skin and breading', 230],
+    ['croissant', 'Croissants, butter', 406],
+    ['cheese', 'Cheddar cheese', 403],
+    ['coffee', 'Beverages, coffee, brewed, breakfast blend', 2],
+    ['beer', 'Alcoholic beverage, beer, regular, all', 43],
+    ['tater tots', 'Potato puffs, frozen, oven-heated', 192],
+    ['cheese sticks', 'Mozzarella cheese, part-skim', 254],
+    ['oysters', 'Mollusks, oyster, eastern, wild, raw', 51],
+    ['gyoza', 'Potsticker or wonton, pork and vegetable, frozen, unprepared', 136],
+    ['starburst', 'Candies, MARS SNACKFOOD US, STARBURST Fruit Chews, Original fruits', 408],
+    ['Eggs', 'Egg, whole, raw', 143],
+    ['Hard-Boiled Eggs', 'Egg, whole, cooked, hard-boiled', 155],
+  ])('"%s": %s', async (typed, name, kcal) => {
+    const answer = await search(typed);
+    expect(answer.results[0].name.slice(0, name.length)).toBe(name);
+    expect(answer.results[0].calories).toBe(kcal);
+    expect(new Set(answer.results.map((r) => r.id)).size).toBe(answer.results.length);
+    expect(answer.query).toBe(typed);
+  });
+
+  it('a misspelled word that is read as an everyday one does too', async () => {
+    const answer = await search('bannana', { status: 200 });
+    expect([answer.corrected_query, answer.results[0].name]).toEqual(['banana', 'Banana, raw']);
+  });
+});
+
+describe('a number and a size', () => {
+  it.each([
+    // typed, the food, so many of its portions, or an amount for every food
+    ['2 eggs', 'Egg, whole, raw', 2, undefined, undefined],
+    ['1 large egg', 'Egg, whole, raw', 1, undefined, undefined],
+    ['small egg', 'Egg, whole, raw', undefined, 38, 'g'],
+    ['2 bananas', 'Banana, raw', 2, undefined, undefined],
+    ['1 medium banana', 'Banana, raw', 1, undefined, undefined],
+    ['2 large bananas', 'Banana, raw', undefined, 272, 'g'],
+    ['1/2 avocado', 'Avocado, raw', 0.5, undefined, undefined],
+    ['6 grapes', 'Grapes, raw', undefined, 29.4, 'g'],
+    ['2 croissants', 'Croissants, butter', 4, undefined, undefined],
+    ['oysters 6 pieces', 'Mollusks, oyster, eastern, wild, raw', 1, undefined, undefined],
+    ['6 pieces of oysters', 'Mollusks, oyster, eastern, wild, raw', 1, undefined, undefined],
+    ['meatballs 6 pieces', 'Meatballs, frozen, Italian style', undefined, 112, 'g'],
+    ['2 slices of ham', 'Ham, sliced, regular (approximately 11% fat)', 1, undefined, undefined],
+    ['2 slices of bread', 'Bread, white', undefined, 2, 'slice'],
+    ['2 cups of rice', 'Rice, white, long-grain, cooked', undefined, 2, 'cup'],
+    ['6oz steak', 'Beef, top sirloin, steak', undefined, 6, 'oz'],
+    ['2 rice', 'Rice, white, long-grain, cooked', undefined, undefined, undefined],
+  ])('"%s": %s, portions %s, amount %s %s', async (typed, name, portions, quantity, unit) => {
+    const answer = await search(typed);
+    const [first] = answer.results;
+    expect(first.name.slice(0, name.length)).toBe(name);
+    expect([first.typed_servings, answer.parsed_quantity, answer.parsed_unit]).toEqual([
+      portions,
+      quantity,
+      unit,
+    ]);
+    expect(answer.results.slice(1).filter((r) => r.typed_servings !== undefined)).toEqual([]);
+  });
+
+  it('a word alone opens with one of it where the row is listed by another measure', async () => {
+    const answer = await search('croissant');
+    expect([answer.results[0].serving_description, answer.results[0].typed_servings]).toEqual([
+      '1 oz',
+      2,
+    ]);
+    expect((await search('kiwi')).results[0].typed_servings).toBe(0.38);
+    expect((await search('banana')).results[0].typed_servings).toBeUndefined();
+  });
+
+  it('and with the last portion when the member logged it before', async () => {
+    const logged = ['usda 174987'];
+    expect((await search('croissant', { logged })).results[0].typed_servings).toBeUndefined();
+    expect((await search('3 croissants', { logged })).results[0].typed_servings).toBe(6);
+  });
+});
+
+describe('what stays as it was', () => {
+  it.each([
+    'rice pudding',
+    'egg sandwich',
+    'steak sauce',
+    'whole foods bread',
+    '365 bread',
+    'kirkland eggs',
+    'trader joes bananas',
+    '80/20 ground beef',
+    '100 calorie bread',
+    'large rice',
+    '0 eggs',
+    'two eggs',
+    'big mac',
+    'mcdonalds fries',
+    'chick fil a nuggets',
+    '7up',
+  ])('"%s" is no everyday word alone', async (typed) => {
+    const answer = await search(typed);
+    expect(lookups).not.toHaveBeenCalled();
+    expect(answer.results.some((r) => r.typed_servings !== undefined)).toBe(false);
+  });
+
+  it("the member's own food keeps place 1 for every word of the list", async () => {
+    const lost: string[] = [];
+    for (const [word] of words) {
+      const own = [word[0].toUpperCase() + word.slice(1)];
+      if (names(await search(word, { own }))[0] !== own[0]) lost.push(word);
+    }
+    expect(lost).toEqual([]);
+  }, 120_000);
+
+  it('their own other foods keep the place they had: only one of that very name goes ahead', async () => {
+    const answer = await search('rice', { own: ['Rice with my sauce', 'rice'] });
+    const old = await search('rice', { own: ['Rice with my sauce', 'rice'], change: () => null });
+    expect(names(answer).slice(0, 2)).toEqual(['rice', 'Rice, white, long-grain, cooked']);
+    expect(names(old)[0]).not.toBe('Rice with my sauce');
+  });
+
+  it.each([
+    ['large eggs', 'Large eggs'],
+    ['2 eggs', 'My 2 eggs and toast'],
+    ['small apple', 'Small apple'],
+    ['oysters 6 pieces', 'Oysters 6 pieces'],
+  ])(
+    '"%s": their own "%s" first, the plain food next, no amount for theirs',
+    async (typed, own) => {
+      const answer = await search(typed, { own: [own] });
+      expect(names(answer)[0]).toBe(own);
+      expect(answer.results[1].name).toBe(
+        rowOf(plainFood(typed.replace(' 6 pieces', ''))!.row)!.name,
+      );
+      expect([answer.parsed_quantity, answer.results[0].typed_servings]).toEqual([
+        undefined,
+        undefined,
+      ]);
+    },
+  );
+
+  it('a row without calories never comes first, and without the row the answer is the old one', async () => {
+    const old = await search('rice', { change: () => null });
+    expect(names(old)[0]).not.toBe('Rice, white, long-grain, cooked');
+    const zero = await search('rice', { change: (r) => ({ ...r, calories: 0 }) });
+    expect(names(zero)).toEqual(names(old));
+    const refused = await search('rice', {
+      change: () => {
+        throw new Error('refused');
+      },
+    });
+    expect(names(refused)).toEqual(names(old));
+  });
+
+  it('the answer is no longer than asked for', async () => {
+    const own = Array.from({ length: 9 }, (_, i) => `Rice ${i}`);
+    expect((await search('rice', { own })).results.length).toBeLessThanOrEqual(20);
+  });
+});
