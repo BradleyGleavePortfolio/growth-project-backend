@@ -651,9 +651,12 @@ describe('COMMUNITY-DM-FORMER-REACH-BE A: GET /community/me names the community 
     ];
     for (const [k, wsId, spaceId, role] of callers) {
       const u = person(w, x, k);
-      const { former_coach_dms: _ignored, ...rest } = stub<Record<string, unknown>>(
-        await w.me.getMe(u),
-      );
+      // NAMES-OPT-IN: full_name_choice is new since then (community-full-name-choice-rls.spec.ts).
+      const {
+        former_coach_dms: _ignored,
+        full_name_choice: _choice,
+        ...rest
+      } = stub<Record<string, unknown>>(await w.me.getMe(u));
       const m = spaceId
         ? (w.db
             .table('communityMembership')
