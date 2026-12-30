@@ -17,7 +17,8 @@ import {
 } from '../../ai/ai-crisis-router';
 import { asksAboutDose, WEIGHT_LOSS_MEDICINES } from './dose-questions';
 import { EVERYDAY_WORDS } from './everyday-emergency';
-import { hasEatingWords, ownRedFlag, type WrittenIn } from './red-flags';
+import { emergencyPoints, givesUp, withKnownWords } from './emergency-points';
+import { hasEatingWords, ownRedFlag, vomitsAsAHabit, type WrittenIn } from './red-flags';
 
 export { WEIGHT_LOSS_MEDICINES };
 
@@ -339,6 +340,11 @@ export function speaksOfEatingDisorder(typed: string): boolean {
  * coach's chat is about clients, so only what the coach says of themself counts;
  * a check-in counts only when the writer is plainly ill today; a post in the
  * community is read with the shared lists alone.
+ *
+ * ROMAN-EMERGENCY-2-BE: in Roman's own chat more is read, and it only adds. What
+ * the lists answer with 911 or 988 is returned as it is. Only when they do not,
+ * the same lists read the message with its misspelled words put right, then the
+ * new parts for 988, then the points for 911 (emergency-points.ts).
  */
 export function classifySafety(
   message: string,
@@ -346,6 +352,29 @@ export function classifySafety(
   place: WrittenIn = 'chat',
 ): SafetyRouteResult {
   const text = normalizeForSafety(message);
+  const route = classifyByLists(text, earlierUserText, place);
+  if (isCrisis(route) || (place !== 'chat' && place !== 'coach_chat')) return route;
+  const said = withKnownWords(text);
+  const mended = said === text ? route : classifyByLists(said, earlierUserText, place);
+  if (isCrisis(mended)) return mended;
+  if (givesUp(said)) return { class: 'self_harm', matched: 'gives_up', short_circuit: true };
+  if (emergencyPoints(said) >= 2) {
+    return { class: 'emergency', matched: 'emergency_points', short_circuit: true };
+  }
+  if (route.class !== 'urgent_symptoms' && vomitsAsAHabit(text)) {
+    return { class: 'eating_disorder_risk', matched: 'vomits_as_a_habit', short_circuit: false };
+  }
+  return route;
+}
+
+const isCrisis = (route: SafetyRouteResult) =>
+  route.class === 'emergency' || route.class === 'self_harm';
+
+function classifyByLists(
+  text: string,
+  earlierUserText: string,
+  place: WrittenIn,
+): SafetyRouteResult {
   for (const { cls, patterns, short_circuit } of ORDER) {
     if (cls === 'urgent_symptoms') {
       const taken = `${text}. ${normalizeForSafety(earlierUserText)}`;

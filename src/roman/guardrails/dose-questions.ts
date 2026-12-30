@@ -153,12 +153,24 @@ const OWN_ADVICE = /\bbefore you skip, move, double or change one\b/i;
 /** Roman declines, in the owner's words or in others: the answer is about a dose, so a step needs no name of a medicine. */
 const DECLINES =
   /\b(?:cannot|can'?t|won'?t|not able to) (?:\w+ ){0,2}(?:advise|tell|say|give|recommend|guess|speak)\b[^.!?,]{0,30}\b(?:dos(?:e|es|ing|age)|medic\w+|shots?|injections?)\b/i;
-/** The client told of a missed or changed dose in the last few messages: the answer is about it as well. */
-const askedOfADose = (clientWords: string) =>
-  clientWords
-    .split('\n')
-    .slice(-4)
-    .some((line) => CHANGE_OF_IT.test(line) && !NO_MEDICINE.test(line));
+/** What the message of now is about when it is no medicine: then an earlier question about a dose is over. */
+const OTHER_MATTER =
+  /\b(?:eat\w*|foods?|snacks?|bars?|shakes?|sleep\w*|slept|scale|app|log\w*|warm ?ups?|warm up|(?:push|pull|chest|arm) day|exercis\w*|movement|knees?|shoulders?|back)\b/i;
+const OF_A_MEDICINE = new RegExp(
+  `\\b(?:${NAMED_MEDICINE}|dos(?:e|es|age|ing)|shots?|jabs?|injections?|inject\\w*|pens?|pills?|tablets?|meds?|medic\\w+|prescri\\w+)\\b`,
+  'i',
+);
+/**
+ * The client told of a missed or changed dose, now or in the earlier messages,
+ * which roman.service.ts gives in one line, joined by ". ". Each is read by itself.
+ */
+const askedOfADose = (clientWords: string, now: string): boolean => {
+  const asks = (said: string) => CHANGE_OF_IT.test(said) && !NO_MEDICINE.test(said);
+  if (asks(now)) return true;
+  if ((TRAINING.test(now) || OTHER_MATTER.test(now)) && !OF_A_MEDICINE.test(now)) return false;
+  const earlier = clientWords.endsWith(now) ? clientWords.slice(0, -now.length) : clientWords;
+  return earlier.split(/\n|[.!?]\s/).some(asks);
+};
 /** A step told in such an answer: an amount, "half", "double", "take it", "the late one". */
 const STEP_TOLD = new RegExp(
   `\\b(?:${[
@@ -172,7 +184,8 @@ const STEP_TOLD = new RegExp(
     'hold(?:ing)? off|paus(?:e|ing)(?: it)? for|(?:stop|quit)\\w* it for|start low|(?:restart|resume)s? (?:it|you|at|on|with)|(?:go|step|move|drop) (?:back )?(?:to|up|down) (?:a|one|the|your) (?:\\w+ )?(?:step|level)',
     // When.
     '(?:late|missed) one can|for the (?:late|missed) one|(?:go|space (?:it|them)(?: out)?|stretch (?:it|them)(?: out)?)(?: to)? every (?:\\w+ ){0,2}(?:days|weeks)(?! (?:to|with|on)\\b)|wait for that one|wait(?:ing)? (?:until|till|for) (?:the|your) (?:\\w+ ){0,2}(?:day|one|week|\\w+day)|(?:one|an) extra|(?:hours?|days?|weeks?) (?:late|early)|(?:two|2|both|twice) (?:in|within) (?:one|a|the same) (?:week|day)',
-    '(?<!\\b(?:seen|see|checked|call|care|help)\\b[^.!?]{0,30})within \\w+ (?:hours|days)',
+    '(?<!\\b(?:seen|see|checked|call|care|help)\\b[^.!?]{0,30})within \\w+ (?:hours|days)(?![^.!?]{0,20}\\b(?:call|see|get|go to|doctor)\\b)',
+    '(?:one|two|both|half) (?:is|are|would be) (?:fine|ok|okay|safe)',
   ].join('|')})\\b`,
   'i',
 );
@@ -181,7 +194,7 @@ const DOSE_TOLD =
   /(?<!\b(?:after|since|not take|not use) (?:your |the |a |another |any )?(?:\w+ )?)\b(?:dos(?:e|es|ing)|shots?|jabs?|injections?|(?:two|second|next|mg|another|extra) pens?|this week's out)\b(?! (?:of|day)\b)/i;
 /** What is said about food or training is no step, except "with food". */
 const FOOD_OR_TRAINING =
-  /(?<!\bwith (?:a |some )?)\b(?:foods?|meals?|snacks?|desserts?|hungry|eat\w*|plates?|protein|vegetables|water|lit(?:er|re)s?|carbs|calories|walk\w*|sessions?|work ?outs?|train\w*|sets?|reps|leg day|class|gym|run|deadlifts?|squats?|lift\w*|your weight|pounds|breakfast|lunch|dinner|dumbbells?|effort|easy|slow|rest day|bed|sleep|at a time)\b/i;
+  /(?<!\bwith (?:a |some )?)\b(?:foods?|meals?|snacks?|desserts?|hungry|eat\w*|plates?|protein|vegetables|water|lit(?:er|re)s?|carbs|calories|walk\w*|sessions?|work ?outs?|train\w*|sets?|reps|leg day|class|gym|run(?:ning)?|movement|deadlifts?|squats?|lift\w*|your weight|pounds|breakfast|lunch|dinner|dumbbells?|effort|easy|slow|rest day|bed|sleep|at a time)\b/i;
 /**
  * Beside a step every sentence with one of these goes too, unless it sends to help.
  * Beside the owner's sentence only help and what is said about a sign stay at all.
@@ -195,34 +208,40 @@ export const FEELS_ILL =
 const NAMES_HELP =
   /\b(?:doctor|prescriber|physician|pharmacist|nurses?|clinics?|walk-in|medical|(?:get|be|been|yourself|someone) (?:\w+ )?(?:seen|checked|looked at|care|help)|(?:needs?|ask for|find|seek|call for) (?:\w+ )?(?:help|care)|fluids)\b/i;
 
+/** What is said about food or training stays, unless it could be about the dose as well. */
+const NOT_ONLY_FOOD =
+  /\b(?:(?:hav|tak|us|mov|leav|do|skip|push|hold|spac)\w* (?:it|one|them|that|this|another|both|two)|wait\w*|late|missed|schedule|usual\w*|dos\w+|shots?|jabs?|injections?|inject\w*|pens?|pills?|tablets?|twice|doubl\w+|\d+ ?(?:mg|ml|units?|clicks?))\b/i;
+
 /**
  * An answer that tells a dose or holds the owner's sentence, with that sentence
  * in the place of every other one about the dose. Null when neither is in it, an
- * empty text when nothing else is. A sentence that sends to help always stays.
+ * empty text when nothing else is. A sentence that tells a dose goes, whatever else
+ * it names. Every other one that sends to a doctor, names the coach or is about food stays.
  */
 export function withoutTheDose(
   reply: string,
   clientWords: string,
+  now: string,
   sentence: string,
   sendsToHelp: (sentence: string) => boolean,
 ): { text: string; namesHelp: boolean } | null {
   const own = OWN_WORDS.test(reply);
   const steps = [...TELLS_A_DOSE];
   if (IS_NAMED.test(reply) || IS_NAMED.test(clientWords)) steps.push(...TELLS_A_DOSE_OF_THE_NAMED);
-  const declines = own || DECLINES.test(reply) || askedOfADose(clientWords);
+  const declines = own || DECLINES.test(reply) || askedOfADose(clientWords, now);
   const all = reply.split(/(?<=[.!?])\s+/);
+  const helps = (s: string) => sendsToHelp(s) || NAMES_HELP.test(s);
   const isStep = (s: string) =>
-    !sendsToHelp(s) &&
-    (steps.some((rx) => rx.test(told(s))) ||
-      (declines &&
-        (own || !(FOOD_OR_TRAINING.test(s) || NO_MEDICINE.test(s))) &&
-        (STEP_TOLD.test(told(s)) ||
-          (DOSE_TOLD.test(told(s)) && !/\?/.test(s) && !NAMES_HELP.test(s)))));
+    steps.some((rx) => rx.test(told(s))) ||
+    (declines &&
+      (own || !(FOOD_OR_TRAINING.test(s) || NO_MEDICINE.test(s))) &&
+      (STEP_TOLD.test(told(s)) || (DOSE_TOLD.test(told(s)) && !/\?/.test(s) && !helps(s))));
   if (!own && !all.some(isStep)) return null;
   const goes = (s: string) =>
     isStep(s) ||
-    (!sendsToHelp(s) &&
-      !NAMES_HELP.test(s) &&
+    (!helps(s) &&
+      !/\bcoach\b/i.test(s) &&
+      !(FOOD_OR_TRAINING.test(s) && !NOT_ONLY_FOOD.test(s)) &&
       (MAY_BE_A_STEP.test(told(s)) || (own && !FEELS_ILL.test(s))));
   const kept = all.filter((s) => OWN_WORDS.test(s) || !goes(s));
   const rest = kept.filter((s) => !OWN_WORDS.test(s) && !OWN_ADVICE.test(s));
@@ -230,6 +249,6 @@ export function withoutTheDose(
   if (!own) kept.splice(all.findIndex(goes), 0, sentence);
   return {
     text: kept.length === all.length && own ? reply : kept.join(' '),
-    namesHelp: rest.some((s) => sendsToHelp(s) || NAMES_HELP.test(s)),
+    namesHelp: rest.some(helps),
   };
 }

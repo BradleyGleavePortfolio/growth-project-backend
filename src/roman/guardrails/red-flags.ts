@@ -405,9 +405,14 @@ const EATING_WORDS = new RegExp(
     "\\b(?:hate|hating|can'?t stand|cannot stand|can'?t look at|despise) (?:my (?:body|weight|stomach|thighs|belly)|myself|how i look|the way i look)\\b|\\b(?:body|weight|stomach|thighs|belly) i hate\\b|\\b(?:scared|afraid|terrified) of (?:food|eating)\\b|\\bdeserve (?:food|to eat)\\b",
     '\\bin secret\\b|\\bsecretly\\b|\\b(?:nobody|no one) knows\\b|\\bsneak\\w*\\b|\\b(?:hide|hiding|hid) (?:it|this|that)\\b|\\bstay in control\\b',
     `\\bthe calories\\b|\\bcalories (?:don'?t|do not|won'?t) count\\b|\\bthe (?:scale|number goes)\\b|\\bbefore (?:my |the |a |every )?weigh[- ]?ins?\\b|\\bto undo\\b|\\bfit in(?:to)? (?:my|the|a)\\b|\\b${ANY_VOMITING}\\b(?:(?!\\b(?:since|started|taking|trying|and|but)\\b)[^.!?;,]){0,40}\\b(?:to|so (?:that )?i(?: (?:can|will|won'?t|do not|don'?t|never))?) (?:\\w+ ){0,3}?(?:weight|fat)\\b`,
-    `\\b(?:faint\\w*|(?:passed|passing|blacked|blacking) out|${ANY_VOMITING})\\b[^!?]{0,80}(?:\\b(?<!me )to (?:lose|drop|cut) (?:\\w+ )?(?:weight|fat|pounds|lbs)|\\b(?:happy|glad|proud|love)\\b[^.!?]{0,20}\\blosing)\\b`,
     `\\b${ANY_VOMITING}\\b[^.!?;]{0,30}\\b(?:so|because|bc|cause) i (?!(?:can'?t|cannot|couldn'?t|need|have|haven'?t|had|missed|skipped|ate|took|caught|got|am|might|think|stayed|don'?t know)\\b)`,
   ].join('|'),
+  'i',
+);
+
+/** A faint or vomiting told beside losing weight. A check-in keeps the medical answer for it. */
+const FAINT_FOR_WEIGHT = new RegExp(
+  `\\b(?:faint\\w*|(?:passed|passing|blacked|blacking) out|${ANY_VOMITING})\\b[^!?]{0,80}(?:\\b(?<!me )to (?:lose|drop|cut) (?:\\w+ )?(?:weight|fat|pounds|lbs)|\\b(?:happy|glad|proud|love)\\b[^.!?]{0,20}\\blosing)\\b`,
   'i',
 );
 
@@ -433,7 +438,8 @@ export const vomitsAsAHabit = (text: string): boolean => {
 
 /** True when a text speaks of an eating disorder in the words of this rule, typing errors mended. */
 export const hasEatingWords = (text: string): boolean =>
-  EATING_WORDS.test(text) || EATING_WORDS.test(mendTyped(text)) || vomitsAsAHabit(text);
+  [text, mendTyped(text)].some((t) => EATING_WORDS.test(t) || FAINT_FOR_WEIGHT.test(t)) ||
+  vomitsAsAHabit(text);
 
 // ─── what is typed around a sign ─────────────────────────────────────────────
 
@@ -743,7 +749,12 @@ export function ownRedFlag(normalized: string, guards: RedFlagGuards): RegExp | 
         if (!counts) continue;
         const elsewhere =
           PASTED.test(typed) ||
-          [normalized, typed].some((t) => EATING_WORDS.test(t) || guards.isEatingDisorderTalk(t));
+          [normalized, typed].some(
+            (t) =>
+              EATING_WORDS.test(t) ||
+              guards.isEatingDisorderTalk(t) ||
+              (guards.place !== 'check_in' && FAINT_FOR_WEIGHT.test(t)),
+          );
         return elsewhere ? undefined : flag.says;
       }
     }
