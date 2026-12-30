@@ -10,6 +10,10 @@ import {
 } from './community-write-flag.guard';
 import { CommunityAccessService } from './community-access.service';
 import { CommunityMessagesController } from './messages/community-messages.controller';
+import { CommunitySpacePinController } from './messages/community-space-pin.controller';
+import { CommunitySpacePinService } from './messages/community-space-pin.service';
+import { CommunityThreadsController } from './threads/community-threads.controller';
+import { CommunityThreadsService } from './threads/community-threads.service';
 import { CommunitySpaceReadsController } from './space-reads/community-space-reads.controller';
 import { CommunitySpaceReadsService } from './space-reads/community-space-reads.service';
 import { CommunitySpacePushController } from './space-push/community-space-push.controller';
@@ -116,6 +120,8 @@ import { CommunityActivityModule } from './activity/community-activity.module';
   controllers: [
     CommunityController,
     CommunityMessagesController,
+    CommunitySpacePinController,
+    CommunityThreadsController,
     CommunityPostsController,
     CommunityReactionsController,
     CommunityDmsController,
@@ -142,6 +148,8 @@ import { CommunityActivityModule } from './activity/community-activity.module';
     CommunityDmEnabledGuard,
     CommunityAccessService,
     CommunityMessagesService,
+    CommunitySpacePinService,
+    CommunityThreadsService,
     CommunityMessagesRepository,
     CommunityPostsService,
     CommunityPostsRepository,

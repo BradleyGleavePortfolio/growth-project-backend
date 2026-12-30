@@ -59,7 +59,13 @@ const GUEST_TRIAL_REFUSED = 'trial_already_used';
 // Ended (canceled, expired, incomplete_expired) and not-yet-started
 // (pending, incomplete, payment_failed) subscriptions do not lock pricing.
 const LIVE_CONTRACT_STATUSES: string[] = [
-  'active', 'trialing', 'past_due', 'unpaid', 'refunded', 'disputed', 'chargeback_lost',
+  'active',
+  'trialing',
+  'past_due',
+  'unpaid',
+  'refunded',
+  'disputed',
+  'chargeback_lost',
 ];
 
 export interface CreatePackageInput {
@@ -147,9 +153,7 @@ export function packageCreateFingerprint(
 }
 
 function isUniqueViolation(err: unknown): boolean {
-  return (
-    err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
-  );
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
 }
 
 export interface UpdatePackageInput {
@@ -467,24 +471,24 @@ export class PackagesService {
     input: CreatePackageInput,
   ): Prisma.CoachPackageUncheckedCreateInput {
     return {
-        coach_id: coachUserId,
-        name: input.name,
-        description: input.description ?? null,
-        amount_cents: input.amount_cents,
-        currency: (input.currency ?? 'usd').toLowerCase(),
-        billing_type: input.billing_type ?? 'one_time',
-        interval: input.billing_type === 'recurring' ? (input.interval ?? 'month') : null,
-        interval_count: input.interval_count ?? 1,
-        duration_periods: input.duration_periods ?? null,
-        recurring_amount_cents: input.recurring_amount_cents ?? null,
-        recurring_interval:
-          input.recurring_amount_cents != null ? (input.recurring_interval ?? 'month') : null,
-        recurring_interval_count:
-          input.recurring_amount_cents != null ? (input.recurring_interval_count ?? 1) : null,
-        trial_days: input.trial_days ?? TRIAL_DAYS_NONE,
-        // PR-6 — new packages start as DRAFT (not purchasable). The
-        // coach must explicitly call POST :id/publish to make it live.
-        published_at: null,
+      coach_id: coachUserId,
+      name: input.name,
+      description: input.description ?? null,
+      amount_cents: input.amount_cents,
+      currency: (input.currency ?? 'usd').toLowerCase(),
+      billing_type: input.billing_type ?? 'one_time',
+      interval: input.billing_type === 'recurring' ? (input.interval ?? 'month') : null,
+      interval_count: input.interval_count ?? 1,
+      duration_periods: input.duration_periods ?? null,
+      recurring_amount_cents: input.recurring_amount_cents ?? null,
+      recurring_interval:
+        input.recurring_amount_cents != null ? (input.recurring_interval ?? 'month') : null,
+      recurring_interval_count:
+        input.recurring_amount_cents != null ? (input.recurring_interval_count ?? 1) : null,
+      trial_days: input.trial_days ?? TRIAL_DAYS_NONE,
+      // PR-6 — new packages start as DRAFT (not purchasable). The
+      // coach must explicitly call POST :id/publish to make it live.
+      published_at: null,
     };
   }
 
@@ -648,8 +652,8 @@ export class PackagesService {
 
       // One count query (no N+1). Active recurring buyer fingerprint: a
       // non-null Stripe subscription id AND an active-ish subscription
-    // status. Pausing app access does not end the Stripe subscription or
-    // replace its immutable price; those clients can resume their old terms.
+      // status. Pausing app access does not end the Stripe subscription or
+      // replace its immutable price; those clients can resume their old terms.
       const activeRecurringCount = await tx.clientPurchase.count({
         where: {
           package_id: packageId,
@@ -708,36 +712,40 @@ export class PackagesService {
     // Access off is not proof billing ended (unpaid and dispute/refund
     // pauses keep a live Stripe subscription). Guests may not have a
     // ClientPurchase yet while account conversion is being retried.
-    const activeCount = await this.prisma.clientPurchase.count({
-      where: {
-        package_id: packageId,
-        OR: [
-          { entitlement_active: true },
-          {
-            stripe_subscription_id: { not: null },
-            status: { notIn: ['canceled', 'expired', 'incomplete_expired'] },
-          },
-        ],
-      },
-    }) + await this.prisma.guestCheckout.count({
-      where: {
-        package_id: packageId,
-        created_user_id: null,
-        stripe_subscription_id: { not: null },
-        status: { not: 'failed' },
-        // FR-1201 (LS-1201 B2) — a refused second trial is not a subscriber:
-        // refuseSecondTrial gave no purchase or account and cancels the
-        // subscription, which cannot bill anyway (created with its trial end
-        // on; only a winning conversion lifts it). Every other terminal row
-        // keeps the gate (held for refund, retries ran out). Spelled as OR so
-        // a NULL last_error still counts.
-        OR: [
-          { status: { not: 'conversion_failed_terminal' } },
-          { last_error: null },
-          { last_error: { not: GUEST_TRIAL_REFUSED } },
-        ],
-      },
-    });
+    const activeCount =
+      (await this.prisma.clientPurchase.count({
+        where: {
+          package_id: packageId,
+          OR: [
+            { entitlement_active: true },
+            {
+              stripe_subscription_id: { not: null },
+              status: { notIn: ['canceled', 'expired', 'incomplete_expired'] },
+            },
+          ],
+        },
+      })) +
+      (await this.prisma.guestCheckout.count({
+        where: {
+          package_id: packageId,
+          created_user_id: null,
+          stripe_subscription_id: { not: null },
+          // A plan refunded in full or disputed before it had an account charges nothing more (the
+          // server stops it) and can never get one: it is nobody's plan, and no subscriber.
+          status: { notIn: ['failed', 'refunded', 'disputed'] },
+          // FR-1201 (LS-1201 B2) — a refused second trial is not a subscriber:
+          // refuseSecondTrial gave no purchase or account and cancels the
+          // subscription, which cannot bill anyway (created with its trial end
+          // on; only a winning conversion lifts it). Every other terminal row
+          // keeps the gate (held for refund, retries ran out). Spelled as OR so
+          // a NULL last_error still counts.
+          OR: [
+            { status: { not: 'conversion_failed_terminal' } },
+            { last_error: null },
+            { last_error: { not: GUEST_TRIAL_REFUSED } },
+          ],
+        },
+      }));
     if (activeCount > 0) {
       throw new ConflictException({
         error: 'PACKAGE_HAS_ACTIVE_SUBSCRIBERS',
@@ -932,14 +940,23 @@ export class PackagesService {
     const purchases = await this.prisma.clientPurchase.findMany({
       where: { package_id: { in: rows.map((p) => p.id) } },
       select: {
-        package_id: true, client_user_id: true, amount_cents: true,
-        currency: true, billing_type: true, status: true, source: true,
-        entitlement_active: true, stripe_subscription_id: true,
+        package_id: true,
+        client_user_id: true,
+        amount_cents: true,
+        currency: true,
+        billing_type: true,
+        status: true,
+        source: true,
+        entitlement_active: true,
+        stripe_subscription_id: true,
       },
     });
-    const byPackage = new Map(rows.map((row) => [
-      row.id, { row, clients: new Set<string>(), mrr: 0, pricingLocked: false },
-    ]));
+    const byPackage = new Map(
+      rows.map((row) => [
+        row.id,
+        { row, clients: new Set<string>(), mrr: 0, pricingLocked: false },
+      ]),
+    );
     for (const p of purchases) {
       const bucket = byPackage.get(p.package_id);
       if (!bucket) continue;
@@ -948,13 +965,19 @@ export class PackagesService {
         bucket.pricingLocked = true;
       }
       if (
-        !p.entitlement_active || p.source != null || p.billing_type !== 'recurring' ||
+        !p.entitlement_active ||
+        p.source != null ||
+        p.billing_type !== 'recurring' ||
         !MRR_SUBSCRIPTION_STATUSES.includes(p.status) ||
         p.currency.toLowerCase() !== bucket.row.currency.toLowerCase()
-      ) continue;
-      bucket.mrr += monthlyEquivalent(recurringCadenceOf({
-        amount_cents: p.amount_cents, package: bucket.row,
-      }));
+      )
+        continue;
+      bucket.mrr += monthlyEquivalent(
+        recurringCadenceOf({
+          amount_cents: p.amount_cents,
+          package: bucket.row,
+        }),
+      );
     }
     return rows.map((row) => ({
       ...row,

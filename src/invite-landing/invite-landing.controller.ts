@@ -4,7 +4,13 @@ import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { randomBytes } from 'crypto';
 import { Public } from '../common/decorators/public.decorator';
-import { androidPackageName, appDownloadUrl } from '../common/store-links';
+import {
+  androidPackageName,
+  appDownloadUrl,
+  downloadPageUrl,
+  storeInvite,
+} from '../common/store-links';
+import { renderAndroidInvite } from '../public-pages/android-invite.html';
 import { InviteLandingService, landingPlatformFromUserAgent } from './invite-landing.service';
 import { LoginThrottleResetService, extractIp } from '../throttler/login-throttle-reset.service';
 
@@ -60,7 +66,53 @@ export class InviteLandingController {
     return this.renderLanding(code, res, userAgent, extractIp(req));
   }
 
+  // ANDROID-INVITE-BE - /download/android as the invite page leads there: the
+  // same steps, with the coach's name and the code still in sight. Looked up
+  // and limited exactly like the invite page. Without an invite test, or with
+  // a code that opens nothing, /download/android answers.
+  @Public()
+  @Get('download/android/:code')
+  @Throttle({ default: { ttl: 60000, limit: 60 } })
+  async androidSteps(
+    @Param('code') code: string,
+    @Res() res: Response,
+    @Req() req?: Record<string, unknown>,
+  ) {
+    const invite = storeInvite(process.env.PLAY_STORE_URL);
+    const preview = invite ? await this.lookUp(code, extractIp(req)) : null;
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    if (!invite || !preview) {
+      res.redirect(HttpStatus.FOUND, '/download/android');
+      return;
+    }
+    const nonce = landingNonce();
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Security-Policy', landingCsp(nonce, 'data:'));
+    res.status(HttpStatus.OK).send(
+      renderAndroidInvite(invite, {
+        coach_name: preview.coach_name,
+        business_name: preview.business_name,
+        code,
+        nonce,
+      }),
+    );
+  }
+
   // ----- shared renderer --------------------------------------------
+
+  /** The coach behind a code that works, else null. Counts a miss against the address. */
+  private async lookUp(code: string, ip: string) {
+    // Length-bound the param before going to the database. The DTO layer
+    // doesn't run on path params, so guard here to make brute-force
+    // enumeration of garbage strings cheap to reject.
+    if (!code || code.length > 32 || code.length < 3) return null;
+    const preview = await this.inviteGuess.guardInviteCodeLookup(
+      ip,
+      () => this.landing.preview(code),
+      (r) => !r.valid,
+    );
+    return preview.valid ? preview : null;
+  }
 
   private async renderLanding(
     code: string,
@@ -68,19 +120,8 @@ export class InviteLandingController {
     userAgent: string | undefined,
     ip: string,
   ) {
-    // Length-bound the param before going to the database. The DTO layer
-    // doesn't run on path params, so guard here to make brute-force
-    // enumeration of garbage strings cheap to reject.
-    if (!code || code.length > 32 || code.length < 3) {
-      this.respondInvalid(res);
-      return;
-    }
-    const preview = await this.inviteGuess.guardInviteCodeLookup(
-      ip,
-      () => this.landing.preview(code),
-      (r) => !r.valid,
-    );
-    if (!preview.valid) {
+    const preview = await this.lookUp(code, ip);
+    if (!preview) {
       this.respondInvalid(res);
       return;
     }
@@ -96,7 +137,11 @@ export class InviteLandingController {
     // the same host, which send a person on once the listing is set.
     const origin = publicOrigin(base);
     const appStore = appDownloadUrl('ios', process.env.APP_STORE_URL, origin);
-    const playStore = appDownloadUrl('android', process.env.PLAY_STORE_URL, origin);
+    // ANDROID-INVITE-BE - by Google's invite test: our page with the steps, which keeps the coach and the code.
+    const byInvite = storeInvite(process.env.PLAY_STORE_URL) !== null;
+    const playStore = byInvite
+      ? `${downloadPageUrl('android', origin)}/${encodeURIComponent(code)}`
+      : appDownloadUrl('android', process.env.PLAY_STORE_URL, origin);
     const androidPackage = androidPackageName();
     const nonce = landingNonce();
 
@@ -109,6 +154,7 @@ export class InviteLandingController {
       deep_link_url: deepLink,
       app_store_url: appStore,
       play_store_url: playStore,
+      android_by_invite: byInvite,
       android_package: androidPackage,
       platform: landingPlatformFromUserAgent(userAgent),
       nonce,
@@ -158,12 +204,12 @@ function landingNonce(): string {
   return randomBytes(16).toString('base64');
 }
 
-export function landingCsp(nonce: string): string {
+export function landingCsp(nonce: string, images = "'self' https:"): string {
   return [
     "default-src 'none'",
     `script-src 'nonce-${nonce}'`,
     `style-src 'nonce-${nonce}'`,
-    "img-src 'self' https:",
+    `img-src ${images}`,
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",

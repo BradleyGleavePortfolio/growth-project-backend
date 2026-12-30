@@ -58,6 +58,17 @@ describe('welcome template', () => {
     );
   });
 
+  it('cuts a long first name at 60 whole characters, never through an emoji', () => {
+    const name = `${'x'.repeat(59)}\u{1F600}`;
+    expect(
+      renderWelcomeMessage('Hi {first_name}, {coach_first_name} here.', {
+        clientName: `${name}yz Lee`,
+        coachName: `${name}yz Reyes`,
+      }),
+    ).toBe(`Hi ${name}, ${name} here.`);
+    expect(firstNameOf('x'.repeat(200))).toBe('x'.repeat(60));
+  });
+
   it('a stored template that no longer validates falls back to the default', () => {
     expect(
       renderWelcomeMessage('Hi {nope}', { clientName: 'Dana', coachName: 'Morgan' }),

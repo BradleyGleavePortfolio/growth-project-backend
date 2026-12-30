@@ -47,9 +47,7 @@ export function foreignCoachUser(overrides: Partial<AckActor> = {}): AckActor {
  * scope, soft-delete, etc. The `satisfies` proves every field is present and
  * correctly typed without a cast.
  */
-export function buildMessage(
-  overrides: Partial<CommunityMessage> = {},
-): CommunityMessage {
+export function buildMessage(overrides: Partial<CommunityMessage> = {}): CommunityMessage {
   const base = {
     id: FIXTURE_IDS.message,
     created_at: DEFAULT_AT,
@@ -60,6 +58,7 @@ export function buildMessage(
     recipient_user_id: null,
     sender_id: FIXTURE_IDS.clientSender,
     kind: 'text',
+    title: null,
     body: 'hello coach',
     voice_url: null,
     voice_duration_ms: null,
@@ -71,6 +70,7 @@ export function buildMessage(
     plan_context_payload: null,
     parent_message_id: null,
     parent_message_at: null,
+    in_space: true,
     coach_seen_at: null,
     coach_acked_at: null,
     coach_replied_at: null,
@@ -84,8 +84,6 @@ export function buildMessage(
 }
 
 /** Convenience alias matching the prior `msg(...)` builder name. */
-export function message(
-  overrides: Partial<CommunityMessage> = {},
-): CommunityMessage {
+export function message(overrides: Partial<CommunityMessage> = {}): CommunityMessage {
   return buildMessage(overrides);
 }

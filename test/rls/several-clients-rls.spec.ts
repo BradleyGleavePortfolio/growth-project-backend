@@ -2,8 +2,10 @@
  * SEVERAL-CLIENTS-BE, points 1 to 3, 5 to 8 and 11 on a real Postgres with every migration in it. Made-up people,
  * new clients for every case: head coaches K (Kim) and Z, and S, a sub-coach seated on Kim's team. The routes go
  * over HTTP. Runs in the rls-live-tests job. Gate: TEST_DATABASE_URL. No URL: skip, except under CI=true.
+ * The cases of ALREADY-UNTIL-BE carry its name and the number of its own point.
  */
 import { randomUUID } from 'crypto';
+import { Prisma } from '@prisma/client';
 import { BroadcastDispatcherService } from '../../src/broadcasts/broadcast-dispatcher.service';
 import { BroadcastScopeService } from '../../src/broadcasts/broadcast-scope.service';
 import { BroadcastsService } from '../../src/broadcasts/broadcasts.service';
@@ -21,6 +23,7 @@ if (!DB_URL && process.env.CI === 'true') {
   throw new Error('several-clients: CI=true but no TEST_DATABASE_URL; refusing to skip.');
 }
 const [given, has, no] = ['assigned', 'already_assigned', 'failed:not_your_client'];
+const failed = 'failed:assign_failed';
 const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-01-24'];
 
 (DB_URL ? describe : describe.skip)('SEVERAL-CLIENTS-BE on a live database', () => {
@@ -66,9 +69,21 @@ const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-0
     prisma.clientWorkoutAssignment.findMany({ where: { workout_plan_id }, include });
   /** Both kinds the same way: a new plan of Kim's, the press, and who has it. */
   const each = [
-    { kind: 'a meal plan', plan: mealPlan, give: giveMeal, rows: mealRows },
-    { kind: 'a workout', plan: workout, give: giveWorkout, rows: workoutRows },
+    { kind: 'a meal plan', plan: mealPlan, give: giveMeal, rows: mealRows, by: meals },
+    { kind: 'a workout', plan: workout, give: giveWorkout, rows: workoutRows, by: builder },
   ];
+  /** Runs `during` while another connection holds what `sql` locks: a client's account, or a (plan, client). */
+  const whileHeld = <T>(holds: Prisma.Sql[], during: () => Promise<T>) =>
+    prisma.$transaction(
+      async (tx) => {
+        for (const sql of holds) await tx.$executeRaw(sql);
+        return during();
+      },
+      { timeout: 25_000 },
+    );
+  const account = (id: string) => Prisma.sql`SELECT 1 FROM "User" WHERE "id" = ${id} FOR UPDATE`;
+  const pair = (plan: string, client: string) =>
+    Prisma.sql`SELECT pg_advisory_xact_lock(${0x47495645}::int4, hashtext(${`${plan}:${client}`}))`;
 
   beforeAll(async () => {
     await person(null, 'Kim', K);
@@ -140,6 +155,81 @@ const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-0
     const [last] = (await giveMeal(id, [maya], MON, SUN)).results;
     expect(last).toMatchObject({ status: has, also_on: { name: 'Later', ends_on: null } });
   });
+
+  it("ALREADY-UNTIL-BE 1: 'already' has the first and the last day of the row that is held", async () => {
+    const [id, [maya, ben, ana]] = [await mealPlan(), await people(3)];
+    await giveMeal(id, [ana], LAST, MON);
+    await giveMeal(id, [ben], TUE);
+    const { results } = await giveMeal(id, [maya, ben, ana], MON);
+    expect(results.map((r) => r.status)).toEqual([given, has, has]);
+    const held = [undefined, { starts_on: TUE, ends_on: null }, { starts_on: LAST, ends_on: MON }];
+    expect(results.map((r) => r.held)).toEqual(held);
+    expect(results[0]).not.toHaveProperty('held');
+  });
+
+  it('ALREADY-UNTIL-BE 1: of several rows on these days it is the one that ends last, with its own id', async () => {
+    const [id, client] = [await mealPlan(), await people(1)];
+    const give = async (from: string, to?: string) =>
+      (await giveMeal(id, client, from, to)).results[0];
+    const row = async (starts_on: string, ends_on: string) => {
+      const { assignment_id } = await give(starts_on, ends_on);
+      return { status: has, assignment_id, held: { starts_on, ends_on } };
+    };
+    const [last, first] = [await row(SUN, SUN), await row(LAST, MON)];
+    const middle = await row(TUE, '2027-01-20'); // two days without it follow
+    expect(await give(MON)).toMatchObject(last);
+    expect(await give(MON, '2027-01-22')).toMatchObject(middle);
+    expect(await give(MON, MON)).toMatchObject(first);
+  });
+
+  it.each(each)(
+    'ALREADY-UNTIL-BE 2: $kind: who is held for long by something else fails alone; the next press gives it',
+    async (k) => {
+      const [id, four] = [await k.plan(), await people(4)];
+      const [maya, ben, omar, ana] = four;
+      const start = Date.now();
+      const answer = await whileHeld([account(maya), pair(id, omar)], () => k.give(id, four));
+      const took = Date.now() - start;
+      expect(outcomes(answer)).toEqual([failed, given, failed, given]);
+      expect(answer.results[0].message).toMatch(/Try again, .* with reference [0-9a-f-]{36}\.$/);
+      expect(Math.round(took / 1000)).toBeGreaterThanOrEqual(10); // 5 seconds for each of the two
+      expect(took).toBeLessThan(13_000);
+      expect((await k.rows(id)).map((r) => r.client_id).sort()).toEqual([ben, ana].sort());
+      expect(outcomes(await k.give(id, four))).toEqual([given, has, given, has]);
+      // The limit was for those transactions alone: none of the 8 connections keeps it.
+      const look = () =>
+        prisma.$queryRaw`SELECT current_setting('lock_timeout') AS "limit" FROM pg_sleep(0.3)`;
+      const limits = await Promise.all(Array.from({ length: 8 }, look));
+      expect(limits).toEqual(Array(8).fill([{ limit: '0' }]));
+    },
+    60_000,
+  );
+
+  it.each(each)(
+    'ALREADY-UNTIL-BE 2: $kind: two presses at the same moment for 50 clients give each one once, none fails',
+    async (k) => {
+      const [id, fifty] = [await k.plan(), await people(50)];
+      const [a, b] = await Promise.all([k.give(id, fifty), k.give(id, fifty)]);
+      expect([a.summary.failed, b.summary.failed]).toEqual([0, 0]);
+      expect(a.summary.assigned + b.summary.assigned).toBe(50);
+      expect(await k.rows(id)).toHaveLength(50);
+    },
+  );
+
+  it.each(each)(
+    'ALREADY-UNTIL-BE 3: $kind archived in the middle: nobody still to come gets it, who was served keeps it',
+    async (k) => {
+      const [id, [maya, ben, ana]] = [await k.plan(), await people(3)];
+      let answer = k.give(id, []);
+      await whileHeld([account(ben)], async () => {
+        answer = k.give(id, [maya, ben, ana]);
+        await new Promise((done) => setTimeout(done, 1000));
+        await k.by.archivePlan(K, id);
+      });
+      expect(outcomes(await answer)).toEqual([given, failed, failed]);
+      expect((await k.rows(id)).map((r) => r.client_id)).toEqual([maya]);
+    },
+  );
 
   it.each(each)('6: $kind: who moves away in the middle gets nothing, the others do', async (k) => {
     const [id, [maya, omar, ana]] = [await k.plan(), await people(3)];
@@ -235,6 +325,24 @@ const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-0
       for (const client of four) await move(client, Z);
       expect(await next()).toEqual([]);
       expect(await service.get(K, id)).toMatchObject({ segment: picked() });
+    });
+
+    it('ALREADY-UNTIL-BE 4: one message leaves out whom another one picks: each shows its own; stored and sent as before', async () => {
+      const [maya, ben, omar] = await people(3);
+      const but = { match: 'all', ...picked(maya, ben), exclude_client_ids: [omar, ben] };
+      const both = { match: 'all', ...picked(maya, omar) };
+      const at = new Date(Date.now() + 86_400_000);
+      const ids: string[] = [];
+      for (const s of [but, both]) ids.push((await send(s, { send_at: at.toISOString() })).id);
+      await prisma.user.update({ where: { id: omar }, data: { archived_at: new Date() } });
+      const shown = [but, { match: 'all', ...picked(maya) }];
+      const { items } = await service.list(K, {});
+      const listed = ids.map((id) => items.find((m) => m.id === id)?.segment);
+      const alone = await Promise.all(ids.map(async (id) => (await service.get(K, id)).segment));
+      expect([listed, alone]).toEqual([shown, shown]);
+      const stored = ids.map((id) => prisma.coachBroadcast.findUniqueOrThrow({ where: { id } }));
+      expect((await Promise.all(stored)).map((r) => r.segment)).toEqual([but, both]);
+      expect(await chats(at)).toEqual({ [maya]: 'Hi Live' });
     });
   });
 });

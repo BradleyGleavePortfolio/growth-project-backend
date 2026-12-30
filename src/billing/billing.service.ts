@@ -12,13 +12,16 @@ import {
 import { CoachAiCreditPackService } from '../ai-credits/coach-ai-credit-pack.service';
 import { payoutReason } from '../coach-connect/coach-connect.service';
 import { ConnectService } from '../connect/connect.service';
+import { formatMoney } from '../connect/fees/payout-notice-copy';
 import { EmailService } from '../email/email.service';
 import { EmailTemplateKey } from '../email/email.types';
 // R43 Storefront Phase 1 — guest checkout webhook routing. Optional so
 // the billing module still boots in environments that have not imported
 // StorefrontModule (legacy tests, half-built deploys).
+import { formatLongDay } from '../notifications/local-time';
 import { NotificationKind } from '../notifications/notification-kind';
 import { NotificationsService } from '../notifications/notifications.service';
+import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { describeFailure } from '../observability/log-pii';
 import {
   GUEST_CHECKOUT_METADATA_KEY,
@@ -29,6 +32,16 @@ import {
 // PR-2 P0-c — deep link the coach taps from the COACH_ALERT inbox to
 // open the payment-ops surface where they can see the failed transfer.
 const COACH_TRANSFER_FAILED_DEEP_LINK = 'tgp://coach/billing/transfers';
+
+/**
+ * The login page of Stripe's customer portal, where a coach changes the card,
+ * or null when none is set. It does not run out, so an email can carry it; a
+ * portal session runs out within minutes and never goes into one.
+ */
+function portalLoginUrl(): string | null {
+  const url = process.env.STRIPE_CUSTOMER_PORTAL_LOGIN_URL?.trim();
+  return url && /^https:\/\/billing\.stripe\.com\/p\/login\//.test(url) ? url : null;
+}
 
 // BillingService is the system of record for the Stripe-mirror tables. The
 // webhook controller hands it parsed Stripe event objects; this service
@@ -276,7 +289,7 @@ export class BillingService {
         // delivery that started before this transaction commits will
         // either (a) see the row in its own findUnique fast-path above
         // and short-circuit, or (b) lose the unique-constraint race
-        // here and we translate that to an alreadyProcessed return.
+        // here and, once the winner's row is seen, answer alreadyProcessed.
         await tx.stripeProcessedEvent.create({
           data: { stripe_event_id: event.id, type: event.type },
         });
@@ -607,9 +620,11 @@ export class BillingService {
         });
       });
     } catch (err) {
-      // If the failure is a unique-constraint violation, a concurrent
-      // delivery beat us to the insert; treat as duplicate.
-      if (this.isUniqueViolation(err)) {
+      // A unique-constraint violation is a duplicate only when the event is
+      // on record: a concurrent delivery beat us to the insert. Without that
+      // row another key inside the transaction was taken, nothing of this
+      // event was kept, and it goes out as an error like any other.
+      if (this.isUniqueViolation(err) && (await this.isOnRecord(event.id))) {
         return { processed: false, alreadyProcessed: true };
       }
       // Any other error: roll back (already done by Prisma) and re-throw
@@ -876,6 +891,20 @@ export class BillingService {
         `maybeResolveGuestBySubscriptionEvent lookup failed sub=${subId}: ${(err as Error).message}`,
       );
       return null;
+    }
+  }
+
+  // SALE-ALERT-2-BE: true when the event's own row stands. A failed read is
+  // no proof, so Stripe sends the event again.
+  private async isOnRecord(stripeEventId: string): Promise<boolean> {
+    try {
+      const row = await this.prisma.stripeProcessedEvent.findUnique({
+        where: { stripe_event_id: stripeEventId },
+        select: { stripe_event_id: true },
+      });
+      return row !== null;
+    } catch {
+      return false;
     }
   }
 
@@ -1151,6 +1180,7 @@ export class BillingService {
       id?: string;
       customer?: string;
       amount_due?: number;
+      currency?: string;
       last_payment_error?: { message?: string };
     };
     const coachId = await this.resolveCoachByCustomer(inv?.customer, tx);
@@ -1203,6 +1233,8 @@ export class BillingService {
       coachId,
       stripeEventId: event.id,
       amountDueCents: inv?.amount_due ?? 0,
+      currency: inv?.currency ?? 'usd',
+      failedAt: now,
       reason: inv?.last_payment_error?.message ?? null,
     });
   }
@@ -1211,6 +1243,8 @@ export class BillingService {
     coachId: string;
     stripeEventId: string;
     amountDueCents: number;
+    currency: string;
+    failedAt: Date;
     reason: string | null;
   }): Promise<void> {
     if (!this.email) return; // Legacy tests / boot configs without EmailModule
@@ -1230,15 +1264,17 @@ export class BillingService {
         );
         return;
       }
+      const zone = await resolveRecipientTimeZone(this.prisma, args.coachId);
       await this.email.send({
         to: recipient,
         template: EmailTemplateKey.PAYMENT_FAILED,
         idempotencyKey: `billing-payment-failed:${args.stripeEventId}`,
         data: {
-          coach_name: user?.name ?? 'there',
-          amount_due_cents: args.amountDueCents,
-          amount_due_display: (args.amountDueCents / 100).toFixed(2),
-          reason: args.reason ?? 'Your card was declined.',
+          recipient_name: user?.name || null,
+          amount_display: formatMoney(args.amountDueCents, args.currency),
+          attempted_at: formatLongDay(args.failedAt, zone ?? 'America/Los_Angeles'),
+          failure_reason: args.reason,
+          billing_portal_url: portalLoginUrl(),
         },
       });
     } catch (err) {
@@ -1732,8 +1768,8 @@ export class BillingService {
     coachId?: string;
   }> {
     if (!this.stripeApi || !this.stripeApi.isConfigured()) {
-      const fallbackUrl = process.env.STRIPE_CUSTOMER_PORTAL_LOGIN_URL?.trim();
-      if (fallbackUrl && /^https:\/\/billing\.stripe\.com\/p\/login\//.test(fallbackUrl)) {
+      const fallbackUrl = portalLoginUrl();
+      if (fallbackUrl) {
         return { url: fallbackUrl, fallback: true, coachId };
       }
       throw new BadRequestException({

@@ -156,7 +156,8 @@ const NO_LISTINGS: Record<Platform, Array<[string, string]>> = {
       'more after the name',
       'https://play.google.com/store/apps/details/a/b?id=com.growthproject.app',
     ],
-    ['the test program of the store', 'https://play.google.com/apps/testing/com.growthproject.app'],
+    // The invite link of this app itself: test/android-invite-be.spec.ts.
+    ["another company's test program", 'https://play.google.com/apps/testing/com.example.other'],
     ['another port', STORES.android.real.replace('.com/', '.com:8443/')],
     ['the other store', STORES.ios.real],
   ],

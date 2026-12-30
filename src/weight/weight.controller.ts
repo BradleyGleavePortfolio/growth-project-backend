@@ -1,4 +1,16 @@
-import { Controller, Post, Get, Patch, Delete, Body, Param, Query, UseGuards, Request, HttpCode } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Get,
+  Patch,
+  Delete,
+  Body,
+  Param,
+  Query,
+  UseGuards,
+  Request,
+  HttpCode,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { AuthedRequest } from '../auth/auth-request';
 import { WeightService } from './weight.service';
@@ -30,9 +42,13 @@ export class WeightController {
     return this.weightService.getHistory(req.user.id, days ? parseInt(days) : 30);
   }
 
-  // Fix a weigh-in's number or note. 404 unless it is the caller's own.
+  // Fix a weigh-in's number, note or day. 404 unless it is the caller's own.
   @Patch(':id')
-  async updateWeight(@Request() req: AuthedRequest, @Param('id') id: string, @Body() body: UpdateWeightDto) {
+  async updateWeight(
+    @Request() req: AuthedRequest,
+    @Param('id') id: string,
+    @Body() body: UpdateWeightDto,
+  ) {
     return this.weightService.updateWeight(req.user.id, id, body);
   }
 

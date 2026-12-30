@@ -35,7 +35,7 @@ export const SWITCH_V1_MESSAGE =
 export const NOT_CLIENT_MESSAGE =
   'This email belongs to a coach account, so it can’t buy a coaching package. Use a different email.';
 export const CODE_REQUIRED_MESSAGE =
-  'This email already has a TGP account. Enter the code we emailed you to keep going.';
+  'This email already has a TGP Fitness account. Enter the code we emailed you to keep going.';
 export const CODE_INVALID_MESSAGE =
   'That code didn’t work. Check the newest email from us, or send a new code.';
 

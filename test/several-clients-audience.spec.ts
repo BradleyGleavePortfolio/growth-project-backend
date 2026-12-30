@@ -2,6 +2,7 @@
  * SEVERAL-CLIENTS-BE, points 1 to 4 and 13: a message to clients picked by hand (the rule 'client' of a
  * broadcast) and its preview. The real segment, resolver and service over plain rows; made-up people: coach Kim
  * with Maya, Ben, Ana and Omar. The messages themselves, also repeating: test/rls/several-clients-rls.spec.ts.
+ * ALREADY-UNTIL-BE 4: in the list of messages each one shows its own exclusions and its own picks.
  */
 import { readFileSync } from 'fs';
 import { z } from 'zod';
@@ -26,7 +27,8 @@ function world() {
   const list = [MAYA, BEN, ANA, OMAR];
   const blocks: Array<{ blocker_id: string; blocked_id: string }> = [];
   const asked: object[] = [];
-  let stored: Record<string, unknown> | null = null;
+  const stored: Array<Record<string, unknown>> = [];
+  const moved: string[] = []; // to another coach
   const rows = (answer: () => object[]) => ({
     findMany: async (a: object) => {
       asked.push(a);
@@ -35,15 +37,19 @@ function world() {
     groupBy: async () => [],
   });
   const prisma = stub<PrismaService>({
-    user: rows(() => []),
+    user: rows(() => moved.map((id) => ({ id, coach_id: OFF[0] }))),
     userBlock: rows(() => blocks),
     subCoachAssignment: rows(() => []),
     coachClientTag: rows(() => [{ client_id: MAYA }, { client_id: BEN }]), // the group "morning"
     coachBroadcast: {
-      ...rows(() => (stored ? [stored] : [])),
+      ...rows(() => stored),
       count: async () => 0,
-      findFirst: async () => stored,
-      create: async (a: { data: object }) => (stored = { id: uid(70), created_at: NOW, ...a.data }),
+      findFirst: async ({ where }: { where: Record<string, unknown> }) =>
+        stored.find((r) => Object.entries(where).every(([k, v]) => r[k] === v)) ?? null,
+      create: async (a: { data: object }) => {
+        stored.push({ id: uid(70 + stored.length), created_at: NOW, ...a.data });
+        return stored[stored.length - 1];
+      },
     },
     coachBroadcastDelivery: rows(() => []),
     coachBroadcastRun: rows(() => []),
@@ -57,13 +63,13 @@ function world() {
     stub<AuditService>({ write: async () => undefined }),
   );
   const leave = (id: string) => list.splice(list.indexOf(id), 1);
-  const send = (segment: object, more: object = {}) =>
-    service.create(KIM, { body: 'Hi', segment, timezone: 'UTC', ...more }, 'key', NOW);
+  const send = (segment: object, key = 'key') =>
+    service.create(KIM, { body: 'Hi', segment, timezone: 'UTC' }, key, NOW);
   /** Who a stored broadcast reaches now: the run works the audience out again (fanOutRun). */
   const reaches = async (segment: unknown) =>
     (await new SegmentResolverService(prisma).resolve(await scope(), parseSegment(segment), NOW))
       .recipientIds;
-  return { service, list, blocks, asked, leave, send, reaches, row: () => stored };
+  return { service, list, moved, blocks, asked, leave, send, reaches, stored };
 }
 
 describe('SEVERAL-CLIENTS-BE: the clients picked by hand', () => {
@@ -83,7 +89,7 @@ describe('SEVERAL-CLIENTS-BE: the clients picked by hand', () => {
     const w = world();
     w.leave(OMAR);
     await expect(w.send(only(MAYA, OMAR, ...OFF))).resolves.toMatchObject({ status: 'scheduled' });
-    expect(await w.reaches(w.row()?.segment)).toEqual([MAYA]);
+    expect(await w.reaches(w.stored[0].segment)).toEqual([MAYA]);
     const none = { code: 'broadcast.no_recipients' };
     await expect(world().send(only(...OFF))).rejects.toMatchObject(none);
   });
@@ -144,6 +150,25 @@ describe('SEVERAL-CLIENTS-BE: the clients picked by hand', () => {
     const { segment: emptied } = await w.service.get(KIM, uid(70));
     expect(emptied).toMatchObject({ rules: [picked()] });
     expect(() => parseSegment(emptied)).toThrow('This audience filter is not valid.');
+  });
+
+  it('ALREADY-UNTIL-BE 4: each message shows its own exclusions and its own picks, the same in the list and by its id', async () => {
+    const w = world();
+    const but = (...exclude_client_ids: string[]) => ({ ...only(MAYA), exclude_client_ids });
+    const sent = [but(OMAR, ANA), only(MAYA, OMAR, ANA)];
+    for (const [i, segment] of sent.entries()) await w.send(segment, `key ${i}`);
+    const shown = async () => {
+      const { items } = await w.service.list(KIM, {});
+      const alone = await Promise.all(items.map((m) => w.service.get(KIM, m.id)));
+      expect(alone.map((m) => m.segment)).toEqual(items.map((m) => m.segment));
+      return items.map((m) => m.segment);
+    };
+    expect(await shown()).toEqual(sent);
+    w.leave(OMAR); // archived: off the list, and still Kim's client, so the first message goes on naming who is left out
+    expect(await shown()).toEqual([but(OMAR, ANA), only(MAYA, ANA)]);
+    w.moved.push(ANA); // on the list, and another coach's: no longer named as left out, still picked
+    expect(await shown()).toEqual([but(OMAR), only(MAYA, ANA)]);
+    expect(w.stored.map((r) => r.segment)).toEqual(sent);
   });
 
   it("13: a client's own data export holds no group and no audience, only the copies the client got", () => {

@@ -6,6 +6,42 @@ reactions, events and search. Every route sits behind `JwtAuthGuard ->
 RolesGuard -> CommunityFeatureFlagGuard` (`FEATURE_COMMUNITY_API`); write
 routes additionally carry the community write kill switches.
 
+## The community's name (COMMUNITY-NAME-BE)
+
+Set-up names every community "Community" (`DEFAULT_WORKSPACE_NAME`); its coach
+names it after that. Nothing is renamed by itself.
+
+- `PATCH /community/workspaces/:workspaceId` `{ name }` — the community's own
+  coach only: a client, a team member, another coach and the platform owner get
+  `403 community.workspace.not_coach`, an unknown id the 404 of GET, an archived
+  community `409 community.workspace.archived`. The name is trimmed, inner
+  spaces are made one, then 2 to 60 characters, at least one of them visible,
+  without a line break or half a picture character
+  (`400 "Use 2 to 60 characters."`) and the content filter below (422). Any
+  other key is refused: there is no coach switch for member DMs (owner 203-D80).
+  The slug stays, so no link breaks. The answer is the coach's own GET, with
+  `crisis_flag: true` beside it where the crisis check below marks the name.
+  Limit: `COMMUNITY_POSTS_PER_MIN`.
+- `GET /community/workspaces/:workspaceId` — owners and members (anybody else
+  403). `named` is false while the name is the one from set-up. `coach`
+  `{ id, first_name, photo_url }` is null for a caller in a block with the coach,
+  either way; its `first_name` is null when the coach has no real name saved
+  (none, or an email address), and a page then keeps "Community".
+  `suggested_name` is on the coach's own answer alone: the business name
+  (`coach_profile.business_name`) when it would pass as a name, else null.
+
+## The events list (EVENTS-PAGE-BE)
+
+`GET /community/workspaces/:workspaceId/events?limit&before&cohort_id&state`:
+the events still to come and those that began less than two hours ago, the
+earliest first, then the past ones, the newest first (by `starts_at` alone,
+whatever `ends_at` says). `next_before` is the place the next page begins at,
+null on the last page; send it back unread as `before`. It keeps the moment that
+parted the two on the first page, so an event that begins while somebody scrolls
+comes once. A page can be shorter than `limit`, or empty,
+because of a block or a client who left: only `next_before: null` is the end. A
+`before` this list never gave is `400 community.event.invalid_before`.
+
 ## Safety (Apple App Review 1.2, user-generated content)
 
 Apple requires, for apps with UGC: a filter for objectionable material before
@@ -24,26 +60,46 @@ where each lives. Code: `src/community/safety/` and
   are stored ROT13-encoded so the source does not carry slurs in plain text.
 - `CommunitySafetyService.screenText(...)` runs BEFORE the write on: post
   create + edit (title and body), post comments, cohort messages (send +
-  edit), DMs, challenge comments, wins. It is the word list and Roman's crisis
+  edit), challenge comments, wins, the community's name. It is the word list and Roman's crisis
   check together, so no surface can have one without the other (#200-S1 op 1).
+  A direct message has the word list alone: no crisis check, field or alert.
   A text the crisis check marks emergency or self_harm, in any field, gives
-  the poster's own write answer (or its 422) `crisis_flag: true`. For v1 it
-  tells nobody else (owner #203-E34, CRISIS-STAFF-OFF-BE):
-  `COMMUNITY_CRISIS_STAFF_ALERT_ON` (`notifications/push/community-crisis-staff-alert.ts`)
-  is false, so `alertStaff` returns at its first line and the push worker
-  drops a staff push still queued. Turned on, it tells every owner-role
-  account in generic words (`alertStaff`, ids only, no text), right after the
-  write: one inbox row per match, listed by the inbox rule (payload.type), and
-  a normal push (owner #203-E21: Mute all stops it, quiet hours hold it, at
-  most one per staff account per poster per UTC day). A message a coach
-  reports, to the owner's TGP coach account, is a different sender
-  (COACH-REPORT-TO-OWNER, v1.1).
+  the poster's own write answer (or its 422) `crisis_flag: true`, and a
+  client's text sends one critical `community_text_safety` alert to each person
+  who leads that place and to the client's own coach (`alertLeaders`, owner
+  #DYN-E66): once per send or edit, never for a resend or an edit of a text that
+  matched before, at most once in 24 hours for each reader and writer
+  (`CoachAlertsService.oncePerDay`), and not when the photo check told somebody
+  about the same send. Who leads a place: the community's owner, and the active
+  coach or assistant members whose account is a coach's, of that space, or of
+  every space that is not public for the Hall and a win
+  (`space-safety-alerts.ts`, for the photo's alert too). Never the writer,
+  nobody in a block with them but their own coach, and nobody at TGP. The alert
+  names the place only: no word of the text and not which danger.
   The field is never in a row, list, realtime event or push to anyone else.
   COMMUNITY_CRISIS_CHECK_ENABLED: unset = on, only `false` turns it off.
 - Rejection: HTTP **422** `{ error: 'content_rejected', code:
 'community.content.rejected', message }`. Nothing is written. The app shows
   the message and keeps the draft.
-- Also on member wins (`POST /community/wins`, title and description).
+- Also on member wins (`POST /community/wins`, title and description) and on the
+  title of a message.
+- Also on the names a coach gives (COMMUNITY-GUARDS-BE): a space's name and
+  description, a challenge's title, description, unit and metric key, on
+  create and on edit (the community's name: above). A coach's own text alerts
+  nobody.
+- The text is matched as a person sees it: a form that Unicode equates with a
+  letter (full width, circled, bold; NFKC) counts as that letter, and
+  characters without a width count as nothing. Ordinary words of a kitchen, a
+  gym and a body must pass: `test/community/safety/ordinary-words.ts`; a new
+  term is held against it.
+- An event's title, description and recap and a lesson's title and body, which
+  only a coach writes, are not part of this yet: neither checked nor cleaned.
+- Each of the texts above is stored without the characters without a width
+  inside its words (`withoutHiddenInWords`, in the DTO, before the length is
+  checked); all else stays as typed. They stay where they mean
+  something: in an emoji made of several, and beside the letters of any script
+  but Latin, Greek and Cyrillic (Arabic, Persian and the Indian scripts need
+  them). The places of a message's mentions move with the text.
 - Limits: a word list is not a classifier. Misses are handled by Report ->
   queue -> hide/warn/ban below. **Voice notes cannot be content-filtered**:
   they are audio and TGP does not transcribe them, so no automated check runs
@@ -148,6 +204,65 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
   Emails, membership status and join dates stay on coach/owner surfaces.
 - List pagination cursors are computed from the unfiltered page, so a page may
   hold fewer rows than `limit` when blocked authors are dropped.
+- `GET /community/cohorts/:cohortId/messages` and `GET /community/messages/:id`
+  answer, on each message, `reactions` (`[{ emoji, count, reacted_by_me }]`,
+  the shape a reaction tap answers), `reply_count` and `last_reply_at` (null
+  without replies). Both numbers follow the count rule
+  (`src/common/count-rule.ts`, `messages/community-message-extras.ts`): nothing
+  by a person in a block with the reader either way, banned from the community
+  or gone from it adds to a number or a time, so the page and the tap agree. A
+  deleted or removed message reads `[]`, `0` and `null`, a deleted or removed
+  reply is not counted, and a reply has no replies of its own. The answers of a
+  send, an edit and a delete do not carry the three keys, nor does a public
+  space's row read by the poster's own coach from outside that space.
+- The coach pins one message on top of a space:
+  `PUT /community/cohorts/:cohortId/pin { message_id }` (a live first message of
+  that space, never a reply; it replaces the pin of before) and
+  `DELETE .../pin`; both answer `{ pinned }`. `POST .../messages` takes
+  `title` (one line, 2 to 160 characters) and `pin: true`, written with the
+  message or not at all. A title and a pin are the space's coach's alone: 403
+  `community.message.coach_only`. Each message answers its `title` (null when
+  none), and the first page of `GET .../messages` (no `before`) and
+  `GET /community/cohorts/:cohortId` answer `pinned`:
+  `{ message_id, title, excerpt, kind, pinned_at }`, or null when nothing is
+  pinned or the reader may not see its author (a block, a ban, a departure).
+  Behind a public space's link (`GET /public/spaces/:token` and the page
+  `/s/:token`) the pinned post stands first, however old it is, when it is a
+  text post of the coach; the others follow, newest first, 20 in all. A
+  message that is deleted or removed takes its pin with it in the same
+  transaction, whoever hides it (`community_pin_follows_message`, migration
+  20270502015300). A pin rings nobody.
+- `GET /community/me/threads?workspace_id&before&limit` lists the threads a
+  person is in, the newest reply first: they wrote its first message and it has
+  a reply, or answered in it, or follow it; never one they left. That rule is
+  Activity's (`threads/community-thread-rule.ts`, both start from it). Each row
+  holds the first message (author, kind, title, excerpt), `reply_count`,
+  `last_reply_at`, `last_reply_author`, `new_count` (0 to 99), `first_new_id`
+  and `muted`; `new_threads` says how many threads have something new, without
+  muted ones and those in a space on Mute all. Names, blocks, bans and
+  departures as in Activity and the chat.
+- `GET /community/messages/:id/replies?after&limit` is one thread: `root` and
+  `replies`, oldest first, each the row the chat shows (`chatRows`). A reply's
+  id opens its thread. `root` is null when the first message is deleted, removed
+  or by someone the reader may not see; with no reply left either it is 404.
+- `POST /community/messages/:id/replies/read { message_id }` moves the person's
+  line in the thread (`community_thread_reads`, migration 20270502015400), never
+  back; Activity counts those replies as read too. A reply is new when it is
+  later than that line, and with no line yet when it is later than the person's
+  line in the space; so the first line in a thread goes on to the newest reply
+  the line in the space covers, before the first unread one that was sent to the
+  thread alone. Joining a space again, also by a link after the coach's removal,
+  moves the lines of its threads to that moment, as it moves the space's.
+- "Also send to Everyone": a reply (text, photo, voice note) takes
+  `also_to_space`, only with `parent_message_id` (400). False keeps it in its
+  thread (`community_messages.in_space`): the row says `also_to_space: false`,
+  `GET .../messages?view=channel` leaves it out while the thread's first message
+  shows (once that is deleted, removed or hidden from the reader, the reply
+  stands there, or no page would lead to it), the space's unread number does not
+  count it, reading the space does not read it, and it rings the person
+  replied to and the people it names, not the space. Left out, a reply is what it
+  was: in the chat, in every number. Without `view` the page holds every reply.
+- The quote on a reply (`parent`) holds the `title` of the message it answers.
 
 ### 4. Published contact
 
@@ -161,7 +276,6 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
   PDT); change them only with a new owner approval. Served text:
 
   Community guidelines:
-
   1. Be respectful. No harassment, bullying, hate speech or threats.
   2. No sexual or explicit content.
   3. No spam, advertising or scams.
@@ -229,6 +343,22 @@ same-day contact pointing the member to 911 or 988; if the moderator will be
 unreachable for more than 24 hours, new community posts are paused or a backup
 moderator is named first. This is an operator responsibility; nothing in this
 module enforces a timer.
+
+### Who the coach of a community is
+
+The person whose id the community carries (`community_workspaces.coach_id`)
+AND whose role may coach today: `COACH_ROLES` (coach, owner), read from the
+database at every request. One answer for every route:
+`CommunityAccessService.isWorkspaceCoach`; the same condition stands in the
+queries that list spaces or people (`community-space-access.ts`, activity,
+mentions, the DM thread kept with a former client) and beside the few places
+that hold both rows already (`mayCoach`). A person without such a role is
+answered as somebody from outside, with the codes that route already has. The
+community, its spaces and all that was written stay, clients go on reading and
+writing there, and when the role is given back everything is as before. Who
+wrote a row, and who is reported, is the id alone (`byId`): a thread the coach
+began keeps taking replies. The platform owner and team members have rules of
+their own (`user.role === 'owner'`, a membership row), which do not change.
 
 ### Tests
 

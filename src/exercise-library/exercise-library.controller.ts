@@ -6,12 +6,14 @@
  * Routes:
  *   GET /exercises/search   - paginated search with optional filters
  *   GET /exercises/:id      - one exercise: `seed:<id>` from our list, or an old
- *                             ExerciseDB id a saved workout still holds
+ *                             ExerciseDB id a saved workout still holds. A row
+ *                             of our list carries the link to its clip, if any
  */
 
 import {
   Controller,
   Get,
+  Optional,
   Param,
   Query,
   ParseIntPipe,
@@ -26,6 +28,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { ExerciseClips } from './exercise-clips';
 import { ExerciseLibraryService } from './exercise-library.service';
 import { ExerciseSearchResult, Exercise } from './exercise.entity';
 
@@ -33,7 +36,10 @@ import { ExerciseSearchResult, Exercise } from './exercise.entity';
 @ApiBearerAuth()
 @Controller('exercises')
 export class ExerciseLibraryController {
-  constructor(private readonly exerciseLibrary: ExerciseLibraryService) {}
+  constructor(
+    private readonly exerciseLibrary: ExerciseLibraryService,
+    @Optional() private readonly clips?: ExerciseClips,
+  ) {}
 
   /**
    * Search our own list. limit=500 answers the whole list in one read, for a
@@ -100,6 +106,9 @@ export class ExerciseLibraryController {
   @ApiResponse({ status: 404, description: 'Exercise not found.' })
   @ApiResponse({ status: 503, description: 'An old outside id, and the outside service is off.' })
   async getById(@Param('id') id: string): Promise<Exercise> {
-    return this.exerciseLibrary.getExerciseById(id);
+    const exercise = await this.exerciseLibrary.getExerciseById(id);
+    // Here and not in the service: the workout builder reads many rows at once there, with a deadline.
+    const link = await this.clips?.linkFor(exercise.id);
+    return link ? { ...exercise, video_url: link, video_provider: 'own' } : exercise;
   }
 }

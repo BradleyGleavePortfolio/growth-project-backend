@@ -107,3 +107,29 @@ jobs:
         # syntax or runtime error in the dangerfile fail this job. This is the
         # dangerfile's automated validation (it has no unit tests).
         run: npx danger ci --dangerfile dangerfile.js --text-only --failOnErrors
+
+  clip-tools:
+    # scripts/clips on films made here. The required test job has no ffmpeg and leaves these cases out, so
+    # they run in this job, where CLIP_FILMS makes a missing ffmpeg a failure.
+    name: clip tools on made films (scripts/clips)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies and ffmpeg
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y ffmpeg
+
+      - name: Run the clip tools on made films
+        env:
+          CLIP_FILMS: '1'
+        run: npx jest test/clips --runInBand

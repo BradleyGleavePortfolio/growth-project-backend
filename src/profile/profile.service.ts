@@ -128,9 +128,10 @@ export class ProfileService {
       await lockProfileRow(tx, userId);
       const profile = await tx.userProfile.findUnique({ where: { user_id: userId } });
       if (!profile) return null;
-      const resolved = resolveMacroInputs(macroRawFromProfile(profile), now);
+      const raw = macroRawFromProfile(profile);
+      const resolved = resolveMacroInputs(raw, now);
       if (!resolved.ok) return profile;
-      const m = await computeHeld(tx, userId, resolved.inputs, now);
+      const m = await computeHeld(tx, userId, raw, resolved.inputs, now);
       return tx.userProfile.update({
         where: { user_id: userId },
         data: targetColumns(m),
@@ -204,33 +205,66 @@ async function screeningYes(tx: Prisma.TransactionClient, userId: string): Promi
 }
 
 /**
- * B-929-1 (owner decision 6): every reader prefers the live MacroTarget, so for
- * a held client one below the new maintenance, or (readiness yes) a server-written
- * one off the held number, is replaced by a new row. Coach targets at or above stay.
+ * Every reader prefers the live MacroTarget, so a new row takes its place when:
+ * - B-929-1 (owner decision 6): a held or under-18 client's is below maintenance, a coach's too;
+ * - GOAL-MOVES: the save `moved` an input of the calculator and a server-written one (`auto-`)
+ *   says other numbers;
+ * - a readiness "yes" stands and a server-written one is not the held number of its day.
+ * Any other coach target stays. The row before is kept as history.
  */
-async function computeHeld(tx: Prisma.TransactionClient, id: string, i: MacroInputs, now: Date) {
-  const m = computeMacros({ ...i, screening_yes: await screeningYes(tx, id) });
-  if (!m.maintenance_hold && i.age_years >= NO_DEFICIT_UNDER_AGE) return m;
+async function computeHeld(
+  tx: Prisma.TransactionClient,
+  id: string,
+  raw: ReturnType<typeof macroRawFromProfile>,
+  i: MacroInputs,
+  now: Date,
+  moved = false,
+) {
+  const screening_yes = await screeningYes(tx, id);
+  const m = computeMacros({ ...i, screening_yes });
+  const kept = m.maintenance_hold || i.age_years < NO_DEFICIT_UNDER_AGE;
+  if (!kept && !moved) return m;
   const live = await tx.macroTarget.findFirst({
-    where: { client_id: id, archived_at: null, effective_from: { lte: now } },
+    // A server-written row is never dated ahead: one after `now` is a save that got the lock first.
+    // HELD-NUMBER-2: a coach's save may have got it first too, so theirs count up to this moment.
+    where: {
+      client_id: id,
+      archived_at: null,
+      OR: [{ effective_from: { lte: new Date() } }, { id: { startsWith: 'auto-' } }],
+    },
     orderBy: { effective_from: 'desc' },
   });
-  const kcal = live?.calories_kcal ?? Infinity;
-  const off = m.maintenance_hold && /^auto-/.test(live?.id ?? '') && kcal !== m.calories;
-  if (!live || (kcal >= Math.max(m.floor_kcal, m.tdee) && !off)) return m;
-  const why = m.maintenance_hold ? 'held at maintenance' : 'no deficit under 18';
+  if (!live) return m;
   const { calories: calories_kcal, protein_g, carbs_g, fat_g: fats_g } = m;
+  const next = { calories_kcal, protein_g, carbs_g, fats_g };
+  const low = kept && live.calories_kcal < Math.max(m.floor_kcal, m.tdee);
+  const off = () => {
+    if (!/^auto-/.test(live.id ?? '')) return false;
+    if (moved) return Object.entries(next).some(([k, v]) => live[k as keyof typeof next] !== v);
+    if (!m.maintenance_hold || live.calories_kcal === calories_kcal) return false;
+    // A birthday since is no change of the client's.
+    const then = resolveMacroInputs(raw, live.effective_from);
+    return (
+      !then.ok || computeMacros({ ...then.inputs, screening_yes }).calories !== live.calories_kcal
+    );
+  };
+  if (!low && !off()) return m;
+  const why = m.maintenance_hold
+    ? ' (held at maintenance)'
+    : low || m.no_deficit_under_18
+      ? ' (no deficit under 18)'
+      : m.floor_applied
+        ? ' (kept at a safe minimum)'
+        : '';
   await tx.macroTarget.create({
     data: {
       id: `auto-${randomUUID()}`,
       coach_id: live.coach_id,
       client_id: id,
-      calories_kcal,
-      protein_g,
-      carbs_g,
-      fats_g,
-      notes: `Updated after a profile change (${why}).`,
-      effective_from: now,
+      ...next,
+      notes: `Updated after a profile change${why}.`,
+      // The save that commits last is the newest, whichever began first.
+      effective_from: live.effective_from >= now ? new Date(+live.effective_from + 1) : now,
     },
   });
   return m;
@@ -256,7 +290,8 @@ export type ProfileWriteMode =
   | 'allow_incomplete';
 
 export type ProfileWriteResult =
-  { ok: true; row: UserProfile } | { ok: false; missing: string[]; row: UserProfile | null };
+  | { ok: true; row: UserProfile }
+  | { ok: false; missing: string[]; row: UserProfile | null };
 
 /**
  * The single profile write path (B606-3). Inside the caller's transaction:
@@ -285,12 +320,14 @@ export async function writeProfileWithTargets(
   // the same column in this patch wins.
   for (const k of clears) if (!(k in clean)) clean[k] = null;
   const merged: ProfileRowLike = { ...(existing ?? {}), ...clean };
-  const resolved = resolveMacroInputs(macroRawFromProfile(merged), now);
+  const raw = macroRawFromProfile(merged);
+  const resolved = resolveMacroInputs(raw, now);
   if (!resolved.ok && mode === 'require_complete') {
     return { ok: false, missing: resolved.missing, row: existing };
   }
+  const moved = !!existing && JSON.stringify(macroRawFromProfile(existing)) !== JSON.stringify(raw);
   const targets = resolved.ok
-    ? targetColumns(await computeHeld(tx, userId, resolved.inputs, now))
+    ? targetColumns(await computeHeld(tx, userId, raw, resolved.inputs, now, moved))
     : {
         macro_target_calories: null,
         macro_target_protein_g: null,

@@ -20,6 +20,7 @@ import {
 import { PrismaService } from '../prisma.service';
 import { PackagesService } from '../packages/packages.service';
 import { paidJoinAllowed } from '../invite-codes/invite-codes.service';
+import { keepPaidJoinCode } from '../invite-codes/join-package';
 import { BUYER_VISIBLE_DROP_STATUSES, buyerDropStatus } from '../packages/drop-status';
 import { CheckoutContractGate } from '../contracts/checkout-contract-gate.service';
 import {
@@ -46,6 +47,7 @@ import { parseCheckoutTerms, termsStillOffered } from './subscription-terms';
 import { inProgress, keyOtherPlan } from './subscription-errors';
 import { errorLabel } from './error-label';
 import { dunningGraceWhere, NOT_DUNNING_LOCKED } from './dunning-v2/dunning-grace';
+import { closedUnpaidPlans } from './dunning-v2/unpaid-plan-pieces';
 import { type AttemptReads, refuseWhileAttemptUnclear } from './unclear-attempt-guard';
 import { paidWithinTheHour, webPaymentWaiting } from './just-paid-guard';
 
@@ -752,7 +754,9 @@ export class CheckoutService {
 
     // Hard-block unassigned clients, except a paid join (B-PACKAGE-135, #ALM-E109):
     // any package the server lists for that code's coach (entitlement attaches them).
-    if (!client.coach_id && !(await paidJoinAllowed(this.prisma, client, pkg, input.join_code))) {
+    const joinCode =
+      !client.coach_id && (await paidJoinAllowed(this.prisma, client, pkg, input.join_code));
+    if (!client.coach_id && !joinCode) {
       throw new NotFoundException({
         error: 'PACKAGE_NOT_FOUND',
         message: 'Package not available',
@@ -833,11 +837,13 @@ export class CheckoutService {
         // PAY-ONCE-BE: nor once this package was just paid with another key (order: see below).
         await this.refuseJustPaid(client, pkg);
         // OR-1221-J1 part 2: a new card key under the first answer's own key (below).
-        return this.resumeWithFreshKey(
+        const resumed = await this.resumeWithFreshKey(
           existing,
           replay,
           `stripe-idempotency-${client.id}-${input.idempotency_key}-ephkey`,
         );
+        await keepPaidJoinCode(this.prisma, existing.id, joinCode);
+        return resumed;
       }
     }
 
@@ -918,6 +924,7 @@ export class CheckoutService {
           // cleared); null for non-`requires_contract` packages. The FK is
           // @unique so the same envelope can never bind to two purchases.
           contract_envelope_id: contractGateResult.coachEnvelopeId ?? null,
+          ...(joinCode && { grant_metadata: joinCode }),
         },
       });
     } catch (err) {
@@ -1252,10 +1259,13 @@ export class CheckoutService {
   // (DROP_LIST_HARD_CAP) is defensive — a single purchase's drop count is
   // bounded by package_contents and we expect <50 in practice; the cap
   // exists so a runaway content table cannot OOM this endpoint.
+  //
+  // UNPAID-PLAN-CLOSES-BE: a plan closed for want of payment answers an empty
+  // list with `closed_unpaid: true`; no other answer has the field.
   async listDropsForBuyer(
     buyerUserId: string,
     purchaseId: string,
-  ): Promise<{ drops: BuyerDropView[] }> {
+  ): Promise<{ drops: BuyerDropView[]; closed_unpaid?: true }> {
     // requireOwned pattern — cross-user purchase or non-existent purchase
     // both return 404. We never leak which case it is.
     const purchase = await this.prisma.clientPurchase.findFirst({
@@ -1268,6 +1278,10 @@ export class CheckoutService {
         message: 'No purchase with that id for this account.',
       });
     }
+    const closed = await closedUnpaidPlans(this.prisma, buyerUserId);
+    if (closed.some((plan) => plan.purchase_id === purchaseId)) {
+      return { drops: [], closed_unpaid: true };
+    }
 
     // SQL WHERE filter — failed/canceled/skipped never leave the DB.
     // Single query (no N+1); only the columns we ship.
@@ -1278,6 +1292,8 @@ export class CheckoutService {
         // inline path stamps 'fired'), and a due drop is 'dispatching' while
         // it is being delivered. All of them stay on the buyer's list.
         status: { in: [...BUYER_VISIBLE_DROP_STATUSES] },
+        // PACKAGE-WORDS-BE: a message reaches the client in the chat, not on this list.
+        asset_type: { not: 'auto_message' },
       },
       take: DROP_LIST_HARD_CAP,
       select: {
@@ -1305,11 +1321,6 @@ export class CheckoutService {
       return aTs - bTs;
     });
 
-    // MESSAGE-NOT-EARLY-BE: the words of a message are its caption, or its title when it has no
-    // caption (AutoMessageAssetResolver). They stay here until the message is sent.
-    const waits = (d: { asset_type: string; status: string }) =>
-      d.asset_type === 'auto_message' && buyerDropStatus(d.status) !== 'fired';
-
     return {
       drops: sorted.map((d) => ({
         id: d.id,
@@ -1317,8 +1328,8 @@ export class CheckoutService {
         asset_id: d.asset_id,
         asset_revision_id: d.asset_revision_id,
         cadence_kind: d.cadence_kind,
-        display_title: waits(d) && d.display_caption === null ? null : d.display_title,
-        display_caption: waits(d) ? null : d.display_caption,
+        display_title: d.display_title,
+        display_caption: d.display_caption,
         fire_at: d.fire_at,
         fired_at: d.fired_at,
         // Buyer contract (mobile dropRow.buyerStatusOf, thank-you page):

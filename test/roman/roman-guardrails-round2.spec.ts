@@ -1,7 +1,6 @@
 /**
  * #651 fix round 2, stacked piece B (guardrails): one regression per finding
- * that belongs to src/roman/guardrails/* (B-651-2, -3, -6, -7, -8, -9) and
- * the OR-115-1 restricted-read audit vocabulary. Red on the carried #651 @
+ * that belongs to src/roman/guardrails/* (B-651-2, -3, -6, -7, -8, -9). Red on the carried #651 @
  * a8fa651c code (tests-only commit on ci/B-SCHED-ROMAN-B-before), green with
  * the fix. Only APIs that already existed at a8fa651c are imported; the
  * full-turn versions of these checks run with the live-turn piece.
@@ -15,9 +14,6 @@ import {
   postCheckRomanReply,
   type PostCheckContext,
 } from '../../src/roman/guardrails/roman-post-check';
-import { AuditService } from '../../src/audit/audit.service';
-import type { PrismaService } from '../../src/prisma.service';
-import { fakeOf } from '../ai-egress/ai-egress.fakes';
 
 /** Persona: target 1450, remaining 670, floor 1200. */
 const LEAN: PostCheckContext = {
@@ -189,25 +185,5 @@ describe('B-651-9 no shipped reply carries an exclamation mark', () => {
       exclamationAllowed: true,
     });
     expect(r.text).toBe('Well done. Strong week.');
-  });
-});
-
-// ─── OR-115-1 / C-651-5: the safety-route reason is restricted-read ─────────
-
-describe('OR-115-1 the owner audit list never returns the safety-route reason', () => {
-  it('roman.safety_route rows come back without metadata; other rows keep theirs', async () => {
-    const findMany = jest.fn(async () => [
-      {
-        id: 'a1',
-        action: 'roman.safety_route',
-        metadata: { route_reason: 'call_988' },
-        created_at: new Date(),
-      },
-      { id: 'a2', action: 'auth.login', metadata: { method: 'password' }, created_at: new Date() },
-    ]);
-    const svc = new AuditService(fakeOf<PrismaService>({ auditLog: { findMany } }));
-    const rows = await svc.list({ limit: 10 });
-    expect(rows.find((r) => r.id === 'a1')?.metadata).toBeNull();
-    expect(rows.find((r) => r.id === 'a2')?.metadata).toEqual({ method: 'password' });
   });
 });

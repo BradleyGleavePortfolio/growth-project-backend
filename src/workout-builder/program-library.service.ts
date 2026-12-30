@@ -37,6 +37,7 @@ import {
 import * as Sentry from '@sentry/node';
 import { Prisma, WorkoutPlanType } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
+import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
@@ -47,10 +48,12 @@ import {
   assertNotInActiveConsultationSet,
   lockProgramMaster,
   programDaysWhere,
+  savedWorkoutsWhere,
 } from './program-guards';
 import { lockProgramForClient, takeOffPlan } from './planned-workout-removal';
 import {
   BulkAssignProgramDto,
+  CopyProgramWeekDto,
   CreateProgramDto,
   DuplicateProgramDto,
   PROGRAM_DAYS_PER_WEEK_MAX,
@@ -59,7 +62,17 @@ import {
 } from './program-library.dto';
 import { nameForClient } from './program-name';
 import { inTenantSql, inTenantWhere } from './tenant-clients';
-import { alternativesOf, unitOf, type PlanExerciseUnitValue } from './plan-exercise-fields';
+import { alternativesOf, unitOf } from './plan-exercise-fields';
+import {
+  dayPlanRows,
+  daySourceOf,
+  EXERCISES_IN_ORDER,
+  undoWeekCopy,
+  writeWeekCopy,
+  type DaySource,
+  type EditedProgram,
+  type WeekCopy,
+} from './program-week-copy';
 
 /** Advisory-lock namespaces (int4). */
 const LOCK_NS_PROGRAM_GRID = 0x4d574247; // 'MWBG' — serialises grid writes per program
@@ -617,7 +630,8 @@ export class ProgramLibraryService {
     tx: Prisma.TransactionClient,
     actor: ProgramActor,
     programId: string,
-    cause: 'manual_edit' | 'initial' | 'clone',
+    cause: 'manual_edit' | 'initial' | 'clone' | 'undo',
+    copy?: WeekCopy,
   ): Promise<void> {
     const program = await tx.workoutProgram.findUniqueOrThrow({ where: { id: programId } });
     const plans = await tx.workoutPlan.findMany({
@@ -647,6 +661,7 @@ export class ProgramLibraryService {
             week_index: p.week_index,
             day_index: p.day_index,
           })),
+          ...(copy ? { copy } : {}),
         }),
         author_id: actor.id,
         author_kind: actor.authorKind,
@@ -718,25 +733,7 @@ export class ProgramLibraryService {
     actor: ProgramActor,
     programId: string,
     dto: SetProgramDayDto,
-  ): Promise<{
-    name: string | null;
-    type: WorkoutPlanType;
-    duration: number | null;
-    dayNote: string | null;
-    sourcePlanId: string | null;
-    exercises: Array<{
-      exercise_external_id: string;
-      order: number;
-      sets: number;
-      reps_or_duration_seconds: number;
-      weight_lbs: number | null;
-      rest_seconds: number | null;
-      superset_group_id: string | null;
-      notes: string | null;
-      alternative_external_ids?: string[];
-      unit: PlanExerciseUnitValue;
-    }>;
-  }> {
+  ): Promise<DaySource> {
     if (dto.source === 'blank') {
       return {
         name: dto.name?.trim() || null,
@@ -756,7 +753,7 @@ export class ProgramLibraryService {
       }
       src = await tx.workoutPlan.findFirst({
         where: { id: dto.plan_id, ...this.savedWorkoutWhere(actor) },
-        include: { exercises: { where: { archived_at: null }, orderBy: { order: 'asc' } } },
+        include: EXERCISES_IN_ORDER,
       });
       if (!src) {
         throw new NotFoundException(
@@ -775,7 +772,7 @@ export class ProgramLibraryService {
           day_index: dto.from_day_index,
           archived_at: null,
         },
-        include: { exercises: { where: { archived_at: null }, orderBy: { order: 'asc' } } },
+        include: EXERCISES_IN_ORDER,
       });
       if (!src) {
         throw new NotFoundException(
@@ -786,25 +783,7 @@ export class ProgramLibraryService {
         );
       }
     }
-    return {
-      name: src.name,
-      type: src.type,
-      duration: src.duration_estimate_minutes ?? null,
-      dayNote: src.day_note,
-      sourcePlanId: src.id,
-      exercises: src.exercises.map((e) => ({
-        exercise_external_id: e.exercise_external_id,
-        order: e.order,
-        sets: e.sets,
-        reps_or_duration_seconds: e.reps_or_duration_seconds,
-        weight_lbs: e.weight_lbs ?? null,
-        rest_seconds: e.rest_seconds ?? null,
-        superset_group_id: e.superset_group_id ?? null,
-        notes: e.notes ?? null,
-        alternative_external_ids: alternativesOf(e),
-        unit: unitOf(e),
-      })),
-    };
+    return daySourceOf(src);
   }
 
   private async writeDayPlan(
@@ -813,62 +792,13 @@ export class ProgramLibraryService {
     programId: string,
     week: number,
     day: number,
-    source: Awaited<ReturnType<ProgramLibraryService['resolveDaySource']>>,
+    source: DaySource,
   ): Promise<string> {
-    const planId = randomUUID();
-    const revisionId = randomUUID();
-    const groupRemap = new Map<string, string>();
-    const rows = source.exercises.map((e) => {
-      let g: string | null = null;
-      if (e.superset_group_id) {
-        g = groupRemap.get(e.superset_group_id) ?? `${planId}:${groupRemap.size}`;
-        groupRemap.set(e.superset_group_id, g);
-      }
-      return { ...e, superset_group_id: g };
-    });
-    const name = source.name ?? `Week ${week + 1}, Day ${day + 1}`;
-    await tx.workoutPlan.create({
-      data: {
-        id: planId,
-        coach_id: actor.tenantId,
-        name,
-        type: source.type,
-        duration_estimate_minutes: source.duration,
-        day_note: source.dayNote,
-        program_id: programId,
-        week_index: week,
-        day_index: day,
-        is_template: true,
-        version: 1,
-        head_revision_id: revisionId,
-        cloned_from_plan_id: source.sourcePlanId,
-      },
-    });
-    if (rows.length > 0) {
-      await tx.workoutPlanExercise.createMany({
-        data: rows.map((r) => ({ ...r, workout_plan_id: planId })),
-      });
-    }
-    await tx.workoutPlanRevision.create({
-      data: {
-        id: revisionId,
-        workout_plan_id: planId,
-        revision_index: 0,
-        exercises_json: toJson(rows),
-        plan_meta_json: toJson({
-          name,
-          type: source.type,
-          duration_estimate_minutes: source.duration,
-          week_index: week,
-          day_index: day,
-          day_note: source.dayNote,
-        }),
-        author_id: actor.id,
-        author_kind: actor.authorKind,
-        cause: source.sourcePlanId ? 'clone' : 'initial',
-      },
-    });
-    return planId;
+    const { planRow, exercises, revision } = dayPlanRows(actor, programId, week, day, source);
+    await tx.workoutPlan.create({ data: planRow });
+    if (exercises.length > 0) await tx.workoutPlanExercise.createMany({ data: exercises });
+    await tx.workoutPlanRevision.create({ data: revision });
+    return planRow.id;
   }
 
   async clearDay(
@@ -904,6 +834,72 @@ export class ProgramLibraryService {
       await this.bumpRevision(tx, actor, programId, 'manual_edit');
     });
     return this.detail(actor, programId);
+  }
+
+  /**
+   * COPY-WEEK-BE: one change of a program's days in one transaction, under the lock every write of the grid takes and
+   * one on the program's row ("Add to package", archive and the regime rename know only that one). NO KEY: a save of the
+   * builder reads the program's key while it holds its workout, and with a full lock the two would wait for each other.
+   */
+  private editGrid<T>(
+    actor: ProgramActor,
+    programId: string,
+    change: (tx: Prisma.TransactionClient, program: EditedProgram) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_PROGRAM_GRID}::int4, hashtext(${programId}))`;
+        await tx.$executeRaw`SELECT 1 FROM "WorkoutProgram" WHERE "id" = ${programId} FOR NO KEY UPDATE`;
+        return change(tx, await this.loadEditableTx(tx, actor, programId));
+      },
+      { maxWait: 10_000, timeout: 30_000 },
+    );
+  }
+
+  /** COPY-WEEK-BE: every workout of one week into other weeks of the same program, all of it or nothing. */
+  async copyWeek(
+    userId: string,
+    programId: string,
+    week: number,
+    { into, if_filled }: CopyProgramWeekDto,
+    idempotencyKey: string,
+  ) {
+    const actor = await this.resolveActor(userId);
+    const copy = await this.workoutBuilder.withIdempotency(
+      userId,
+      `programs:copyWeek:${programId}:${week}`,
+      idempotencyKey,
+      () =>
+        this.editGrid(actor, programId, async (tx, program) => {
+          this.assertSlot(program, week, 0);
+          if (into.length === 0 || into.includes(week) || new Set(into).size !== into.length) {
+            throw new BadRequestException(
+              err('copy_week_target', 'Pick at least one other week to copy into.'),
+            );
+          }
+          for (const target of into) this.assertSlot(program, target, 0);
+          const { copy, kept } = await writeWeekCopy(tx, actor, program, week, into, if_filled);
+          await this.bumpRevision(tx, actor, programId, 'manual_edit', copy);
+          return {
+            version: program.version + 1,
+            weeks: into.length,
+            copied: copy.made.length,
+            replaced: copy.replaced.length,
+            kept,
+          };
+        }),
+    );
+    return { program: await this.detail(actor, programId), copy };
+  }
+
+  /** COPY-WEEK-BE: takes back the copy that answered with `version`, as long as nothing was changed since. */
+  async undoWeekCopy(userId: string, programId: string, version: number) {
+    const actor = await this.resolveActor(userId);
+    await this.editGrid(actor, programId, async (tx, program) => {
+      await undoWeekCopy(tx, program, version);
+      await this.bumpRevision(tx, actor, programId, 'undo');
+    });
+    return { program: await this.detail(actor, programId) };
   }
 
   async duplicateProgram(
@@ -1083,7 +1079,7 @@ export class ProgramLibraryService {
    * workout the coach can see in the picker.
    */
   private savedWorkoutWhere(actor: ProgramActor): Prisma.WorkoutPlanWhereInput {
-    return { coach_id: actor.id, program_id: null, archived_at: null };
+    return savedWorkoutsWhere(actor.id);
   }
 
   async listSavedWorkouts(
@@ -1326,41 +1322,6 @@ export class ProgramLibraryService {
     idempotencyKey: string,
     scheduledTime: string | null,
   ): Promise<BulkAssignResult> {
-    try {
-      await this.workoutBuilder.assertCanAccessClient(actor.id, clientId);
-    } catch (e) {
-      if (e instanceof NotFoundException) {
-        return {
-          client_id: clientId,
-          status: 'failed',
-          code: 'client_not_found',
-          message: 'This client account no longer exists.',
-        };
-      }
-      if (e instanceof ForbiddenException) {
-        return {
-          client_id: clientId,
-          status: 'failed',
-          code: 'not_your_client',
-          message: 'This person is not on your client list, so the program was not assigned.',
-        };
-      }
-      return this.unexpectedFailure(clientId, masterId, e);
-    }
-    // A deleted (tombstoned) account keeps its User row, so the access check
-    // above can still pass for it; never copy a program onto it (B-640-3).
-    const client = await this.prisma.user.findUnique({
-      where: { id: clientId },
-      select: { deleted_at: true },
-    });
-    if (!client || client.deleted_at) {
-      return {
-        client_id: clientId,
-        status: 'failed',
-        code: 'client_not_found',
-        message: 'This client account no longer exists.',
-      };
-    }
     // The key is the whole logical intent (C-640-8): master, start date, the
     // repeat choice and (C2-C0) the planned time. Reusing one Idempotency-Key
     // for a different program, start date or time is a NEW intent, never a
@@ -1372,16 +1333,22 @@ export class ProgramLibraryService {
       return await this.prisma.$transaction(
         async (tx) => {
           await lockProgramForClient(tx, masterId, clientId);
+          const out = await this.leftOut(tx, actor.id, clientId);
+          if (out) return out;
           const replay = await tx.workoutProgram.findUnique({
             where: { delivery_key: deliveryKey },
             select: { id: true },
           });
           if (!replay && !allowRepeat) {
+            // A copy that is closed because its plan stayed unpaid is not in progress.
+            const open = openWorkoutsWhere(await closedPieces(tx, clientId));
             const active = await tx.workoutProgram.findFirst({
               where: {
                 ...this.copiesForClientWhere(masterId, clientId),
                 plans: {
-                  some: { assignments: { some: { client_id: clientId, completed_at: null } } },
+                  some: {
+                    assignments: { some: { client_id: clientId, completed_at: null, ...open } },
+                  },
                 },
               },
               select: { id: true },
@@ -1445,6 +1412,41 @@ export class ProgramLibraryService {
         return { client_id: clientId, status: 'failed', code, message };
       }
       return this.unexpectedFailure(clientId, masterId, e);
+    }
+  }
+
+  /**
+   * Why this client is left out; null: the program may be given. ARCHIVED-NO-GIVE-BE: asked inside the transaction of the
+   * copy with the client's row held, as giveToSeveral does: an archive, a move or a deletion in the same moment is seen
+   * here, or waits until the copy is through. A deleted account keeps its row and is "not found" (B-640-3).
+   */
+  private async leftOut(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    clientId: string,
+  ): Promise<BulkAssignResult | null> {
+    await tx.$executeRaw`SELECT 1 FROM "User" WHERE "id" = ${clientId} FOR SHARE`;
+    try {
+      await this.workoutBuilder.assertMayGiveTo(actorId, clientId, tx);
+      return null;
+    } catch (e) {
+      if (e instanceof NotFoundException) {
+        return {
+          client_id: clientId,
+          status: 'failed',
+          code: 'client_not_found',
+          message: 'This client account no longer exists.',
+        };
+      }
+      if (e instanceof ForbiddenException) {
+        return {
+          client_id: clientId,
+          status: 'failed',
+          code: 'not_your_client',
+          message: 'This person is not on your client list, so the program was not assigned.',
+        };
+      }
+      throw e;
     }
   }
 

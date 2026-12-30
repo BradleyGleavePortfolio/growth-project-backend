@@ -202,9 +202,13 @@ function makeWorld() {
       }
       // READTESTS: the pair's seat row in any state (an archived one ends membership).
       if (
-        /FROM "TeamSubCoachAssignment" WHERE "head_coach_id" = \? AND "sub_coach_id" = \? LIMIT 1 FOR SHARE$/.test(sql)
+        /FROM "TeamSubCoachAssignment" WHERE "head_coach_id" = \? AND "sub_coach_id" = \? LIMIT 1 FOR SHARE$/.test(
+          sql,
+        )
       ) {
-        const seat = teamSeats.find((a) => a.head_coach_id === values[0] && a.sub_coach_id === values[1]);
+        const seat = teamSeats.find(
+          (a) => a.head_coach_id === values[0] && a.sub_coach_id === values[1],
+        );
         return seat ? [{ id: seat.id }] : [];
       }
       if (
@@ -331,10 +335,7 @@ function makeWorld() {
         return p ? { ...p } : null;
       }),
       update: jest.fn(async ({ where, data }: { where: Row; data: Row }) =>
-        Object.assign(
-          profiles.find((x) => x.user_id === where.user_id)!,
-          data,
-        ),
+        Object.assign(profiles.find((x) => x.user_id === where.user_id)!, data),
       ),
       create: jest.fn(async ({ data }: { data: Row }) => {
         profiles.push({ ...data });
@@ -365,10 +366,7 @@ function makeWorld() {
         return row;
       }),
       update: jest.fn(async ({ where, data }: { where: Row; data: Row }) =>
-        Object.assign(
-          programs.find((p) => p.id === where.id)!,
-          data,
-        ),
+        Object.assign(programs.find((p) => p.id === where.id)!, data),
       ),
       updateMany: jest.fn(async ({ where, data }: { where: Row; data: Row }) => {
         const rows = programs.filter((p) => match(p, where));
@@ -2369,7 +2367,8 @@ describe('B-GOALCLEAR-BE-135: a goal weight removed in the summary leaves the pr
 describe('calorie floor: the consultation target never goes below the client floor', () => {
   it.each(FLOOR_CASES)(
     '$sex $where the floor stores $expected kcal, coached and coachless',
-    async ({ sex, height_cm, expected }) => {
+    async ({ sex, where, height_cm, expected }) => {
+      const kept = where === 'below' ? ' Kept at a safe minimum.' : '';
       const answers = {
         ...COMPLETE,
         B1: sex,
@@ -2383,7 +2382,11 @@ describe('calorie floor: the consultation target never goes below the client flo
         await w.consentThenSave(clientId, { version: 'consult-v1', answers }, NOW);
         expect((await w.svc.complete(clientId, NOW)).macros.calories).toBe(expected);
         expect(w.macroTargets).toEqual([
-          expect.objectContaining({ client_id: clientId, calories_kcal: expected }),
+          expect.objectContaining({
+            client_id: clientId,
+            calories_kcal: expected,
+            notes: `Set from the first answers.${kept}`,
+          }),
         ]);
         const profile = w.profiles.find((p) => p.user_id === clientId);
         expect(profile?.macro_target_calories).toBe(expected);
@@ -2404,7 +2407,7 @@ describe('maintenance hold: a pregnancy or other readiness yes holds the consult
     expect(w.macroTargets).toEqual([
       expect.objectContaining({
         calories_kcal: maintenance,
-        notes: expect.stringContaining('held at maintenance'),
+        notes: 'Set from the first answers. Held to keep the weight steady.',
       }),
     ]);
     expect(w.profiles.find((p) => p.user_id === 'client-1')?.macro_target_calories).toBe(
@@ -2421,7 +2424,7 @@ describe('no deficit under 18: the consultation target for a 16-year-old', () =>
     return computeMacros({ ...resolved.inputs, goal: 'maintenance' }).calories;
   };
 
-  it('fat loss stores maintenance with "no deficit under 18" on the note', async () => {
+  it('fat loss stores maintenance with "No cut under 18." on the note', async () => {
     const w = makeWorld();
     await w.consentThenSave('client-1', { version: 'consult-v1', answers: minor }, NOW);
     const maintenance = maintenanceOf(minor);
@@ -2429,7 +2432,7 @@ describe('no deficit under 18: the consultation target for a 16-year-old', () =>
     expect(w.macroTargets).toEqual([
       expect.objectContaining({
         calories_kcal: maintenance,
-        notes: 'Initial target from the consultation (mifflin_st_jeor, no deficit under 18).',
+        notes: 'Set from the first answers. No cut under 18.',
       }),
     ]);
   });
@@ -2445,7 +2448,10 @@ describe('no deficit under 18: the consultation target for a 16-year-old', () =>
 });
 
 describe('W-BRAND-AGREEMENT: the TGP Fitness agreement, and people who already agreed keep their record', () => {
-  const agreedTo = (copy_version: string, text_sha256 = consultConsentTextSha256(copy_version) ?? '') => ({
+  const agreedTo = (
+    copy_version: string,
+    text_sha256 = consultConsentTextSha256(copy_version) ?? '',
+  ) => ({
     ...CONSENT,
     copy_version,
     text_sha256,
@@ -2467,13 +2473,23 @@ describe('W-BRAND-AGREEMENT: the TGP Fitness agreement, and people who already a
     'a %s record keeps its version and time through later saves and completion',
     async (version) => {
       const w = makeWorld();
-      await w.svc.saveConsultation('client-1', { version: 'consult-v1', answers: { P0: agreedTo(version) } }, NOW);
+      await w.svc.saveConsultation(
+        'client-1',
+        { version: 'consult-v1', answers: { P0: agreedTo(version) } },
+        NOW,
+      );
       await w.svc.saveConsultation('client-1', { version: 'consult-v1', answers }, later);
-      expect(w.intakes[0]).toMatchObject({ disclaimer_version: version, disclaimer_accepted_at: NOW });
+      expect(w.intakes[0]).toMatchObject({
+        disclaimer_version: version,
+        disclaimer_accepted_at: NOW,
+      });
       expect(answersOf(w.intakes[0]).P0).toEqual(agreedTo(version));
       expect((await w.svc.getOnboarding('client-1')).consent_recorded).toBe(true);
       await w.svc.complete('client-1', later);
-      expect(w.intakes[0]).toMatchObject({ disclaimer_version: version, disclaimer_accepted_at: NOW });
+      expect(w.intakes[0]).toMatchObject({
+        disclaimer_version: version,
+        disclaimer_accepted_at: NOW,
+      });
       // Every revision, including the frozen completed form, holds the version agreed to.
       expect(w.revisions.map((r) => r.cause)).toContain('complete');
       for (const r of w.revisions) {
@@ -2483,16 +2499,29 @@ describe('W-BRAND-AGREEMENT: the TGP Fitness agreement, and people who already a
     },
   );
 
-  it.each(NEW_VERSIONS)('a new %s agreement is stamped with that version, then answers are accepted', async (version) => {
-    const w = makeWorld();
-    await w.svc.saveConsultation('client-1', { version: 'consult-v1', answers: { P0: agreedTo(version) } }, NOW);
-    expect(w.intakes[0]).toMatchObject({ disclaimer_version: version, disclaimer_accepted_at: NOW });
-    await expect(
-      w.svc.saveConsultation('client-1', { version: 'consult-v1', answers }, later),
-    ).resolves.toMatchObject({ revision: 2 });
-    expect(w.intakes[0]).toMatchObject({ disclaimer_version: version, disclaimer_accepted_at: NOW });
-    expect((await w.svc.getOnboarding('client-1')).consent_recorded).toBe(true);
-  });
+  it.each(NEW_VERSIONS)(
+    'a new %s agreement is stamped with that version, then answers are accepted',
+    async (version) => {
+      const w = makeWorld();
+      await w.svc.saveConsultation(
+        'client-1',
+        { version: 'consult-v1', answers: { P0: agreedTo(version) } },
+        NOW,
+      );
+      expect(w.intakes[0]).toMatchObject({
+        disclaimer_version: version,
+        disclaimer_accepted_at: NOW,
+      });
+      await expect(
+        w.svc.saveConsultation('client-1', { version: 'consult-v1', answers }, later),
+      ).resolves.toMatchObject({ revision: 2 });
+      expect(w.intakes[0]).toMatchObject({
+        disclaimer_version: version,
+        disclaimer_accepted_at: NOW,
+      });
+      expect((await w.svc.getOnboarding('client-1')).consent_recorded).toBe(true);
+    },
+  );
 
   it('refuses an unknown version, or a new version with the old screen digest, and stores nothing', async () => {
     const w = makeWorld();
@@ -2502,7 +2531,9 @@ describe('W-BRAND-AGREEMENT: the TGP Fitness agreement, and people who already a
       agreedTo('consult-consent-v7', consultConsentTextSha256('consult-consent-v11') ?? ''),
     ]) {
       expect(
-        await code(w.svc.saveConsultation('client-1', { version: 'consult-v1', answers: { P0 } }, NOW)),
+        await code(
+          w.svc.saveConsultation('client-1', { version: 'consult-v1', answers: { P0 } }, NOW),
+        ),
       ).toBe('consent_missing');
     }
     expect(w.intakes).toHaveLength(0);
@@ -2511,7 +2542,11 @@ describe('W-BRAND-AGREEMENT: the TGP Fitness agreement, and people who already a
 });
 
 describe('STORE-E4: a ticked one-box agreement records the plan renewal offers yes in the same save', () => {
-  type Prefs = { user_id: string; plan_renewal_offers_opt_in_at: Date | null; digest_push?: boolean };
+  type Prefs = {
+    user_id: string;
+    plan_renewal_offers_opt_in_at: Date | null;
+    digest_push?: boolean;
+  };
   const agreedTo = (copy_version: string) => ({
     ...CONSENT,
     copy_version,
@@ -2539,8 +2574,15 @@ describe('STORE-E4: a ticked one-box agreement records the plan renewal offers y
       const w = makeWorld();
       const rows: Prefs[] = [];
       const upsert = withPrefs(w, rows);
-      await w.svc.saveConsultation('client-1', { version: 'consult-v1', answers: { P0: agreedTo(version) } }, NOW);
-      expect(w.intakes[0]).toMatchObject({ disclaimer_version: version, disclaimer_accepted_at: NOW });
+      await w.svc.saveConsultation(
+        'client-1',
+        { version: 'consult-v1', answers: { P0: agreedTo(version) } },
+        NOW,
+      );
+      expect(w.intakes[0]).toMatchObject({
+        disclaimer_version: version,
+        disclaimer_accepted_at: NOW,
+      });
       expect(rows).toEqual([{ user_id: 'client-1', plan_renewal_offers_opt_in_at: NOW }]);
       expect(upsert).toHaveBeenCalledTimes(1);
       expect((await w.svc.getOnboarding('client-1')).consent_recorded).toBe(true);
@@ -2549,14 +2591,18 @@ describe('STORE-E4: a ticked one-box agreement records the plan renewal offers y
 
   it('an existing preferences row keeps its other choices and gets the yes', async () => {
     const w = makeWorld();
-    const rows: Prefs[] = [{ user_id: 'client-1', plan_renewal_offers_opt_in_at: null, digest_push: true }];
+    const rows: Prefs[] = [
+      { user_id: 'client-1', plan_renewal_offers_opt_in_at: null, digest_push: true },
+    ];
     withPrefs(w, rows);
     await w.svc.saveConsultation(
       'client-1',
       { version: 'consult-v1', answers: { P0: agreedTo('consult-consent-v19') } },
       NOW,
     );
-    expect(rows).toEqual([{ user_id: 'client-1', plan_renewal_offers_opt_in_at: NOW, digest_push: true }]);
+    expect(rows).toEqual([
+      { user_id: 'client-1', plan_renewal_offers_opt_in_at: NOW, digest_push: true },
+    ]);
   });
 
   it('later saves and a resume of the same agreement never write it again (a Settings "off" stays off)', async () => {
@@ -2567,10 +2613,17 @@ describe('STORE-E4: a ticked one-box agreement records the plan renewal offers y
     await w.svc.saveConsultation('client-1', { version: 'consult-v1', answers: { P0 } }, NOW);
     rows[0].plan_renewal_offers_opt_in_at = null; // turned off in Settings
     await w.svc.saveConsultation('client-1', { version: 'consult-v1', answers }, later);
-    await w.svc.saveConsultation('client-1', { version: 'consult-v1', answers: { ...answers, P0 } }, later);
+    await w.svc.saveConsultation(
+      'client-1',
+      { version: 'consult-v1', answers: { ...answers, P0 } },
+      later,
+    );
     expect(upsert).toHaveBeenCalledTimes(1);
     expect(rows[0].plan_renewal_offers_opt_in_at).toBeNull();
-    expect(w.intakes[0]).toMatchObject({ disclaimer_version: 'consult-consent-v19', disclaimer_accepted_at: NOW });
+    expect(w.intakes[0]).toMatchObject({
+      disclaimer_version: 'consult-consent-v19',
+      disclaimer_accepted_at: NOW,
+    });
   });
 
   it.each([
@@ -2580,22 +2633,35 @@ describe('STORE-E4: a ticked one-box agreement records the plan renewal offers y
     'consult-consent-v18',
     'consult-consent-v12-coach-free',
     'consult-consent-v17-coach-free',
-  ])('an older %s agreement never writes it (existing accounts: offers stay off)', async (version) => {
-    const w = makeWorld();
-    const rows: Prefs[] = [];
-    const upsert = withPrefs(w, rows);
-    await w.svc.saveConsultation('client-1', { version: 'consult-v1', answers: { P0: agreedTo(version) } }, NOW);
-    await w.svc.saveConsultation('client-1', { version: 'consult-v1', answers }, later);
-    expect(w.intakes[0]).toMatchObject({ disclaimer_version: version, disclaimer_accepted_at: NOW });
-    expect(upsert).not.toHaveBeenCalled();
-    expect(rows).toEqual([]);
-  });
+  ])(
+    'an older %s agreement never writes it (existing accounts: offers stay off)',
+    async (version) => {
+      const w = makeWorld();
+      const rows: Prefs[] = [];
+      const upsert = withPrefs(w, rows);
+      await w.svc.saveConsultation(
+        'client-1',
+        { version: 'consult-v1', answers: { P0: agreedTo(version) } },
+        NOW,
+      );
+      await w.svc.saveConsultation('client-1', { version: 'consult-v1', answers }, later);
+      expect(w.intakes[0]).toMatchObject({
+        disclaimer_version: version,
+        disclaimer_accepted_at: NOW,
+      });
+      expect(upsert).not.toHaveBeenCalled();
+      expect(rows).toEqual([]);
+    },
+  );
 
   it('a refused one-box P0 (wrong digest) stores nothing and writes no yes', async () => {
     const w = makeWorld();
     const rows: Prefs[] = [];
     const upsert = withPrefs(w, rows);
-    const bad = { ...agreedTo('consult-consent-v19'), text_sha256: consultConsentTextSha256('consult-consent-v18') ?? '' };
+    const bad = {
+      ...agreedTo('consult-consent-v19'),
+      text_sha256: consultConsentTextSha256('consult-consent-v18') ?? '',
+    };
     await expect(
       w.svc.saveConsultation('client-1', { version: 'consult-v1', answers: { P0: bad } }, NOW),
     ).rejects.toThrow();

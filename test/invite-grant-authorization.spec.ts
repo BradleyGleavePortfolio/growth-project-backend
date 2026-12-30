@@ -45,6 +45,7 @@ async function build() {
   const db = buildAttachDb();
   db.model('coachPackage', [['id']]);
   db.model('clientPurchase', [['id'], ['idempotency_key']]);
+  db.model('dunningState'); // no payment is open (read with FEATURE_DUNNING_V2 on)
   db.model('clientCoachConsent', [['id'], ['client_id', 'coach_id', 'scope']]);
   const pkg = (id: string, coach: string) =>
     db.state.coachPackage.push({
@@ -63,20 +64,14 @@ async function build() {
   pkg(PKG_A, COACH_A);
   pkg(PKG_B, COACH_B);
   // Coach B's permanent code is bound to PKG_B (free).
-  Object.assign(
-    db.state.coachProfile.find((p) => p.user_id === COACH_B)!,
-    {
-      invite_code_package_id: PKG_B,
-      invite_code_grant_mode: 'free',
-    },
-  );
-  Object.assign(
-    db.state.coachProfile.find((p) => p.user_id === COACH_A)!,
-    {
-      invite_code_package_id: PKG_A,
-      invite_code_grant_mode: 'free',
-    },
-  );
+  Object.assign(db.state.coachProfile.find((p) => p.user_id === COACH_B)!, {
+    invite_code_package_id: PKG_B,
+    invite_code_grant_mode: 'free',
+  });
+  Object.assign(db.state.coachProfile.find((p) => p.user_id === COACH_A)!, {
+    invite_code_package_id: PKG_A,
+    invite_code_grant_mode: 'free',
+  });
   // Same wiring as the app modules; the purchase fan-out and the checkout
   // contract gate are @Optional() and deliberately not provided here.
   const moduleRef = await Test.createTestingModule({

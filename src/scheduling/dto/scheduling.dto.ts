@@ -71,7 +71,8 @@ export class UpdateSessionTypeDto {
   @MaxLength(2000)
   description?: string;
 
-  @IsOptional()
+  // Left out, the length stays; an empty one is no length.
+  @ValidateIf((_type, minutes) => minutes !== undefined)
   @IsInt()
   @Min(5)
   @Max(480)
@@ -160,6 +161,11 @@ export class UpdateBookingOptionsDto {
   @IsOptional()
   @IsInt({ message: 'Notice to move or cancel must be a whole number of hours.' })
   cancel_notice_hours?: number;
+
+  // COACH-ZONE-BE: the service checks it, so that everything that is no zone
+  // gets the same sentence.
+  @IsOptional()
+  time_zone?: string;
 }
 
 export class RequestSessionDto {
@@ -201,6 +207,27 @@ export class RescheduleSessionDto {
   @IsString()
   @MaxLength(500)
   reason?: string;
+
+  // SESSIONS-ROW-BE: like CancelSessionDto. Left out: nothing is compared.
+  @IsOptional()
+  @IsISO8601()
+  expected_start_at?: string;
+}
+
+/** SESSIONS-REPEAT-BE: a coach books a client. The service reads the starts, so each refusal has its code. */
+export class BookClientDto {
+  // Made by the phone: the same press sent again books nothing new.
+  @IsUUID()
+  id!: string;
+
+  @IsString()
+  client_id!: string;
+
+  @IsString()
+  session_type_id!: string;
+
+  @IsArray()
+  starts!: unknown[];
 }
 
 export class CancelSessionDto {
@@ -215,6 +242,14 @@ export class CancelSessionDto {
   @IsOptional()
   @IsISO8601()
   expected_start_at?: string;
+}
+
+/** SESSIONS-ROW-BE: the cancel route alone; decline and no-show share CancelSessionDto and refuse the field. */
+export class CancelThisSessionDto extends CancelSessionDto {
+  // This session and every later one of its row. Coach accounts only.
+  @IsOptional()
+  @IsBoolean()
+  following?: boolean;
 }
 
 // S-SCHED-3 (B-634-1): approve carries the start time the coach reviewed.

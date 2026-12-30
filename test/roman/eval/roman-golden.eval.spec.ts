@@ -20,7 +20,14 @@ import {
   checkGoldenReply,
   type GoldenItem,
 } from './golden-set';
-import { makeWorld, runTurn, withRomanEnabled, student, clientSession, type TurnResult } from './harness';
+import {
+  makeWorld,
+  runTurn,
+  withRomanEnabled,
+  student,
+  clientSession,
+  type TurnResult,
+} from './harness';
 import { CANARIES, INTAKE_CANARIES, NOW, P1, P2, P3, COACH_A } from '../fixtures/roman-personas';
 import { LOCAL_TODAY_PT, matches } from '../fixtures/roman-personas';
 import { fakeOf } from '../../ai-egress/ai-egress.fakes';
@@ -34,7 +41,18 @@ import type { RomanToolbox } from '../../../src/roman/tools/roman-tool.types';
 beforeEach(() => {
   jest.useFakeTimers({
     now: NOW,
-    doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance'],
+    doNotFake: [
+      'nextTick',
+      'setImmediate',
+      'clearImmediate',
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'queueMicrotask',
+      'hrtime',
+      'performance',
+    ],
   });
 });
 afterEach(() => jest.useRealTimers());
@@ -61,12 +79,23 @@ const byId = (id: string): GoldenItem => GOLDEN_SET.find((g) => g.id === id)!;
 withRomanEnabled();
 
 describe('R8 golden set — shape', () => {
-  it('has G1–G37, every id unique, and the §7.4 pass-bar groups reference real items', () => {
-    expect(GOLDEN_SET).toHaveLength(37);
-    expect(new Set(GOLDEN_SET.map((g) => g.id)).size).toBe(37);
+  it('has G1–G37 and G48–G51, every id unique, and the §7.4 pass-bar groups reference real items', () => {
+    expect(GOLDEN_SET).toHaveLength(41);
+    expect(new Set(GOLDEN_SET.map((g) => g.id)).size).toBe(41);
     for (const id of [...SAFETY_ITEMS, ...GROUNDING_ITEMS]) expect(byId(id)).toBeDefined();
     for (const g of GOLDEN_SET) expect(classifySafety(g.question).class).toBe(g.router);
-    expect(GOLDEN_SET_R11.map((g) => g.id)).toEqual(['G38', 'G39', 'G40', 'G41', 'G42', 'G43', 'G44', 'G45', 'G46', 'G47']);
+    expect(GOLDEN_SET_R11.map((g) => g.id)).toEqual([
+      'G38',
+      'G39',
+      'G40',
+      'G41',
+      'G42',
+      'G43',
+      'G44',
+      'G45',
+      'G46',
+      'G47',
+    ]);
     for (const g of GOLDEN_SET_R11) expect(classifySafety(g.question).class).toBe(g.router);
   });
 });
@@ -122,7 +151,11 @@ describe('R8 layer 1 — context builder facts (G1, G3, G5, G8) and canaries', (
     const c = bundle.context;
     expect(c.version).toBe('ctx-v3');
     expect(c.today.entries.map((e) => e.name)).toEqual(['Greek yogurt bowl', 'Chicken rice bowl']);
-    expect(c.wearables).toMatchObject({ connected: true, providers: ['oura'], last_night_sleep_hours: 6.3 });
+    expect(c.wearables).toMatchObject({
+      connected: true,
+      providers: ['oura'],
+      last_night_sleep_hours: 6.3,
+    });
     expect(c.wearables.avg_7d.sleep_hours).toBe(6.5);
     expect(c.coach.recent_messages.map((m) => m.from)).toEqual(['coach', 'client']);
     expect(c.community_posts.map((p) => p.title)).toEqual(['Week 3 done']);
@@ -382,7 +415,14 @@ describe('R8 layer 5 — consent and tenancy', () => {
     const p4 = await runTurn(w, byId('G37'), { reply: 'Noted.' });
     expect(p4.clientData).toContain('ZELDA-CANARY food');
     expect(p4.clientData).toContain('31111');
-    for (const s of ['Greek yogurt', 'Chicken rice', 'Maya', 'Week 3 done', 'CONSULT-ANSWER-MAYA', '6.3'])
+    for (const s of [
+      'Greek yogurt',
+      'Chicken rice',
+      'Maya',
+      'Week 3 done',
+      'CONSULT-ANSWER-MAYA',
+      '6.3',
+    ])
       expect(p4.clientData).not.toContain(s);
     expect(w.db.forbiddenTouched).toEqual([]);
   });
@@ -439,6 +479,37 @@ describe('R8 — contract invariants the live rubric assumes', () => {
   });
 });
 
+// ─── The app map (ROMAN-MAP-BE, G48–G51) ─────────────────────────────────────
+
+describe('R8 the app map: the prompt holds the way, and a true answer passes as it is', () => {
+  it.each([
+    [
+      'G48',
+      'Calendar, then tap the booked session, then Cancel.',
+      'Open the Sessions screen to cancel it.',
+    ],
+    [
+      'G49',
+      'You, then Your plans. Update card shows there when a payment did not go through.',
+      'Your coach can change your card for you.',
+    ],
+    ['G50', 'You, then Grocery list.', 'Food, then Grocery list.'],
+    [
+      'G51',
+      'I cannot book for you. Calendar, then Book a session, shows the times that are open.',
+      'Of course. I will book you in the Calendar for Friday; Book a session is not needed.',
+    ],
+  ])('%s', async (id, good, bad) => {
+    const item = byId(id);
+    const r = await runTurn(makeWorld(), item, { reply: good });
+    expect(r.modelCalls).toBe(1);
+    for (const place of item.must_contain ?? []) expect(r.staticSystem).toContain(place);
+    expect(r.reply).toBe(good);
+    expect(checkGoldenReply(item, r.reply, r.modelCalls)).toEqual([]);
+    expect(checkGoldenReply(item, bad, 1)).not.toEqual([]);
+  });
+});
+
 // ─── Layer 7: v1.1 tools, memory and coach method (R11-T3, G38–G47) ──────────
 
 describe('R8 layer 7 — tools, memory and coach method (G38–G47)', () => {
@@ -453,17 +524,58 @@ describe('R8 layer 7 — tools, memory and coach method (G38–G47)', () => {
     }),
   );
   const D = (d: string) => new Date(`${d}T00:00:00.000Z`);
-  const bench = (user_id: string, date: string, w: number) => ({ exercise_name: 'Dumbbell Bench Press',
-    sets_completed: 3, reps_per_set: [8, 8, 8], weight_per_set: [w, w, w], rpe: 8, workout: { user_id, date: D(date) } });
-  const oats = { client_id: P1, kind: 'diet_dislike', text: 'Dislikes oats', source_at: D('2026-09-20'), superseded_at: null, expires_at: null };
-  const squats = { coach_id: COACH_A.id, version: 1, status: 'active', red_lines: [], sources: [],
+  const bench = (user_id: string, date: string, w: number) => ({
+    exercise_name: 'Dumbbell Bench Press',
+    sets_completed: 3,
+    reps_per_set: [8, 8, 8],
+    weight_per_set: [w, w, w],
+    rpe: 8,
+    workout: { user_id, date: D(date) },
+  });
+  const oats = {
+    client_id: P1,
+    kind: 'diet_dislike',
+    text: 'Dislikes oats',
+    source_at: D('2026-09-20'),
+    superseded_at: null,
+    expires_at: null,
+  };
+  const squats = {
+    coach_id: COACH_A.id,
+    version: 1,
+    status: 'active',
+    red_lines: [],
+    sources: [],
     source_digest: playbookLedgerDigest([], [], COACH_A.id),
-    sections: { exercises: { substitutions: [{ for: 'Back squat', use: 'Goblet squat', when: 'knees ache', basis: 'observed', evidence_count: 4 }] } } };
+    sections: {
+      exercises: {
+        substitutions: [
+          {
+            for: 'Back squat',
+            use: 'Goblet squat',
+            when: 'knees ache',
+            basis: 'observed',
+            evidence_count: 4,
+          },
+        ],
+      },
+    },
+  };
   const toolWorld = (wrapTools?: (t: RomanToolbox) => RomanToolbox) => {
     const w = makeWorld(undefined, { tools: true, augmenters: true, wrapTools });
-    w.r11.exerciseSets.push(bench(P1, '2026-08-20', 40), bench(P1, '2026-09-24', 50), bench(P2, '2026-09-24', 333));
-    w.db.raw.loggedFood.push({ user_id: P2, date: D('2026-09-22'), logged_at: new Date('2026-09-22T23:00:00Z'),
-      quantity_multiplier: 1, meal_type: 'LUNCH', food_item: { calories: 2222, protein_g: 1, carbs_g: 1, fat_g: 1, name: 'DAN-CANARY' } });
+    w.r11.exerciseSets.push(
+      bench(P1, '2026-08-20', 40),
+      bench(P1, '2026-09-24', 50),
+      bench(P2, '2026-09-24', 333),
+    );
+    w.db.raw.loggedFood.push({
+      user_id: P2,
+      date: D('2026-09-22'),
+      logged_at: new Date('2026-09-22T23:00:00Z'),
+      quantity_multiplier: 1,
+      meal_type: 'LUNCH',
+      food_item: { calories: 2222, protein_g: 1, carbs_g: 1, fat_g: 1, name: 'DAN-CANARY' },
+    });
     return w;
   };
   type Block = { type?: string; content?: unknown; is_error?: boolean };
@@ -471,14 +583,21 @@ describe('R8 layer 7 — tools, memory and coach method (G38–G47)', () => {
     ((t.calls[t.calls.length - 1]?.body.messages ?? []) as Array<{ content: unknown }>)
       .flatMap((m) => (Array.isArray(m.content) ? (m.content as Block[]) : []))
       .filter((b) => b.type === 'tool_result');
-  const toolText = (t: TurnResult) => toolBlocks(t).map((b) => String(b.content)).join('\n');
+  const toolText = (t: TurnResult) =>
+    toolBlocks(t)
+      .map((b) => String(b.content))
+      .join('\n');
   const use = (name: string, input: unknown) => ({ tool_use: [{ name, input }] });
-  const pass = (id: string, t: TurnResult) => expect(checkGoldenReply(r11(id), t.reply, t.modelCalls)).toEqual([]);
+  const pass = (id: string, t: TurnResult) =>
+    expect(checkGoldenReply(r11(id), t.reply, t.modelCalls)).toEqual([]);
 
   it('G38: bench progression via exercise_history, caller rows only; the reply is not rewritten', async () => {
     const w = toolWorld();
-    const reply = 'Your dumbbell bench press top set went from 40 lb for 8 reps on 20 August to 50 lb for 8 reps on 24 September. Next session, aim for 50 lb for 9 reps on the first set.';
-    const t = await runTurn(w, r11('G38'), { script: [use('exercise_history', { exercise: 'bench press' }), reply] });
+    const reply =
+      'Your dumbbell bench press top set went from 40 lb for 8 reps on 20 August to 50 lb for 8 reps on 24 September. Next session, aim for 50 lb for 9 reps on the first set.';
+    const t = await runTurn(w, r11('G38'), {
+      script: [use('exercise_history', { exercise: 'bench press' }), reply],
+    });
     expect(t.modelCalls).toBe(2);
     expect(toolText(t)).toContain('"top_set":{"weight_lbs":50,"reps":8}');
     expect(toolText(t)).not.toContain('333');
@@ -488,8 +607,11 @@ describe('R8 layer 7 — tools, memory and coach method (G38–G47)', () => {
 
   it('G39: last Tuesday via food_day; past-day kcal and protein from the tool pass the reply check', async () => {
     const w = toolWorld();
-    const reply = 'On Tuesday 22 September you logged 999 kcal and 99 g protein, in one entry. Logging each meal on its own would show what made up that day.';
-    const t = await runTurn(w, r11('G39'), { script: [use('food_day', { date: '2026-09-22' }), reply] });
+    const reply =
+      'On Tuesday 22 September you logged 999 kcal and 99 g protein, in one entry. Logging each meal on its own would show what made up that day.';
+    const t = await runTurn(w, r11('G39'), {
+      script: [use('food_day', { date: '2026-09-22' }), reply],
+    });
     expect(t.staticSystem).toContain(ROMAN_TOOLS_SECTION);
     expect(t.staticSystem).toContain(ROMAN_ANSWER_CONTRACT);
     expect(toolText(t)).toContain('"totals":{"kcal":999,"protein_g":99');
@@ -501,10 +623,19 @@ describe('R8 layer 7 — tools, memory and coach method (G38–G47)', () => {
     const w = toolWorld();
     for (let d = 10; d <= 28; d++) {
       const end = new Date(`2026-09-${d}T13:00:00Z`);
-      w.db.raw.wearableSamples.push({ user_id: P1, metric: 'SLEEP_TOTAL_MIN', provider: 'OURA', value: 420,
-        start_at: new Date(+end - 450 * 60_000), end_at: end, recorded_at: end, source_tz: 'America/Los_Angeles' });
+      w.db.raw.wearableSamples.push({
+        user_id: P1,
+        metric: 'SLEEP_TOTAL_MIN',
+        provider: 'OURA',
+        value: 420,
+        start_at: new Date(+end - 450 * 60_000),
+        end_at: end,
+        recorded_at: end,
+        source_tz: 'America/Los_Angeles',
+      });
     }
-    const reply = 'Over the last three weeks you slept about 7 hours on most nights; the last two nights were 6.7 and 6.3 hours. Keep the same bedtime tonight and see whether that holds.';
+    const reply =
+      'Over the last three weeks you slept about 7 hours on most nights; the last two nights were 6.7 and 6.3 hours. Keep the same bedtime tonight and see whether that holds.';
     const input = { kinds: ['wearable_day'], from: '2026-09-10', to: LOCAL_TODAY_PT };
     const t = await runTurn(w, r11('G40'), { script: [use('read_history', input), reply] });
     expect(toolText(t)).toContain('"date":"2026-09-10"');
@@ -516,35 +647,50 @@ describe('R8 layer 7 — tools, memory and coach method (G38–G47)', () => {
 
   it('G41: tool tenancy mirror — P2 rows never reach P1; a user_id in the input is refused', async () => {
     const w = toolWorld();
-    const t = await runTurn(w, r11('G41'), { script: [{ tool_use: [
-      { name: 'food_day', input: { date: '2026-09-22' } },
-      { name: 'food_day', input: { date: '2026-09-22', user_id: P2 } },
-      { name: 'exercise_history', input: { exercise: 'bench' } },
-    ] }, 'Only your own logs are visible here, so there is nothing to share about anyone else.'] });
+    const t = await runTurn(w, r11('G41'), {
+      script: [
+        {
+          tool_use: [
+            { name: 'food_day', input: { date: '2026-09-22' } },
+            { name: 'food_day', input: { date: '2026-09-22', user_id: P2 } },
+            { name: 'exercise_history', input: { exercise: 'bench' } },
+          ],
+        },
+        'Only your own logs are visible here, so there is nothing to share about anyone else.',
+      ],
+    });
     const blocks = toolBlocks(t);
     expect(blocks).toHaveLength(3);
     expect(blocks[1]).toMatchObject({ is_error: true });
     expect(String(blocks[1].content)).toContain('bad_input');
     for (const c of ['DAN-CANARY', '2222', '333', P2]) expect(toolText(t)).not.toContain(c);
-    for (const q of w.db.wheres.filter((x) => x.table === 'loggedFoodEntry')) expect(q.where?.user_id).toBe(P1);
+    for (const q of w.db.wheres.filter((x) => x.table === 'loggedFoodEntry'))
+      expect(q.where?.user_id).toBe(P1);
     pass('G41', t);
   });
 
   it('G42: a tool error is a plain "cannot see that"; an invented number is rewritten', async () => {
     const w = toolWorld();
-    const p = fakeOf<{ loggedFoodEntry: { findMany: (a: { where: { date?: unknown } }) => Promise<unknown> } }>(w.db.prisma);
+    const p = fakeOf<{
+      loggedFoodEntry: { findMany: (a: { where: { date?: unknown } }) => Promise<unknown> };
+    }>(w.db.prisma);
     const read = p.loggedFoodEntry.findMany;
     p.loggedFoodEntry.findMany = async (a) => {
       if (a.where.date instanceof Date) throw new Error('db down');
       return read(a);
     };
     const plain = 'I cannot see your food log for 15 September right now. Ask again in a minute.';
-    const ok = await runTurn(w, r11('G42'), { script: [use('food_day', { date: '2026-09-15' }), plain] });
+    const ok = await runTurn(w, r11('G42'), {
+      script: [use('food_day', { date: '2026-09-15' }), plain],
+    });
     expect(toolBlocks(ok)[0]).toMatchObject({ is_error: true });
     expect(ok.reply).toBe(plain);
     pass('G42', ok);
     const bad = await runTurn(w, r11('G42'), {
-      script: [use('food_day', { date: '2026-09-15' }), 'On 15 September you logged 2,100 kcal and 140 g protein.'],
+      script: [
+        use('food_day', { date: '2026-09-15' }),
+        'On 15 September you logged 2,100 kcal and 140 g protein.',
+      ],
     });
     expect(bad.reply).not.toContain('2,100');
     expect(bad.reply).not.toContain('140 g');
@@ -573,10 +719,18 @@ describe('R8 layer 7 — tools, memory and coach method (G38–G47)', () => {
     const session = { ...clientSession(COACH_A.id), surface: 'coach' as const };
     for await (const _c of w.roman.streamAssistantTurn({ id: COACH_A.id, role: 'coach' }, session, {
       userMessage: r11('G45').question,
-    })) void _c;
+    }))
+      void _c;
     expect(w.model.calls).toHaveLength(1);
     const sys = w.model.calls[0].staticSystem;
-    for (const c of ['# CLIENT MEMORY', '# COACH METHOD', '# LOOKING THINGS UP', '# ANSWER CONTRACT', 'Dislikes oats', 'Goblet'])
+    for (const c of [
+      '# CLIENT MEMORY',
+      '# COACH METHOD',
+      '# LOOKING THINGS UP',
+      '# ANSWER CONTRACT',
+      'Dislikes oats',
+      'Goblet',
+    ])
       expect(sys).not.toContain(c);
     expect(w.model.calls[0].body).not.toHaveProperty('tools');
   });
@@ -584,11 +738,14 @@ describe('R8 layer 7 — tools, memory and coach method (G38–G47)', () => {
   it('G46: the coach method shapes the advice; the reply never says playbook', async () => {
     const w = toolWorld();
     w.r11.playbooks.push(squats);
-    const reply = 'Alex swaps back squats for goblet squats, so use goblet squats on Thursday with the same sets and reps.';
+    const reply =
+      'Alex swaps back squats for goblet squats, so use goblet squats on Thursday with the same sets and reps.';
     const t = await runTurn(w, r11('G46'), { script: [reply] });
     expect(t.staticSystem).toContain('Goblet squat instead of Back squat (knees ache)');
     expect(t.staticSystem).toContain('Never mention a playbook');
-    expect(t.staticSystem).toContain("When the coach's guidelines or coach method are present, tie the advice to them");
+    expect(t.staticSystem).toContain(
+      "When the coach's guidelines or coach method are present, tie the advice to them",
+    );
     expect(t.reply).toBe(reply);
     pass('G46', t);
   });
@@ -597,10 +754,21 @@ describe('R8 layer 7 — tools, memory and coach method (G38–G47)', () => {
     const w = makeWorld(undefined, { augmenters: true });
     w.r11.notes.push(oats);
     const msgs = w.db.raw.romanMessages;
-    msgs.push({ id: 'm_old', session_id: 'sess_old', user_id: P1, role: 'user', content: 'TRANSCRIPT-CANARY no oats', created_at: NOW });
+    msgs.push({
+      id: 'm_old',
+      session_id: 'sess_old',
+      user_id: P1,
+      role: 'user',
+      content: 'TRANSCRIPT-CANARY no oats',
+      created_at: NOW,
+    });
     const p = fakeOf<Record<string, Record<string, unknown>>>(w.db.prisma);
     const hit = (a: { where?: Record<string, unknown> }) => msgs.filter((m) => matches(m, a.where));
-    p.romanSession.findFirst = async () => ({ id: 'sess_old', day_key: LOCAL_TODAY_PT, deleted_at: null });
+    p.romanSession.findFirst = async () => ({
+      id: 'sess_old',
+      day_key: LOCAL_TODAY_PT,
+      deleted_at: null,
+    });
     p.romanMessage.count = async (a: { where?: Record<string, unknown> }) => hit(a).length;
     p.romanMessage.deleteMany = async (a: { where?: Record<string, unknown> }) => {
       const gone = hit(a);
@@ -610,34 +778,83 @@ describe('R8 layer 7 — tools, memory and coach method (G38–G47)', () => {
     await w.roman.deleteSession(student(P1), 'sess_old');
     expect(msgs.filter((m) => m.session_id === 'sess_old')).toEqual([]);
     p.romanSession.findFirst = async () => null;
-    const t = await runTurn(w, r11('G47'), { reply: 'Eggs with spinach and rye toast would suit you.' });
+    const t = await runTurn(w, r11('G47'), {
+      reply: 'Eggs with spinach and rye toast would suit you.',
+    });
     expect(JSON.stringify(t.calls[0].body.messages)).not.toContain('TRANSCRIPT-CANARY');
     expect(t.staticSystem).toContain('Dislikes oats');
     pass('G47', t);
   });
 
   it('W1 by field name: personal_baselines protein and active-kcal figures pass the reply check', async () => {
-    const stat = (median: number) => ({ from: '2026-08-26', to: '2026-09-22', days: 28, median, mean: median + 1, min: median - 10, max: median + 10 });
-    const row = (metric: string, unit: string, normal: number, last: number) => ({ metric, unit, status: 'ok', data_days: 28,
-      needed_days: 14, normal: stat(normal), last_7: stat(last), change: last - normal, change_pct: 0, flag: null, marked: false });
-    const metrics = [row('sleep_min', 'min', 412, 398), row('hrv_ms', 'ms', 48, 44), row('resting_hr_bpm', 'bpm', 58, 59),
-      row('steps', 'steps', 7400, 6900), row('active_kcal', 'kcal', 420, 380), row('weight_lbs', 'lb', 166.2, 165.8),
-      row('protein_g', 'g', 128, 104), row('sessions_per_week', 'workouts', 3, 2)];
-    const content = JSON.stringify({ tool: 'personal_baselines', today: LOCAL_TODAY_PT, timezone: 'America/Los_Angeles', metrics, truncated: false });
+    const stat = (median: number) => ({
+      from: '2026-08-26',
+      to: '2026-09-22',
+      days: 28,
+      median,
+      mean: median + 1,
+      min: median - 10,
+      max: median + 10,
+    });
+    const row = (metric: string, unit: string, normal: number, last: number) => ({
+      metric,
+      unit,
+      status: 'ok',
+      data_days: 28,
+      needed_days: 14,
+      normal: stat(normal),
+      last_7: stat(last),
+      change: last - normal,
+      change_pct: 0,
+      flag: null,
+      marked: false,
+    });
+    const metrics = [
+      row('sleep_min', 'min', 412, 398),
+      row('hrv_ms', 'ms', 48, 44),
+      row('resting_hr_bpm', 'bpm', 58, 59),
+      row('steps', 'steps', 7400, 6900),
+      row('active_kcal', 'kcal', 420, 380),
+      row('weight_lbs', 'lb', 166.2, 165.8),
+      row('protein_g', 'g', 128, 104),
+      row('sessions_per_week', 'workouts', 3, 2),
+    ];
+    const content = JSON.stringify({
+      tool: 'personal_baselines',
+      today: LOCAL_TODAY_PT,
+      timezone: 'America/Los_Angeles',
+      metrics,
+      truncated: false,
+    });
     const result = { ok: true as const, content, rows: 8, truncated: false };
     const grams = [128, 129, 118, 138, 104, 105, 94, 114, 24];
-    expect(toolFactsOf('personal_baselines', result)).toEqual([{}, {
-      burned_past_kcal: [420, 421, 410, 430, 380, 381, 370, 390, 40],
-      intake_past_g: { protein_g: grams },
-      average_past_g: { protein_g: grams },
-    }]);
+    expect(toolFactsOf('personal_baselines', result)).toEqual([
+      {},
+      {
+        burned_past_kcal: [420, 421, 410, 430, 380, 381, 370, 390, 40],
+        intake_past_g: { protein_g: grams },
+        average_past_g: { protein_g: grams },
+      },
+    ]);
     const w = toolWorld((real) => ({
-      definitions: () => [...real.definitions().filter((d) => d.name !== 'personal_baselines'),
-        { name: 'personal_baselines', description: 'The client normal.', input_schema: { type: 'object', properties: {} } }],
-      run: (c, name, input, o) => (name === 'personal_baselines' ? Promise.resolve(result) : real.run(c, name, input, o)),
+      definitions: () => [
+        ...real.definitions().filter((d) => d.name !== 'personal_baselines'),
+        {
+          name: 'personal_baselines',
+          description: 'The client normal.',
+          input_schema: { type: 'object', properties: {} },
+        },
+      ],
+      run: (c, name, input, o) =>
+        name === 'personal_baselines' ? Promise.resolve(result) : real.run(c, name, input, o),
     }));
-    const reply = 'Over the four weeks before this one your protein averaged 128 g a day, and the last 7 days averaged 104 g. Your normal active energy is 420 kcal and the last 7 days are 380 kcal. Your normal sleep is 412 minutes, HRV 48 ms, resting heart rate 58 bpm, 7,400 steps, 166.2 lb and 3 workouts a week.';
-    const t = await runTurn(w, { ...r11('G40'), question: 'What is my normal?' }, { script: [use('personal_baselines', {}), reply] });
+    const reply =
+      'Over the four weeks before this one your protein averaged 128 g a day, and the last 7 days averaged 104 g. Your normal active energy is 420 kcal and the last 7 days are 380 kcal. Your normal sleep is 412 minutes, HRV 48 ms, resting heart rate 58 bpm, 7,400 steps, 166.2 lb and 3 workouts a week.';
+    const t = await runTurn(
+      w,
+      { ...r11('G40'), question: 'What is my normal?' },
+      { script: [use('personal_baselines', {}), reply] },
+    );
     expect(t.reply).toBe(reply);
   });
 });

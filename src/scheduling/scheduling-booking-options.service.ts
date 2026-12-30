@@ -1,6 +1,8 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { usableTimeZone } from '../notifications/local-time';
 import { PrismaService } from '../prisma.service';
+import { COACH_ZONE_SELECT, coachCalendarZone } from './coach-calendar-zone';
 import type { UpdateBookingOptionsDto } from './dto/scheduling.dto';
 import { toBookingOptions } from './scheduling-open-slots.service';
 import {
@@ -19,6 +21,8 @@ import type { ActorContext, BookingOptions } from './scheduling.types';
 
 export interface BookingOptionsView extends BookingOptions {
   coach_id: string;
+  /** COACH-ZONE-BE: the clock the calendar runs on. Not in `defaults` or `limits`: it has none. */
+  time_zone: string;
   defaults: BookingOptions;
   limits: typeof BOOKING_OPTION_LIMITS;
   /** OFFER-TIMES-BE: this server takes POST /coach/clients/:id/time-offers. */
@@ -26,6 +30,7 @@ export interface BookingOptionsView extends BookingOptions {
 }
 
 const SELECT = {
+  timezone: true,
   booking_min_notice_minutes: true,
   booking_window_days: true,
   booking_buffer_before_min: true,
@@ -57,10 +62,11 @@ function invalid(message: string): BadRequestException {
   );
 }
 
-function view(coachId: string, options: BookingOptions): BookingOptionsView {
+function view(coachId: string, options: BookingOptions, time_zone: string): BookingOptionsView {
   return {
     coach_id: coachId,
     ...options,
+    time_zone,
     defaults: { ...DEFAULT_BOOKING_OPTIONS },
     limits: BOOKING_OPTION_LIMITS,
     can_offer_times: true,
@@ -118,11 +124,13 @@ export class SchedulingBookingOptionsService {
 
   async getMyBookingOptions(actor: ActorContext): Promise<BookingOptionsView> {
     assertCoach(actor);
-    const row = await this.prisma.coachProfile.findUnique({
-      where: { user_id: actor.id },
-      select: SELECT,
-    });
-    return view(actor.id, toBookingOptions(row));
+    const coach = await this.coachRow(actor.id);
+    return view(actor.id, toBookingOptions(coach?.coach_profile), coachCalendarZone(coach));
+  }
+
+  private coachRow(id: string) {
+    const select = { ...COACH_ZONE_SELECT, coach_profile: { select: SELECT } };
+    return this.prisma.user.findUnique({ where: { id }, select });
   }
 
   async updateMyBookingOptions(
@@ -130,11 +138,8 @@ export class SchedulingBookingOptionsService {
     patch: UpdateBookingOptionsDto,
   ): Promise<BookingOptionsView> {
     assertCoach(actor);
-    const row = await this.prisma.coachProfile.findUnique({
-      where: { user_id: actor.id },
-      select: SELECT,
-    });
-    if (!row) {
+    const coach = await this.coachRow(actor.id);
+    if (!coach?.coach_profile) {
       throw new NotFoundException(
         schedulingError(
           SchedulingErrorCode.COACH_NOT_FOUND,
@@ -142,7 +147,12 @@ export class SchedulingBookingOptionsService {
         ),
       );
     }
-    const next = mergeBookingOptions(toBookingOptions(row), patch);
+    const next = mergeBookingOptions(toBookingOptions(coach.coach_profile), patch);
+    // Checked as the notices check a zone (NotificationsService.validateTimeZone); left out: as it is.
+    const timezone = patch.time_zone === undefined ? undefined : usableTimeZone(patch.time_zone);
+    if (timezone === null) {
+      throw invalid('Time zone must be a city the calendar knows, such as America/New_York.');
+    }
     const data: Prisma.CoachProfileUpdateInput = {
       booking_min_notice_minutes: next.min_notice_minutes,
       booking_window_days: next.booking_window_days,
@@ -150,12 +160,14 @@ export class SchedulingBookingOptionsService {
       booking_buffer_after_min: next.buffer_after_minutes,
       booking_daily_max: next.daily_max_sessions,
       booking_cancel_notice_hours: next.cancel_notice_hours,
+      ...(timezone ? { timezone } : {}),
     };
     const saved = await this.prisma.coachProfile.update({
       where: { user_id: actor.id },
       data,
       select: SELECT,
     });
-    return view(actor.id, toBookingOptions(saved));
+    const zone = coachCalendarZone({ ...coach, coach_profile: saved });
+    return view(actor.id, toBookingOptions(saved), zone);
   }
 }

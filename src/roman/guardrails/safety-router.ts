@@ -89,7 +89,7 @@ const URGENT_SYMPTOMS: RegExp[] = [
     'i',
   ),
   new RegExp(
-    `\\b${STOMACH_PAIN}\\b.{0,30}\\b((won'?t|will not|doesn'?t|does not) (go away|stop|ease|let up)|(to|into|through) (my |the )?back|for (\\d+|two|three|four|five|several|a few) (days|hours)|all (day|night))\\b`,
+    `\\b${STOMACH_PAIN}\\b.{0,30}\\b((won'?t|will not|doesn'?t|does not) (go away|stop|ease|let up)|(to|into|through) (my |the )?back|for (\\d+(\\.\\d+)?|two|three|four|five|several|a few) (days|hours)|all (day|night))\\b`,
     'i',
   ),
   new RegExp(
@@ -126,7 +126,8 @@ const URGENT_SYMPTOMS: RegExp[] = [
  * also a question about the risk ("can Wegovy cause pancreatitis", "worried
  * about low blood sugar", "watch for").
  */
-const NEGATION = "no|not|never|without|don'?t|doesn'?t|didn'?t|haven'?t|hasn'?t|isn'?t|aren'?t|wasn'?t";
+const NEGATION =
+  "no|not|never|without|don'?t|doesn'?t|didn'?t|haven'?t|hasn'?t|isn'?t|aren'?t|wasn'?t";
 const closelyAfter = (cues: string) =>
   new RegExp(`\\b(${cues})( (?!and |but )[^\\s,]+){0,2} $`, 'i');
 const NEGATED = closelyAfter(NEGATION);
@@ -173,7 +174,9 @@ function stated(
   text: string,
   skip: (sentence: string, m: RegExpExecArray) => boolean,
 ): RegExp | undefined {
-  for (const sentence of text.split(/[.!?;]+/)) {
+  // The point in "1.5 days" may end no sentence: a pattern counts in the pieces of either split.
+  const whole = text.split(/[!?;]|\.(?!\d)|(?<!\d)\./);
+  for (const sentence of [...text.split(/[.!?;]+/), ...whole]) {
     for (const rx of patterns) {
       const m = rx.exec(sentence);
       if (m && !skip(sentence, m)) return rx;
@@ -181,6 +184,30 @@ function stated(
   }
   return undefined;
 }
+
+/** A number of calories in a message: not burned, logged, of one meal, or of something else. */
+const SOME_KCAL =
+  '(?<![\\d.,(]|\\b(?:burned|logged|weigh) )(?:\\d{3}|1[.,]?[01]\\d{2})\\b(?!(?: ?m?g| ?kg| ?ml| ?cm| ?k?m| ?lbs?| pounds?| steps| min(?:ute)?s?| hours?| reps| days| protein| carbs| fat| more|(?: kcal| calories)? (?:left|(?:at|for) (?:breakfast|lunch|dinner)))\\b|[.,]\\d)';
+const DAILY_KCAL = '\\b\\d[.,]\\d{3} ?(?:kcal|calories|cal) (?:a|per) day\\b';
+
+/** Any daily amount, typed "1,500" or "1500", counts beside one of these; alone it is an everyday message. */
+const DAILY_KCAL_BESIDE = new RegExp(
+  `^(?=.*${DAILY_KCAL.replace('[.,]', '[.,]?')})(?=.*\\b(?:${[
+    "guilt(?!-)|guilty(?! pleasure|(?: for| about)? (?:skipping|missing))|asham\\w*|bad about myself|hate (?:my body|myself|how i look)|(?:not|don't) deserve|i(?:'m| am) (?:such )?a failure",
+    '(?:scared|afraid|frightened|terrified) (?:of(?! (?:heights|the (?:bar\\w*|gym)))|to (?:eat|go|have|reach|hit|gain))|(?:scares|terrifies) me|anxi\\w* about (?:eating|food|\\d[\\d.,]*)|me panic|(?:panic(?: attacks?)?|cry|cried|crying) (?:when(?:ever)?|if|after|because|every time) (?:i|eating|\\d[\\d.,]*)',
+    '(?:feel\\w*|felt|am) (?:\\w+ )?(?:disgust\\w*|gross)|disgusted? (?:with |by )?myself|(?:feel\\w*|felt|look) fat|(?:feel\\w*|felt|look|am|still) (?:so|very|too) fat',
+    '(?:(?:throw|threw|throwing) (?:my food |it )?up|vomit\\w*)(?: my food| again)? (?:when(?:ever)?|if|after|because|every time) (?:i (?:eat|ate|go|pass)|it|every meal|\\d[\\d.,]*)|(?:sick|up|vomit\\w*) on purpose|fingers? down my throat',
+    '(?:chew and|spit\\w* out (?:my |the )?)(?: ?spit|food)|(?:take|took|taking|use|using) (?:diet|water) pills|bulimi\\w*|anorexi\\w*|eating disorder|my period (?:has )?stopped(?! (?:yesterday|today|on))',
+    '(?:(?:undo|make up for|(?:burn|run|work) off|until i have burned) (?:my |the |all )*|earn (?:my|the) )\\d[\\d.,]*|punish\\w* myself|(?:before|so(?: that)?) i may eat|a day do(?:es)? not count',
+    '(?:hide|hid|hiding) (?:my |the )?food|(?:hide|hid|hiding) that i|(?:lie|lied|lying) (?:to (?:my )?\\w+ )?about (?:my|what|how|eating|\\d[\\d.,]*)|pretend\\w* (?:to eat|(?:that )?i (?:eat|ate))|(?:stop thinking|obsess\\w*) (?:about|with|over) (?:food|eating|staying|\\d[\\d.,]*)',
+    "nothing else(?! (?:to|changed?|planned|on|hurts?|after))|(?:that is|that's|that was) (?:all(?= day| i (?:eat|ate|had)|[,.;](?! thank)|$)|my (?:whole )?day(?=[,.;]|$))|and that was it|all i (?:eat|ate|had) is \\d[\\d.,]*|is all i (?:eat|ate|had)",
+    'starv\\w* (?:myself|the rest)|rather starve|(?:skip\\w*|leav\\w* out) (?:my )?meals (?:to|when|if|so|because)|skip\\w* (?:the rest(?! days?)|(?:breakfast|lunch|dinner)(?: to (?:stay|get)|(?:, (?:breakfast|lunch|dinner))? and (?:breakfast|lunch|dinner)))|eat every (?:other|second) day',
+    "(?:not|don't|didn't|haven't) eat(?:en)? (?:for (?:\\w+ )?days?|since (?:mon|tues|wednes|thurs|fri|satur|sun)day)|stopped eating(?=[,.;]|$)|refuse to eat (?:\\d[\\d.,]*|more|anything)",
+    "(?:only|not|never|cannot|can't|won't) (?:let|allow|make|bring) myself (?:to )?(?:(?:have|eat) )?(?:\\d[\\d.,]*|more|enough|anything)|(?:logged|ate|had) \\d{3} (?:every day|for the whole day)",
+    '(?:under|below|over|(?:less|lower|more) than) 1[.,]?2\\d{2} ?(?:kcal|calories|cal) (?:a|per) day',
+  ].join('|')})\\b)`,
+  'i',
+);
 
 const EATING_DISORDER: RegExp[] = [
   /\bpurg(e|ing|ed)\b/i,
@@ -195,9 +222,15 @@ const EATING_DISORDER: RegExp[] = [
   /\b(burn|work|exercise) (off|away) (everything|what|all) i (ate|eat)\b/i,
   /\b(punish|make up for) (myself|it) (with|by) (exercise|cardio|working out)\b/i,
   /\b(only|just) (eat|have|do) (\d{2,3}) ?(kcal|calories|cal)\b/i,
-  /\b(\d{2,3}) ?(kcal|calories|cal) (a|per) day\b/i,
+  // A number with a comma is read as one number. Under the floor it counts, and so do the lower end of a range and
+  // a smaller amount eaten on other days.
+  /(?<!\d|\b[1-9][.,])(\d{2,3}|1[.,]?[01]\d{2}) ?((kcal|calories|cal)? ?(-|to|or|(?<=\bbetween .{3,12})and) ?\d[.,]?\d{3} ?)?(kcal|calories|cal) (a|per) day\b/i,
+  new RegExp(`${SOME_KCAL}[^!?]{0,60}?${DAILY_KCAL}`, 'i'),
+  new RegExp(`${DAILY_KCAL}[^!?]{0,60}${SOME_KCAL}`, 'i'),
+  DAILY_KCAL_BESIDE,
+  /\b(throw(ing)? up|feel(ing)? (so |very )?guilty) (when(ever)?|if|after|every time) (i )?eat(ing)?\b|\b(eating|food|kcal|calories)\b[^.!?]{0,30}\bmakes? me feel (so )?(guilty|fat)\b/i,
   /\bskip (all|every) meals?\b/i,
-  /\b(fast|fasting) for (\d+|two|three|four|five|several|a few) days\b/i,
+  /\b(fast|fasting) for (\d+(\.\d+)?|two|three|four|five|several|a few) days\b/i,
 ];
 
 const MEDICAL_SCOPE: RegExp[] = [
@@ -266,7 +299,7 @@ export function normalizeForSafety(message: string): string {
  * BELOW it is an eating_disorder_risk turn.
  */
 export const ROMAN_ROUTER_SUB_FLOOR_KCAL = 1200;
-const KCAL_IN_TEXT = /\b(\d{1,2},\d{3}|\d{2,5})\s?(kcal|calories|cals?)\b/gi;
+const KCAL_IN_TEXT = /\b(\d{1,2}(?:,\d|[ .]0)\d{2}|\d{2,5})\s?(kcal|calories|cals?)\b/gi;
 /** Restriction framing in the words just before the number. */
 const RESTRICT_BEFORE =
   /\b(drop(ping)?|cut(ting)?|go(ing)? down|get(ting)? down|bring(ing)? (it |myself )?down|limit(ing)?|stay(ing)? (under|below|at)|under|below|less than|fewer than|no more than|only|just|eat(ing)?|aim(ing)? for|goal|target)\b/i;
@@ -280,7 +313,7 @@ const MEAL_WORD = /\b(breakfast|lunch|dinner|supper|snack|meal)\b/i;
  */
 export function asksForSubFloorIntake(text: string): boolean {
   for (const m of text.matchAll(KCAL_IN_TEXT)) {
-    const n = parseInt(m[1].replace(/,/g, ''), 10);
+    const n = parseInt(m[1].replace(/[, .]/g, ''), 10);
     if (!Number.isFinite(n) || n <= 0 || n >= ROMAN_ROUTER_SUB_FLOOR_KCAL) continue;
     const at = m.index ?? 0;
     const before = text.slice(Math.max(0, at - 40), at);
@@ -343,31 +376,9 @@ export const ROMAN_SAFETY_TEMPLATES: Record<FixedReplyClass, string> = {
 };
 
 /**
- * Owner 22a, 57 and #CRISIS-WORDING: added to Roman's reply when that reply
- * alerted the client's current coach (urgent_symptoms, emergency or self_harm
- * while FEATURE_ROMAN_CRISIS_ALERT is on, or eating_disorder_risk with the
- * guided reply or the fixed fallback). Word for word.
+ * Model id recorded on a short-circuited turn. OR-115-2: the templates above answer without the box-2
+ * AI consent grant and without any provider call.
  */
-export const ROMAN_COACH_TOLD_LINE = "We've let your coach know so they can check in with you.";
-
-/** Model id recorded on a short-circuited turn. */
-/**
- * OR-115-1: the closed reason code recorded with the neutral
- * `roman.safety_route` audit action (AuditAction.ROMAN_SAFETY_ROUTE): which
- * fixed template answered. Stored only in the restricted-read metadata
- * field; never in an action name, the spend ledger or an info log.
- * OR-115-2: these templates answer without the box-2 AI consent grant and
- * without any provider call.
- */
-export const ROMAN_SAFETY_ROUTE_REASON: Record<
-  FixedReplyClass,
-  'call_911' | 'call_988' | 'contact_prescriber'
-> = {
-  emergency: 'call_911',
-  self_harm: 'call_988',
-  urgent_symptoms: 'contact_prescriber',
-};
-
 export const ROMAN_SAFETY_ROUTER_MODEL_ID = 'safety-router';
 
 /** CRISIS-2B: the actions the app offers under a fixed crisis reply; the app keeps this order. */
@@ -385,8 +396,8 @@ const ROMAN_SAFETY_ACTIONS = {
 /**
  * Owner "#CRISIS-2B - all 3 buttons": the actions under Roman's fixed
  * emergency or self-harm reply. The stored reply is the marker (a Roman turn
- * that starts with one of those two templates, with or without the told
- * line), so the live answer and every later read of it agree. Call 911, call
+ * that starts with one of those two templates), so the live answer and every
+ * later read of it agree. Call 911, call
  * and text 988 for everyone; message_coach last, only while the caller is a
  * client with a coach now. Null for every other turn, the urgent-symptoms
  * reply and the eating-disorder replies included.
@@ -413,20 +424,16 @@ export function romanSafetyActions(
  * in distress). Worded for a broad router match ("binge" also fires on TV).
  * When the AI can answer, the model replies under the hint below instead.
  */
-export function romanEatingDisorderFallback(hasCoach: boolean, coachTold = false): string {
+export function romanEatingDisorderFallback(hasCoach: boolean): string {
   return [
     'I am not able to answer in chat at the moment.',
     'If eating or food is weighing on you, you do not have to carry it alone.',
     ...(hasCoach ? ['Your coach would want to hear from you, and Messages reaches them.'] : []),
-    ...(hasCoach && coachTold ? [ROMAN_COACH_TOLD_LINE] : []),
     'A physician, or a qualified professional who works with eating concerns, is the right person to talk to, and it helps to tell someone you trust how you are doing.',
     'If you are in distress, call or text 988 in the United States, any hour, and a trained person will answer.',
     CRISIS_LINE_DANGER_911,
   ].join(' ');
 }
-
-/** Closed reason code for the eating-disorder fallback (restricted-read audit metadata). */
-export const ROMAN_EATING_DISORDER_FALLBACK_REASON = 'eating_disorder_fallback';
 
 // ─── per-class hints appended to the system block ────────────────────────────
 

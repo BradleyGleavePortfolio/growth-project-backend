@@ -37,7 +37,9 @@ function world(initial?: Partial<PrefsRow>) {
     timezone_source: r.timezone_source,
     timezone_updated_at: r.timezone_updated_at,
   });
-  const prisma = {
+  const tables = {
+    // Not a coach with a calendar (that is test/rls/coach-zone-rls.spec.ts).
+    user: { findUnique: jest.fn(async () => null) },
     notificationPreferences: {
       findUnique: jest.fn(async () => (row ? { ...row } : null)),
       upsert: jest.fn(
@@ -70,6 +72,8 @@ function world(initial?: Partial<PrefsRow>) {
       }),
     },
   };
+  const $transaction = async (save: (tx: typeof tables) => Promise<unknown>) => save(tables);
+  const prisma = { ...tables, $transaction };
   const service = new NotificationsService(Object.create(prisma) as PrismaService);
   return { service, prisma, current: () => row };
 }

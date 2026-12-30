@@ -22,11 +22,7 @@
 // Mounted outside the /api prefix in main.ts so they resolve as bare
 // paths under app.trygrowthproject.com.
 
-import {
-  ROMAN_CRISIS_TOLD_SENTENCE,
-  ROMAN_HEALTH_NOTES_SENTENCE,
-  isRomanCrisisAlertEnabled,
-} from '../roman/roman.feature';
+import { ROMAN_HEALTH_NOTES_SENTENCE } from '../roman/roman.feature';
 
 // Source of truth for the official support contact (owner ruling
 // 2026-10-01 14:19 PDT: one support email everywhere; owner ruling
@@ -40,30 +36,22 @@ export const SUPPORT_EMAIL = 'support@thegrowthproject.site';
 // live. If the release slips, move it first. A page carries no note about how
 // its own words were drafted (test/public-pages-legal-note.spec.ts).
 // Format ISO-8601 (UTC) so it sorts and renders consistently.
-export const POLICY_LAST_REVIEWED = '2026-12-22';
-
-// #CRISIS-WORDING / #CRISIS-PRIVACY-PLACES (owner op 1): follows every Roman
-// safety-reply exception sentence on these pages, only while Roman's crisis
-// reply can alert the coach (switch read per render).
-function crisisToldText(): string {
-  return isRomanCrisisAlertEnabled() ? ` ${ROMAN_CRISIS_TOLD_SENTENCE}` : '';
-}
+export const POLICY_LAST_REVIEWED = '2026-12-30';
 
 // WEAR-AI (owner 161-1 op 1, wording WEAR-AI-03 / WEAR-AI-04 approved): the
 // Health and Sleep insight notes, in /privacy "Roman and AI" and
 // /consumer-health-privacy "Categories we share". The first box-2 agreement
-// names it too (owner #162-6: client-ai-v10 to v13).
+// names it too (owner #162-6: client-ai-v14 and v15).
 export const WEARABLE_AI_NOTES_TEXT = ROMAN_HEALTH_NOTES_SENTENCE;
 
 /**
- * FR-1187 (LO-1187): what a self-harm refusal by the photo check does
- * (community-messages.service.ts alertCoachOfPhotoSafety: one critical alert to
- * the member's coach, and in a public space one to its owner and coach-role
- * team; the alert holds no photo, caption or category). Both trust pages, once
- * each, where they describe the photo check. Needs the owner's word (137-2).
+ * FR-1187 (LO-1187) and #DYN-E66: who hears of a self-harm refusal by the photo check and of a client's
+ * community text that matches the crisis check (CommunitySafetyService.alertLeaders: one critical alert to
+ * the client's own coach and to each person who leads that place; it holds no photo, caption, text or
+ * category). Both trust pages, once each, where they describe the photo check. Needs the owner's word (137-2).
  */
-export const PHOTO_CHECK_ALERT_TEXT =
-  'If the photo check refuses a photo or caption for self-harm, your coach gets a safety alert, and so do the coach and team who run a public space; the alert does not show the photo or caption.';
+export const COMMUNITY_SAFETY_ALERT_TEXT =
+  'Your coach, and the coach and team who run that community or space, get a safety alert if the photo check refuses a photo or caption for self-harm, or if something you write in the community matches the safety check for a crisis. The alert does not show the photo, the caption or what you wrote. Direct messages are not part of this.';
 
 // PRIVACY-WORDS-BE: the pictures the phone loads straight from someone else's
 // address (mobile src/utils/foodImages.ts, the image_url of an Open Food Facts
@@ -100,7 +88,7 @@ export const COMMUNITY_VISIBILITY_TEXT =
 // A message deleted in the coaching chat loses its words at once (message-actions.service.ts), but a
 // copy can stay: the coach's daily brief (CoachBrief), and AI drafts (AiActionDraft, AIDraft).
 export const COMMUNITY_DELETE_TEXT =
-  'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until you ask us to delete them or your account is deleted. The pictures, voice recordings and shared wins you delete are erased. A message you delete in a coaching chat is removed for both of you, and a copy of its words can stay in our records until you ask us to delete it or your account is deleted.';
+  'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until you ask us to delete them or your account is deleted. The pictures, voice recordings and shared wins you delete are erased. A message you delete in a coaching chat is removed for both of you, with its photos, and a copy of its words can stay in our records until you ask us to delete it or your account is deleted.';
 // The review queue (community-moderation.service.ts listFlagged): the coach and the TGP team;
 // in a public space also the coach and team who run it (listForRuleDReader).
 export const COMMUNITY_REPORT_TEXT =
@@ -271,6 +259,7 @@ function privacyContent(): TrustPageContent {
           'Consultation answers — your goal and why it matters, the sex used for nutrition formulas, date of birth, height, weight and goal weight, activity level, sleep, training experience and preferences, injuries, session length, training days and time, where you train and your equipment, how you eat, foods you avoid, meals per day, tracking history and what gets in the way, and your answers to the readiness questions (heart condition, chest pain, dizziness, bone or joint problems, medication, pregnancy or another reason) with any notes you add. We also store what we work out from them: your calorie and macro targets and the training plan you are assigned. Earlier versions of your answers are kept while your account exists.',
           'Coaching logs — meals and foods you log, macros, water, fasting, workouts (exercises, sets, reps, load and duration), check-ins (mood, energy, sleep and notes), habits, weight and progress entries. From these, from when your coach last wrote to you and from how you use the app we also work out a score that helps your coach see who may need a check-in.',
           'Meal photos — a photo you choose to keep with a food entry. You and your coach can see it. No AI looks at it.',
+          'Photos in your coaching chat — the photos you and your coach send each other. You, your coach and any coach on their team who is assigned to you can see them. No AI looks at them.',
           'Apple Health or Health Connect data, only if you connect it — steps, active energy, heart rate, resting heart rate, heart-rate variability, VO2 max, workouts and distance, weight, body fat, blood pressure, sleep, blood-oxygen saturation, respiratory rate and body temperature, with the source, time and time zone of each reading. Apple Health is on iPhone; Health Connect is on Android. The app reads this data with your permission and sends it to our servers so you and your coach can see it; it does not write data back to Apple Health or Health Connect.',
           'Messages and community content — messages with your coach; posts, comments and reactions in the community spaces your coach runs, your space memberships and when you joined them; direct messages and voice notes; and reports and blocks you make.',
           'Community photos — the photos you post in a community space, and their captions.',
@@ -329,8 +318,7 @@ function privacyContent(): TrustPageContent {
           COMMUNITY_DELETE_TEXT,
           COMMUNITY_REPORT_TEXT,
           LEADERBOARD_VISIBILITY_TEXT,
-          'Roman conversations are not visible to your coach, assistant coaches or any coach-facing screen. They are stored securely; TGP staff can access them only for support, safety and debugging. One exception: if Roman sends you an urgent medical safety reply or an eating-disorder safety reply, your coach sees the message that prompted it, so they can check in with you.' +
-            crisisToldText(),
+          'Roman conversations are not visible to your coach, assistant coaches or any coach-facing screen. They are stored securely; TGP staff can access them only for support, safety and debugging.',
           // src/landing-pages (CoachLandingLead), and crm: the coach's own HubSpot, Mailchimp or similar.
           'We keep the details you leave on a coach’s web page. They go to that coach, and to a customer tool the coach has connected, such as HubSpot or Mailchimp.',
           'TGP staff, only when needed to provide support, keep people safe, fix problems, secure the service or meet a legal duty.',
@@ -347,9 +335,7 @@ function privacyContent(): TrustPageContent {
           'Roman is an AI assistant powered by Anthropic. At the start of the consultation the app asks you to tick a box, which you need to do to continue: it covers the personal-training waiver and lets TGP and your coach collect and use your information to coach you. Letting Roman and your coach’s AI drafts use your information is a separate, optional choice that names Anthropic as the AI provider and lists the data it receives: the app asks for it when you first open Roman or, in some versions of the app, in a second box on the same screen. If you do not allow it, nothing about you is sent to Anthropic, and your plan, your coach, the community and Roman’s guided tour work as usual.',
           'When you use Roman, we send Anthropic your message, the earlier turns of that conversation, and context drawn from your own account: your profile, consultation and readiness answers, food, water and habit logs, workouts and workout history, check-ins, bookings, wearable, health and sleep data, messages with your coach and the community posts you write. When your coach asks for an AI draft about you, the same kinds of data are sent. Roman may also read, and send to Anthropic, your fasting logs, your earlier Roman conversations that you have not deleted and daily summaries of your connected health data, including sleep stages, bedtime and wake time, body weight and body fat, and blood pressure. Roman never reads the raw heart-rate readings your device records. With Roman’s memory off, only your own data is used — never another client’s, and never your coach’s private notes about you. ' +
             WEARABLE_AI_NOTES_TEXT,
-          'Roman’s memory is part of the Roman permission the app asks for when you first open Roman or, in some versions of the app, in a second box at the start of the consultation, and it is on unless you turn it off. Roman keeps notes and summaries about your training, preferences and circumstances, from your Roman chats and from everything you log or connect in the app, to personalise his replies. Roman may also learn your coach’s methods, including from your coach’s private session notes, and information about your training may help with that without identifying you. Roman never quotes those notes or shows you another client’s information. Your coach never sees your conversations with Roman or his notes about you. One exception: if Roman sends you an urgent medical safety reply or an eating-disorder safety reply, your coach sees the message that prompted it, so they can check in with you.' +
-            crisisToldText() +
-            ' You can turn Roman’s memory off at any time in Settings > Privacy > Roman and AI; Roman then stops using his notes until you turn it back on. Turning memory off, withdrawing the AI agreement or deleting a chat does not delete the notes: they are kept with your account and deleted when you delete your account.',
+          'Roman’s memory is part of the Roman permission the app asks for when you first open Roman or, in some versions of the app, in a second box at the start of the consultation, and it is on unless you turn it off. Roman keeps notes and summaries about your training, preferences and circumstances, from your Roman chats and from everything you log or connect in the app, to personalise his replies. Roman may also learn your coach’s methods, including from your coach’s private session notes, and information about your training may help with that without identifying you. Roman never quotes those notes or shows you another client’s information. Your coach never sees your conversations with Roman or his notes about you. You can turn Roman’s memory off at any time in Settings > Privacy > Roman and AI; Roman then stops using his notes until you turn it back on. Turning memory off, withdrawing the AI agreement or deleting a chat does not delete the notes: they are kept with your account and deleted when you delete your account.',
           'Roman conversations are kept until you delete them or your account. You can delete a conversation at any time in the app, which removes its messages from our database straight away. Deleting a chat removes its messages but not Roman’s notes; deleting your account removes them. You can allow or withdraw the optional AI agreement at any time in Settings > Privacy > Roman and AI; when you withdraw it, Roman and AI drafts about you stop until you agree again.',
           'If you coach on TGP and the feature is on, Roman also learns your coaching methods, so that he answers your clients the way you coach. Anthropic processes your coaching team’s general guidelines and meal plans, program templates and library workouts, and the exercises you program most. For clients who keep Roman’s memory on, it also processes your messages to them, your private session notes about them, the guidelines and meal plans written for them, and figures worked out across at least three of those clients, such as sessions per week, macro targets and how you handle Roman’s suggested plan changes. Your clients’ and team members’ names, and any email addresses, phone numbers, links and dates, are removed first. From this, Anthropic writes a summary of your methods that Roman uses only when he replies to your clients who keep his memory on. The summary itself is not shown in the app, to you or to your clients, and Roman never quotes your session notes or messages. It is kept with the head coach’s account (yours, if you coach on your own), included in that coach’s data export and deleted with that account. When the feature is off, no new summary is built and Roman does not use it.',
           'If we turn it on, coaches can also use AI inbox sorting in the community. Anthropic sorts the community posts and messages a coach has not yet answered into five groups (urgent, a win to celebrate, a form check, general, no action needed) and writes a short summary of each for the coach. Sorting only includes posts and messages from members who allowed Roman and AI to use their information; everything else stays in the coach’s regular inbox, unsorted. For each item it receives up to 240 characters of the text, the name of the member who wrote it, the cohort name and how many hours ago it was posted. It only sorts and summarises: it never replies, posts or acts on anything, and only the coach sees the result. Perplexity, if enabled, is used to write short generic encouragement after your first logged milestones (it receives only the type of milestone, not your data).',
@@ -379,7 +365,7 @@ function privacyContent(): TrustPageContent {
           'Apple Health (iPhone) and Health Connect (Android) — the on-device health stores you can choose to connect. We read from them; we do not send your TGP data to them.',
           'USDA FoodData Central and Open Food Facts — food search. Our servers send them only the words you search for and the code of a food you pick, never your name, account or health data. Search results are cached for 24 hours.',
         ],
-        closing: [PHOTO_CHECK_ALERT_TEXT],
+        closing: [COMMUNITY_SAFETY_ALERT_TEXT],
       },
       {
         heading: 'Pictures your phone loads from other companies',
@@ -547,8 +533,7 @@ function consumerHealthContent(): TrustPageContent {
         heading: 'Categories we share',
         paragraphs: ['We share the health data described above only as follows:'],
         bullets: [
-          'Your coach, and any coach on their team assigned to you — your consultation and readiness answers, targets and plan, logs, meal photos, check-ins, connected health data and your messages with them. Your Roman conversations are never shared with your coach. One exception: if Roman sends you an urgent medical safety reply or an eating-disorder safety reply, your coach sees the message that prompted it, so they can check in with you.' +
-            crisisToldText(),
+          'Your coach, and any coach on their team assigned to you — your consultation and readiness answers, targets and plan, logs, meal photos, check-ins, connected health data and your messages with them. Your Roman conversations are never shared with your coach.',
           COMMUNITY_VISIBILITY_TEXT,
           COMMUNITY_DELETE_TEXT,
           COMMUNITY_REPORT_TEXT,
@@ -556,7 +541,7 @@ function consumerHealthContent(): TrustPageContent {
           'Service providers that process data on our behalf: Supabase (database, sign-in and file storage) and Fly.io (hosting) receive all categories; Anthropic receives the categories listed in your AI agreement to generate Roman’s replies, his short notes on your Health pages and your coach’s AI drafts and AI notes; if you keep Roman’s memory on and the feature is on, your coach’s messages to you, their private session notes about you, the guidelines and meal plans written for you and figures from your plan combined with those of at least two other clients, with names and contact details removed, so Roman can learn your coach’s methods; and, if turned on, up to 240 characters of each community post or message your coach has not yet answered, with your name, the cohort name and its age, so it can sort and summarise them for your coach (only if you allowed Roman and AI to use your information); Sentry (error monitoring) and PostHog (product analytics) may receive health details that appear in an error report or app event; Resend (email) and Expo (push notifications) receive the content of the emails and notifications we send you; Mux (video hosting and playback) receives the videos coaches upload.',
           // FR-1187 (LS-1187 B2): a caption can be health data ("Health information in your words" above).
           'OpenAI — an automatic safety check of photos posted in Community, before they appear. It receives the photo and its caption, with no name or account details.',
-          PHOTO_CHECK_ALERT_TEXT,
+          COMMUNITY_SAFETY_ALERT_TEXT,
           'Food search providers (USDA FoodData Central and Open Food Facts) receive from our servers only the words you search for and the code of a food you pick, never your identity or health data.',
           PICTURE_HOSTS_TEXT,
           'Authorities, when the law requires it or to protect someone’s safety.',

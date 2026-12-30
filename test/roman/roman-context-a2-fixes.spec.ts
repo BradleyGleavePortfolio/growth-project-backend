@@ -39,7 +39,10 @@ const TODAY = '2026-09-30'; // NOW is Wed 2026-09-30 17:30 in Los Angeles.
 
 function setup() {
   const db = makePersonaDb();
-  return { db, svc: new RomanClientContextService(db.prisma, new FakeSafetyIntakeSource(), grantAllEgress()) };
+  return {
+    db,
+    svc: new RomanClientContextService(db.prisma, new FakeSafetyIntakeSource(), grantAllEgress()),
+  };
 }
 
 const night = (provider: string, value: number, recorded: string): Row => ({
@@ -184,7 +187,7 @@ describe('B-665-3 assignment instants use the client local date', () => {
     expect(context.plan?.next_session?.date).toBe('2026-10-01');
   });
 
-  it('a workout done 22:00 PT is dated that local day, and window bounds are local midnights', async () => {
+  it('a workout done 22:00 PT is dated that local day, and window bounds are local midnights, a day more on both sides', async () => {
     const { db, svc } = setup();
     const done = p1Assignment(db, true);
     db.raw.assignments.length = 0;
@@ -199,8 +202,8 @@ describe('B-665-3 assignment instants use the client local date', () => {
       .filter((w) => w.table === 'clientWorkoutAssignment')
       .map((w) => w.where?.scheduled_for);
     expect(bounds).toEqual([
-      { gte: new Date('2026-09-16T07:00:00Z'), lt: new Date('2026-10-01T07:00:00Z') },
-      { gte: new Date('2026-09-30T07:00:00Z'), lt: new Date('2026-10-15T07:00:00Z') },
+      { gte: new Date('2026-09-15T07:00:00Z'), lt: new Date('2026-10-02T07:00:00Z') },
+      { gte: new Date('2026-09-29T07:00:00Z'), lt: new Date('2026-10-16T07:00:00Z') },
     ]);
   });
 
@@ -336,7 +339,10 @@ describe('Opus B-665-3 an open delegated sub-coach writes the plan and the threa
       body: 'Swap lunges for step-ups this week',
       created_at: new Date('2026-09-30T20:00:00Z'),
     });
-    return { db, svc: new RomanClientContextService(db.prisma, new FakeSafetyIntakeSource(), grantAllEgress()) };
+    return {
+      db,
+      svc: new RomanClientContextService(db.prisma, new FakeSafetyIntakeSource(), grantAllEgress()),
+    };
   }
 
   it("open delegation: the sub-coach plan, meal plan and message are the client's", async () => {

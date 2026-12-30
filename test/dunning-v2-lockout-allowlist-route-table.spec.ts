@@ -1,7 +1,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as ts from 'typescript';
+import type { ExecutionContext } from '@nestjs/common';
+import type { PrismaService } from '../src/prisma.service';
 import {
+  DunningLockoutGuard,
   isAllowedWhileLocked,
   isBasicFunctionWhileLocked,
   isCoachThreadOperationWhileLocked,
@@ -31,8 +34,9 @@ import {
 // AI processing consent privacy control (/me/ai-consent, ruling on #622),
 // account rights (data export and account deletion, S-DUNNING F8), and the
 // exact METHOD + PATH coach-thread operations so the client can contact their
-// own coach (/messages, S-DUNNING F8 and B-353-10), and the client's basic self
-// logging marked @OpenToCoachlessClient() (owner 10-08 23:5x, B1 on b#899).
+// own coach (/messages, S-DUNNING F8 and B-353-10), blocking, with the own block
+// list and the own coach's name for that page (JOIN-LINK-FREE-BE, Apple's rule
+// on blocking), and the client's basic self logging marked @OpenToCoachlessClient() (owner 10-08 23:5x, B1 on b#899).
 
 const REPO_ROOT = path.join(__dirname, '..');
 const SRC_ROOT = path.join(REPO_ROOT, 'src');
@@ -196,6 +200,7 @@ const EXPECTED_REACHABLE_WHILE_LOCKED: readonly string[] = [
   'checkout/subscriptions/:purchaseid',
   'checkout/subscriptions/:purchaseid/cancel', // ClientBillingController — 2A / option A cancel (S-DUNNING-R2)
   'checkout/subscriptions/:purchaseid/resume',
+  'clients/me/coach', // ClientPackagesController GET - the own coach (id, name, picture) for the block page
   'coach/billing/portal-session', // mobile coach billing (MobileCoachBillingController)
   'coach/billing/status',
   'coach/me/billing', // v1 coach billing (CoachBillingController) — Lens A P2-1
@@ -215,6 +220,7 @@ const EXPECTED_REACHABLE_WHILE_LOCKED: readonly string[] = [
   'me/delete-account/confirm',
   'me/delete-account/status',
   'messages', // ClientMessagingController GET thread / POST send (S-DUNNING F8, B-353-10)
+  'messages/photos/upload-url', // ClientMessagingController POST — a link for one photo in the coach chat, free as words are (CHAT-PHOTO-BE)
   'messages/read', // ClientMessagingController POST mark read
   'messages/report', // MessagesSafetyController POST — report a message
   'messages/unread-count', // ClientMessagingController GET unread count
@@ -223,7 +229,13 @@ const EXPECTED_REACHABLE_WHILE_LOCKED: readonly string[] = [
   'roman/sessions',
   'roman/sessions/:id',
   'roman/sessions/:id/messages',
+  'users/:id/block', // MessagesSafetyController POST block / DELETE unblock
+  'users/blocks', // MessagesSafetyController GET - the caller's own block list
 ];
+
+/** A mounted path as a request sends it: each `:param` filled with one id. */
+const asSent = (normalized: string): string =>
+  normalized.replace(/:[^/]+/g, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
 
 // Basic functions (owner 10-08 23:5x, B1 on b#899): every route marked
 // @OpenToCoachlessClient() stays reachable while locked, except AI guidance
@@ -258,6 +270,7 @@ const EXPECTED_BASIC_FUNCTIONS_WHILE_LOCKED: readonly string[] = [
   'GET client/courses/:id ClientCoursesController',
   'PUT client/lessons/:id/position ClientCoursesController',
   'GET client/lessons/:id/video ClientCoursesController',
+  'GET check-ins/ask ClientCheckInsController', // CHECKIN-KEPT-BE: what the coach asks, beside the check-in itself
   'GET check-ins/:id ClientCheckInsController',
   'GET fasting/history FastingController',
   'GET habits HabitsController',
@@ -375,12 +388,66 @@ describe('DunningLockoutGuard allow-list vs the real mounted route table', () =>
             (r) =>
               isAllowedWhileLocked(r.normalized) ||
               isPrivacyOperationWhileLocked(r.method, r.normalized) ||
-              isCoachThreadOperationWhileLocked(r.method, r.normalized),
+              isCoachThreadOperationWhileLocked(r.method, asSent(r.normalized)),
           )
           .map((r) => r.normalized),
       ),
     ].sort();
     expect(reachable).toEqual([...EXPECTED_REACHABLE_WHILE_LOCKED].sort());
+  });
+
+  // JOIN-LINK-FREE-BE: the method counts too, and nothing stands beside the four. The thread itself
+  // (messages/*) is pinned path by path above and pair by pair in dunning-v2-lockout-coach-thread.spec.ts.
+  it('beside the coach thread it admits exactly block, unblock, the own block list and the own coach', () => {
+    const admitted = table.routes
+      .filter((r) => isCoachThreadOperationWhileLocked(r.method, asSent(r.normalized)))
+      .map((r) => `${r.method} ${r.normalized} ${r.controller}`)
+      .filter((route) => !/^\w+ messages\b/.test(route))
+      .sort();
+    expect(admitted).toEqual([
+      'DELETE users/:id/block MessagesSafetyController',
+      'GET clients/me/coach ClientPackagesController',
+      'GET users/blocks MessagesSafetyController',
+      'POST users/:id/block MessagesSafetyController',
+    ]);
+  });
+
+  // REFUND-KEEPS-FILES-BE: the guard itself is asked for every route, for a locked client whose every file was
+  // delivered by a purchase refunded in full, and for one without a refund.
+  it('a full refund opens exactly one route more, the link of a delivered file', async () => {
+    const admitted = async (refunded: boolean) => {
+      const one = (row: object | null) => ({ findFirst: async () => row });
+      const prisma = {
+        dunningState: one({ id: 'd1', purchase_id: 'p1' }),
+        clientPurchase: { findMany: async () => [] },
+        clientAssetGrant: one({ id: 'g1' }),
+        scheduledDrop: one(refunded ? { id: 's1' } : null),
+      };
+      const guard = new DunningLockoutGuard(prisma as unknown as PrismaService);
+      const routes: string[] = [];
+      for (const r of table.routes) {
+        const request = {
+          method: r.method,
+          path: `/api/${asSent(r.normalized)}`,
+          user: { id: 'u1' },
+        };
+        const context = { switchToHttp: () => ({ getRequest: () => request }) };
+        const open = guard.canActivate(context as unknown as ExecutionContext);
+        if (await open.catch(() => false))
+          routes.push(`${r.method} ${r.normalized} ${r.controller}`);
+      }
+      return routes;
+    };
+    jest.replaceProperty(process, 'env', { ...process.env, FEATURE_DUNNING_V2: 'true' });
+    const today = await admitted(false).finally(() => jest.restoreAllMocks());
+    jest.replaceProperty(process, 'env', { ...process.env, FEATURE_DUNNING_V2: 'true' });
+    const refunded = await admitted(true).finally(() => jest.restoreAllMocks());
+    expect(today.length).toBeGreaterThan(EXPECTED_REACHABLE_WHILE_LOCKED.length - 1);
+    expect(today).not.toContain('GET client/media/:id/signed-url ClientMediaController');
+    expect(refunded.filter((route) => !today.includes(route))).toEqual([
+      'GET client/media/:id/signed-url ClientMediaController',
+    ]);
+    expect(today.filter((route) => !refunded.includes(route))).toEqual([]);
   });
 
   it('admits EXACTLY the reviewed basic-function routes through @OpenToCoachlessClient()', () => {

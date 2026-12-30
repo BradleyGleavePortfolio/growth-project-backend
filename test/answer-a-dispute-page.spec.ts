@@ -345,6 +345,11 @@ describe('the page keeps every answer whole, because the bank takes only one', (
       /\*\*Won:\*\*[^*]*emails you[^*]*Only when the email says "Still owed" does a person pay: see [^*]*\(money-alerts\.md#a-dispute-was-won\)/,
     ],
     [
+      'the email about a win can come days after it',
+      () => section(6),
+      /\*\*Won:\*\* [^*]*releases the hold, and emails you, up to four days later\./,
+    ],
+    [
       'dispute prevention waits until its events are proven in test mode',
       () => text(),
       /Do not sign up for Stripe's dispute prevention before engineering has proven its "prevented" events in test mode\./,

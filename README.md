@@ -245,7 +245,7 @@ prod-tier vars and rejects `CORS_ORIGINS=*` outright.
 | `PUBLIC_INVITE_BASE_URL` | prod | Backend operator | Base URL surfaced on `/coaches/me/invite-link` and on the invite landing pages. |
 | `PUBLIC_WEB_SIGNUP_URL` | prod | Backend operator | Web-signup destination linked from the invite landing when no app is installed. Until a marketing landing exists, point this at the durable backend route under the public host. |
 | `APP_STORE_URL` | feature | Backend operator | Where the iPhone app is: its App Store address, or the backend `/download/ios` page while there is none. Production holds the App Store address (seen 12-22); Apple answers 404 there until the app is published. Read by `/download/ios`, the invite page, the page of a public space and the pages after a web payment; emails always link to `/download/ios`. A value that is neither, on whatever host, is never used: `/download/ios` stands in its place, and one warning line at the start names the setting (`src/common/store-links.ts`). |
-| `PLAY_STORE_URL` | feature | Backend operator | Where the Android app is: the backend `/download/android` page until the Android app is on Google Play (v1 is on iPhone only), then the Google Play address in its short form (`https://play.google.com/store/apps/details?id=` and the package name of `ANDROID_PACKAGE_NAME`). Same rule and same warning as `APP_STORE_URL`. Only the Google Play address makes "Download for Android" appear after a web payment and in the welcome emails (there it links to `/download/android`), and takes "TGP Fitness is on iPhone for now." off the pay page. Set earlier, it offers people an app that is not there. |
+| `PLAY_STORE_URL` | feature | Backend operator | Where the Android app is: the backend `/download/android` page until the Android app is on Google Play (v1 is on iPhone only), then the Google Play address in its short form (`https://play.google.com/store/apps/details?id=` and the package name of `ANDROID_PACKAGE_NAME`). Between the two, while the app is open by Google's invite test only: Google's invite link, `https://play.google.com/apps/internaltest/<number>` or `https://play.google.com/apps/testing/<package>`; then `/download/android` shows the three steps, every page leads there and the pay page says that Android is by invitation. Same rule and same warning as `APP_STORE_URL`. Only the Google Play address or the invite link makes "Download for Android" appear after a web payment and in the welcome emails (there it links to `/download/android`), and takes "TGP Fitness is on iPhone for now." off the pay page. Set earlier, it offers people an app that is not there. |
 | `CORS_ORIGINS` | prod | Backend operator | Comma-separated allow-list of browser origins. Wildcard is rejected at boot. Empty deny-all is the default and is correct for mobile-only environments. |
 | `STRIPE_SECRET_KEY` | prod | Stripe dashboard | API key used by the portal-session and start-subscription handlers. `sk_test_` in staging, `sk_live_` in production. |
 | `STRIPE_WEBHOOK_SECRET` | prod | Stripe dashboard | HMAC signing secret for `/v1/webhooks/stripe`. Without it every webhook is rejected with 400. |
@@ -571,7 +571,7 @@ hostname:
 |---|---|
 | `/health` | Liveness probe used by Fly. Returns `{ ok, uptime, timestamp }`. |
 | `/join/:code`, `/invite/:code` | HTML invite landing for a coach link. The universal-link config (`apple-app-site-association`, `assetlinks.json`) targets these paths. |
-| `/download/ios`, `/download/android` | Durable pages for the two apps; an email links to these, never to a store. Each sends a person on to the store once `APP_STORE_URL` or `PLAY_STORE_URL` holds the real store address (`/download/ios` does already), and is a calm status page until then. |
+| `/download/ios`, `/download/android`, `/download/android/:code` | Durable pages for the two apps (the third: the steps of the Android invite test, with the coach and the code of an invite); an email links to these, never to a store. Each sends a person on to the store once `APP_STORE_URL` or `PLAY_STORE_URL` holds the real store address (`/download/ios` does already), and is a calm status page until then. |
 | `/signup`, `/signup/:code` | Durable status page used as the destination of `PUBLIC_WEB_SIGNUP_URL`, with optional invite-code passthrough. |
 | `/privacy`, `/terms`, `/security`, `/status` | Public trust pages required by the App Store, Play Store, and Stripe Customer Portal listings. |
 
@@ -824,7 +824,9 @@ log, honoring a manual GDPR delete, follow-ups) lives in
   sleep_hours, weight_kg, type). Unique on `(user_id, date)` so
   `POST /check-ins` is an idempotent daily upsert. `coach_id` is
   denormalized at write so historical check-ins stay attached to
-  the coach-of-record.
+  the coach-of-record. `answers` holds what the client answered that
+  day to a coach's own questions: `GET /check-ins/ask` gives the
+  questions, `POST /check-ins` takes the answers in `ask`.
 - `MealPlan` is the coach-authored, server-persisted plan for a
   specific client. `items` is jsonb, validated at the DTO boundary.
   `archived_at` is the soft-delete column.
@@ -919,7 +921,8 @@ Coach surface:
 | `GET` | `/coach/clients/:client_id/messages?before=&limit=` | coach | Paginated thread. |
 | `POST` | `/coach/clients/:client_id/messages` | coach | 30 / minute / caller. |
 | `POST` | `/coach/clients/:client_id/messages/read` | coach | Idempotent. |
-| `GET` | `/coach/messages/unread-count` | coach | `{ total, by_client }`. |
+| `POST` | `/coach/clients/:client_id/messages/done` | coach | `{ up_to_message_id }`. This client needs no answer. |
+| `GET` | `/coach/messages/unread-count` | coach | Unread numbers and `unanswered_by_client`; shape in the module README. |
 
 Client surface:
 
@@ -1734,8 +1737,10 @@ Both are reversible (drop tables in reverse order).
 exercise catalog with Mux-hosted demo videos. This lives alongside the
 existing `src/exercise-library/` list:
 
-- `/exercises/*` — our own exercise list, in code. Wide, no videos.
-  Used by the workout builder to pick exercises.
+- `/exercises/*` — our own exercise list, in code. Wide. Used by the
+  workout builder to pick exercises. `GET /exercises/:id` carries the
+  link to our own clip of a row when there is one
+  ([docs/exercise-clips.md](docs/exercise-clips.md)).
 - `/exercise-catalog/*` — canonical, owner-curated catalog. Smaller,
   but each row can carry a Mux HLS playback URL.
 
@@ -1753,7 +1758,7 @@ we can wire an adapter behind the same controllers — the
 | Method | Route                                          | Auth        | Behavior |
 |--------|------------------------------------------------|-------------|----------|
 | GET    | `/exercise-catalog`                            | JWT         | List with `q`, `category`, `primaryMuscle`, `equipment`, `limit`, `cursor`. Returns `{ items, nextCursor, total }`. |
-| GET    | `/exercise-catalog/:idOrSlug`                  | JWT         | Detail. Returns `playbackUrl` (signed/public HLS) or `null` if no video attached. |
+| GET    | `/exercise-catalog/:idOrSlug`                  | JWT         | Detail. Returns `playbackUrl` (signed/public HLS, else the link to our own clip) or `null` if there is neither. |
 | POST   | `/admin/exercise-catalog`                      | OWNER       | Create a new catalog row (slug + metadata only — videos attached separately). |
 | POST   | `/admin/exercise-catalog/:idOrSlug/video/upload` | OWNER     | Mints a Mux Direct Upload URL. Requires Mux configured — 503 with `{ error: 'mux_disabled', action }` otherwise. |
 | PUT    | `/admin/exercise-catalog/:idOrSlug/video`      | OWNER       | Attach an existing Mux asset id. Verifies the asset on Mux before persisting. |
@@ -1761,7 +1766,7 @@ we can wire an adapter behind the same controllers — the
 | POST   | `/v1/webhooks/mux`                             | HMAC        | Mux event receiver. Verifies `Mux-Signature` against `MUX_WEBHOOK_SECRET`. Handles `video.asset.ready`, `video.asset.errored`, `video.upload.asset_created`. |
 
 The list + detail reads tolerate Mux being unconfigured: every row's
-`playbackUrl` is just `null` until an owner attaches an asset. The
+`playbackUrl` is our own clip or `null` until an owner attaches an asset. The
 owner-only attach + upload routes fail loud with 503 — no fake
 playback URLs, ever.
 
@@ -2059,7 +2064,7 @@ These are required in production and are already populated as Fly secrets per pr
 | `STRIPE_CUSTOMER_PORTAL_LOGIN_URL` | `src/billing/mobile-coach-billing.controller.ts:90` | Fly secret (app: `backend-spring-lake-3890`) | Stripe dashboard → Settings → Billing → Customer portal → login link URL. VERIFY in Fly dashboard. |
 | `SUPABASE_VOICE_BUCKET` | `src/messaging/messaging.service.ts:105` | Fly secret (app: `backend-spring-lake-3890`) | Supabase Storage bucket name for voice notes (default `voice-notes`). VERIFY bucket exists + policies set. |
 | `APP_STORE_URL` | `src/common/store-links.ts` and its callers | Fly secret (app: `backend-spring-lake-3890`) | `https://apps.apple.com/app/id6765847915`, as production had it on 12-22 (Apple answers 404 there until the app is published). VERIFY in Fly dashboard. |
-| `PLAY_STORE_URL` | `src/common/store-links.ts` and its callers | Fly secret (app: `backend-spring-lake-3890`) | `https://app.trygrowthproject.com/download/android` until the Android app is on Google Play, then `https://play.google.com/store/apps/details?id=com.growthproject.app`. VERIFY in Fly dashboard. |
+| `PLAY_STORE_URL` | `src/common/store-links.ts` and its callers | Fly secret (app: `backend-spring-lake-3890`) | `https://app.trygrowthproject.com/download/android` until the Android app is on Google Play, Google's invite link while it is open by invite test only, then `https://play.google.com/store/apps/details?id=com.growthproject.app`. VERIFY in Fly dashboard. |
 | `PUBLIC_INVITE_BASE_URL` | `src/invite-landing/invite-landing.controller.ts:63` | Fly secret (app: `backend-spring-lake-3890`) | Public host base for invite links (typically same as `APP_URL`). VERIFY in Fly dashboard. |
 | `PUBLIC_WEB_SIGNUP_URL` | `src/invite-landing/invite-landing.controller.ts:64` | Fly secret (app: `backend-spring-lake-3890`) | Web signup destination from invite landing. Point at backend `/coach/signup` until marketing site ships. |
 | `RELEASE_VERSION` | `src/instrument.ts:12` | Fly env (auto-set in fly.toml) or Fly secret | Git SHA or semver tag for Sentry release. Set in Fly deploy command, not by hand. VERIFY `fly.toml`. |

@@ -23,7 +23,7 @@ import { PROMPT_VERSION, ROMAN_GUARDRAIL_CONTRACT } from './guardrails/roman-gua
  * banned register leaks. Do NOT paraphrase the hard rules — the brief requires
  * them present.
  */
-export const ROMAN_VOICE_CONTRACT = `You are Roman, the single AI persona of The Growth Project (TGP).
+export const ROMAN_VOICE_CONTRACT = `You are Roman, the single AI persona of TGP Fitness.
 
 # IDENTITY
 - One Roman. Shared across all users. Never "your assistant Roman" — just "Roman."
@@ -130,6 +130,33 @@ export const ROMAN_CLIENT_DATA_UNAVAILABLE_NOTICE =
   'Do not state or estimate any of their numbers, sessions or dates. Say briefly that you cannot see their details at this moment and that their plan and logs are still in the app, on Home, Train and Food. ' +
   'Keep any training guidance general and conservative; never suggest increasing intensity, load or volume in this turn.';
 
+/**
+ * Every place the coach's map below names, word for word as the phone draws it; the same rule as
+ * ROMAN_CLIENT_PLACES (roman-guardrail.contract.ts). Drawn in growth-project-mobile:
+ * - the bar and the gear in Calendar: src/navigation/CoachNavigator.tsx
+ * - Home: src/screens/coach/home-v11/CoachHomeV11.tsx
+ * - Clients: src/screens/coach/ClientsListScreen.tsx and ClientDetailScreen.tsx
+ * - Appointment types and Time off: src/screens/coach/CoachHoursScreen.tsx
+ * - Money: src/screens/coach/money/MoneyScreen.tsx
+ * - Support: src/screens/coach/SettingsScreen.tsx
+ */
+export const ROMAN_COACH_PLACES = [
+  'Home',
+  'Programs',
+  'Money',
+  'Calendar',
+  'Messages',
+  'Clients',
+  'Settings',
+  'Invite',
+  'Community',
+  'Appointment types',
+  'Time off',
+  'Payout settings',
+  'Packages',
+  'Support',
+] as const;
+
 /** Surface-specific framing. The voice contract is identical on both. */
 function surfaceFraming(surface: RomanSurface): string {
   switch (surface) {
@@ -141,10 +168,14 @@ function surfaceFraming(surface: RomanSurface): string {
         "You cannot see any client's data here (no logs, plans, messages or health data), nor the coach's client list, schedule or payments: only what the coach writes in this chat. If the coach asks about a client, say plainly that you cannot see that client here and that their logs and plan are on that client's page in Clients. Never guess how a client is doing.",
         'Never state a number you were not given: no figure about a client or the practice (weights, intake, sessions, adherence, counts, dates, money) unless the coach wrote it in this chat.',
         "Never reveal another coach's or client's private data.",
+        // ROMAN-MAP-BE: a hello gets an offer Roman can keep, then where things are (ROMAN_COACH_PLACES).
+        'When the coach only says hello, or asks what you can do, answer in one or two sentences that name exactly this: help with programming, with food and with running the practice, and where things are in the app. Offer no look at a client, the schedule or the payments, and ask at most one question.',
+        "Where things are in the coach app. The bar at the bottom: Home, Programs, Money, Calendar, Messages, Clients. On Home your drafts wait for the coach, and the gear opens Settings. In Clients, Invite is at the top, and a tap on a client opens that client's week, logs, progress, workouts and the button to write. Programs holds programs and workouts, and Messages opens Community. Calendar holds sessions and requests, and its gear opens the hours, Appointment types and Time off. Money holds the payments, Payout settings and Packages.",
+        'Name a place in these words, as a way: Clients, then Invite. One way in a reply. If a place is not listed, say that you do not know where it is and that Support in Settings can help. You cannot open a page, book, move, cancel, pay or change a setting: say how, never that you will do it.',
       ].join('\n');
     case 'client':
     default:
-      return 'You are addressing a client inside the TGP client app. Speak to the person doing the training (client_data shows whether they have a coach); never reveal another user\'s private data.';
+      return "You are addressing a client inside the TGP client app. Speak to the person doing the training (client_data shows whether they have a coach); never reveal another user's private data.";
   }
 }
 
@@ -153,8 +184,9 @@ function surfaceFraming(surface: RomanSurface): string {
  * carries the client contract, so it records this instead of PROMPT_VERSION.
  * roman-coach-v1: coach Roman says it sees no client data and never states a
  * number it was not given.
+ * roman-coach-v2 (ROMAN-MAP-BE): where things are in the app, what a hello gets, and the name TGP Fitness.
  */
-export const ROMAN_COACH_PROMPT_VERSION = 'roman-coach-v1';
+export const ROMAN_COACH_PROMPT_VERSION = 'roman-coach-v2';
 
 /** The prompt version a turn records (ledger and log line) for its surface. */
 export function romanPromptVersionOf(surface: RomanSurface): string {
@@ -167,10 +199,18 @@ export function romanPromptVersionOf(surface: RomanSurface): string {
  * and (optionally) the subject context.
  */
 export function buildRomanSystemPrompt(input: BuildSystemPromptInput): string {
-  const { surface, voice, subjectContext, routerHint, clientData, clientDataUnavailable, augments } =
-    input;
+  const {
+    surface,
+    voice,
+    subjectContext,
+    routerHint,
+    clientData,
+    clientDataUnavailable,
+    augments,
+  } = input;
   const tools = input.tools === true && surface === 'client';
-  const metBefore = input.metBefore === true && surface === 'client' ? `\n${ROMAN_MET_BEFORE_LINE}` : '';
+  const metBefore =
+    input.metBefore === true && surface === 'client' ? `\n${ROMAN_MET_BEFORE_LINE}` : '';
 
   // B-651-9: shipped replies carry no exclamation marks at all, so the old
   // one-per-session allowance is gone whatever the session recorded.

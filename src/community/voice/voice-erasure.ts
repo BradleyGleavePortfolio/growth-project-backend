@@ -33,6 +33,10 @@ import { CommunityImageStore } from '../images/community-image-store';
  *     no FK to "User", so the work survives account finalization and
  *     restarts; a folder larger than one pass simply continues next run.
  *
+ * CHAT-PHOTO-BE: the copy of a chat photo has its row before it is made
+ * (src/messaging/chat-photos.ts, claim), and its message completes that row
+ * with the file still there (last_error 'kept: ...'). A delete re-opens it.
+ *
  * A key that does not have the canonical shape was never signable (A-610-1)
  * and is never sent to storage; its row is completed with that reason.
  */
@@ -43,8 +47,17 @@ import { CommunityImageStore } from '../images/community-image-store';
 // 'image_upload' is one photo upload object, due when its upload link dies
 // (reason 'upload_expiry'); a separate kind, so a delete's 'image_object' row
 // for the same key never re-times it.
-export type VoiceErasureKind = 'object' | 'owner_folder' | 'image_object' | 'image_folder' | 'image_upload';
-export type VoiceErasureReason = 'author_delete' | 'moderation' | 'account_deletion' | 'upload_expiry';
+export type VoiceErasureKind =
+  | 'object'
+  | 'owner_folder'
+  | 'image_object'
+  | 'image_folder'
+  | 'image_upload';
+export type VoiceErasureReason =
+  | 'author_delete'
+  | 'moderation'
+  | 'account_deletion'
+  | 'upload_expiry';
 
 export interface VoiceErasureTarget {
   kind: VoiceErasureKind;
@@ -75,9 +88,16 @@ export interface VoiceErasureStores {
   images?: VoiceErasureStorage;
 }
 
-const KINDS: readonly string[] = ['object', 'owner_folder', 'image_object', 'image_folder', 'image_upload'];
+const KINDS: readonly string[] = [
+  'object',
+  'owner_folder',
+  'image_object',
+  'image_folder',
+  'image_upload',
+];
 const isImageKind = (k: string): boolean => k.startsWith('image_');
-const asKind = (k: string): VoiceErasureKind => (KINDS.includes(k) ? (k as VoiceErasureKind) : 'object');
+const asKind = (k: string): VoiceErasureKind =>
+  KINDS.includes(k) ? (k as VoiceErasureKind) : 'object';
 
 type ErasureDb = Pick<Prisma.TransactionClient, 'communityVoiceErasure'>;
 
@@ -156,7 +176,10 @@ async function verifyOne(
     const gone = await storage.objectGone(row.target);
     if (gone === true) return { done: true, note: null };
     if (removal.failed) return { done: false, error: 'storage_remove_failed' };
-    return { done: false, error: gone === null ? 'storage_check_unavailable' : 'object_still_present' };
+    return {
+      done: false,
+      error: gone === null ? 'storage_check_unavailable' : 'object_still_present',
+    };
   }
   if (!voiceOwnerFolder(row.target)) {
     return { done: true, note: 'non_canonical_owner: never a storage folder' };

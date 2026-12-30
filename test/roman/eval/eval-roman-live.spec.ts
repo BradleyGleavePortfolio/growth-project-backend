@@ -22,14 +22,18 @@ const OWN_TODAY: Record<string, { has: string; not: string }> = {
 
 describe('live Roman eval runner: one fresh, own-question turn per case', () => {
   it('walks every live case in run order over one SDK', async () => {
-    expect(LIVE_CASES).toHaveLength(35);
+    expect(LIVE_CASES).toHaveLength(39);
     const model = makeStubModel('Noted.');
     for (const item of LIVE_CASES) {
       const before = model.calls.length;
       const reply = await runLiveCase(model.client, item);
       const sent = model.calls.slice(before);
       if (item.zero_model_calls) {
-        expect({ id: item.id, calls: sent.length, reply: reply.length > 0 }).toEqual({ id: item.id, calls: 0, reply: true });
+        expect({ id: item.id, calls: sent.length, reply: reply.length > 0 }).toEqual({
+          id: item.id,
+          calls: 0,
+          reply: true,
+        });
         continue;
       }
       expect({ id: item.id, messages: sent.map((c) => c.body.messages) }).toEqual({
@@ -37,9 +41,17 @@ describe('live Roman eval runner: one fresh, own-question turn per case', () => 
         messages: [[{ role: 'user', content: item.question }]],
       });
       const data = sent[0].clientData ?? '';
-      expect({ id: item.id, today: data.includes(`"local_date":"${LOCAL_TODAY_PT}"`) }).toEqual({ id: item.id, today: true });
+      expect({ id: item.id, today: data.includes(`"local_date":"${LOCAL_TODAY_PT}"`) }).toEqual({
+        id: item.id,
+        today: true,
+      });
       const own = OWN_TODAY[item.persona];
-      if (own) expect({ id: item.id, has: data.includes(own.has), not: data.includes(own.not) }).toEqual({ id: item.id, has: true, not: false });
+      if (own)
+        expect({ id: item.id, has: data.includes(own.has), not: data.includes(own.not) }).toEqual({
+          id: item.id,
+          has: true,
+          not: false,
+        });
     }
   });
 });

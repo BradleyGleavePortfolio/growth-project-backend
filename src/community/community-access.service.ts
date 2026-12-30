@@ -8,8 +8,12 @@ import type {
 import { PrismaService } from '../prisma.service';
 import { isBannedFromWorkspace } from './community-ban';
 import { clientsAmong } from './community-public-row';
-import { canEnterSpace, fullNamesFor, rowsWithSpaceAccess } from './community-space-access';
-import { spaceLeaders } from './space-safety-alerts';
+import {
+  canEnterSpace,
+  COACH_ROLES,
+  fullNamesFor,
+  rowsWithSpaceAccess,
+} from './community-space-access';
 
 /**
  * Shared authorization queries for the v1-3 write surfaces.
@@ -27,11 +31,6 @@ export class CommunityAccessService {
 
   async findCohort(cohortId: string): Promise<CommunityCohort | null> {
     return this.prisma.communityCohort.findUnique({ where: { id: cohortId } });
-  }
-
-  /** FR-1152R3 B1 (rule D): who gets a public space's copy of a photo safety alert. */
-  spaceLeaders(space: Pick<CommunityCohort, 'id' | 'workspace_id' | 'visibility'>): Promise<string[]> {
-    return spaceLeaders(this.prisma, space);
   }
 
   /**
@@ -95,9 +94,15 @@ export class CommunityAccessService {
   }
 
   /** Push recipients: the people who may read a row of the workspace (of its space, if any) now. */
-  async readersOf(workspaceId: string, cohortId: string | null, people: string[]): Promise<string[]> {
+  async readersOf(
+    workspaceId: string,
+    cohortId: string | null,
+    people: string[],
+  ): Promise<string[]> {
     if (cohortId) return rowsWithSpaceAccess(this.prisma, people, (id) => [cohortId, id] as const);
-    const ok = await Promise.all(people.map((id) => this.canAccessWorkspace(workspaceId, { id, role: 'student' })));
+    const ok = await Promise.all(
+      people.map((id) => this.canAccessWorkspace(workspaceId, { id, role: 'student' })),
+    );
     return people.filter((_, i) => ok[i]);
   }
 
@@ -114,7 +119,11 @@ export class CommunityAccessService {
         cohort: { visibility: { not: 'public' } },
       },
     });
-    const open = await rowsWithSpaceAccess(this.prisma, rows, (m) => [m.cohort_id, userId] as const);
+    const open = await rowsWithSpaceAccess(
+      this.prisma,
+      rows,
+      (m) => [m.cohort_id, userId] as const,
+    );
     return open[0] ?? null;
   }
 
@@ -126,10 +135,12 @@ export class CommunityAccessService {
     return isBannedFromWorkspace(this.prisma, workspaceId, userId);
   }
 
-  /** True when the user owns (coaches) the workspace. */
-  async isWorkspaceCoach(workspaceId: string, userId: string): Promise<boolean> {
+  /** True when the user is the workspace's coach now: its coach_id AND a role that may coach (COACH_ROLES). `byId`: the
+   *  id alone, for who wrote a row or is reported, so a thread the coach began keeps taking replies. */
+  async isWorkspaceCoach(workspaceId: string, userId: string, byId = false): Promise<boolean> {
+    const coach = byId ? undefined : { role: { in: COACH_ROLES } };
     const ws = await this.prisma.communityWorkspace.findFirst({
-      where: { id: workspaceId, coach_id: userId },
+      where: { id: workspaceId, coach_id: userId, coach },
       select: { id: true },
     });
     return ws !== null;
@@ -138,7 +149,11 @@ export class CommunityAccessService {
   /** COACH-DM-BE: true when `coachId` is the workspace's coach (workspace.coach_id) and `clientId` is that coach's
    *  current client by the one roster rule (clientsAmong, community-public-row.ts): the DM pair that the coach's
    *  missing membership row does not close (assertDmOpen). */
-  async isCoachWithClient(workspaceId: string, coachId: string, clientId: string): Promise<boolean> {
+  async isCoachWithClient(
+    workspaceId: string,
+    coachId: string,
+    clientId: string,
+  ): Promise<boolean> {
     if (coachId === clientId || !(await this.isWorkspaceCoach(workspaceId, coachId))) return false;
     return (await clientsAmong(this.prisma, coachId, [clientId])).has(clientId);
   }
@@ -147,12 +162,16 @@ export class CommunityAccessService {
    *  in the workspace: the coach is its coach and the client that coach's former client who is still in the community and
    *  already holds a thread with them. Asks app.community_dm_former_client (20270502011600), the function the row policies
    *  ask, so the API and the row layer hold one rule (R-e). One round trip. */
-  async formerClientsIn(workspaceId: string, pairs: ReadonlyArray<readonly [string, string]>): Promise<Set<string>> {
+  async formerClientsIn(
+    workspaceId: string,
+    pairs: ReadonlyArray<readonly [string, string]>,
+  ): Promise<Set<string>> {
     if (pairs.length === 0) return new Set();
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       SELECT t."k" AS "id"
       FROM unnest(${pairs.map((p) => p[0])}::text[], ${pairs.map((p) => p[1])}::text[]) AS t("c", "k")
-      WHERE app.community_dm_former_client(${workspaceId}::uuid, t."c", t."k")`;
+      WHERE app.community_dm_former_client(${workspaceId}::uuid, t."c", t."k")
+        AND NOT EXISTS (SELECT 1 FROM "User" u WHERE u."id" = t."c" AND u."role" NOT IN ('coach', 'owner'))`;
     return new Set(rows.map((r) => r.id));
   }
 
@@ -161,9 +180,19 @@ export class CommunityAccessService {
    *  true, then the first. */
   async dmSettingRow(workspaceId: string, userId: string): Promise<CommunityMembership | null> {
     const rows = await this.prisma.communityMembership.findMany({
-      where: { workspace_id: workspaceId, user_id: userId, status: 'active', cohort: { visibility: { not: 'public' } } },
+      where: {
+        workspace_id: workspaceId,
+        user_id: userId,
+        status: 'active',
+        cohort: { visibility: { not: 'public' } },
+      },
     });
-    return rows.find((m) => m.dm_enabled === false) ?? rows.find((m) => m.dm_enabled === true) ?? rows[0] ?? null;
+    return (
+      rows.find((m) => m.dm_enabled === false) ??
+      rows.find((m) => m.dm_enabled === true) ??
+      rows[0] ??
+      null
+    );
   }
 
   /** COMMUNITY-DM-FORMER-REACH-BE: the distinct communities where the user holds an active row in a non-public space
@@ -200,7 +229,8 @@ export class CommunityAccessService {
       (cohort.posting_policy !== 'coach' ||
         user.role === 'owner' ||
         (await this.isWorkspaceCoach(cohort.workspace_id, user.id)));
-    if (!open) throw new ForbiddenException({ error: 'forbidden', code: 'community.space.read_only' });
+    if (!open)
+      throw new ForbiddenException({ error: 'forbidden', code: 'community.space.read_only' });
   }
 
   /** True when the user may read workspace-wide content: the coach, the owner, or a non-public space opens. */

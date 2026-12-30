@@ -123,7 +123,8 @@ export interface CheckInSummary {
   type: 'morning' | 'evening';
   mood: number | null;
   energy: number | null;
-  soreness: number;
+  /** Null when the client was not asked (src/check-ins/soreness.ts). */
+  soreness: number | null;
   sleep_hours: number | null;
   notes: string | null;
 }

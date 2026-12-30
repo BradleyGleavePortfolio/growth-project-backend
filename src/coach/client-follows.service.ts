@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma, SessionStatus } from '@prisma/client';
 import { AuditAction, AuditService } from '../audit/audit.service';
+import { closedPieces } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { PrismaService } from '../prisma.service';
 import { inForceWhere, planDay } from '../real-meal-plans/meal-plan-notice';
@@ -243,8 +244,9 @@ export class ClientFollowsService {
   /** The plans GET /me/meal-plan/today shows the client on that day, newest start first, one row a plan. */
   private async mealPlansInForce(clientId: string, today: string) {
     const plan = { id: true, name: true, coach_id: true, archived_at: true };
+    const { ids: closed } = await closedPieces(this.prisma, clientId);
     return this.prisma.dailyMealPlanAssignment.findMany({
-      where: inForceWhere(clientId, planDay(today)),
+      where: inForceWhere(clientId, planDay(today), closed),
       orderBy: [{ starts_on: 'desc' }, { id: 'asc' }],
       distinct: ['daily_meal_plan_id'],
       take: MOST,

@@ -24,6 +24,8 @@ export interface ThankYouViewModel {
   nextChargeAt: Date | null;
   unlocked: ThankYouDropRow[];
   upcoming: ThankYouDropRow[];
+  /** Messages and nothing else: they come in the chat, so no item is still to unlock. */
+  messagesOnly?: boolean;
 }
 
 export interface ThankYouDropRow {
@@ -58,7 +60,10 @@ export class ThankYouService {
     // not-entitled row so a guessed/expired session reveals nothing.
     const purchase = await this.prisma.clientPurchase.findFirst({
       where: { stripe_checkout_session_id: sessionId },
-      include: { package: { select: { name: true } } },
+      include: {
+        package: { select: { name: true } },
+        scheduled_drops: { distinct: ['asset_type'], select: { asset_type: true } },
+      },
     });
     if (!purchase) {
       throw new NotFoundException({
@@ -77,10 +82,7 @@ export class ThankYouService {
     }
 
     // Reuse the A1 drops service buyer-scoped to this purchase's owner.
-    const { drops } = await this.checkout.listDropsForBuyer(
-      purchase.client_user_id,
-      purchase.id,
-    );
+    const { drops } = await this.checkout.listDropsForBuyer(purchase.client_user_id, purchase.id);
 
     const unlocked: ThankYouDropRow[] = [];
     const upcoming: ThankYouDropRow[] = [];
@@ -102,9 +104,10 @@ export class ThankYouService {
     const packageName =
       (purchase as typeof purchase & { package?: { name: string } | null }).package?.name ??
       'Your package';
+    const kinds = purchase.scheduled_drops.map((d) => d.asset_type);
     const amountFormatted = formatAmount(purchase.amount_cents, purchase.currency);
     const isRecurring = purchase.billing_type === 'recurring';
-    const nextChargeAt = isRecurring ? purchase.current_period_end ?? null : null;
+    const nextChargeAt = isRecurring ? (purchase.current_period_end ?? null) : null;
 
     return {
       packageName,
@@ -113,6 +116,7 @@ export class ThankYouService {
       nextChargeAt,
       unlocked,
       upcoming,
+      messagesOnly: kinds.length > 0 && kinds.every((kind) => kind === 'auto_message'),
     };
   }
 }

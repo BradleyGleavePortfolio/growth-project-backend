@@ -120,7 +120,8 @@ describe('buildRomanSystemPrompt — surface framing', () => {
     expect(client).not.toContain("You cannot see any client's data here");
     expect(client).not.toContain('Never state a number you were not given');
     // Prompt version bump: a coach turn records the coach prompt version, a client turn the contract's.
-    expect(ROMAN_COACH_PROMPT_VERSION).toBe('roman-coach-v1');
+    // v2 (ROMAN-MAP-BE): the coach's map, the answer to a hello and the app's name.
+    expect(ROMAN_COACH_PROMPT_VERSION).toBe('roman-coach-v2');
     expect(romanPromptVersionOf('coach')).toBe(ROMAN_COACH_PROMPT_VERSION);
     expect(romanPromptVersionOf('client')).toBe(PROMPT_VERSION);
   });

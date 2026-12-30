@@ -104,7 +104,11 @@ type SweepMode = 'ok' | 'error' | 'time_limit' | 'no_progress' | 'unread';
 
 /** The purchases; `fail` makes the batch throw; `runMs` moves the fake clock once, as the run's own time. */
 function purchases(clock: { at: Date }) {
-  const state: { fail: boolean; mode: SweepMode; runMs: number } = { fail: false, mode: 'ok', runMs: 0 };
+  const state: { fail: boolean; mode: SweepMode; runMs: number } = {
+    fail: false,
+    mode: 'ok',
+    runMs: 0,
+  };
   const runSweep = jest.fn(async () => {
     if (state.runMs > 0) {
       clock.at = new Date(clock.at.getTime() + state.runMs);
@@ -180,21 +184,26 @@ function emailSendLogTable() {
     rows,
     create: jest.fn(async ({ data }: { data: Omit<EmailLogRow, 'id'> }) => {
       if (rows.some((r) => r.idempotency_key === data.idempotency_key)) {
-        throw new Prisma.PrismaClientKnownRequestError('Unique constraint failed on the fields: (`idempotency_key`)', {
-          code: 'P2002',
-          clientVersion: 'test',
-        });
+        throw new Prisma.PrismaClientKnownRequestError(
+          'Unique constraint failed on the fields: (`idempotency_key`)',
+          {
+            code: 'P2002',
+            clientVersion: 'test',
+          },
+        );
       }
       const row = { id: `email-${rows.length + 1}`, ...data };
       rows.push(row);
       return { id: row.id };
     }),
-    update: jest.fn(async ({ where, data }: { where: { id: string }; data: Partial<EmailLogRow> }) => {
-      const row = rows.find((r) => r.id === where.id);
-      if (!row) throw new Error('no such email row');
-      Object.assign(row, data);
-      return row;
-    }),
+    update: jest.fn(
+      async ({ where, data }: { where: { id: string }; data: Partial<EmailLogRow> }) => {
+        const row = rows.find((r) => r.id === where.id);
+        if (!row) throw new Error('no such email row');
+        Object.assign(row, data);
+        return row;
+      },
+    ),
   };
 }
 
@@ -253,7 +262,8 @@ function world(opts: { mail?: MailTransport } = {}) {
   const sweep = purchases(clock);
   const lease = new CronLeaseService(asPrisma({ cronLease }));
   const mail = opts.mail ? mailer(opts.mail) : null;
-  const machine = () => new ReconciliationDailyCron(lease, sweep as any, notifications, db as any, mail?.service);
+  const machine = () =>
+    new ReconciliationDailyCron(lease, sweep as any, notifications, db as any, mail?.service);
   const cron = machine();
   const status = new MoneyCheckStatusService(db as unknown as PrismaService);
   /** The 11:00 UTC tick on one machine, at `iso`. */
@@ -265,7 +275,12 @@ function world(opts: { mail?: MailTransport } = {}) {
   const timedTick = async (iso: string, runMs: number, holder = 'machine-a') => {
     clock.at = at(iso);
     sweep.runMs = runMs;
-    return cron.runOnce(at(iso), holder, async () => undefined, () => clock.at.getTime());
+    return cron.runOnce(
+      at(iso),
+      holder,
+      async () => undefined,
+      () => clock.at.getTime(),
+    );
   };
   /** The answer at `iso`; the serving machine started 3 days earlier unless given. */
   const read = (iso: string, startedAt = at(iso).getTime() - 72 * H) =>
@@ -406,7 +421,9 @@ describe('MONEY-ALARM-BE: what the rows hold and what the status says, case by c
       ]);
       // No record is written for the stopped day.
       expect(w.leaseRows[0].cursor).toBe(recordBefore);
-      expect(dailyLines()).toContainEqual(expect.stringMatching(/^MONEY_DAILY_NOT_COUNTED .*reason=stopped/));
+      expect(dailyLines()).toContainEqual(
+        expect.stringMatching(/^MONEY_DAILY_NOT_COUNTED .*reason=stopped/),
+      );
       await expect(w.read('2026-11-08T12:00:00Z')).resolves.toEqual({
         status: 'on_time',
         lastDay: '2026-11-07',
@@ -415,7 +432,9 @@ describe('MONEY-ALARM-BE: what the rows hold and what the status says, case by c
       expect(answer).toEqual({ status: 'late', lastDay: '2026-11-07' });
       // case 16: the answer never carries the verdict, the counts, the reason or the words.
       expect(Object.keys(answer).sort()).toEqual(['lastDay', 'status']);
-      expect(JSON.stringify(answer)).not.toMatch(/needs_review|checked|drift|stopped|purchase|reason/);
+      expect(JSON.stringify(answer)).not.toMatch(
+        /needs_review|checked|drift|stopped|purchase|reason/,
+      );
     },
   );
 
@@ -486,11 +505,15 @@ describe('MONEY-ALARM-BE: what the rows hold and what the status says, case by c
         status: 'on_time',
         lastDay: '2026-11-07',
       });
-      await expect(w.status.status(new Date(finished + LATE_AFTER_MS), finished - 72 * H)).resolves.toEqual({
+      await expect(
+        w.status.status(new Date(finished + LATE_AFTER_MS), finished - 72 * H),
+      ).resolves.toEqual({
         status: 'on_time',
         lastDay: '2026-11-07',
       });
-      await expect(w.status.status(new Date(finished + LATE_AFTER_MS + 1), finished - 72 * H)).resolves.toEqual({
+      await expect(
+        w.status.status(new Date(finished + LATE_AFTER_MS + 1), finished - 72 * H),
+      ).resolves.toEqual({
         status: 'late',
         lastDay: '2026-11-07',
       });
@@ -531,7 +554,9 @@ describe('MONEY-ALARM-BE: what the rows hold and what the status says, case by c
       `${PUSH_KEY}2026-11-07`,
       `${PUSH_KEY}2026-11-08`,
     ]);
-    expect(dailyLines()).toContainEqual(expect.stringMatching(/^MONEY_DAILY_NOT_COUNTED .*reason=nothing_read/));
+    expect(dailyLines()).toContainEqual(
+      expect.stringMatching(/^MONEY_DAILY_NOT_COUNTED .*reason=nothing_read/),
+    );
     await expect(w.read('2026-11-08T13:01:00Z')).resolves.toEqual({
       status: 'late',
       lastDay: '2026-11-07',
@@ -714,7 +739,9 @@ describe('MONEY-ALARM-BE: the status reads what the daily check writes', () => {
     expect(w.db.user.findFirst).not.toHaveBeenCalled();
     expect(w.outbox.db.pushOutbox.findFirst).not.toHaveBeenCalled();
     expect(w.db.cronLease.findUnique).toHaveBeenCalledTimes(1);
-    expect(w.db.cronLease.findUnique.mock.calls[0][0]).toMatchObject({ where: { name: DAILY_JOB_NAME } });
+    expect(w.db.cronLease.findUnique.mock.calls[0][0]).toMatchObject({
+      where: { name: DAILY_JOB_NAME },
+    });
     // The inbox is written by the daily check and never read by the status.
     expect(Object.keys(w.inbox)).toEqual(['rows', 'create']);
   });
@@ -763,7 +790,9 @@ describe('MONEY-NOTICE-BE: the record, its write and its lifetime', () => {
     }
     expect([w.inbox.rows.length, w.outbox.rows.length]).toEqual([1, 1]);
     expect(w.leaseRows[0].cursor ?? null).toBeNull();
-    expect(dailyLines()).toContainEqual(expect.stringMatching(/^MONEY_DAILY_NOT_COUNTED .*reason=write_failed/));
+    expect(dailyLines()).toContainEqual(
+      expect.stringMatching(/^MONEY_DAILY_NOT_COUNTED .*reason=write_failed/),
+    );
     await expect(
       w.read('2026-11-07T11:05:00Z', at('2026-11-07T10:00:00Z').getTime()),
     ).resolves.toEqual({ status: 'late', lastDay: null });
@@ -786,14 +815,16 @@ describe('MONEY-NOTICE-BE: the record, its write and its lifetime', () => {
     });
     expect([w.inbox.rows.length, w.outbox.rows.length]).toEqual([2, 2]);
     expect(w.leaseRows[0].cursor).toBe(yesterday);
-    expect(dailyLines()).toContainEqual(expect.stringMatching(/^MONEY_DAILY_NOT_COUNTED .*reason=write_failed/));
+    expect(dailyLines()).toContainEqual(
+      expect.stringMatching(/^MONEY_DAILY_NOT_COUNTED .*reason=write_failed/),
+    );
     await expect(w.read('2026-11-08T13:01:00Z')).resolves.toEqual({
       status: 'late',
       lastDay: '2026-11-07',
     });
   });
 
-  it('case 11: yesterday counted; today the run takes the lease and dies before the end: late 26 hours after yesterday\'s finish (acquired_at and updated_at are not read)', async () => {
+  it("case 11: yesterday counted; today the run takes the lease and dies before the end: late 26 hours after yesterday's finish (acquired_at and updated_at are not read)", async () => {
     const w = world();
     await w.timedTick('2026-11-07T11:00:00Z', 20 * 60_000);
     const yesterday = w.leaseRows[0].cursor;
@@ -801,7 +832,10 @@ describe('MONEY-NOTICE-BE: the record, its write and its lifetime', () => {
     w.sweep.runSweep.mockImplementationOnce(() => new Promise(() => undefined));
     void w.tick('2026-11-08T11:00:00Z');
     await new Promise((r) => setImmediate(r));
-    expect(w.leaseRows[0]).toMatchObject({ holder: 'machine-a', acquired_at: at('2026-11-08T11:00:00Z') });
+    expect(w.leaseRows[0]).toMatchObject({
+      holder: 'machine-a',
+      acquired_at: at('2026-11-08T11:00:00Z'),
+    });
     expect(w.leaseRows[0].cursor).toBe(yesterday);
     expect(w.inbox.rows).toHaveLength(1);
     // Yesterday's finish was 11:20 UTC: on time to 13:20 UTC today, late after, whatever the lease row's times say.
@@ -820,22 +854,27 @@ describe('MONEY-NOTICE-BE: the record, its write and its lifetime', () => {
     ['empty', ''],
     ['a bad day', '2026-02-30|2026-02-30T11:00:00.000Z'],
     ['a bad time', '2026-11-07|2026-11-07T24:00:00.000Z'],
-    ['another writer\'s cursor shape', '2026-11-07|inapp,push|0'],
+    ["another writer's cursor shape", '2026-11-07|inapp,push|0'],
     ['a finish time more than 5 minutes ahead of now', '2026-11-07|2026-11-07T12:05:00.001Z'],
-  ])('case 12: a cursor that is %s is no record: lastDay null, not on time, no throw', async (_name, cursor) => {
-    const w = world();
-    w.leaseRows.push({
-      name: DAILY_JOB_NAME,
-      holder: 'machine-a',
-      lease_until: at('2026-11-08T00:00:00Z'),
-      acquired_at: at('2026-11-07T11:00:00Z'),
-      cursor,
-    });
-    await expect(w.read('2026-11-07T12:00:00Z', at('2026-11-07T10:00:00Z').getTime())).resolves.toEqual({
-      status: 'late',
-      lastDay: null,
-    });
-  });
+  ])(
+    'case 12: a cursor that is %s is no record: lastDay null, not on time, no throw',
+    async (_name, cursor) => {
+      const w = world();
+      w.leaseRows.push({
+        name: DAILY_JOB_NAME,
+        holder: 'machine-a',
+        lease_until: at('2026-11-08T00:00:00Z'),
+        acquired_at: at('2026-11-07T11:00:00Z'),
+        cursor,
+      });
+      await expect(
+        w.read('2026-11-07T12:00:00Z', at('2026-11-07T10:00:00Z').getTime()),
+      ).resolves.toEqual({
+        status: 'late',
+        lastDay: null,
+      });
+    },
+  );
 
   it('case 14: the admin run-sweeper between two daily runs leaves the record alone, and a late answer stays late', async () => {
     const w = world();
@@ -844,7 +883,11 @@ describe('MONEY-NOTICE-BE: the record, its write and its lifetime', () => {
     const ctl = Object.create(AdminPaymentOpsController.prototype) as AdminPaymentOpsController;
     (ctl as any).reconciliation = w.sweep;
     w.clock.at = at('2026-11-08T14:00:00Z');
-    await expect(ctl.runReconciliationSweeper('50')).resolves.toEqual({ scanned: 2, drifted: 0, unknown: 0 });
+    await expect(ctl.runReconciliationSweeper('50')).resolves.toEqual({
+      scanned: 2,
+      drifted: 0,
+      unknown: 0,
+    });
     expect(w.leaseRows).toEqual([record]);
     expect([w.inbox.rows.length, w.outbox.rows.length]).toEqual([1, 1]);
     await expect(w.read('2026-11-08T14:05:00Z')).resolves.toEqual({
@@ -857,7 +900,8 @@ describe('MONEY-NOTICE-BE: the record, its write and its lifetime', () => {
     const w = world();
     w.sweep.mode = 'error';
     await w.tick('2026-11-07T11:00:00Z');
-    const body = 'Checked 0 purchases against Stripe. The check stopped early before it reached every purchase.';
+    const body =
+      'Checked 0 purchases against Stripe. The check stopped early before it reached every purchase.';
     expect(w.inbox.rows).toEqual([
       expect.objectContaining({
         user_id: OWNER,
@@ -924,7 +968,7 @@ describe('MONEY-NOTICE-BE: the pure parts, table by table', () => {
     ['a time zone offset', '2026-11-07|2026-11-07T11:00:00.000+01:00'],
     ['a leading space', ' 2026-11-07|2026-11-07T11:00:00.000Z'],
     ['an extra field', '2026-11-07|2026-11-07T11:00:00.000Z|x'],
-    ['another writer\'s cursor shape', '2026-11-07|inapp,push|0'],
+    ["another writer's cursor shape", '2026-11-07|inapp,push|0'],
     ['JSON', '{"day":"2026-11-07","finishedAt":"2026-11-07T11:00:00.000Z"}'],
   ])('parseDailyRecord: %s is no record (null, never a throw)', (_name, raw) => {
     expect(parseDailyRecord(raw as string | null | undefined)).toBeNull();
@@ -932,7 +976,8 @@ describe('MONEY-NOTICE-BE: the pure parts, table by table', () => {
 
   it('countedRecord: a finish time up to 5 minutes ahead of now is a record; any later is none (R5)', () => {
     const now = at('2026-11-07T12:00:00.000Z');
-    const cursor = (finish: number) => dailyRecord({ day: '2026-11-07', finishedAt: new Date(finish) });
+    const cursor = (finish: number) =>
+      dailyRecord({ day: '2026-11-07', finishedAt: new Date(finish) });
     expect(CLOCK_SKEW_MS).toBe(5 * 60_000);
     expect(countedRecord(cursor(now.getTime() - H), now)).toEqual({
       day: '2026-11-07',
@@ -957,15 +1002,30 @@ describe('MONEY-NOTICE-BE: the pure parts, table by table', () => {
     ['reached the end, read, reached him', t({}), true, null],
     ['every purchase read and none matches (drift is a read)', t({ ok: 0, drift: 2 }), true, null],
     ['no purchases to check', t({ checked: 0, ok: 0 }), true, null],
-    ['a few unknown or failed among reads', t({ checked: 4, ok: 2, unknown: 1, failed: 1 }), true, null],
+    [
+      'a few unknown or failed among reads',
+      t({ checked: 4, ok: 2, unknown: 1, failed: 1 }),
+      true,
+      null,
+    ],
     ['stopped: error', t({ stopped: 'error' }), true, 'stopped'],
     ['stopped: time_limit', t({ stopped: 'time_limit' }), true, 'stopped'],
-    ['stopped: no_progress', t({ checked: 50, ok: 0, failed: 50, stopped: 'no_progress' }), true, 'stopped'],
+    [
+      'stopped: no_progress',
+      t({ checked: 50, ok: 0, failed: 50, stopped: 'no_progress' }),
+      true,
+      'stopped',
+    ],
     ['every purchase unknown or failed', t({ ok: 0, unknown: 1, failed: 1 }), true, 'nothing_read'],
     ['every purchase unknown', t({ ok: 0, unknown: 2 }), true, 'nothing_read'],
     ['the result reached nothing he reads', t({}), false, 'notice'],
     ['stopped and not reached: stopped first', t({ stopped: 'error' }), false, 'stopped'],
-    ['nothing read and not reached: nothing_read first', t({ ok: 0, failed: 2 }), false, 'nothing_read'],
+    [
+      'nothing read and not reached: nothing_read first',
+      t({ ok: 0, failed: 2 }),
+      false,
+      'nothing_read',
+    ],
   ] as const)('notCountedReason: %s', (_name, tally, reached, reason) => {
     expect(notCountedReason(tally, reached)).toBe(reason);
   });
@@ -1065,7 +1125,12 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
       });
       if (answer === 'throw') throw new TypeError('fetch failed');
       if (answer === 'reject') {
-        return { ok: false, status: 422, json: async () => ({}), text: async () => '{"name":"validation_error"}' } as any;
+        return {
+          ok: false,
+          status: 422,
+          json: async () => ({}),
+          text: async () => '{"name":"validation_error"}',
+        } as any;
       }
       return {
         ok: true,
@@ -1077,7 +1142,8 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
     return calls;
   };
   /** The two lines that say why no email was accepted. */
-  const emailLines = () => dailyLines().filter((l) => /^MONEY_DAILY_(NO_EMAIL|EMAIL_FAILED)\b/.test(l));
+  const emailLines = () =>
+    dailyLines().filter((l) => /^MONEY_DAILY_(NO_EMAIL|EMAIL_FAILED)\b/.test(l));
   /** No line any service logged in this case holds the address or any part of it. */
   const expectNoAddressLogged = (...parts: string[]) => {
     const all = logged().join('\n');
@@ -1085,7 +1151,11 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
   };
   /** Handlebars' own escaping of {{body}}, to look for the words inside the html. */
   const esc = (s: string) =>
-    s.replace(/[&<>"'`=]/g, (c) => `&${{ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', "'": '#x27', '`': '#x60', '=': '#x3D' }[c]};`);
+    s.replace(
+      /[&<>"'`=]/g,
+      (c) =>
+        `&${{ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', "'": '#x27', '`': '#x60', '=': '#x3D' }[c]};`,
+    );
   const tallyOf = (r: DailyRunResult): DailyTally => {
     if (!r.ran) throw new Error(`the run did not run: ${r.reason}`);
     return r.tally;
@@ -1111,21 +1181,32 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
     ]);
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe('https://api.resend.com/emails');
-    expect(calls[0].body).toMatchObject({ to: RECIPIENT, subject: dailyAlertCopy(tallyOf(r)).title });
+    expect(calls[0].body).toMatchObject({
+      to: RECIPIENT,
+      subject: dailyAlertCopy(tallyOf(r)).title,
+    });
     // The day's key goes to Resend as its Idempotency-Key (with the content hash EmailService adds).
-    expect(calls[0].headers['Idempotency-Key']).toMatch(/^money-check-daily:2026-11-07:[0-9a-f]{32}$/);
+    expect(calls[0].headers['Idempotency-Key']).toMatch(
+      /^money-check-daily:2026-11-07:[0-9a-f]{32}$/,
+    );
     // The record: the day and the finish time on the run's own clock (11:20 UTC).
     expect(w.leaseRows[0].cursor).toBe('2026-11-07|2026-11-07T11:20:00.000Z');
     expect(dailyLines()).toContainEqual('MONEY_DAILY_COUNTED day=2026-11-07');
     // E6: no owner account still says so, and now says only the inbox row and the push were not sent.
-    expect(dailyLines()).toContainEqual('MONEY_DAILY_NO_OWNER alert=true no owner account; no inbox row or push was sent');
+    expect(dailyLines()).toContainEqual(
+      'MONEY_DAILY_NO_OWNER alert=true no owner account; no inbox row or push was sent',
+    );
     expect(emailLines()).toEqual([]);
     const finished = at('2026-11-07T11:20:00Z').getTime();
-    await expect(w.status.status(new Date(finished + LATE_AFTER_MS), finished - 72 * H)).resolves.toEqual({
+    await expect(
+      w.status.status(new Date(finished + LATE_AFTER_MS), finished - 72 * H),
+    ).resolves.toEqual({
       status: 'on_time',
       lastDay: '2026-11-07',
     });
-    await expect(w.status.status(new Date(finished + LATE_AFTER_MS + 1), finished - 72 * H)).resolves.toEqual({
+    await expect(
+      w.status.status(new Date(finished + LATE_AFTER_MS + 1), finished - 72 * H),
+    ).resolves.toEqual({
       status: 'late',
       lastDay: '2026-11-07',
     });
@@ -1137,15 +1218,28 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
     const calls = resend('reject');
     const w = world({ mail: 'resend' });
     w.owner.present = false;
-    await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({ ran: true, alerted: false, counted: false });
+    await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({
+      ran: true,
+      alerted: false,
+      counted: false,
+    });
     expect(calls).toHaveLength(1);
-    expect(w.mail!.emailSendLog.rows).toEqual([expect.objectContaining({ status: 'failed', provider_message_id: null })]);
-    expect(emailLines()).toEqual([
-      expect.stringMatching(/^MONEY_DAILY_EMAIL_FAILED status=failed error=provider=resend status=422 code=validation_error\b/),
+    expect(w.mail!.emailSendLog.rows).toEqual([
+      expect.objectContaining({ status: 'failed', provider_message_id: null }),
     ]);
-    expect(dailyLines()).toContainEqual(expect.stringMatching(/^MONEY_DAILY_NOT_COUNTED .*reason=notice/));
+    expect(emailLines()).toEqual([
+      expect.stringMatching(
+        /^MONEY_DAILY_EMAIL_FAILED status=failed error=provider=resend status=422 code=validation_error\b/,
+      ),
+    ]);
+    expect(dailyLines()).toContainEqual(
+      expect.stringMatching(/^MONEY_DAILY_NOT_COUNTED .*reason=notice/),
+    );
     expect(w.leaseRows[0].cursor ?? null).toBeNull();
-    await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual({ status: 'late', lastDay: null });
+    await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual({
+      status: 'late',
+      lastDay: null,
+    });
     expectNoAddressLogged(RECIPIENT, 'owner.alerts');
   });
 
@@ -1154,10 +1248,19 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
     resend('throw');
     const w = world({ mail: 'resend' });
     w.owner.present = false;
-    await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({ ran: true, alerted: false, counted: false });
+    await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({
+      ran: true,
+      alerted: false,
+      counted: false,
+    });
     expect(w.mail!.emailSendLog.rows).toEqual([expect.objectContaining({ status: 'failed' })]);
-    expect(emailLines()).toEqual([expect.stringMatching(/^MONEY_DAILY_EMAIL_FAILED status=failed error=/)]);
-    await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual({ status: 'late', lastDay: null });
+    expect(emailLines()).toEqual([
+      expect.stringMatching(/^MONEY_DAILY_EMAIL_FAILED status=failed error=/),
+    ]);
+    await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual({
+      status: 'late',
+      lastDay: null,
+    });
   });
 
   it('case 3b: the send itself throws (its EmailSendLog write fails): late, the run resolves, MONEY_DAILY_EMAIL_FAILED status=thrown', async () => {
@@ -1166,11 +1269,20 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
     const w = world({ mail: 'resend' });
     w.owner.present = false;
     w.mail!.emailSendLog.create.mockRejectedValueOnce(new Error('email log down'));
-    await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({ ran: true, alerted: false, counted: false });
+    await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({
+      ran: true,
+      alerted: false,
+      counted: false,
+    });
     expect(calls).toEqual([]);
-    expect(emailLines()).toEqual([expect.stringMatching(/^MONEY_DAILY_EMAIL_FAILED status=thrown error=Error\b/)]);
+    expect(emailLines()).toEqual([
+      expect.stringMatching(/^MONEY_DAILY_EMAIL_FAILED status=thrown error=Error\b/),
+    ]);
     expect(logged().join('\n')).not.toContain('email log down');
-    await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual({ status: 'late', lastDay: null });
+    await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual({
+      status: 'late',
+      lastDay: null,
+    });
   });
 
   it("case 4: EMAIL_TRANSPORT 'log': status logged, no fetch, late, MONEY_DAILY_EMAIL_FAILED status=logged", async () => {
@@ -1178,11 +1290,20 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
     const calls = resend('ok');
     const w = world({ mail: 'log' });
     w.owner.present = false;
-    await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({ ran: true, alerted: false, counted: false });
+    await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({
+      ran: true,
+      alerted: false,
+      counted: false,
+    });
     expect(calls).toEqual([]);
     expect(w.mail!.emailSendLog.rows).toEqual([expect.objectContaining({ status: 'logged' })]);
-    expect(emailLines()).toEqual([expect.stringMatching(/^MONEY_DAILY_EMAIL_FAILED status=logged error=none\b/)]);
-    await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual({ status: 'late', lastDay: null });
+    expect(emailLines()).toEqual([
+      expect.stringMatching(/^MONEY_DAILY_EMAIL_FAILED status=logged error=none\b/),
+    ]);
+    await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual({
+      status: 'late',
+      lastDay: null,
+    });
   });
 
   it.each([true, false])(
@@ -1203,10 +1324,18 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
       expect(mailed.outbox.rows).toEqual(before.outbox.rows);
       // The lease row as the status reads it (the fake table's own id counter and wall-clock stamps differ per world).
       const leaseView = (rows: Row[]) =>
-        rows.map(({ name, holder, acquired_at, lease_until, cursor }) => ({ name, holder, acquired_at, lease_until, cursor }));
+        rows.map(({ name, holder, acquired_at, lease_until, cursor }) => ({
+          name,
+          holder,
+          acquired_at,
+          lease_until,
+          cursor,
+        }));
       expect(leaseView(mailed.leaseRows)).toEqual(leaseView(before.leaseRows));
       expect(mailed.leaseRows).toHaveLength(1);
-      await expect(mailed.read('2026-11-07T11:05:00Z')).resolves.toEqual(await before.read('2026-11-07T11:05:00Z'));
+      await expect(mailed.read('2026-11-07T11:05:00Z')).resolves.toEqual(
+        await before.read('2026-11-07T11:05:00Z'),
+      );
       expect(calls).toEqual([]);
       expect(mailed.mail!.emailSendLog.rows).toEqual([]);
     },
@@ -1234,10 +1363,16 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
       const calls = resend('ok');
       const w = world({ mail: 'resend' });
       w.owner.present = false;
-      await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({ ran: true, alerted: false, counted: false });
+      await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({
+        ran: true,
+        alerted: false,
+        counted: false,
+      });
       expect(calls).toEqual([]);
       expect(w.mail!.emailSendLog.rows).toEqual([]);
-      expect(emailLines()).toEqual([expect.stringMatching(/^MONEY_DAILY_NO_EMAIL reason=invalid\b/)]);
+      expect(emailLines()).toEqual([
+        expect.stringMatching(/^MONEY_DAILY_NO_EMAIL reason=invalid\b/),
+      ]);
       expectNoAddressLogged('owner.alerts', 'second.inbox', 'Bcc');
     },
   );
@@ -1248,7 +1383,11 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
     const calls = resend('ok');
     const w = world({ mail: 'resend' });
     w.owner.present = false;
-    await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({ ran: true, alerted: true, counted: true });
+    await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({
+      ran: true,
+      alerted: true,
+      counted: true,
+    });
     expect(calls.map((c) => c.body.to)).toEqual([named]);
     expect(emailLines()).toEqual([]);
     expectNoAddressLogged('owner.alerts', 'Owner Alerts');
@@ -1263,12 +1402,24 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
       w.owner.present = false;
       w.sweep.mode = mode;
       const r = await w.tick('2026-11-07T11:00:00Z');
-      expect(r).toMatchObject({ ran: true, verdict: 'needs_review', alerted: true, counted: false });
+      expect(r).toMatchObject({
+        ran: true,
+        verdict: 'needs_review',
+        alerted: true,
+        counted: false,
+      });
       expect(dailyLines()).toContainEqual(
-        expect.stringMatching(mode === 'unread' ? /^MONEY_DAILY_NOT_COUNTED .*reason=nothing_read/ : /^MONEY_DAILY_NOT_COUNTED .*reason=stopped/),
+        expect.stringMatching(
+          mode === 'unread'
+            ? /^MONEY_DAILY_NOT_COUNTED .*reason=nothing_read/
+            : /^MONEY_DAILY_NOT_COUNTED .*reason=stopped/,
+        ),
       );
       expect(w.leaseRows[0].cursor ?? null).toBeNull();
-      await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual({ status: 'late', lastDay: null });
+      await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual({
+        status: 'late',
+        lastDay: null,
+      });
       const { title, body } = dailyAlertCopy(tallyOf(r));
       expect(title).toBe('Money check: needs review');
       expect(calls).toHaveLength(1);
@@ -1284,11 +1435,23 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
     const before = world();
     const w = world({ mail: 'resend' });
     await before.tick('2026-11-07T11:00:00Z');
-    await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({ ran: true, alerted: true, counted: true });
-    expect([w.inbox.rows.length, w.outbox.rows.length, calls.length, w.mail!.emailSendLog.rows.length]).toEqual([1, 1, 1, 1]);
+    await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({
+      ran: true,
+      alerted: true,
+      counted: true,
+    });
+    expect([
+      w.inbox.rows.length,
+      w.outbox.rows.length,
+      calls.length,
+      w.mail!.emailSendLog.rows.length,
+    ]).toEqual([1, 1, 1, 1]);
     expect(w.inbox.rows).toEqual(before.inbox.rows);
     expect(w.outbox.rows).toEqual(before.outbox.rows);
-    await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual({ status: 'on_time', lastDay: '2026-11-07' });
+    await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual({
+      status: 'on_time',
+      lastDay: '2026-11-07',
+    });
   });
 
   it("case 9: once a day: two machines at one tick send one email; a second run the same UTC day sends none; the next day uses the next day's key", async () => {
@@ -1303,10 +1466,19 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
       other.runOnce(at('2026-11-07T11:00:00Z'), 'machine-b', async () => undefined),
     ]);
     expect(results.map((r) => (r.ran ? 'ran' : r.reason)).sort()).toEqual(['lock_held', 'ran']);
-    await expect(w.tick('2026-11-07T15:00:00Z', other, 'machine-b')).resolves.toEqual({ ran: false, reason: 'lock_held' });
+    await expect(w.tick('2026-11-07T15:00:00Z', other, 'machine-b')).resolves.toEqual({
+      ran: false,
+      reason: 'lock_held',
+    });
     expect(calls).toHaveLength(1);
-    expect(w.mail!.emailSendLog.rows.map((r) => r.idempotency_key)).toEqual([`${EMAIL_KEY}2026-11-07`]);
-    await expect(w.tick('2026-11-08T11:00:00Z')).resolves.toMatchObject({ ran: true, alerted: true, counted: true });
+    expect(w.mail!.emailSendLog.rows.map((r) => r.idempotency_key)).toEqual([
+      `${EMAIL_KEY}2026-11-07`,
+    ]);
+    await expect(w.tick('2026-11-08T11:00:00Z')).resolves.toMatchObject({
+      ran: true,
+      alerted: true,
+      counted: true,
+    });
     expect(calls).toHaveLength(2);
     expect(w.mail!.emailSendLog.rows.map((r) => r.idempotency_key)).toEqual([
       `${EMAIL_KEY}2026-11-07`,
@@ -1327,11 +1499,20 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
       recipient_email: RECIPIENT,
       status: 'sending',
     });
-    await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({ ran: true, alerted: false, counted: false });
+    await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({
+      ran: true,
+      alerted: false,
+      counted: false,
+    });
     expect(calls).toEqual([]);
     expect(w.mail!.emailSendLog.rows).toHaveLength(1);
-    expect(emailLines()).toEqual([expect.stringMatching(/^MONEY_DAILY_EMAIL_FAILED status=skipped error=none\b/)]);
-    await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual({ status: 'late', lastDay: null });
+    expect(emailLines()).toEqual([
+      expect.stringMatching(/^MONEY_DAILY_EMAIL_FAILED status=skipped error=none\b/),
+    ]);
+    await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual({
+      status: 'late',
+      lastDay: null,
+    });
   });
 
   it("case 11: the email holds counts only: the subject is the title, the html the body, the day and the two closing lines; EmailService's sender; no reply-to", async () => {
@@ -1344,7 +1525,8 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
     const sent = calls[0].body;
     expect(Object.keys(sent).sort()).toEqual(['from', 'html', 'subject', 'to']);
     expect(sent.subject).toBe(title);
-    expect(sent.from).toBe(SENDER);
+    // EMAIL-NAME-BE: the address of the setting under the app's name.
+    expect(sent.from).toBe('TGP Fitness <money-sender@example.com>');
     const html = String(sent.html);
     expect(html).toContain(`>${esc(title)}</h1>`);
     expect(html).toContain(esc(body));
@@ -1377,7 +1559,12 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
     expect(rule).toMatchObject({ tier: 'feature' });
     expect(rule?.default?.trim()).toBeTruthy();
     expect(rule?.reason).toMatch(/MONEY-EMAIL-BE/);
-    expect([rule?.values, rule?.unsetIs, rule?.launch, rule?.validate]).toEqual([undefined, undefined, undefined, undefined]);
+    expect([rule?.values, rule?.unsetIs, rule?.launch, rule?.validate]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
     const registry = await loadRegistry(join(__dirname, '..', 'prod-switches.yml'));
     expect(registry.switches.find((s) => s.name === 'OWNER_ALERT_EMAIL')).toMatchObject({
       tier: 'feature',
@@ -1396,7 +1583,11 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
     const w = world({ mail: 'resend' });
     const ctl = Object.create(AdminPaymentOpsController.prototype) as AdminPaymentOpsController;
     (ctl as any).reconciliation = w.sweep;
-    await expect(ctl.runReconciliationSweeper('50')).resolves.toEqual({ scanned: 2, drifted: 0, unknown: 0 });
+    await expect(ctl.runReconciliationSweeper('50')).resolves.toEqual({
+      scanned: 2,
+      drifted: 0,
+      unknown: 0,
+    });
     expect(calls).toEqual([]);
     expect(w.mail!.emailSendLog.rows).toEqual([]);
   });
@@ -1431,26 +1622,170 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
   const ON: Answer = { status: 'on_time', lastDay: '2026-11-07' };
   const LATE: Answer = { status: 'late', lastDay: null };
   const CLASS_TABLE: ClassRow[] = [
-    ['reached the end, no owner, email sent (moved)', ['noOwner'], 'resend', RECIPIENT, 'ok', true, true, ON],
+    [
+      'reached the end, no owner, email sent (moved)',
+      ['noOwner'],
+      'resend',
+      RECIPIENT,
+      'ok',
+      true,
+      true,
+      ON,
+    ],
     ['no owner, Resend refuses', ['noOwner'], 'resend', RECIPIENT, 'reject', false, false, LATE],
-    ['no owner, Resend answers 2xx with no id', ['noOwner'], 'resend', RECIPIENT, 'no-id', false, false, LATE],
+    [
+      'no owner, Resend answers 2xx with no id',
+      ['noOwner'],
+      'resend',
+      RECIPIENT,
+      'no-id',
+      false,
+      false,
+      LATE,
+    ],
     ['no owner, the call throws', ['noOwner'], 'resend', RECIPIENT, 'throw', false, false, LATE],
-    ['no owner, the log transport (logged)', ['noOwner'], 'log', RECIPIENT, 'ok', false, false, LATE],
-    ['no owner, the key already used (skipped)', ['noOwner', 'usedKey'], 'resend', RECIPIENT, 'ok', false, false, LATE],
-    ['no owner, OWNER_ALERT_EMAIL unset', ['noOwner'], 'resend', undefined, 'ok', false, false, LATE],
-    ['no owner, OWNER_ALERT_EMAIL two addresses', ['noOwner'], 'resend', 'a.one@example.com, b.two@example.com', 'ok', false, false, LATE],
+    [
+      'no owner, the log transport (logged)',
+      ['noOwner'],
+      'log',
+      RECIPIENT,
+      'ok',
+      false,
+      false,
+      LATE,
+    ],
+    [
+      'no owner, the key already used (skipped)',
+      ['noOwner', 'usedKey'],
+      'resend',
+      RECIPIENT,
+      'ok',
+      false,
+      false,
+      LATE,
+    ],
+    [
+      'no owner, OWNER_ALERT_EMAIL unset',
+      ['noOwner'],
+      'resend',
+      undefined,
+      'ok',
+      false,
+      false,
+      LATE,
+    ],
+    [
+      'no owner, OWNER_ALERT_EMAIL two addresses',
+      ['noOwner'],
+      'resend',
+      'a.one@example.com, b.two@example.com',
+      'ok',
+      false,
+      false,
+      LATE,
+    ],
     ['inbox written, email refused', [], 'resend', RECIPIENT, 'reject', true, true, ON],
     ['inbox written, OWNER_ALERT_EMAIL unset', [], 'resend', undefined, 'ok', true, true, ON],
-    ['in-app off, push queued, email refused (b#1268 arm, unchanged)', ['inappOff'], 'resend', RECIPIENT, 'reject', true, true, ON],
-    ['in-app off, push not queued, email sent (moved)', ['inappOff', 'noPhone'], 'resend', RECIPIENT, 'ok', true, true, ON],
-    ['in-app off, push not queued, email refused', ['inappOff', 'noPhone'], 'resend', RECIPIENT, 'reject', false, false, LATE],
-    ['the inbox write throws, email sent (moved)', ['inboxThrows'], 'resend', RECIPIENT, 'ok', true, true, ON],
-    ['the inbox write throws, email refused', ['inboxThrows'], 'resend', RECIPIENT, 'reject', false, false, LATE],
-    ['email sent, but the record write fails', ['noOwner', 'recordWriteFails'], 'resend', RECIPIENT, 'ok', true, false, LATE],
-    ['email sent, but another holder has the row', ['noOwner', 'anotherHolder'], 'resend', RECIPIENT, 'ok', true, false, LATE],
-    ['nothing to check (checked 0), no owner, email sent (moved)', ['noOwner', 'nothingToCheck'], 'resend', RECIPIENT, 'ok', true, true, ON],
-    ['stopped (error), no owner, email sent: rule (a)', ['noOwner', 'stoppedError'], 'resend', RECIPIENT, 'ok', true, false, LATE],
-    ['nothing read, no owner, email sent: rule (b)', ['noOwner', 'nothingRead'], 'resend', RECIPIENT, 'ok', true, false, LATE],
+    [
+      'in-app off, push queued, email refused (b#1268 arm, unchanged)',
+      ['inappOff'],
+      'resend',
+      RECIPIENT,
+      'reject',
+      true,
+      true,
+      ON,
+    ],
+    [
+      'in-app off, push not queued, email sent (moved)',
+      ['inappOff', 'noPhone'],
+      'resend',
+      RECIPIENT,
+      'ok',
+      true,
+      true,
+      ON,
+    ],
+    [
+      'in-app off, push not queued, email refused',
+      ['inappOff', 'noPhone'],
+      'resend',
+      RECIPIENT,
+      'reject',
+      false,
+      false,
+      LATE,
+    ],
+    [
+      'the inbox write throws, email sent (moved)',
+      ['inboxThrows'],
+      'resend',
+      RECIPIENT,
+      'ok',
+      true,
+      true,
+      ON,
+    ],
+    [
+      'the inbox write throws, email refused',
+      ['inboxThrows'],
+      'resend',
+      RECIPIENT,
+      'reject',
+      false,
+      false,
+      LATE,
+    ],
+    [
+      'email sent, but the record write fails',
+      ['noOwner', 'recordWriteFails'],
+      'resend',
+      RECIPIENT,
+      'ok',
+      true,
+      false,
+      LATE,
+    ],
+    [
+      'email sent, but another holder has the row',
+      ['noOwner', 'anotherHolder'],
+      'resend',
+      RECIPIENT,
+      'ok',
+      true,
+      false,
+      LATE,
+    ],
+    [
+      'nothing to check (checked 0), no owner, email sent (moved)',
+      ['noOwner', 'nothingToCheck'],
+      'resend',
+      RECIPIENT,
+      'ok',
+      true,
+      true,
+      ON,
+    ],
+    [
+      'stopped (error), no owner, email sent: rule (a)',
+      ['noOwner', 'stoppedError'],
+      'resend',
+      RECIPIENT,
+      'ok',
+      true,
+      false,
+      LATE,
+    ],
+    [
+      'nothing read, no owner, email sent: rule (b)',
+      ['noOwner', 'nothingRead'],
+      'resend',
+      RECIPIENT,
+      'ok',
+      true,
+      false,
+      LATE,
+    ],
   ];
   it.each(CLASS_TABLE)(
     'the class table: %s',
@@ -1515,7 +1850,11 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
             break;
         }
       }
-      await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({ ran: true, alerted, counted });
+      await expect(w.tick('2026-11-07T11:00:00Z')).resolves.toMatchObject({
+        ran: true,
+        alerted,
+        counted,
+      });
       await expect(w.read('2026-11-07T11:05:00Z')).resolves.toEqual(answerAt);
     },
   );

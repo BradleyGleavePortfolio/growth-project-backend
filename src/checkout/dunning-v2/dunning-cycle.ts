@@ -9,6 +9,12 @@ import type { PrismaService } from '../../prisma.service';
 
 /** Stripe's reason on a payment reversed by a dispute: that cycle is paused, not ended. */
 export const DUNNING_V2_REVERSAL_REASON = 'charge_disputed';
+/** The reason on a payment that was refunded in full: that cycle is paused too. */
+export const FULL_REFUND_PAUSE_REASON = 'charge_refunded';
+export const BILLING_PAUSE_REASONS = [DUNNING_V2_REVERSAL_REASON, FULL_REFUND_PAUSE_REASON];
+export function isBillingPauseReason(reason: string | null | undefined): boolean {
+  return reason != null && BILLING_PAUSE_REASONS.includes(reason);
+}
 
 export function dunningCycleKey(enteredAt: Date): string {
   return String(enteredAt.getTime());
@@ -25,7 +31,10 @@ type CycleFields = Pick<
  * not canceled by the client, and not replaced by a later cycle. A notice
  * queued without a key (a legacy claim) is held to the state alone.
  */
-export function dunningCycleLive<S extends CycleFields>(state: S | null, cycleKey: string | undefined): state is S {
+export function dunningCycleLive<S extends CycleFields>(
+  state: S | null,
+  cycleKey: string | undefined,
+): state is S {
   return (
     state != null &&
     state.status === 'active' &&
@@ -43,7 +52,13 @@ export async function dunningPushStillDue(
 ): Promise<boolean> {
   const state = await prisma.dunningState.findUnique({
     where: { id: ref.stateId },
-    select: { status: true, locked_out_at: true, last_failure_reason: true, client_canceled_at: true, entered_at: true },
+    select: {
+      status: true,
+      locked_out_at: true,
+      last_failure_reason: true,
+      client_canceled_at: true,
+      entered_at: true,
+    },
   });
   return dunningCycleLive(state, ref.cycleKey);
 }

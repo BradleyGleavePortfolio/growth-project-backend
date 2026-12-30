@@ -13,6 +13,7 @@ import { OPEN_TO_COACHLESS_CLIENT_KEY } from '../../common/decorators/open-to-co
 import { isDunningV2Enabled } from './dunning-v2.feature';
 import { LOCKED_DUNNING_CODE } from './dunning-v2.cadence';
 import { effectiveLock } from './dunning-effective-access';
+import { refundKeepsFile } from './unpaid-plan-pieces';
 import { VoicePolicyService } from '../../roman/voice/voice-policy.service';
 
 /**
@@ -59,13 +60,18 @@ import { VoicePolicyService } from '../../roman/voice/voice-policy.service';
  *     METHOD + PATH pairs (Sol B-622-1): no descendant path, no other method,
  *     and the rest of /me/* stays locked.
  *   - Contact the coach (S-DUNNING F8, B-353-10): exactly GET /messages,
- *     POST /messages, POST /messages/read and GET /messages/unread-count
- *     (ClientMessagingController; the thread is always with the client's
+ *     POST /messages, POST /messages/read, GET /messages/unread-count and
+ *     POST /messages/photos/upload-url (CHAT-PHOTO-BE: a photo is sent as words
+ *     are; ClientMessagingController; the thread is always with the client's
  *     assigned coach), plus POST /messages/report (MessagesSafetyController,
  *     safety). "Message coach" is the lockout screen's way back. Matched as
  *     exact METHOD + PATH pairs like the AI consent operations: voice upload
  *     (paid), coach-review, the coach-side routes and every other method or
  *     descendant stay locked.
+ *   - Block the coach (JOIN-LINK-FREE-BE, Apple's rule on blocking: whoever can
+ *     write must be able to block): exactly POST and DELETE /users/:id/block,
+ *     GET /users/blocks (the caller's own list) and GET /v1/clients/me/coach
+ *     (the client's own coach: id, name, picture), each matched exactly.
  *   - Basic functions (owner 10-08 23:5x: "No reason to ever lock a client
  *     from basic functions"): every route marked @OpenToCoachlessClient() (the
  *     client's own food, workout and fasting logging, targets, plans,
@@ -74,12 +80,18 @@ import { VoicePolicyService } from '../../roman/voice/voice-policy.service';
  *     the dispute pause, coach services and Roman stay as they are). Matched
  *     by the route's metadata, not its path, so an unmarked route is never
  *     opened by accident.
+ *   - One delivered file (REFUND-KEEPS-FILES-BE, owner #162-2, #203-D132):
+ *     exactly GET /v1/client/media/:id/signed-url (ClientMediaController), and
+ *     only for a file that a purchase of this client refunded in full had
+ *     delivered (refundKeepsFile). Any other file, the client's own of an
+ *     unpaid or disputed plan too, gets the same 403 as an unknown one.
  *
  * Posture: this guard is a HARD no-op while FEATURE_DUNNING_V2 is OFF — it
  * returns `true` immediately and reads no state, so v1 deployments are
  * completely unaffected. It also fails OPEN on any lookup error (never lock a
  * user out because of an infra hiccup) — the only path that locks is an
- * explicit `locked_out_at` row.
+ * explicit `locked_out_at` row. The question about one file is the other way
+ * round: when it fails, the request fails with it and no file opens.
  */
 
 /** First-segment heads (post-/api prefix) always reachable while locked. */
@@ -156,17 +168,33 @@ const ACCOUNT_RIGHTS_PREFIXES: readonly string[] = [
  * locked client's thread with their own coach. ClientMessagingController
  * resolves the thread from the client's assigned coach (no path param), so
  * these exact METHOD + normalized PATH pairs open that one thread, plus the
- * safety report, and nothing else: `POST messages/voice-upload` (paid),
+ * safety report and the block (JOIN-LINK-FREE-BE), and nothing else: `POST messages/voice-upload` (paid),
  * `GET messages/coach-review`, `coach/clients/:id/messages`, any future
  * `messages/*` surface and every other method or descendant stay locked.
  */
 const COACH_THREAD_OPERATIONS: ReadonlyArray<readonly [method: string, path: string]> = [
   ['GET', 'messages'], // ClientMessagingController.listThread
   ['POST', 'messages'], // ClientMessagingController.send
+  ['POST', 'messages/photos/upload-url'], // ClientMessagingController.photoUploadUrl
   ['POST', 'messages/read'], // ClientMessagingController.markRead
   ['GET', 'messages/unread-count'], // ClientMessagingController.unreadCount
   ['POST', 'messages/report'], // MessagesSafetyController — report a message
+  ['GET', 'users/blocks'], // MessagesSafetyController.listBlocks — the caller's own list
+  ['GET', 'clients/me/coach'], // ClientPackagesController.coachProfile — the client's own coach
 ] as const;
+
+/**
+ * JOIN-LINK-FREE-BE: `users/:id/block` (MessagesSafetyController), POST to block and DELETE to
+ * unblock. The whole normalized path: three segments, the middle one exactly one uuid, so
+ * `users/me/block`, an encoded slash, one more segment or a trailing slash stay locked.
+ */
+const BLOCK_ONE_USER = /^users\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/block$/;
+
+/**
+ * REFUND-KEEPS-FILES-BE: `client/media/:id/signed-url` (ClientMediaController), GET only, the whole normalized path as
+ * BLOCK_ONE_USER is. Whether it opens is asked of the file (refundKeepsFile).
+ */
+const ONE_FILE = /^client\/media\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/signed-url$/;
 
 /**
  * The locked client's own phone (C-PF-2, PF-3-BE): registering this phone's
@@ -175,7 +203,7 @@ const COACH_THREAD_OPERATIONS: ReadonlyArray<readonly [method: string, path: str
  * FIXAGE2 R5). Without it a locked client's phone keeps no token, so the
  * payment reminders that tell them how to unlock never reach it, and sign-out
  * leaves the token on the account. Exact METHOD + normalized PATH; every other
- * `users/*` route stays locked. Sign-out itself is under `auth` (above).
+ * `users/*` route but the block (above) stays locked. Sign-out itself is under `auth` (above).
  *
  * FR-1192 (F2, LS-1192 B2): and this phone's time zone (`PUT
  * notifications/timezone`): it writes only the signed-in user's own zone, and
@@ -242,7 +270,8 @@ export class DunningLockoutGuard implements CanActivate {
     if (isPrivacyOperationWhileLocked(req.method, path)) return true;
     if (isCoachThreadOperationWhileLocked(req.method, path)) return true;
     if (isBasicFunctionWhileLocked(this.isMarkedOpen(context), path)) return true;
-    if (isAgeConfirmationWhileLocked(req.method, path, (req as { body?: unknown }).body)) return true;
+    if (isAgeConfirmationWhileLocked(req.method, path, (req as { body?: unknown }).body))
+      return true;
     if (isOwnDeviceOperationWhileLocked(req.method, path)) return true;
 
     const userId = req.user?.id;
@@ -260,6 +289,10 @@ export class DunningLockoutGuard implements CanActivate {
     }
 
     if (!locked) return true;
+
+    // Not caught: a question about a file that fails must never open it.
+    const file = req.method?.toUpperCase() === 'GET' && ONE_FILE.exec(path)?.[1];
+    if (file && (await refundKeepsFile(this.prisma, userId, file))) return true;
 
     // The short `message` is the stable 403 reason and is preserved verbatim
     // (flag-independent). The Day-10 lockout SCREEN copy + avatar crop the
@@ -284,7 +317,9 @@ export class DunningLockoutGuard implements CanActivate {
     if (typeof context.getHandler === 'function') targets.push(context.getHandler());
     if (typeof context.getClass === 'function') targets.push(context.getClass());
     if (targets.length === 0) return false;
-    return this.reflector.getAllAndOverride<boolean>(OPEN_TO_COACHLESS_CLIENT_KEY, targets) === true;
+    return (
+      this.reflector.getAllAndOverride<boolean>(OPEN_TO_COACHLESS_CLIENT_KEY, targets) === true
+    );
   }
 
   /**
@@ -349,13 +384,15 @@ export function isPrivacyOperationWhileLocked(method: string | undefined, path: 
 
 /**
  * True only for the exact coach-thread operations in COACH_THREAD_OPERATIONS
- * (B-353-10), matched like the privacy operations.
+ * (B-353-10), matched like the privacy operations, and for blocking or
+ * unblocking one user (BLOCK_ONE_USER).
  */
 export function isCoachThreadOperationWhileLocked(
   method: string | undefined,
   path: string,
 ): boolean {
-  return matchesOperation(COACH_THREAD_OPERATIONS, method, path);
+  if (matchesOperation(COACH_THREAD_OPERATIONS, method, path)) return true;
+  return BLOCK_ONE_USER.test(path) && ['POST', 'DELETE'].includes((method ?? '').toUpperCase());
 }
 
 /**
@@ -364,7 +401,11 @@ export function isCoachThreadOperationWhileLocked(
  * client the age gate refuses can make that one save, then meets this lock
  * as usual, with its payment recovery. Any other profile write stays locked.
  */
-export function isAgeConfirmationWhileLocked(method: string | undefined, path: string, body: unknown): boolean {
+export function isAgeConfirmationWhileLocked(
+  method: string | undefined,
+  path: string,
+  body: unknown,
+): boolean {
   if (!matchesOperation([['PUT', 'profile']], method, path)) return false;
   const keys = body && typeof body === 'object' ? Object.keys(body) : [];
   return keys.length === 1 && keys[0] === 'date_of_birth';

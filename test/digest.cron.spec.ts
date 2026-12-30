@@ -19,10 +19,7 @@ describe('digest-client template snapshot', () => {
   let template: (data: Record<string, unknown>) => string;
 
   beforeAll(() => {
-    const tplPath = path.join(
-      __dirname,
-      '../src/notifications/templates/digest-client.hbs',
-    );
+    const tplPath = path.join(__dirname, '../src/notifications/templates/digest-client.hbs');
     const src = fs.readFileSync(tplPath, 'utf-8');
     template = Handlebars.compile(src);
   });
@@ -74,7 +71,7 @@ describe('digest-client template snapshot', () => {
 
   it('matches inline snapshot (key structural elements)', () => {
     const html = template(fixtureData);
-    expect(html).toContain('The Growth Project');
+    expect(html).toContain('TGP Fitness');
     expect(html).toContain('Daily summary');
     expect(html).toContain('Check-in');
     expect(html).toContain('Open the app');

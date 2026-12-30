@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { zonedParts, zonedWallTimeToUtc } from '../src/broadcasts/tz';
 import { PackagesService } from '../src/packages/packages.service';
 import { PackageContentsService } from '../src/packages/package-contents.service';
 import { computeFireAt, type CadenceKind } from '../src/packages/drip-fire-at';
@@ -281,9 +282,10 @@ function mkPurchase(id: string, createdAt: Date): Row {
 describe('push-to-existing fire_at via PurchaseFanoutService (on-main consumer)', () => {
   it("relative_to_purchase is anchored to the BUYER'S purchase time, not a shared coach-now", async () => {
     // Two buyers, different purchase dates, SAME package/content. The
-    // relative_to_purchase drop for each must land at purchase + offset,
-    // so the two fire_at values DIFFER by exactly the gap between the two
-    // purchase dates. This is the decision #2 LAW the extraction preserves.
+    // relative_to_purchase drop for each must land offset days after the
+    // day THAT buyer bought, never on one shared day. This is the decision #2
+    // LAW the extraction preserves. PACKAGE-DAYS-BE: a day begins at 0:00 where
+    // the client is; nobody here has a time zone, so in Los Angeles.
     const dateA = new Date('2026-01-01T00:00:00.000Z');
     const dateB = new Date('2026-04-15T00:00:00.000Z');
     const content = mkContent({
@@ -315,11 +317,11 @@ describe('push-to-existing fire_at via PurchaseFanoutService (on-main consumer)'
     const fireA = await fireAtFor('pA', dateA);
     const fireB = await fireAtFor('pB', dateB);
 
-    expect(fireA.toISOString()).toBe(new Date(dateA.getTime() + 7 * DAY_MS).toISOString());
-    expect(fireB.toISOString()).toBe(new Date(dateB.getTime() + 7 * DAY_MS).toISOString());
+    // Bought 12-31 at 16:00 and 04-14 at 17:00, Los Angeles.
+    expect(fireA.toISOString()).toBe('2026-01-07T08:00:00.000Z');
+    expect(fireB.toISOString()).toBe('2026-04-21T07:00:00.000Z');
     // Critically: NOT collapsed onto a shared anchor.
     expect(fireA.toISOString()).not.toBe(fireB.toISOString());
-    expect(fireB.getTime() - fireA.getTime()).toBe(dateB.getTime() - dateA.getTime());
   });
 
   it('seeds the correct fire_at per cadence kind through the consumer', async () => {
@@ -384,10 +386,18 @@ describe('push-to-existing fire_at via PurchaseFanoutService (on-main consumer)'
     expect(imm.fire_at).not.toBeNull();
     expect(imm.status).toBe('fired');
 
-    // relative_to_purchase → anchor + 7d (future, still pending).
+    // relative_to_purchase → 0:00 of the eighth day in Los Angeles, the clock without a zone (PACKAGE-DAYS-BE).
     const rel = byContent('c-rel');
+    const day = zonedParts(purchaseTime, 'America/Los_Angeles');
     expect(rel.fire_at.toISOString()).toBe(
-      new Date(purchaseTime.getTime() + 7 * DAY_MS).toISOString(),
+      zonedWallTimeToUtc(
+        day.year,
+        day.month,
+        day.day + 7,
+        0,
+        0,
+        'America/Los_Angeles',
+      ).toISOString(),
     );
     expect(rel.status).toBe('pending');
 
@@ -901,6 +911,7 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
         seedContent(prisma, {
           id,
           package_id: 'pkg-1',
+          asset_type: 'workout_plan',
           cadence_kind: 'immediate',
           cadence_payload: {},
           display_order,

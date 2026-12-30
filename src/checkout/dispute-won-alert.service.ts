@@ -34,7 +34,8 @@ import { DAILY_CRON, ownerAlertEmail } from './reconciliation-daily.cron';
 // - Whether the coach has the share back is read from the money rows. The server never reads
 //   charge.dispute.funds_reinstated: when Stripe says won before the money is back, nothing pays the
 //   coach later. The email then says how much is owed and that a person has to pay it. Only the
-//   daily check says that: the next notice of the same win can bring the money a moment later.
+//   daily check says that, and only half a day after the win: a server that stopped in the middle of
+//   a win leaves the row "won" and the money undone, and Stripe's next notice brings it by itself.
 
 const NOT_SENT = 'DISPUTE_WON_NO_EMAIL';
 const SEND_FAILED = 'DISPUTE_WON_EMAIL_FAILED';
@@ -48,6 +49,8 @@ const DAY_MS = 24 * 60 * 60_000;
 const MISSED_WINDOW_MS = 30 * DAY_MS;
 /** From the win. Stripe's refusals end after about 29 hours; an answer that was lost may never come. */
 const PENDING_LIMIT_MS = 3 * DAY_MS;
+/** From the win. Stripe sends a notice it got no answer for again, many times in half a day. */
+const OWED_AFTER_MS = DAY_MS / 2;
 const DISPUTES_PER_RUN = 200;
 
 const PAGE_URL = `https://github.com/BradleyGleavePortfolio/growth-project-backend/blob/main/${MONEY_ALERTS_RUNBOOK}#a-dispute-was-won`;
@@ -74,7 +77,7 @@ type Won = Pick<
 interface Share {
   is: 'untouched' | 'back' | 'unknown' | 'owed';
   owed?: string;
-  /** All that is owed: no transfer that settles it is larger. */
+  /** `owed`: all of it. `unknown`: the largest transfer back that waits, if one does. */
   total?: string;
 }
 interface Lines {
@@ -101,7 +104,14 @@ function shareOf(dispute: Won, sale: Sale | null): Share {
   if (!sale || sale.status === 'legacy_destination') {
     return { is: dispute.ledger_reversed ? 'unknown' : 'untouched' };
   }
-  if (sale.reconcile_requested_at || isPending(sale)) return { is: 'unknown' };
+  if (sale.reconcile_requested_at || isPending(sale)) {
+    // It can be larger than the dispute: Stripe's fee back too, and a hold that a later sale had paid.
+    const waits = sale.transfers.filter(
+      (t) => t.status === 'pending' && t.kind.endsWith('_reinstate'),
+    );
+    const most = Math.max(0, ...waits.map((t) => t.amount_cents));
+    return { is: 'unknown', total: most > 0 ? money(most, sale.currency) : undefined };
+  }
   const split = splitOf(sale);
   if (!split) return { is: sale.dispute_withdrawn_cents > 0 ? 'unknown' : 'untouched' };
   const due = computeAdjustedTargets(split, {
@@ -147,8 +157,10 @@ function linesFor(share: Share, fee: string | null, purchaseId: string, most: st
     const kept = ` Stripe kept its dispute fee of ${fee}, so that part does not come back.`;
     return { happens: fee ? back + kept : back, todo: 'Nothing.', steps: [] };
   }
+  // What is owed counts every earlier transfer. A transfer that waits is older than the email.
+  const after = share.is === 'owed' ? 'this email' : 'the dispute closed';
   const look =
-    '1. In Stripe, open Connected accounts, then the coach. Look for a transfer from after the dispute closed with the text ' +
+    `1. In Stripe, open Connected accounts, then the coach. Look for a transfer from after ${after} with the text ` +
     `"TGP coach payout reinstated after dispute (purchase ${purchaseId})" and an amount of ${most} or less. ` +
     'Another id is another sale, and one transfer counts for one dispute only. It is there: you are done.';
   const page = `The steps are under "A dispute was won" on this page: ${PAGE_URL}`;
@@ -247,6 +259,7 @@ export class DisputeWonAlertService {
     // Not the last word yet: the settlement sweep still works on this sale, or money is missing that
     // the next notice can bring.
     if (!daily && (sale?.reconcile_requested_at || share.is === 'owed')) return;
+    if (daily && share.is === 'owed' && +daily - +wonAt(dispute) < OWED_AFTER_MS) return;
     // Stripe has not taken the transfer yet, and may never do so.
     if (isPending(sale) && !(daily && +daily - +wonAt(dispute) >= PENDING_LIMIT_MS)) return;
     const to = ownerAlertEmail();

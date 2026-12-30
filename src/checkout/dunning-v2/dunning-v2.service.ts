@@ -5,7 +5,14 @@ import { PrismaService } from '../../prisma.service';
 import { StripeConnectApiService } from '../../connect/stripe-connect-api.service';
 import { NotificationKind } from '../../notifications/notification-kind';
 import { isDunningV2Enabled } from './dunning-v2.feature';
-import { DUNNING_V2_REVERSAL_REASON, dunningCycleKey, dunningCycleLive } from './dunning-cycle';
+import {
+  BILLING_PAUSE_REASONS,
+  DUNNING_V2_REVERSAL_REASON,
+  dunningCycleKey,
+  dunningCycleLive,
+  FULL_REFUND_PAUSE_REASON,
+  isBillingPauseReason,
+} from './dunning-cycle';
 import { DunningV2Telemetry } from './dunning-v2.telemetry';
 import {
   ChannelResult,
@@ -15,9 +22,11 @@ import {
   dunningChannelsFor,
 } from './dunning-v2.dispatcher';
 import { DunningEscalationClassifier } from './dunning-escalation.classifier';
-import { effectiveLock } from './dunning-effective-access';
+import { effectiveLock, otherLiveAccessWhere } from './dunning-effective-access';
+import { closedUnpaidPlans } from './unpaid-plan-pieces';
 import { dunningErrorCode } from './dunning-v2.safe-error';
 import { formatMinor } from '../client-billing.money';
+import { planEndedAt } from '../plan-renewal/plan-renewal.state';
 import { DISPUTE_CLOSED, DISPUTE_KEEPS_SALE } from '../dispute-status';
 import {
   ADVISORY_LOCK_NAMESPACE_SUBSCRIPTION_CHECKOUT,
@@ -122,7 +131,12 @@ export const DUNNING_NOTICE_PENDING_GRACE_MS = 10 * 60_000;
 export const DUNNING_NOTICE_CLAIM_MS = 10 * 60_000;
 
 // FR-1192R2: the cycle rule lives in dunning-cycle.ts, so the push worker asks it too.
-export { DUNNING_V2_REVERSAL_REASON, dunningCycleKey };
+export {
+  DUNNING_V2_REVERSAL_REASON,
+  dunningCycleKey,
+  FULL_REFUND_PAUSE_REASON,
+  isBillingPauseReason,
+};
 
 export function noticeDeliveryId(
   stateId: string,
@@ -156,6 +170,20 @@ interface DisputeLease {
 
 /** A restart never brings back a plan Stripe or the client ended. */
 const PLAN_ENDED_STATUSES = new Set(['canceled', 'expired', 'incomplete_expired']);
+
+/** Statuses that tell of money that went back, on a plan that ended before as on one that runs. */
+const MONEY_BACK_STATUSES = new Set(['refunded', 'disputed', 'chargeback_lost']);
+
+/**
+ * The plan is over, so a refund or a dispute has nothing to pause. Money that went back after the end changes the
+ * status: then the cycle tells of the end, or the day of it when no payment ever failed. A plan that only runs out
+ * with its paid period is not over yet.
+ */
+function planIsOver(purchase: ClientPurchase, state: DunningState | null): boolean {
+  if (PLAN_ENDED_STATUSES.has(purchase.status) || state?.status === 'abandoned') return true;
+  const ended = MONEY_BACK_STATUSES.has(purchase.status) ? planEndedAt(purchase) : null;
+  return ended !== null && ended <= new Date();
+}
 
 /** Subscription statuses a resumed plan may grant access in. */
 const RESTART_LIVE_STATUSES = new Set(['active', 'trialing', 'past_due']);
@@ -303,16 +331,18 @@ export interface ClientDunningStatus {
    */
   billing_paused: boolean;
   restart_by: 'coach' | null;
+  /**
+   * UNPAID-PLAN-CLOSES-BE: true when the plan of `purchase_id` is closed to the client because nobody paid
+   * (closedUnpaidPlans) while another plan goes on: its workouts, meal plan and files are not answered.
+   */
+  plan_closed: boolean;
+  /** The package of `purchase_id`. */
+  plan_name: string | null;
+  /** The client's newest other live package, only while `plan_closed` is true. */
+  kept_plan_name: string | null;
 }
 
 const PAID_STRIPE_STATUSES = new Set(['active', 'trialing']);
-
-/** `last_failure_reason` marker of a compressed late-reversal (dispute) cycle. */
-export const FULL_REFUND_PAUSE_REASON = 'charge_refunded';
-const BILLING_PAUSE_REASONS = [DUNNING_V2_REVERSAL_REASON, FULL_REFUND_PAUSE_REASON];
-export function isBillingPauseReason(reason: string | null | undefined): boolean {
-  return reason != null && BILLING_PAUSE_REASONS.includes(reason);
-}
 
 /** The cycle is paused by a dispute: the marker on an active, locked cycle. */
 function isDisputePausedRow(
@@ -1188,9 +1218,8 @@ export class DunningV2Service {
       await this.lockDunningState(tx, purchaseId);
       const purchase = await tx.clientPurchase.findUnique({ where: { id: purchaseId } });
       if (!purchase || !DunningV2Service.isEligiblePurchase(purchase)) return;
-      if (PLAN_ENDED_STATUSES.has(purchase.status)) return;
       const state = await tx.dunningState.findUnique({ where: { purchase_id: purchaseId } });
-      if (state && isDisputePausedRow(state)) return;
+      if (planIsOver(purchase, state) || (state && isDisputePausedRow(state))) return;
       const data = {
         status: 'active',
         step_index: DUNNING_V2_PAUSE_STEP,
@@ -1315,7 +1344,7 @@ export class DunningV2Service {
         reason = 'dispute_already_applied';
         return;
       }
-      if (purchase.status === 'canceled') {
+      if (planIsOver(purchase, state)) {
         reason = 'plan_ended';
         return;
       }
@@ -1904,6 +1933,9 @@ export class DunningV2Service {
       access_ended: false,
       billing_paused: false,
       restart_by: null,
+      plan_closed: false,
+      plan_name: null,
+      kept_plan_name: null,
     };
     if (!base.enabled) return base;
 
@@ -1921,16 +1953,33 @@ export class DunningV2Service {
           stripe_subscription_id: { not: null },
         },
       },
-      include: { purchase: true },
+      include: { purchase: { include: { package: { select: { name: true } } } } },
       orderBy: [{ locked_out_at: { sort: 'desc', nulls: 'last' } }, { entered_at: 'asc' }],
       take: 10,
     });
     const eligible = rows.filter((r) => DunningV2Service.isEligiblePurchase(r.purchase));
-    const row = eligible.find((r) => r.locked_out_at != null) ?? eligible[0];
-    if (!row) return base;
+    const first = eligible.find((r) => r.locked_out_at != null) ?? eligible[0];
+    if (!first) return base;
     // B-628-7: the guard's rule, so the screen matches what requests do.
-    const lock = row.locked_out_at ? await effectiveLock(this.prisma, clientUserId) : null;
+    const lock = first.locked_out_at ? await effectiveLock(this.prisma, clientUserId) : null;
     const lockWaived = lock != null && !lock.locked;
+    const closed = lockWaived ? await closedUnpaidPlans(this.prisma, clientUserId) : [];
+    const plan_closed = closed.some((plan) => plan.purchase_id === first.purchase_id);
+    // Of several closed plans the one unpaid longest is named, as in the coach's list.
+    const longest = closed.map((p) => eligible.find((r) => r.purchase_id === p.purchase_id));
+    const row = (plan_closed && longest.find(Boolean)) || first;
+    const { purchase_id } = row;
+    const kept = plan_closed
+      ? await this.prisma.clientPurchase.findFirst({
+          where: otherLiveAccessWhere(clientUserId, purchase_id),
+          orderBy: { created_at: 'desc' },
+          select: { package: { select: { name: true } } },
+        })
+      : null;
+    const plan = {
+      ...{ plan_closed, plan_name: row.purchase.package.name },
+      kept_plan_name: kept?.package.name ?? null,
+    };
 
     const [coach, customer] = await Promise.all([
       this.prisma.user.findUnique({
@@ -1970,10 +2019,12 @@ export class DunningV2Service {
         // Sol B-705-4: only once Stripe confirmed the pause.
         billing_paused: row.billing_paused_at != null,
         restart_by: 'coach',
+        ...plan,
       };
     }
     return {
       ...base,
+      ...plan,
       state,
       kind,
       lock_waived: lockWaived,

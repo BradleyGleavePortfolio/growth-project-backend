@@ -4,8 +4,9 @@
  * served.
  *
  * The services run against an in-memory Prisma double that EVALUATES the where
- * clauses they send (OR / AND / id / id.in / created_by_id / is_public /
- * created_by.role.in / created_by.deleted_at). Any other filter key throws, so
+ * clauses they send (OR / AND / id / id.in / created_by_id / library_key /
+ * is_public / created_by.role.in / created_by.deleted_at). Any other filter
+ * key, or an order the double does not know, throws, so
  * a predicate the double does not understand fails the test instead of
  * silently matching. The predicate itself is also pinned verbatim, so the
  * double and the real query cannot drift apart unnoticed. The real-Postgres
@@ -26,6 +27,7 @@ import {
 } from '../src/recipes/recipe-access';
 import type { CreateRecipeDto } from '../src/recipes/recipes.dto';
 import { asPrismaDouble } from '../src/regimes/__tests__/prisma-test-double';
+import { libraryKeyMatches, sortRecipes } from './utils/recipe-library-db';
 
 // ─── In-memory data ──────────────────────────────────────────────────────────
 
@@ -53,6 +55,8 @@ interface FakeRecipe {
   tags: string[];
   is_public: boolean;
   created_by_id: string;
+  /** RECIPES-BE: null on every recipe a person wrote, which are all in this suite. */
+  library_key: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -120,6 +124,7 @@ class FakeDb {
       instructions: ['Cook it.'],
       tags: ['dinner'],
       is_public: false,
+      library_key: null,
       created_at: at,
       updated_at: at,
       ...over,
@@ -173,6 +178,9 @@ class FakeDb {
           if (typeof v !== 'string') throw new Error('created_by_id supports only a string');
           if (r.created_by_id !== v) return false;
           break;
+        case 'library_key':
+          if (!libraryKeyMatches(r.library_key, v)) return false;
+          break;
         case 'is_public':
           if (typeof v !== 'boolean') throw new Error('is_public supports only a boolean');
           if (r.is_public !== v) return false;
@@ -206,14 +214,15 @@ class FakeDb {
     const recipeFindMany = jest.fn(
       async (args: { where?: Where; take?: number; include?: unknown; orderBy?: unknown }) => {
         let rows = this.recipes.filter((r) => this.matchRecipe(r, args.where));
-        if (args.orderBy)
-          rows = [...rows].sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
+        if (args.orderBy) rows = sortRecipes(rows, args.orderBy);
         if (typeof args.take === 'number') rows = rows.slice(0, args.take);
         return rows.map((r) => this.withIncludes(r, args.include));
       },
     );
     const recipeCreate = jest.fn(
-      async (args: { data: Omit<FakeRecipe, 'id' | 'created_at' | 'updated_at'> }) => {
+      async (args: {
+        data: Omit<FakeRecipe, 'id' | 'library_key' | 'created_at' | 'updated_at'>;
+      }) => {
         return this.addRecipe(args.data);
       },
     );
@@ -406,7 +415,10 @@ async function expectCoded(
 // ─── The predicate ───────────────────────────────────────────────────────────
 
 describe('visibleRecipesWhere (the single visibility predicate)', () => {
-  it('a client sees their own recipes plus the shared recipes of their own coach (active coach/owner only)', () => {
+  // RECIPES-BE: every viewer also sees the app's own recipes, and by their key alone.
+  const library = { library_key: { not: null } };
+
+  it('a client sees their own recipes, the shared recipes of their own coach (active coach/owner only) and the library', () => {
     expect(visibleRecipesWhere({ id: 'c1', role: 'student', coach_id: 'k1' })).toEqual({
       OR: [
         { created_by_id: 'c1' },
@@ -415,25 +427,26 @@ describe('visibleRecipesWhere (the single visibility predicate)', () => {
           created_by_id: 'k1',
           created_by: { role: { in: ['coach', 'owner'] }, deleted_at: null },
         },
+        library,
       ],
     });
   });
 
-  it('a coachless user (or a head coach) sees only their own recipes; there is no public branch', () => {
+  it('a coachless user (or a head coach) sees their own recipes and the library; there is no public branch', () => {
     expect(visibleRecipesWhere({ id: 'c1', role: 'student', coach_id: null })).toEqual({
-      OR: [{ created_by_id: 'c1' }],
+      OR: [{ created_by_id: 'c1' }, library],
     });
     expect(visibleRecipesWhere({ id: 'k1', role: 'coach', coach_id: null })).toEqual({
-      OR: [{ created_by_id: 'k1' }],
+      OR: [{ created_by_id: 'k1' }, library],
     });
     expect(
       JSON.stringify(visibleRecipesWhere({ id: 'x', role: 'owner', coach_id: null })),
     ).not.toContain('is_public');
   });
 
-  it('a self-referencing coach_id adds no second branch', () => {
+  it('a self-referencing coach_id adds no shared branch', () => {
     expect(visibleRecipesWhere({ id: 'k1', role: 'coach', coach_id: 'k1' })).toEqual({
-      OR: [{ created_by_id: 'k1' }],
+      OR: [{ created_by_id: 'k1' }, library],
     });
   });
 });

@@ -142,7 +142,8 @@ function world() {
   const withAssignment = (p: Row) => {
     const a = assignments.find((x) => x.id === p.assignment_id) as Row;
     const s = snapshots.find((x) => x.assignment_id === p.assignment_id);
-    return { ...p, assignment: { ...a, snapshot: s ? { plan_name: s.plan_name } : null } };
+    const client = users.find((x) => x.id === a.client_id);
+    return { ...p, assignment: { ...a, client, snapshot: s ? { plan_name: s.plan_name } : null } };
   };
   // The transaction hands the same double back; held outside the literal so
   // the double's type is not self-referential (TS7022/TS7024).

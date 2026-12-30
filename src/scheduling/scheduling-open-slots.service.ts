@@ -7,11 +7,13 @@ import {
 } from '@nestjs/common';
 import type { Prisma, SessionType } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { DEFAULT_COACH_TIMEZONE, SchedulingAccessService } from './scheduling-access.service';
+import { COACH_ZONE_SELECT, coachCalendarZone } from './coach-calendar-zone';
+import { SchedulingAccessService } from './scheduling-access.service';
 import {
   MAX_RANGE_DAYS as OPEN_SLOTS_MAX_RANGE_DAYS,
   computeOpenSlots,
   intervalBookability,
+  isSessionLength,
   validateRange,
   type AvailabilityOverride,
   type AvailabilityWindow,
@@ -144,7 +146,11 @@ export class SchedulingOpenSlotsService {
     this._openSlotsCache.clear();
   }
 
-  /** Resolve an active type owned by this coach, or throw 400 SESSION_TYPE_UNAVAILABLE. */
+  /**
+   * Resolve an active type owned by this coach, or throw 400
+   * SESSION_TYPE_UNAVAILABLE. One saved with a length that no session can have
+   * is refused in the words for a length.
+   */
   async resolveBookableType(
     coachId: string,
     sessionTypeId: string,
@@ -159,6 +165,7 @@ export class SchedulingOpenSlotsService {
         ),
       );
     }
+    assertSessionLength(type.duration_minutes);
     return type;
   }
 
@@ -191,14 +198,7 @@ export class SchedulingOpenSlotsService {
       sessionType = await this.resolveBookableType(coachId, args.session_type_id);
     }
     const duration = sessionType ? sessionType.duration_minutes : (args.duration_minutes ?? 60);
-    if (!Number.isFinite(duration) || duration <= 0 || duration > 8 * 60) {
-      throw new BadRequestException(
-        schedulingError(
-          SchedulingErrorCode.INVALID_TIME,
-          'That appointment length cannot be booked (it must be 1 to 480 minutes). Pick an appointment type from your coach to see its open times.',
-        ),
-      );
-    }
+    assertSessionLength(duration);
 
     const cacheKey = `${coachId}|${fromDate.toISOString()}|${toDate.toISOString()}|${duration}|${sessionType?.id ?? '-'}`;
     const cached = this._openSlotsCache.get(cacheKey);
@@ -297,7 +297,7 @@ export class SchedulingOpenSlotsService {
     );
   }
 
-  /** Coach timezone (CoachProfile.timezone, default America/Los_Angeles). Throws 404 for a non-coach. */
+  /** The zone the coach's calendar runs on (coach-calendar-zone.ts). Throws 404 for a non-coach. */
   async coachTimezone(db: Db, coachId: string): Promise<string> {
     return (await this.coachCalendarProfile(db, coachId)).timezone;
   }
@@ -311,6 +311,7 @@ export class SchedulingOpenSlotsService {
       where: { id: coachId },
       select: {
         role: true,
+        ...COACH_ZONE_SELECT,
         coach_profile: { select: { timezone: true, ...BOOKING_OPTION_SELECT } },
       },
     });
@@ -323,7 +324,7 @@ export class SchedulingOpenSlotsService {
       );
     }
     return {
-      timezone: coach.coach_profile?.timezone ?? DEFAULT_COACH_TIMEZONE,
+      timezone: coachCalendarZone(coach),
       options: toBookingOptions(coach.coach_profile),
     };
   }
@@ -333,9 +334,10 @@ export class SchedulingOpenSlotsService {
     coachId: string,
     from: Date,
     to: Date,
-    opts: { sessionTypeId: string | null; excludeSessionId: string | null },
+    opts: { sessionTypeId: string | null; excludeSessionId: string | null; now?: Date },
   ): Promise<CoachCalendarInputs> {
-    const inputs = await this.loadCalendarRows(db, coachId, from, to, opts.excludeSessionId);
+    const { excludeSessionId, now } = opts;
+    const inputs = await this.loadCalendarRows(db, coachId, from, to, excludeSessionId, now);
     // A window scoped to a session type only offers that type. Unscoped
     // windows offer every type.
     const windows = inputs.windows.filter(
@@ -357,6 +359,7 @@ export class SchedulingOpenSlotsService {
     from: Date,
     to: Date,
     excludeSessionId: string | null = null,
+    now = new Date(),
   ): Promise<CoachCalendarInputs> {
     const { timezone, options } = await this.coachCalendarProfile(db, coachId);
     // S-AVAIL-122: sessions a day either side also count, for the coach's
@@ -375,7 +378,7 @@ export class SchedulingOpenSlotsService {
         where: {
           coach_id: coachId,
           status: { in: [...OCCUPYING_SESSION_STATUSES] },
-          ...notLapsed(new Date()),
+          ...notLapsed(now),
           start_at: { lt: bookingsTo },
           end_at: { gt: bookingsFrom },
           ...(excludeSessionId ? { id: { not: excludeSessionId } } : {}),
@@ -402,6 +405,16 @@ export class SchedulingOpenSlotsService {
       options,
     };
   }
+}
+
+function assertSessionLength(minutes: number): void {
+  if (isSessionLength(minutes)) return;
+  throw new BadRequestException(
+    schedulingError(
+      SchedulingErrorCode.INVALID_TIME,
+      'That appointment length cannot be booked (it must be 1 to 480 minutes). Pick an appointment type from your coach to see its open times.',
+    ),
+  );
 }
 
 // Slots earlier than now + the coach's minimum notice or later than the

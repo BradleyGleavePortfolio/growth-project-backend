@@ -1,3 +1,4 @@
+import type { ModuleRef } from '@nestjs/core';
 import { CommunitySafetyService } from '../../../src/community/safety/community-safety.service';
 import type { PrismaService } from '../../../src/prisma.service';
 import { InMemoryPrisma } from './in-memory-prisma';
@@ -8,8 +9,8 @@ function stub<T>(v: unknown): T {
 
 /** A hand-built safety stub's word list and crisis check: every text passes and nothing matches. */
 export const textPasses = {
-  screenText: () => ({ surface: 'dm', posterId: 'poster', flag: false, page: false }),
-  alertStaff: async () => undefined,
+  screenText: () => ({ posterId: 'poster', place: null, flag: false, alert: false }),
+  alertOfText: () => undefined,
 };
 
 /**
@@ -19,13 +20,16 @@ export const textPasses = {
  * C6-WINS-MOVE: `world` holds the people, workspaces, spaces and memberships
  * app.community_author_stays reads, and InMemoryPrisma answers it by the SQL
  * function's rule. An empty world answers as Postgres does for people it does
- * not know: every author stays.
+ * not know: every author stays. `alerts`: the reads and the services its
+ * safety alerts need, for a spec that follows them.
  */
 export function safetyWithBlocks(
   blocks: Array<[string, string]> = [],
   world = new InMemoryPrisma(),
+  alerts: { reads?: object; moduleRef?: ModuleRef } = {},
 ): CommunitySafetyService {
   const prisma = {
+    ...alerts.reads,
     $queryRaw: (sql: TemplateStringsArray, ...values: unknown[]) => world.$queryRaw(sql, ...values),
     userBlock: {
       // Two-way lookup (hiddenFromViewer): OR over blocker_id / blocked_id.
@@ -49,5 +53,5 @@ export function safetyWithBlocks(
           : null,
     },
   };
-  return new CommunitySafetyService(stub<PrismaService>(prisma));
+  return new CommunitySafetyService(stub<PrismaService>(prisma), alerts.moduleRef);
 }

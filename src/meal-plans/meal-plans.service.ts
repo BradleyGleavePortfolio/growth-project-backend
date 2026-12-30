@@ -1,11 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { closedPieces, notClosed } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../prisma.service';
-import type {
-  CreateMealPlanDto,
-  MealPlanItemDto,
-  UpdateMealPlanDto,
-} from './meal-plans.dto';
+import type { CreateMealPlanDto, MealPlanItemDto, UpdateMealPlanDto } from './meal-plans.dto';
 
 // AI-approved plans store items with time_of_day "Day N – slot" (written by
 // CoachAiService.materializeMealPlan) plus the same meals per day in `days`,
@@ -16,7 +13,10 @@ const DAY_SLOT = /^day\s+(\d+)\s*[–-](.*)$/i;
  * SMALL-BE-COPY-132: a value the coach left empty stays empty (null), so the
  * client sees no "0 kcal"; a day total is given only when every item has it.
  */
-function dayTotal(rows: MealPlanItemDto[], pick: (r: MealPlanItemDto) => number | undefined): number | null {
+function dayTotal(
+  rows: MealPlanItemDto[],
+  pick: (r: MealPlanItemDto) => number | undefined,
+): number | null {
   return rows.every((r) => pick(r) != null) ? rows.reduce((n, r) => n + (pick(r) ?? 0), 0) : null;
 }
 
@@ -196,8 +196,7 @@ export class MealPlansService {
     // Merge newest-first. `created_at` is the comparable key across both
     // shapes (the canonical entry carries its assignment's effective date).
     const merged = [...legacy, canonical].sort(
-      (a, b) =>
-        new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
     );
     return merged;
   }
@@ -214,9 +213,12 @@ export class MealPlansService {
   private async mostRecentCanonicalAsLegacyShape(clientId: string) {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    const { ids: closed } = await closedPieces(this.prisma, clientId);
     const assignment = await this.prisma.dailyMealPlanAssignment.findFirst({
       where: {
         client_id: clientId,
+        // UNPAID-PLAN-CLOSES-BE: not one of a plan nobody paid for.
+        ...notClosed(closed),
         OR: [{ ends_on: null }, { ends_on: { gte: today } }],
       },
       // Most recently assigned wins: order by effective start, then by the

@@ -5,6 +5,7 @@ import {
   dayLabel,
   formatClock,
   formatDateTime,
+  formatLongDay,
   usableTimeZone,
 } from '../src/notifications/local-time';
 import {
@@ -42,6 +43,12 @@ describe('formatClock / formatDateTime', () => {
     expect(formatClock(new Date('2026-12-02T16:30:00Z'), 'America/Los_Angeles')).toBe(
       '8:30 AM PST',
     );
+  });
+
+  it('formatLongDay writes the day of the zone in full, across the end of a year', () => {
+    const d = new Date('2027-01-01T07:30:00Z');
+    expect(formatLongDay(d, 'America/Los_Angeles')).toBe('December 31, 2026');
+    expect(formatLongDay(d, 'America/New_York')).toBe('January 1, 2027');
   });
 });
 

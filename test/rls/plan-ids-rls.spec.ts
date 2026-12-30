@@ -245,6 +245,36 @@ const WANT = [
     expect(day?.exercises.map((e) => e.name)).toEqual(WANT[0].map(([, name]) => name));
   });
 
+  it('ROMAN-DAY-BE: a day read from the live plan has its true count, and a workout left out is passed over', async () => {
+    const pupil = randomUUID();
+    const who = { supabase_id: randomUUID(), email: `${pupil}@example.test`, name: 'Made up' };
+    await db.user.create({ data: { id: pupil, ...who, role: 'student', coach_id: coach } });
+    const inDays = (n: number) => new Date(Date.now() + n * 86_400_000);
+    // No frozen copy. The rows the coach took out stand first in the order of the plan.
+    const plan = async (count: number, archived: number, at: Date, skipped_at: Date | null) => {
+      const rows = Array.from({ length: archived + count }, (_, order) => ({
+        ...{ exercise_external_id: idOf('Back Squat'), order, sets: order },
+        ...{ reps_or_duration_seconds: 10, archived_at: order < archived ? new Date() : null },
+      }));
+      const data = {
+        name: `Live ${count}`,
+        type: 'strength' as const,
+        exercises: { create: rows },
+      };
+      const { id } = await db.workoutPlan.create({ data: { coach_id: coach, ...data } });
+      const day = { workout_plan_id: id, client_id: pupil, assigned_by_coach_id: coach };
+      await db.clientWorkoutAssignment.create({ data: { ...day, scheduled_for: at, skipped_at } });
+    };
+    await plan(5, 0, inDays(2), new Date());
+    await plan(30, 3, inDays(4), null);
+    const intake = new RomanConsultationIntakeSource(prisma);
+    const roman = new RomanClientContextService(prisma, intake, grantAllEgress());
+    const { context } = await roman.buildFresh({ id: pupil, role: 'student' });
+    expect(context.plan?.next_session).toMatchObject({ name: 'Live 30', exercise_count: 30 });
+    const sets = Array.from({ length: 24 }, (_, i) => i + 3);
+    expect(context.plan?.next_session?.exercises.map((e) => e.sets)).toEqual(sets);
+  });
+
   it("Roman's suggestion for a day names each exercise to the coach; one our list does not know has no name", async () => {
     for (const [i, a] of shown.entries()) {
       const exercises = a.exercises.map((e) => ({

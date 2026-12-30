@@ -54,9 +54,9 @@ export class CreateMealTemplateDto {
   items?: { name: string; grams?: number; portion?: string }[];
 
   // PLAN-SWAPS-BE (C2 S2): the coach's swaps for this meal (their own live meals, never this one) and
-  // their own recipe for it; null clears the recipe. The service checks every id (MEAL_SWAP_INVALID,
-  // MEAL_RECIPE_INVALID). FIX-1221R2 (LO-1221R2B C2): the swap list is optional but never null (the
-  // CONTRACT's string[]; [] clears it), so a null is a 400 here, not a database error.
+  // a recipe for it, their own or one of the app's library; null clears the recipe. The service checks every
+  // id (MEAL_SWAP_INVALID, MEAL_RECIPE_INVALID). FIX-1221R2 (LO-1221R2B C2): the swap list is optional but
+  // never null (the CONTRACT's string[]; [] clears it), so a null is a 400 here, not a database error.
   @ValidateIf((_dto, value) => value !== undefined)
   @IsArray()
   @ArrayMaxSize(MAX_MEAL_SWAPS)
@@ -81,9 +81,9 @@ export class UpdateMealTemplateDto {
   items?: { name: string; grams?: number; portion?: string }[];
 
   // PLAN-SWAPS-BE (C2 S2): the coach's swaps for this meal (their own live meals, never this one) and
-  // their own recipe for it; null clears the recipe. The service checks every id (MEAL_SWAP_INVALID,
-  // MEAL_RECIPE_INVALID). FIX-1221R2 (LO-1221R2B C2): the swap list is optional but never null (the
-  // CONTRACT's string[]; [] clears it), so a null is a 400 here, not a database error.
+  // a recipe for it, their own or one of the app's library; null clears the recipe. The service checks every
+  // id (MEAL_SWAP_INVALID, MEAL_RECIPE_INVALID). FIX-1221R2 (LO-1221R2B C2): the swap list is optional but
+  // never null (the CONTRACT's string[]; [] clears it), so a null is a 400 here, not a database error.
   @ValidateIf((_dto, value) => value !== undefined)
   @IsArray()
   @ArrayMaxSize(MAX_MEAL_SWAPS)

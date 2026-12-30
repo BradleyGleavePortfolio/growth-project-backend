@@ -1,4 +1,4 @@
-import { appDownloadUrl, storeListing } from '../common/store-links';
+import { appDownloadUrl, hasAndroidApp, storeListing } from '../common/store-links';
 import type { LandingPlatform } from '../invite-landing/invite-landing.service';
 import type { PublicPackageData } from './storefront.types';
 import { BUYER_TIME_ZONE, buyerChargeDay } from './buyer-charge-day';
@@ -12,7 +12,7 @@ import { BUYER_TIME_ZONE, buyerChargeDay } from './buyer-charge-day';
 // POST /api/v1/packages/public/join/:token/checkout only when the buyer pays.
 
 export const PAY_PAGE_COPY = {
-  kicker: (coach: string) => `${coach} on The Growth Project`,
+  kicker: (coach: string) => `${coach} on TGP Fitness`,
   from: (coach: string) => `From ${coach}`,
   included: "What's included",
   // STORE-1TO1 W2 (owner 184-W6 op 1): first under "What's included" on every package.
@@ -29,7 +29,7 @@ export const PAY_PAGE_COPY = {
   phone: 'Phone',
   email: 'Email',
   footnote:
-    'Card details go straight to Stripe, the payment provider. The Growth Project never sees your full card number.',
+    'Card details go straight to Stripe, the payment provider. TGP Fitness never sees your full card number.',
   notOffered:
     'This plan is no longer offered. Message the coach who shared this link for the current one.',
   notReady: "This coach can't take payments yet. Nothing was charged.",
@@ -64,6 +64,7 @@ export const PAY_PAGE_COPY = {
   appStore: 'Download on the App Store',
   playStore: 'Download for Android', // the welcome email's words
   iphoneOnly: 'TGP Fitness is on iPhone for now.',
+  androidInvite: 'On Android, TGP Fitness is by invitation for now. Your coach sends the invite.',
   loginWith: 'Log in with',
   loginEmailUnknown: 'the email you paid with',
   setPassword:
@@ -92,13 +93,13 @@ export interface PayPageContext {
   nonce: string;
   /** GC-2 — Stripe's return_url, from payDoneUrl (storefront-links.ts). */
   returnUrl: string;
-  /** PLAY_STORE_URL. Without a listing of this app there, the page says that the app is on iPhone. */
+  /** PLAY_STORE_URL. Without a listing of this app there, the page says where the app is. */
   playStoreUrl?: string;
 }
 
 const usd = (cents: number) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
-const cadence = (i: string, n: number) => (n > 1 ? `every ${n} ${i}s` : `a ${i}`);
+export const cadence = (i: string, n: number) => (n > 1 ? `every ${n} ${i}s` : `a ${i}`);
 const period = (i: string, n: number) => (n > 1 ? `${n} ${i}s` : i);
 
 // TRIAL-FU-BE F1 / FR-1201 — the buyer's charge day lives in one module the
@@ -216,7 +217,7 @@ ${billing}
 </div></section>
 <form id="pay" class="card" hidden>
 <p class="who"><span>${PAY_PAGE_COPY.email}</span><strong id="pe"></strong></p><p class="links"><button id="ce" type="button" class="link">${PAY_PAGE_COPY.otherEmail}</button></p>
-${iphoneOnlyLine(ctx.playStoreUrl)}<div id="express"></div><p class="or" id="or" hidden>${PAY_PAGE_COPY.orCard}</p>
+${phonesLine(ctx.playStoreUrl)}<div id="express"></div><p class="or" id="or" hidden>${PAY_PAGE_COPY.orCard}</p>
 <label for="nm">${PAY_PAGE_COPY.name}</label><input id="nm" autocomplete="name" required minlength="2" maxlength="120">
 <label for="ph">${PAY_PAGE_COPY.phone}</label><input id="ph" type="tel" inputmode="tel" autocomplete="tel" required maxlength="32">
 <div id="card"></div><p id="msg" class="msg" role="alert"></p>
@@ -230,16 +231,19 @@ ${iphoneOnlyLine(ctx.playStoreUrl)}<div id="express"></div><p class="or" id="or"
   );
 }
 
-/** Said above every way to pay, and to an Android phone after it. With a listing in Google Play it would be untrue. */
-function iphoneOnlyLine(playStoreUrl: string | undefined): string {
+/** Said above every way to pay while Google Play has no listing. By its invite test the line says nothing of an iPhone. */
+function phonesLine(playStoreUrl: string | undefined): string {
   if (storeListing('android', playStoreUrl)) return '';
-  return `<p class="note">${PAY_PAGE_COPY.iphoneOnly}</p>`;
+  const words = hasAndroidApp(playStoreUrl)
+    ? PAY_PAGE_COPY.androidInvite
+    : PAY_PAGE_COPY.iphoneOnly;
+  return `<p class="note">${words}</p>`;
 }
 
 /**
  * STORE-LINKS-2-BE - the way to the app, by the invite page's rule: a phone gets its own button, anything else both.
- * v1 is on iPhone only: without a listing in Google Play there is no Android button, and an Android phone gets the
- * iPhone button with the line above.
+ * Without an Android app to get (hasAndroidApp) there is no Android button, and an Android phone gets the iPhone
+ * button with the line above. By Google's invite test the button leads to our page with the steps.
  */
 export function appButtons(
   appStoreUrl: string | undefined,
@@ -248,9 +252,9 @@ export function appButtons(
 ): string {
   const button = (href: string, words: string) => `<a class="btn" href="${esc(href)}">${words}</a>`;
   const ios = button(appDownloadUrl('ios', appStoreUrl), PAY_PAGE_COPY.appStore);
-  const iphoneOnly = iphoneOnlyLine(playStoreUrl);
   if (platform === 'ios') return ios;
-  if (iphoneOnly) return platform === 'android' ? iphoneOnly + ios : ios;
+  if (!hasAndroidApp(playStoreUrl))
+    return platform === 'android' ? phonesLine(playStoreUrl) + ios : ios;
   const android = button(appDownloadUrl('android', playStoreUrl), PAY_PAGE_COPY.playStore);
   return platform === 'android' ? android : ios + android;
 }
@@ -258,9 +262,9 @@ export function appButtons(
 /** A calm closed state (404): no package, coach or buyer data. */
 export function renderPayPageState(message: string, nonce: string): string {
   return doc(
-    'The Growth Project',
+    'TGP Fitness',
     nonce,
-    `<header class="band"><div class="wrap"><p class="kicker">The Growth Project</p></div></header>
+    `<header class="band"><div class="wrap"><p class="kicker">TGP Fitness</p></div></header>
 <main class="wrap sheet"><p class="state">${esc(message)}</p></main>`,
   );
 }

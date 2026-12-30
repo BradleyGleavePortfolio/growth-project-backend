@@ -1,4 +1,10 @@
-import { ForbiddenException, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import type { CheckIn, User, UserProfile } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PrismaService } from '../../prisma.service';
@@ -12,12 +18,20 @@ import { ConsentScope, ConsentService } from '../../consent/consent.service';
 import { seesWeight, weightIfShared } from '../../consent/coach-sharing-gate';
 import { notInBlockWith } from '../../messaging/block-pair';
 import { authorReadableBy } from '../../common/count-rule';
-import { classifySafety, routerHintFor } from '../../roman/guardrails/safety-router';
+import {
+  classifySafety,
+  routerHintFor,
+  type SafetyRouteResult,
+} from '../../roman/guardrails/safety-router';
+import { givenAt, wordsIn } from '../../check-ins/check-in-questions';
 import { CHECK_IN_SOURCE } from './roman-message-draft';
 
 // B-AIB3-126 (plan section 1, SAFE 2): the workout capabilities get the minimised block — no name, body weight, height,
 // preferred snacks or coach message excerpt (the message row is not even read).
-const WORKOUT_CAPABILITIES: ReadonlySet<string> = new Set([CREATE_WORKOUT_PLAN_CAPABILITY, EDIT_WORKOUT_PLAN_CAPABILITY]);
+const WORKOUT_CAPABILITIES: ReadonlySet<string> = new Set([
+  CREATE_WORKOUT_PLAN_CAPABILITY,
+  EDIT_WORKOUT_PLAN_CAPABILITY,
+]);
 
 // Permissioned context retrieval for the AI gateway. The gateway never
 // reads the database directly: capability-specific services call into
@@ -179,27 +193,54 @@ export class PrivateContextService {
    * CHECKIN-DRAFT-BE: one check-in, as a server-written request for its reply draft. The caller has already
    * passed loadClientContext. Unknown, another client's and not shared are one identical 404 (no probing).
    * Sends only the note, mood, energy and sleep that are present; weight (its own switch) and soreness are not read.
+   * CHECKIN-SAFE-BE: the answers to a coach's own questions are read for the safety check alone and go nowhere.
+   * CHECKIN-ASKS-BE: when they were given is part of the draft's hash, so a draft older than an answer is known.
    */
-  async loadCheckInDraft(caller: CallerScope, clientId: string, checkInId: string): Promise<CheckInDraftRequest> {
-    const row = clientId === caller.id
-      ? null
-      : await this.prisma.checkIn.findFirst({
-          where: { id: checkInId, user_id: clientId },
-          select: { id: true, date: true, notes: true, mood: true, energy: true, sleep_hours: true },
-        });
+  async loadCheckInDraft(
+    caller: CallerScope,
+    clientId: string,
+    checkInId: string,
+  ): Promise<CheckInDraftRequest> {
+    const row =
+      clientId === caller.id
+        ? null
+        : await this.prisma.checkIn.findFirst({
+            where: { id: checkInId, user_id: clientId },
+            select: {
+              id: true,
+              date: true,
+              notes: true,
+              mood: true,
+              energy: true,
+              sleep_hours: true,
+              answers: true,
+            },
+          });
     const shared = this.consent
-      ? await this.consent.coachCanAccess(caller.id, clientId, ConsentScope.FITNESS_HABITS_PROGRESS, caller.role)
+      ? await this.consent.coachCanAccess(
+          caller.id,
+          clientId,
+          ConsentScope.FITNESS_HABITS_PROGRESS,
+          caller.role,
+        )
       : false;
-    if (!row || !shared) throw new NotFoundException({ code: 'CHECK_IN_NOT_FOUND', message: 'Check-in not found' });
+    if (!row || !shared)
+      throw new NotFoundException({ code: 'CHECK_IN_NOT_FOUND', message: 'Check-in not found' });
 
-    const { note, sent, hash: sentHash } = checkInSent(row);
-    if (!note && Object.keys(sent).length === 0) {
-      throw new UnprocessableEntityException({ code: 'CHECK_IN_NOTHING_TO_DRAFT', message: CHECK_IN_CANNOT_DRAFT });
-    }
-    // The two checks Roman's own path makes: such a note gets the coach's own words, never a draft.
+    const { note, sent, hash: sentHash } = checkInSent(row, givenAt(row.answers));
+    // The two checks Roman's own path makes: such words get the coach's own words, never a draft.
     const safety = note ? classifySafety(note) : null;
-    if (safety && (safety.short_circuit || safety.class === 'eating_disorder_risk')) {
-      throw new UnprocessableEntityException({ code: 'CHECK_IN_NEEDS_COACH', message: CHECK_IN_CANNOT_DRAFT });
+    if ((safety && needsCoach(safety)) || answersNeedCoach(note, row.answers)) {
+      throw new UnprocessableEntityException({
+        code: 'CHECK_IN_NEEDS_COACH',
+        message: CHECK_IN_CANNOT_DRAFT,
+      });
+    }
+    if (!note && Object.keys(sent).length === 0) {
+      throw new UnprocessableEntityException({
+        code: 'CHECK_IN_NOTHING_TO_DRAFT',
+        message: CHECK_IN_CANNOT_DRAFT,
+      });
     }
     // FIX-1234R1: and Roman's router hint (medical_scope, injury_pain), server-written and outside the fence.
     const hint = safety ? routerHintFor(safety.class) : null;
@@ -258,23 +299,47 @@ function workoutBlock(role: User['role'], profile: UserProfile | null) {
  * the redaction patterns that start at a word boundary would miss a number there. One line, and < > & set apart.
  */
 function flatForRedaction(note: string): string {
-  return note.replace(/[<>&]/g, ' $& ').replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  return note
+    .replace(/[<>&]/g, ' $& ')
+    .replace(/[\s\p{Cc}]+/gu, ' ')
+    .trim();
+}
+
+const needsCoach = (found: SafetyRouteResult): boolean =>
+  found.short_circuit || found.class === 'eating_disorder_risk';
+
+/**
+ * CHECKIN-SAFE-BE: true when the answers to a coach's own questions get no draft: one of them by itself or
+ * (CHECKIN-ASKS-BE) the note and all of them as one text, each a sentence of its own and then in one breath, so a
+ * sign split over two boxes is seen.
+ */
+function answersNeedCoach(note: string | null, answers: unknown): boolean {
+  const words = wordsIn(answers);
+  if (words.length === 0) return false;
+  const all = note ? [note, ...words] : words;
+  return [...words, all.join('. '), all.join(' ')].some((text) => needsCoach(classifySafety(text)));
 }
 
 /**
  * CHECKIN-DRAFT-BE: what a check-in draft is written from (the note, flattened, and the numbers present) and the hash
  * its provenance stores. FIX-1234R1: the one builder, so the approval service's stale check compares like with like.
+ * CHECKIN-ASKS-BE: `given` is when the own answers of that day were given (givenAt): in the hash, never in `sent`.
  */
-export function checkInSent(row: Pick<CheckIn, 'notes' | 'mood' | 'energy' | 'sleep_hours'>) {
+export function checkInSent(
+  row: Pick<CheckIn, 'notes' | 'mood' | 'energy' | 'sleep_hours'>,
+  given: readonly string[],
+) {
   const note = row.notes?.trim() || null;
   const numbers = { mood: row.mood, energy: row.energy, sleep_hours: row.sleep_hours };
   const sent = {
     ...(note ? { note: flatForRedaction(note) } : {}),
     ...Object.fromEntries(Object.entries(numbers).filter(([, n]) => n !== null)),
   };
-  return { note, sent, hash: hash(JSON.stringify(sent)) };
+  return { note, sent, hash: hash(JSON.stringify(given.length > 0 ? { ...sent, given } : sent)) };
 }
 
 function hash(s: string): string {
-  return createHash('sha256').update(s ?? '', 'utf8').digest('hex');
+  return createHash('sha256')
+    .update(s ?? '', 'utf8')
+    .digest('hex');
 }

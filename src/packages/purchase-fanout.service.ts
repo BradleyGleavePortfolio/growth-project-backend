@@ -5,11 +5,14 @@ import { AssignableAssetResolverRegistry } from './asset-resolvers/assignable-as
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { PrismaService } from '../prisma.service';
-import { clientCadencePayload, computeFireAt, type CadenceKind } from './drip-fire-at';
-import { attachPaidJoinTx } from '../invite-codes/join-package';
+import { clientCadencePayload, clientClock, hasDay, isText, planPiece } from './drip-fire-at';
+import { SHIPPED_STATUSES } from './drop-status';
+import { isBlocked, leftToDispatcher } from './text-gate';
+import { attachPaidJoinTx, countPaidJoinTx } from '../invite-codes/join-package';
 import { alertCoachOfFlaggedJoinTx } from '../onboarding/flagged-join-alert';
 import { moveToHouseCoachTx } from '../checkout/plan-renewal/house-join';
 import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
+import { describeFailure } from '../observability/log-pii';
 import {
   SchedulingSessionLifecycleService,
   type MoveCancelledSession,
@@ -26,15 +29,22 @@ import {
 //      idempotent across Stripe webhook replays.
 //   3. Per snapshot computes `fire_at` from the cadence:
 //        - immediate                   → fire_at = now; MATERIALISE INLINE
-//        - relative_to_purchase        → fire_at = purchase.created_at + offset_days
+//        - relative_to_purchase        → the client's own day, at 0:00 or a text's hour,
+//                                        never earlier than the purchase (planPiece)
 //        - fixed_calendar (future)     → fire_at = release_at
 //        - fixed_calendar (past)       → fire_at = now; MATERIALISE INLINE
+//        - fixed_calendar, a text      → its hour of that date where the client is; no row
+//                                        when that date was over before the purchase
 //        - on_completion / on_milestone → fire_at = null (PR-11 wires triggers)
 //   4. For drops that should fire NOW it calls the PR-7
 //      AssignableAssetResolverRegistry with the ambient `tx` so the
 //      resolver's writes commit-or-roll-back together with the entitlement.
 //      On success it stamps `materialised_ref` + `status='fired'` +
-//      `fired_at`.
+//      `fired_at`. PACKAGE-DAYS-BE: a text on a day or a date, and every
+//      check-in, is left due for the dispatcher (text-gate.ts).
+//   5. PACKAGE-DAYS-BE: no new text is planned when this purchase was fanned
+//      out before (a plan paid again after a lock has no second Day 1), nor one
+//      this client already got from the same piece by another purchase.
 //
 // IDEMPOTENCY (KEEPS PR-4 contract; PR-9 R1 closes the rollback-and-retry gap):
 //   - PurchaseFanout.purchase_id @unique + upsert({update:{}}) — webhook
@@ -80,7 +90,9 @@ import {
 //   StripeProcessedEvent dedup + PR-7 per-type uniques make the retry
 //   safe. One exception: a source that is gone for good (isSourceGone: a
 //   moved client's copy day, a day plan the coach archived) is left due for
-//   the dispatcher, which fails it at once and tells the coach.
+//   the dispatcher, which fails it at once and tells the coach. And a message
+//   refused by a block between client and coach is left due; the dispatcher
+//   skips it and tells nobody.
 //
 //   Rationale: PR-7's at-least-once contract is documented assuming a
 //   crash between successful materialisation and ref-persist (the
@@ -102,6 +114,12 @@ import {
 //   need alerting on the service instance (or via Logger if no hook is
 //   injected) so an out-of-tx step can pick them up after the outer
 //   $transaction commits.
+//
+// SALE-ALERT-BE: a failed statement inside the tx is never caught here. After
+//   one, PostgreSQL keeps nothing of the tx and the COMMIT reports no error, so
+//   a caught one is a purchase that is gone while the caller reads success.
+//   What only the alert needs (the two names) is read after the commit. The
+//   catch around materialise lets refusals pass, and a write follows it.
 
 export type FanoutEntrypoint =
   | 'in_app_hosted'
@@ -143,7 +161,6 @@ type TxOrPrisma = Prisma.TransactionClient & {
   // a single flush per purchase across Stripe webhook replay. Optional
   // because legacy PR-4 tests stub the tx without engine tables.
   dripResolverMarker?: Prisma.TransactionClient['dripResolverMarker'];
-  coachPackage?: Prisma.TransactionClient['coachPackage'];
 };
 
 interface AlertDescriptor {
@@ -172,9 +189,8 @@ export interface DripAlertDispatchHook {
 interface CoachNewPurchaseAlertDescriptor {
   coachId: string;
   buyerId: string;
-  buyerDisplayName: string;
   purchaseId: string;
-  packageName: string;
+  packageId: string;
   amountCents: number;
   currency: string;
   // ClientPurchase.source: null for a Stripe sale, set for a $0 grant (an
@@ -222,6 +238,14 @@ export class PurchaseFanoutService {
     ctx: FanoutContext,
     tx: TxOrPrisma,
   ): Promise<void> {
+    // Read before the upsert below writes it; an undone purchase leaves none. (Some test doubles have no read.)
+    const fannedOutBefore =
+      typeof tx.purchaseFanout.findUnique === 'function' &&
+      (await tx.purchaseFanout.findUnique({
+        where: { purchase_id: purchase.id },
+        select: { id: true },
+      })) != null;
+
     // --- (1) PR-4 idempotency row ----------------------------------------
     await tx.purchaseFanout.upsert({
       where: { purchase_id: purchase.id },
@@ -242,6 +266,10 @@ export class PurchaseFanoutService {
       // Owner 61a: only the purchase that attaches tells the coach about a
       // flagged consultation (a webhook replay attaches nothing).
       if (await attachPaidJoinTx(tx, ctx.clientId, ctx.coachId)) {
+        // PAID-JOIN-INVITE-BE: its invite counts them, once per purchase: a plan paid again after a
+        // lock can attach a client the coach had removed, but it is no new join.
+        if (!fannedOutBefore && tx.clientPurchase)
+          await countPaidJoinTx(tx, purchase.id, ctx.clientId, ctx.coachId);
         await alertCoachOfFlaggedJoinTx(tx, ctx.clientId, ctx.coachId);
       }
       // HOUSE-JOIN-BE — a client whose plan ended bought TGP's house coach's
@@ -297,18 +325,33 @@ export class PurchaseFanoutService {
 
     // --- (3) Compute snapshots + per-cadence fire_at --------------------
     const now = new Date();
-    const seedRows = contents.map((c) => {
-      // PR-17 de-dup — the per-cadence fire_at math now lives in the shared
-      // ./drip-fire-at module (originally a private method here). The anchor
-      // is the BUYER'S purchase time so a relative_to_purchase drop fires
-      // relative to THIS buyer, never a shared coach-now (see drip-fire-at.ts
-      // header LAW).
-      const fireAt = computeFireAt(
-        c.cadence_kind as CadenceKind,
-        c.cadence_payload,
-        purchaseTime,
-        now,
-      );
+    const texts = fannedOutBefore ? [] : contents.filter(isText);
+    // The same piece by an earlier purchase of this client: a package bought twice does not welcome twice.
+    const got = new Set(
+      texts.length === 0
+        ? []
+        : (
+            await tx.scheduledDrop.findMany({
+              where: {
+                content_id: { in: texts.map((t) => t.id) },
+                status: { in: [...SHIPPED_STATUSES] },
+                client_purchase: { client_user_id: purchaseRow.client_user_id },
+              },
+              select: { content_id: true },
+            })
+          ).map((d) => d.content_id),
+    );
+    const clock = contents.some((c) => hasDay(c.cadence_kind))
+      ? await clientClock(tx, purchaseRow.client_user_id, purchaseRow.coach_user_id)
+      : { zone: 'UTC', own: true };
+    const seedRows = contents.flatMap((c) => {
+      if (isText(c) && (fannedOutBefore || got.has(c.id))) return [];
+      // The anchor is the BUYER'S purchase time, never `now`: that is a second reading of the clock and can
+      // fall on the next day (see drip-fire-at.ts header LAW).
+      const planned = planPiece(c, purchaseTime, now, clock);
+      if (!planned) return [];
+      // PACKAGE-PIECES-KEPT-BE: what the piece waits for is written down now, in the client's row.
+      const own = clientCadencePayload(c, contents) as Prisma.JsonObject;
       return {
         client_purchase_id: purchase.id,
         content_id: c.id,
@@ -316,11 +359,12 @@ export class PurchaseFanoutService {
         asset_id: c.asset_id,
         asset_revision_id: c.asset_revision_id,
         cadence_kind: c.cadence_kind,
-        // PACKAGE-PIECES-KEPT-BE: what the piece waits for is written down now, in the client's row.
-        cadence_payload: clientCadencePayload(c, contents) as Prisma.InputJsonValue,
+        cadence_payload: (planned.plan
+          ? { ...own, plan: { ...planned.plan } }
+          : own) as Prisma.InputJsonValue,
         display_title: c.display_title,
         display_caption: c.display_caption,
-        fire_at: fireAt,
+        fire_at: planned.fire_at,
         status: 'pending',
       };
     });
@@ -354,7 +398,8 @@ export class PurchaseFanoutService {
         d.fire_at.getTime() <= now.getTime() &&
         d.status !== 'fired' &&
         d.status !== 'failed' &&
-        d.status !== 'canceled',
+        d.status !== 'canceled' &&
+        d.status !== 'skipped',
     );
 
     // Collect alerts in a local list so a tx rollback discards them
@@ -362,6 +407,7 @@ export class PurchaseFanoutService {
     const localAlerts: AlertDescriptor[] = [];
 
     for (const drop of dueNow) {
+      if (leftToDispatcher(drop, now)) continue;
       if (!this.resolvers) {
         // No registry wired — bail with a hard error rather than
         // silently committing money for content that never arrived.
@@ -386,6 +432,7 @@ export class PurchaseFanoutService {
         // second CoachMessage. See P1-1/P1-2 in PR9_AUDIT.md.
         clientPurchaseId: purchase.id,
         contentId: drop.content_id,
+        pieceId: drop.content_id,
         tx: tx as Prisma.TransactionClient,
       };
       // S-MWB Programs (B-640-4 / C-640-6): a whole program is never copied
@@ -404,12 +451,13 @@ export class PurchaseFanoutService {
       // PKG-MOVE-FULFILMENT: a source the coach can no longer deliver (a moved
       // client's copy day, an archived day plan) never comes back, so it must not
       // roll the sale back for Stripe to retry. The drop stays due; the dispatcher
-      // fails it at once and alerts the coach.
+      // fails it at once and alerts the coach. PACKAGE-DAYS-BE: nor does a block between
+      // the two undo a purchase; the dispatcher skips that message and tells nobody.
       let result: { materialisedRef: string };
       try {
         result = await this.resolvers.materialise(drop.asset_type, materialiseInput);
       } catch (err) {
-        if (isSourceGone(err)) continue;
+        if (isSourceGone(err) || isBlocked(drop, err)) continue;
         throw err;
       }
 
@@ -424,6 +472,8 @@ export class PurchaseFanoutService {
         },
       });
 
+      // PACKAGE-WORDS-BE: a message rings by the chat, and only by it.
+      if (drop.asset_type === 'auto_message') continue;
       localAlerts.push({
         scheduledDropId: drop.id,
         clientId: purchaseRow.client_user_id,
@@ -502,44 +552,27 @@ export class PurchaseFanoutService {
     const amountCents = purchaseRow.amount_cents ?? 0;
     const currency = purchaseRow.currency ?? 'usd';
 
-    let buyerDisplayName = 'A new client';
-    try {
-      const buyer = await (tx as Prisma.TransactionClient).user.findUnique({
-        where: { id: purchaseRow.client_user_id },
-        select: { id: true, name: true, email: true },
-      });
-      if (buyer) {
-        const trimmed = (buyer.name ?? '').trim();
-        if (trimmed) buyerDisplayName = trimmed;
-        else if (buyer.email) buyerDisplayName = buyer.email;
-      }
-    } catch {
-      // Best-effort.
-    }
-
-    let packageName = 'your package';
-    if (tx.coachPackage) {
-      try {
-        const pkg = await tx.coachPackage.findUnique({
-          where: { id: purchaseRow.package_id },
-          select: { name: true },
-        });
-        if (pkg?.name) packageName = pkg.name;
-      } catch {
-        // Best-effort.
-      }
-    }
-
     this.pendingCoachNewPurchaseAlerts.set(purchaseId, {
       coachId,
       buyerId: purchaseRow.client_user_id,
-      buyerDisplayName,
       purchaseId,
-      packageName,
+      packageId: purchaseRow.package_id,
       amountCents,
       currency,
       source: purchaseRow.source ?? null,
     });
+  }
+
+  /** SALE-ALERT-BE: a name for the coach's alert, after the commit. One that cannot be read is left out. */
+  private async readForAlert<T>(purchaseId: string, read: () => Promise<T> | undefined) {
+    try {
+      return await read();
+    } catch (err) {
+      this.logger.warn(
+        `coach_new_purchase: a name could not be read purchase=${purchaseId}: ${describeFailure(err)}`,
+      );
+      return undefined;
+    }
   }
 
   /**
@@ -601,7 +634,7 @@ export class PurchaseFanoutService {
   // We deliberately leave the following statuses ALONE:
   //   - 'fired' / 'delivered' — already shipped; can't un-deliver.
   //   - 'failed' — terminal, owned by PR-10's MAX_ATTEMPTS + COACH_ALERT path.
-  //   - 'skipped' — terminal, set by future authoring tooling.
+  //   - 'skipped' — terminal, a text the gate left out (text-gate.ts).
   //   - 'canceled' — already canceled (replay-safety).
   //   - 'dispatching' — a worker has already CLAIMED this row and may be
   //     mid-resolver-call. PR-10's claim is exactly-once and the resolver
@@ -765,17 +798,6 @@ export class PurchaseFanoutService {
       return;
     }
 
-    const amountStr = formatAmount(alert.amountCents, alert.currency);
-    const body =
-      `${alert.buyerDisplayName} just bought ${alert.packageName}` +
-      (amountStr ? ` (${amountStr})` : '');
-    const payload = {
-      purchase_id: alert.purchaseId,
-      buyer_id: alert.buyerId,
-      package_name: alert.packageName,
-      amount_cents: alert.amountCents,
-      currency: alert.currency,
-    };
     // The charge page shows Stripe sales only (getChargeBreakdown reads
     // source null), so a $0 grant's alert opens the client's page instead.
     const deep_link = alert.source
@@ -783,6 +805,30 @@ export class PurchaseFanoutService {
       : `tgp://coach/purchases/${alert.purchaseId}`;
 
     void (async () => {
+      const buyer = await this.readForAlert(purchaseId, () =>
+        this.prisma?.user.findUnique({
+          where: { id: alert.buyerId },
+          select: { name: true, email: true },
+        }),
+      );
+      const pkg = await this.readForAlert(purchaseId, () =>
+        this.prisma?.coachPackage.findUnique({
+          where: { id: alert.packageId },
+          select: { name: true },
+        }),
+      );
+      const buyerDisplayName = buyer?.name?.trim() || buyer?.email || 'A new client';
+      const packageName = pkg?.name || 'your package';
+      const amountStr = formatAmount(alert.amountCents, alert.currency);
+      const body =
+        `${buyerDisplayName} just bought ${packageName}` + (amountStr ? ` (${amountStr})` : '');
+      const payload = {
+        purchase_id: alert.purchaseId,
+        buyer_id: alert.buyerId,
+        package_name: packageName,
+        amount_cents: alert.amountCents,
+        currency: alert.currency,
+      };
       // B-648-7: the push row below is hidden only behind a stored inapp row.
       let inappStored = false;
       try {
@@ -797,7 +843,7 @@ export class PurchaseFanoutService {
         inappStored = inapp !== null;
       } catch (err) {
         this.logger.warn(
-          `coach_new_purchase in-app row failed coach=${alert.coachId} purchase=${alert.purchaseId}: ${(err as Error).message}`,
+          `coach_new_purchase in-app row failed purchase=${alert.purchaseId}: ${describeFailure(err)}`,
         );
       }
       try {
@@ -812,7 +858,7 @@ export class PurchaseFanoutService {
         });
       } catch (err) {
         this.logger.warn(
-          `coach_new_purchase push failed coach=${alert.coachId} purchase=${alert.purchaseId}: ${(err as Error).message}`,
+          `coach_new_purchase push failed purchase=${alert.purchaseId}: ${describeFailure(err)}`,
         );
       }
       try {
@@ -828,7 +874,7 @@ export class PurchaseFanoutService {
         });
       } catch (err) {
         this.logger.warn(
-          `coach_new_purchase push-row failed coach=${alert.coachId} purchase=${alert.purchaseId}: ${(err as Error).message}`,
+          `coach_new_purchase push-row failed purchase=${alert.purchaseId}: ${describeFailure(err)}`,
         );
       }
     })();

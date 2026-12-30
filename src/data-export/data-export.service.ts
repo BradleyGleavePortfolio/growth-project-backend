@@ -19,6 +19,7 @@ import {
   LocalArchiveStore,
 } from './data-export-archive.store';
 import { PrismaService } from '../prisma.service';
+import { photosOfCard } from '../messaging/chat-photos';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { SLOT_LABELS } from '../real-meal-plans/real-meal-plans.dto';
 import { DataExportRequest, DataExportStatus, Prisma } from '@prisma/client';
@@ -250,6 +251,7 @@ const COMMUNITY_MESSAGE_EXPORT_SELECT: Record<string, true> = {
   workspace_id: true,
   scope: true,
   kind: true,
+  title: true,
   body: true,
   voice_duration_ms: true,
   parent_message_id: true,
@@ -1523,6 +1525,7 @@ export class DataExportService {
       communityPosts,
       communityMessages,
       communityReactions,
+      communitySpacePins,
       broadcastDeliveries,
       coachCodeRedemptions,
       inviteRedemptions,
@@ -1560,7 +1563,11 @@ export class DataExportService {
       this._streamAll('userProfile', { user_id: userId }),
       this._streamAll('userPreferences', { user_id: userId }),
       this._streamAll('notificationPreferences', { user_id: userId }),
-      this._streamAll('weightLog', { user_id: userId }),
+      this._streamAll(
+        'weightLog',
+        { user_id: userId },
+        { orderBy: [{ date: 'asc' }, { logged_at: 'asc' }, { id: 'asc' }] },
+      ),
       this._streamAll('loggedFoodEntry', { user_id: userId }),
       // MEAL-PHOTO-BE: each meal photo's details, never its storage key or a link (the bytes stay out,
       // as for every stored photo and recording today).
@@ -1649,6 +1656,7 @@ export class DataExportService {
         { user_id: userId },
         { select: COMMUNITY_REACTION_EXPORT_SELECT, orderBy: CHRONOLOGICAL },
       ),
+      this._communitySpacePins(userId),
       this._streamAll(
         'coachBroadcastDelivery',
         { recipient_id: userId },
@@ -1816,6 +1824,7 @@ export class DataExportService {
       community_posts: communityPosts,
       community_messages: communityMessages,
       community_reactions: communityReactions,
+      community_space_pins: communitySpacePins,
       broadcasts_received: broadcastDeliveries,
       coach_code_redemptions: coachCodeRedemptions,
       invite_redemptions: inviteRedemptions,
@@ -1886,6 +1895,16 @@ export class DataExportService {
         compareExportValues(a.created_at, b.created_at) ||
         compareExportValues(a.entry_id, b.entry_id),
     );
+  }
+
+  /** CHAT-PIN-BE: the messages the user (a coach) pinned on top of a space, one row a space, so one read. */
+  private async _communitySpacePins(userId: string): Promise<unknown[]> {
+    if (!Reflect.get(this.prisma, 'communitySpacePin')) return [];
+    return this.prisma.communitySpacePin.findMany({
+      where: { pinned_by_id: userId },
+      select: { cohort_id: true, message_id: true, pinned_at: true },
+      orderBy: [{ pinned_at: 'asc' }, { cohort_id: 'asc' }],
+    });
   }
 
   private async _streamAll(
@@ -1991,6 +2010,8 @@ export class DataExportService {
    * Pages follow the primary key like _streamAll. As the coach or sender,
    * only messages about a client the user coaches now (`coachSideClient`,
    * B-DP-4-1) or about no client; as the client, all of them.
+   * CHAT-PHOTO-ERASE-BE: an own photo message lists its photos by their
+   * details, never the storage key or a link; no other card is in the export.
    */
   private async _streamCoachMessages(
     userId: string,
@@ -2007,12 +2028,20 @@ export class DataExportService {
       (after) =>
         this.prisma.coachMessage.findMany({
           where: after === null ? where : { AND: [where, { id: { gt: after } }] },
+          include: { card: { select: { card_type: true, snapshot: true } } },
           orderBy: [{ id: 'asc' }],
           take: EXPORT_PAGE,
         }),
       (row) => {
-        const msg = row as Record<string, unknown>;
-        if (msg.sender_id === userId) return msg;
+        const { card, ...msg } = row as Record<string, unknown> & {
+          card?: Parameters<typeof photosOfCard>[0];
+        };
+        if (msg.sender_id === userId) {
+          const photos = photosOfCard(card, userId).map(({ width, height, size_bytes }) => {
+            return { width, height, size_bytes };
+          });
+          return photos.length > 0 ? { ...msg, photos } : msg;
+        }
         return {
           id: msg.id,
           sent_at: msg.sent_at ?? msg.created_at,

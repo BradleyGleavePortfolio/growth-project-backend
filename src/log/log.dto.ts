@@ -11,6 +11,12 @@ import {
   IsBoolean,
 } from 'class-validator';
 
+/**
+ * The least of a food an entry or a saved meal takes: 0.1 g of a food counted from 100 g. One serving of 28 foods of our
+ * own catalogue (dried herbs, sweeteners, a cooking spray) is 0.1 to 0.9 g.
+ */
+export const MIN_QUANTITY_MULTIPLIER = 0.001;
+
 // SECURITY: allow-list DTOs for food-log writes. Previously both endpoints
 // accepted `@Body() body: any`; the update path spread the body into
 // prisma.loggedFoodEntry.update, which would let a client overwrite `user_id`
@@ -29,7 +35,7 @@ export class LogFoodDto {
 
   @IsOptional()
   @IsNumber()
-  @Min(0.01)
+  @Min(MIN_QUANTITY_MULTIPLIER)
   // Tightened from 100 → 50. Mobile is contracted to pre-scale to
   // `nutrient_basis` (PER_100G / PER_SERVING) before sending; legitimate
   // values cluster well under 10 (e.g. 6 oz of chicken = 1.7008x). 50 caps
@@ -84,7 +90,7 @@ export class LogFoodDto {
 export class UpdateLogEntryDto {
   @IsOptional()
   @IsNumber()
-  @Min(0.01)
+  @Min(MIN_QUANTITY_MULTIPLIER)
   // Tightened from 100 → 50. Mobile is contracted to pre-scale to
   // `nutrient_basis` (PER_100G / PER_SERVING) before sending; legitimate
   // values cluster well under 10 (e.g. 6 oz of chicken = 1.7008x). 50 caps

@@ -54,7 +54,7 @@ jest.mock('@supabase/supabase-js', () => {
           if (!u || u.password !== password) {
             return {
               data: { session: null, user: null },
-              error: { message: 'Invalid login credentials' },
+              error: { message: 'Invalid login credentials', status: 400 },
             };
           }
           return {

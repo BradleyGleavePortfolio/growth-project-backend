@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { PHOTO_CARD_TYPE } from '../messaging/chat-photos';
 import { SHIPPED_STATUSES } from '../packages/drop-status';
 
 /**
@@ -96,6 +97,14 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
 
   // ── Coach-client messaging. Order matters: scrub what the user wrote, then
   // remove whole threads where the user was the client, then detach a coach.
+  // CHAT-PHOTO-ERASE-BE: a photo card holds the keys of its sender's files, so it goes first, while
+  // the message still names the sender. The files go by the image_folder erasure.
+  {
+    model: 'CoachMessageCard',
+    field: 'message.sender_id',
+    where: { card_type: PHOTO_CARD_TYPE },
+    action: del,
+  },
   {
     model: 'CoachMessage',
     field: 'sender_id',
@@ -548,6 +557,10 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   },
   { model: 'ClientPurchase', field: 'client_user_id', action: retain(FINANCE) },
   { model: 'ClientPurchase', field: 'coach_user_id', action: retain(FINANCE) },
+  // UNPAID-CHOICE-BE: a coach's choice about a client goes with the account of either.
+  { model: 'UnpaidPlanChoice', field: 'client_id', action: del },
+  { model: 'UnpaidPlanChoice', field: 'coach_id', action: del },
+  { model: 'UnpaidPlanChoice', field: 'chosen_by', action: del },
   // B-TRIALS (#656) — free-trial bookkeeping. Ids, dates and trial lengths
   // only; useful only while the person exists (a tombstoned id never buys a
   // second trial). No FK to ClientPurchase (purchase_id is a plain id), so
@@ -661,6 +674,7 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
     action: {
       op: 'update',
       data: {
+        title: null,
         body: null,
         voice_url: null,
         voice_duration_ms: null,
@@ -680,6 +694,7 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
     action: {
       op: 'update',
       data: {
+        title: null,
         body: null,
         voice_url: null,
         voice_duration_ms: null,
@@ -715,11 +730,15 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   { model: 'CommunitySpaceRead', field: 'user_id', action: del },
   // LEAVE-MUTE-BE: the person's muted and left threads.
   { model: 'CommunityThreadPref', field: 'user_id', action: del },
+  // THREADS-BE: how far the person read each thread.
+  { model: 'CommunityThreadRead', field: 'user_id', action: del },
   // COMMUNITY-ACTIVITY-BE: the person's Activity read markers.
   { model: 'CommunityActivityRead', field: 'user_id', action: del },
   // COMMUNITY-MENTIONS-BE: the mention rows naming the person, and those of their own messages.
   { model: 'CommunityMessageMention', field: 'user_id', action: del },
   { model: 'CommunityMessageMention', field: 'author_id', action: del },
+  // CHAT-PIN-BE: the pins a coach set (a pinned message of the person takes its pin along: a trigger).
+  { model: 'CommunitySpacePin', field: 'pinned_by_id', action: del },
   // FR-1168: the person's own departure rows (the "{name} left" lines).
   { model: 'CommunitySpaceDeparture', field: 'user_id', action: del },
   // COMMUNITY-PUBLIC-SPACES-BE: the person's joined-by-link rows (the coach's "{n} joined" count).

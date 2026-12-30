@@ -19,6 +19,7 @@ export interface SeveralAnswer {
     message?: string;
     assignment_id?: string;
     also_on?: { name: string; ends_on: string | null } | null;
+    held?: { starts_on: string; ends_on: string | null };
   }>;
   summary: { total: number; assigned: number; already_assigned: number; failed: number };
 }

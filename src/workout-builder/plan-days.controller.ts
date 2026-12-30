@@ -2,8 +2,10 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
+  Post,
   Put,
   Query,
   Req,
@@ -16,20 +18,25 @@ import {
   ApiPropertyOptional,
   ApiTags,
 } from '@nestjs/swagger';
-import { IsISO8601, IsOptional, Matches } from 'class-validator';
+import { IsOptional } from 'class-validator';
 import type { AuditableRequest, AuthedRequest } from '../auth/auth-request';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
-import { SavePlanDayDto } from './plan-days.dto';
+import {
+  AddPlanDayDto,
+  IsDay,
+  MovePlanDayDto,
+  SavePlanDayDto,
+  UndoPlanDaysDto,
+} from './plan-days.dto';
 import { PlanDaysService } from './plan-days.service';
 import { RequiredIdempotencyKey } from './workout-builder.controller';
 
 export class PlanDaysQuery {
   @ApiPropertyOptional({ example: '2026-10-13', description: 'Any day of the week; none: now.' })
   @IsOptional()
-  @Matches(/^20\d\d-\d\d-\d\d$/)
-  @IsISO8601({ strict: true })
+  @IsDay()
   week?: string;
 }
 
@@ -61,7 +68,10 @@ export class PlanDaysController {
   }
 
   @Put(':id')
-  @ApiOperation({ summary: 'Change one day of one client: its exercises, its note, or both.' })
+  @ApiOperation({
+    summary:
+      'Change one day of one client: its exercises, its note, or both; `also` names later days.',
+  })
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   saveDay(
     @Req() req: AuthedRequest,
@@ -71,5 +81,48 @@ export class PlanDaysController {
     @RequiredIdempotencyKey() key: string,
   ) {
     return this.planDays.saveDay(req.user, clientId, id, body, key, auditContext(req));
+  }
+
+  @Post('undo')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Take one change back from its days; one trained or changed since stays as it is.',
+  })
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  undo(
+    @Req() req: AuthedRequest,
+    @Param('clientId', new ParseUUIDPipe()) clientId: string,
+    @Body() body: UndoPlanDaysDto,
+    @RequiredIdempotencyKey() key: string,
+  ) {
+    return this.planDays.undo(req.user, clientId, body, key, auditContext(req));
+  }
+
+  @Post('move')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'One day to another date; `also` names days that go by as many days. Only dates change.',
+  })
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  move(
+    @Req() req: AuthedRequest,
+    @Param('clientId', new ParseUUIDPipe()) clientId: string,
+    @Body() body: MovePlanDayDto,
+    @RequiredIdempotencyKey() key: string,
+  ) {
+    return this.planDays.move(req.user, clientId, body, key, auditContext(req));
+  }
+
+  @Post()
+  @ApiOperation({ summary: 'One saved workout as one more day, together with its changes.' })
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  add(
+    @Req() req: AuthedRequest,
+    @Param('clientId', new ParseUUIDPipe()) clientId: string,
+    @Body() body: AddPlanDayDto,
+    @RequiredIdempotencyKey() key: string,
+  ) {
+    return this.planDays.add(req.user, clientId, body, key, auditContext(req));
   }
 }

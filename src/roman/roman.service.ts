@@ -69,12 +69,8 @@ import {
   ROMAN_ERASE_SWEEP_BATCH,
   ROMAN_ERASE_SWEEP_MAX_BATCHES,
 } from './roman.constants';
-import { isRomanChatEnabled, isRomanCrisisAlertEnabled } from './roman.feature';
-import {
-  ROMAN_LOGGABLE_ERROR_NAMES,
-  romanErrorTag,
-  romanSanitizedError,
-} from './roman-error-tag';
+import { isRomanChatEnabled } from './roman.feature';
+import { ROMAN_LOGGABLE_ERROR_NAMES, romanErrorTag, romanSanitizedError } from './roman-error-tag';
 import { randomUUID } from 'node:crypto';
 import {
   ROMAN_DAILY_COST_CAP_USD_DEFAULT,
@@ -90,16 +86,16 @@ import {
 import { CoachAIBudgetService } from '../ai-credits/coach-ai-budget.service';
 import { CoachAiBudgetExhaustedException } from '../ai-credits/budget-exhausted.exception';
 import { COACH_AI_BUDGET_EXHAUSTED_CODE } from '../ai-credits/ai-credits.constants';
-import { creditPacksSoldInCallerApp, poolRenewsSentence } from '../ai-credits/client-purchase-policy';
+import {
+  creditPacksSoldInCallerApp,
+  poolRenewsSentence,
+} from '../ai-credits/client-purchase-policy';
 import {
   classifySafety,
   routerHintFor,
-  ROMAN_EATING_DISORDER_FALLBACK_REASON,
   romanEatingDisorderFallback,
-  ROMAN_SAFETY_ROUTE_REASON,
   ROMAN_SAFETY_ROUTER_MODEL_ID,
   ROMAN_SAFETY_TEMPLATES,
-  ROMAN_COACH_TOLD_LINE,
 } from './guardrails/safety-router';
 import { postCheckRomanReply, type PostCheckContext } from './guardrails/roman-post-check';
 import { ownWordsOfTurns } from './guardrails/roman-quote-read';
@@ -108,13 +104,7 @@ import { consumeRomanUsage, releaseRomanUsage, type RomanUsageDebit } from './ro
 import { keyedSendId, keyedWrite } from '../community/messages/message-idempotency';
 import { isDunningV2Enabled } from '../checkout/dunning-v2/dunning-v2.feature';
 import { effectiveLock } from '../checkout/dunning-v2/dunning-effective-access';
-import { AuditAction, AuditService } from '../audit/audit.service';
-import {
-  CoachAlertsService,
-  onceAlertId,
-  type CoachAlertType,
-} from '../coach/coach-alerts.service';
-import { SAFETY_ALERT_PUSH_BODY } from '../notifications/push/lock-screen-copy';
+import { AuditService } from '../audit/audit.service';
 import type {
   RomanClientContext,
   RomanClientContextBundle,
@@ -201,7 +191,10 @@ const UNERASED_TOMBSTONE_WHERE: Prisma.RomanSessionWhereInput = {
 /** SEND-ONCE-SERVER: the ids one Idempotency-Key names in one caller's chat: the user turn and Roman's reply. */
 export type RomanTurnIds = { turn: string; reply: string };
 export function romanTurnIds(callerId: string, sessionId: string, key: string): RomanTurnIds {
-  return { turn: keyedSendId('roman', callerId, sessionId, key), reply: keyedSendId('roman-reply', callerId, sessionId, key) };
+  return {
+    turn: keyedSendId('roman', callerId, sessionId, key),
+    reply: keyedSendId('roman-reply', callerId, sessionId, key),
+  };
 }
 
 /** The coded 404 for a session that is not the caller's (C-635-2). */
@@ -269,9 +262,8 @@ export class RomanService implements OnModuleDestroy {
     @Optional()
     @Inject(RomanClientContextService)
     private readonly clientContext: RomanClientContextService | null = null,
-    // Content-free audit row for every emergency / self-harm short-circuit
-    // (ids and the route class only, never the message text). B31: explicit
-    // token for the same reason (AuditModule is @Global).
+    // ROMAN-QUIET-BE: nothing here writes an audit row any more. It keeps its
+    // place because specs hand over the later ones by position.
     @Optional()
     @Inject(AuditService)
     private readonly audit: AuditService | null = null,
@@ -293,10 +285,6 @@ export class RomanService implements OnModuleDestroy {
     @Optional()
     @Inject(ROMAN_TOOLBOX)
     private readonly toolbox: RomanToolbox | null = null,
-    // The coach red-flag alert after an urgent_symptoms reply (CoachModule).
-    @Optional()
-    @Inject(CoachAlertsService)
-    private readonly coachAlerts: CoachAlertsService | null = null,
     // COPILOT-BE2: Path Copilot turns (RomanModule provides it).
     @Optional()
     @Inject(CopilotTurnService)
@@ -332,9 +320,7 @@ export class RomanService implements OnModuleDestroy {
             user_id: caller.id,
             surface,
             day_key,
-            ...(subjectContext !== undefined
-              ? { subject_context_json: subjectContext }
-              : {}),
+            ...(subjectContext !== undefined ? { subject_context_json: subjectContext } : {}),
           },
         });
       } catch (err) {
@@ -360,15 +346,13 @@ export class RomanService implements OnModuleDestroy {
     }
     throw new ServiceUnavailableException({
       code: ROMAN_ERROR_UNAVAILABLE,
-      message: 'Roman could not open a new conversation just now. Wait a moment and open Roman again.',
+      message:
+        'Roman could not open a new conversation just now. Wait a moment and open Roman again.',
     });
   }
 
   /** Load a session the caller owns, or throw 404 (never 403 — avoid ID probing). */
-  async getOwnedSession(
-    caller: RomanCaller,
-    sessionId: string,
-  ): Promise<RomanSession> {
+  async getOwnedSession(caller: RomanCaller, sessionId: string): Promise<RomanSession> {
     const session = await this.prisma.romanSession.findFirst({
       where: { id: sessionId, user_id: caller.id, deleted_at: null },
     });
@@ -466,12 +450,18 @@ export class RomanService implements OnModuleDestroy {
       await this.deleteSessionOnce(caller, sessionId, progress);
     } catch (err) {
       if (err instanceof HttpException) throw err;
-      throw this.eraseFailure(err, `roman.delete_failed session=${sessionId} stage=${progress.stage}`, {
-        op: 'delete_one',
-        stage: progress.stage,
-        message:
-          progress.stage === 'read' ? ROMAN_ERASE_INCOMPLETE_MESSAGE : ROMAN_ERASE_UNCONFIRMED_MESSAGE,
-      });
+      throw this.eraseFailure(
+        err,
+        `roman.delete_failed session=${sessionId} stage=${progress.stage}`,
+        {
+          op: 'delete_one',
+          stage: progress.stage,
+          message:
+            progress.stage === 'read'
+              ? ROMAN_ERASE_INCOMPLETE_MESSAGE
+              : ROMAN_ERASE_UNCONFIRMED_MESSAGE,
+        },
+      );
     }
   }
 
@@ -809,9 +799,7 @@ export class RomanService implements OnModuleDestroy {
       where,
       orderBy: { created_at: 'desc' },
       take: take + 1,
-      ...(opts.cursor
-        ? { cursor: { id: opts.cursor }, skip: 1 }
-        : {}),
+      ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
     });
 
     const hasMore = rows.length > take;
@@ -863,6 +851,8 @@ export class RomanService implements OnModuleDestroy {
     fixedReply = false,
   ): Promise<{ row: RomanMessage; replayed: boolean }> {
     const mark = fixedReply ? ROMAN_FIXED_REPLY_PENDING_MARK : ROMAN_REPLY_PENDING_MARK;
+    // Two lines of this statement are read as they stand by test/send-once.table.spec.ts.
+    // prettier-ignore
     const stored = await this.prisma.$transaction((tx) =>
       keyedWrite(tx, id, () => this.ownTurn(tx, caller, sessionId, id), () =>
         this.appendIn(tx, caller, sessionId, { role: 'user', content, id, completionTokens: ROMAN_REPLY_PENDING_MARK, ...(fixedReply ? { completionTokens: mark } : {}) })));
@@ -889,9 +879,11 @@ export class RomanService implements OnModuleDestroy {
     });
     // SEND-ONCE-CLEAR-BE: the bound follows the mark (a fixed reply needs no model, so its bound is short).
     const bound =
-      turn.completion_tokens === ROMAN_REPLY_PENDING_MARK ? ROMAN_REPLY_PENDING_MAX_MS
-      : turn.completion_tokens === ROMAN_FIXED_REPLY_PENDING_MARK ? ROMAN_FIXED_REPLY_PENDING_MAX_MS
-      : null;
+      turn.completion_tokens === ROMAN_REPLY_PENDING_MARK
+        ? ROMAN_REPLY_PENDING_MAX_MS
+        : turn.completion_tokens === ROMAN_FIXED_REPLY_PENDING_MARK
+          ? ROMAN_FIXED_REPLY_PENDING_MAX_MS
+          : null;
     const pending = !reply && bound !== null && Date.now() - turn.created_at.getTime() < bound;
     return { turn, reply, pending };
   }
@@ -910,7 +902,9 @@ export class RomanService implements OnModuleDestroy {
       });
       if (count === 0) this.logger.warn(`roman.reply_pending_clear_noop session=${sessionId}`);
     } catch (err) {
-      this.logger.warn(`roman.reply_pending_clear_failed session=${sessionId}: ${romanErrorTag(err)}`);
+      this.logger.warn(
+        `roman.reply_pending_clear_failed session=${sessionId}: ${romanErrorTag(err)}`,
+      );
     } finally {
       this.openTurns.delete(turnId);
       if (this.openTurns.size === 0) this.openTurnsEnded?.();
@@ -941,18 +935,31 @@ export class RomanService implements OnModuleDestroy {
       const cleared = await Promise.race([
         this.prisma.romanMessage.updateMany({
           where: {
-            OR: open.map(([id, t]) => ({ id, session_id: t.sessionId, user_id: t.userId, role: 'user' as const, completion_tokens: t.mark })),
+            OR: open.map(([id, t]) => ({
+              id,
+              session_id: t.sessionId,
+              user_id: t.userId,
+              role: 'user' as const,
+              completion_tokens: t.mark,
+            })),
           },
           data: { completion_tokens: null },
         }),
-        new Promise<null>((done) => (timer = setTimeout(() => done(null), ROMAN_SHUTDOWN_CLEAR_MS))),
+        new Promise<null>(
+          (done) => (timer = setTimeout(() => done(null), ROMAN_SHUTDOWN_CLEAR_MS)),
+        ),
       ]);
-      if (!cleared) this.logger.warn(`roman.reply_pending_shutdown_clear_timeout turns=${open.length}`);
+      if (!cleared)
+        this.logger.warn(`roman.reply_pending_shutdown_clear_timeout turns=${open.length}`);
       else if (cleared.count < open.length) {
-        this.logger.warn(`roman.reply_pending_shutdown_clear_noop turns=${open.length} cleared=${cleared.count}`);
+        this.logger.warn(
+          `roman.reply_pending_shutdown_clear_noop turns=${open.length} cleared=${cleared.count}`,
+        );
       }
     } catch (err) {
-      this.logger.warn(`roman.reply_pending_shutdown_clear_failed turns=${open.length}: ${romanErrorTag(err)}`);
+      this.logger.warn(
+        `roman.reply_pending_shutdown_clear_failed turns=${open.length}: ${romanErrorTag(err)}`,
+      );
     } finally {
       clearTimeout(timer);
     }
@@ -963,8 +970,15 @@ export class RomanService implements OnModuleDestroy {
     if (debit) await releaseRomanUsage(this.prisma, debit);
   }
 
-  private ownTurn(db: Pick<Prisma.TransactionClient, 'romanMessage'>, caller: RomanCaller, sessionId: string, id: string) {
-    return db.romanMessage.findFirst({ where: { id, session_id: sessionId, user_id: caller.id, role: 'user' } });
+  private ownTurn(
+    db: Pick<Prisma.TransactionClient, 'romanMessage'>,
+    caller: RomanCaller,
+    sessionId: string,
+    id: string,
+  ) {
+    return db.romanMessage.findFirst({
+      where: { id, session_id: sessionId, user_id: caller.id, role: 'user' },
+    });
   }
 
   private async appendIn(
@@ -1058,13 +1072,11 @@ export class RomanService implements OnModuleDestroy {
       orderBy: { created_at: 'desc' },
       take: ROMAN_MAX_CONTEXT_TURNS,
     });
-    return recent
-      .reverse()
-      .map((m) => ({
-        role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
-        // COPILOT-BE2: an earlier Copilot reply's [n] point at that turn's facts, not this one's.
-        content: m.copilot ? withoutCites(m.content) : m.content,
-      }));
+    return recent.reverse().map((m) => ({
+      role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
+      // COPILOT-BE2: an earlier Copilot reply's [n] point at that turn's facts, not this one's.
+      content: m.copilot ? withoutCites(m.content) : m.content,
+    }));
   }
 
   /**
@@ -1074,8 +1086,8 @@ export class RomanService implements OnModuleDestroy {
    *  2. Deterministic SafetyRouter on the normalised user text (A-R4-1).
    *     Emergency / self-harm / urgent symptoms answer with fixed templates:
    *     no model call, no client data loaded, nothing sent to a provider.
-   *     Urgent symptoms also alert the client's coach, and so does an
-   *     eating-disorder message once the reply is ready (owner 22a, 57).
+   *     Nobody is told of a safety reply, and no row outside the client's own
+   *     chat says that one was given (owner #DYN-E75).
    *  3. Box-2 consent via the single egress gate BEFORE any client data is
    *     read (B-R8-1); the gate re-reads the grant again inside the send.
    *  4. Daily spend cap: reserve the worst-case cost first, fail closed.
@@ -1121,17 +1133,8 @@ export class RomanService implements OnModuleDestroy {
         route.class === 'self_harm' ||
         route.class === 'urgent_symptoms')
     ) {
-      // Owner 22a and ROMAN-CRISIS-ALERT: every fixed reply alerts the coach
-      // (a crisis reply only once its switch is on), and a reply that did says
-      // so (#CRISIS-WORDING).
-      const urgent = route.class === 'urgent_symptoms';
-      const alertType = urgent ? 'roman_urgent_reply' : 'roman_crisis_reply';
-      const told =
-        (urgent || isRomanCrisisAlertEnabled()) &&
-        (await this.alertCoachOfSafetyReply(caller, session, alertType, opts.userMessageId));
       const text = ROMAN_SAFETY_TEMPLATES[route.class];
-      const reply = told ? `${text} ${ROMAN_COACH_TOLD_LINE}` : text;
-      yield* this.fixedSafetyReply(caller, session, reply, ROMAN_SAFETY_ROUTE_REASON[route.class], opts.replyId);
+      yield* this.fixedSafetyReply(caller, session, text, opts.replyId);
       return;
     }
 
@@ -1180,11 +1183,16 @@ export class RomanService implements OnModuleDestroy {
     const copilot =
       opts.copilot && grounded && bundle && this.copilot
         ? await this.copilot.facts(caller.id, bundle.context).catch((err: unknown) => {
-            this.logger.warn(`roman.copilot_facts_unavailable session=${session.id} code=${(err as { code?: string }).code ?? 'unknown'}`);
+            this.logger.warn(
+              `roman.copilot_facts_unavailable session=${session.id} code=${(err as { code?: string }).code ?? 'unknown'}`,
+            );
             return null;
           })
         : null;
-    const augments = [...(augmentRun?.applied.map((a) => a.block) ?? []), ...(copilot ? [copilotSection(copilot)] : [])];
+    const augments = [
+      ...(augmentRun?.applied.map((a) => a.block) ?? []),
+      ...(copilot ? [copilotSection(copilot)] : []),
+    ];
 
     const system = buildRomanSystemPrompt({
       surface: session.surface,
@@ -1350,24 +1358,14 @@ export class RomanService implements OnModuleDestroy {
       exclamationAllowed: false,
     });
 
-    // Owner 57: an eating-disorder message alerts the coach (once per
-    // conversation); the reply that did so says so, after the post-check.
-    const reply =
-      route.class === 'eating_disorder_risk' &&
-      checked.text.trim().length > 0 &&
-      (await this.alertCoachOfSafetyReply(
-        caller,
-        session,
-        'roman_eating_disorder_reply',
-        opts.userMessageId,
-      ))
-        ? `${checked.text}\n\n${ROMAN_COACH_TOLD_LINE}`
-        : checked.text;
+    const reply = checked.text;
 
     // COPILOT-BE2: the facts the checked reply still cites, and a suggestion only on a whole, normal, unrewritten reply.
     const cited = copilot ? copilot.sources.filter((s) => reply.includes(`[${s.n}]`)) : [];
     const change =
-      copilot && split && route.class === 'normal' && !checked.rewritten && !interrupted ? copilotChange(split.asked, copilot) : null;
+      copilot && split && route.class === 'normal' && !checked.rewritten && !interrupted
+        ? copilotChange(split.asked, copilot)
+        : null;
     const suggestionId = change ? randomUUID() : null;
 
     // Persisted ONCE, already checked: what is stored is what the client sees.
@@ -1381,7 +1379,15 @@ export class RomanService implements OnModuleDestroy {
         modelId: ROMAN_MODEL_PHASE_1,
         interrupted,
         id: opts.replyId,
-        ...(copilot ? { copilot: { question_id: opts.userMessageId ?? null, sources: cited, suggestion_id: suggestionId } } : {}),
+        ...(copilot
+          ? {
+              copilot: {
+                question_id: opts.userMessageId ?? null,
+                sources: cited,
+                suggestion_id: suggestionId,
+              },
+            }
+          : {}),
       });
     } catch (err) {
       // The chat was deleted (or the write failed) while the model answered:
@@ -1411,10 +1417,19 @@ export class RomanService implements OnModuleDestroy {
       `roman.turn session=${session.id} prompt_version=${romanPromptVersionOf(session.surface)} model_call=true rewritten=${checked.rewritten} guardrail_count=${checked.guardrails_applied.length} usage=${usage.kind} context=${bundle ? bundle.hash.slice(0, 12) : grounded ? 'unavailable' : 'none'}`,
     );
 
-    const suggestion = change && suggestionId && this.copilot ? await this.copilot.saveSuggestion(suggestionId, caller.id, session.id, change) : null;
+    const suggestion =
+      change && suggestionId && this.copilot
+        ? await this.copilot.saveSuggestion(suggestionId, caller.id, session.id, change)
+        : null;
 
     if (reply.length > 0) yield { type: 'delta', text: reply };
-    yield { type: 'done', text: reply, messageId: persisted.id, interrupted, ...(copilot ? { copilot: { sources: cited, suggestion } } : {}) };
+    yield {
+      type: 'done',
+      text: reply,
+      messageId: persisted.id,
+      interrupted,
+      ...(copilot ? { copilot: { sources: cited, suggestion } } : {}),
+    };
   }
 
   /**
@@ -1433,7 +1448,11 @@ export class RomanService implements OnModuleDestroy {
   }
 
   /** CF-ROMAN-COPY-B-128: true when the message gets the eating-disorder fallback if the AI cannot answer. */
-  async isEatingDisorderRisk(caller: RomanCaller, sessionId: string, message: string): Promise<boolean> {
+  async isEatingDisorderRisk(
+    caller: RomanCaller,
+    sessionId: string,
+    message: string,
+  ): Promise<boolean> {
     const [ownWords] = await this.ownWordsOf(caller, sessionId, [message]);
     return classifySafety(ownWords).class === 'eating_disorder_risk';
   }
@@ -1447,7 +1466,6 @@ export class RomanService implements OnModuleDestroy {
   async *streamEatingDisorderFallback(
     caller: RomanCaller,
     session: RomanSession,
-    userMessageId?: string,
     replyId?: string,
   ): AsyncGenerator<RomanStreamChunk> {
     let hasCoach = false;
@@ -1463,69 +1481,14 @@ export class RomanService implements OnModuleDestroy {
       // The coachless wording is true for everyone; never block the reply.
       this.logger.warn(`roman.fallback_coach_read_failed: ${romanErrorTag(err)}`);
     }
-    // Owner 57: the coach line follows the coach sentence when the alert went.
-    const told =
-      hasCoach &&
-      (await this.alertCoachOfSafetyReply(caller, session, 'roman_eating_disorder_reply', userMessageId));
-    const text = romanEatingDisorderFallback(hasCoach, told);
-    yield* this.fixedSafetyReply(caller, session, text, ROMAN_EATING_DISORDER_FALLBACK_REASON, replyId);
+    yield* this.fixedSafetyReply(caller, session, romanEatingDisorderFallback(hasCoach), replyId);
   }
 
-  /**
-   * Owner 22a, 57 and ROMAN-CRISIS-ALERT: a Roman safety reply alerts the
-   * client's current coach (the in-app alert and the quiet push). Urgent and
-   * crisis (emergency, self-harm): one alert per reply. Eating disorder: at
-   * most one per conversation (a fixed alert id, so a repeat or a race fails
-   * on the key). The row holds no name and no message text, only the id of
-   * the client's message (`roman_message_id`), which the alert card reads for
-   * the current coach only; a crisis row holds not even that. True when this
-   * call created the alert. A coachless client, a repeat or a failure (logged
-   * by code) is false, and the reply is never blocked.
-   */
-  private async alertCoachOfSafetyReply(
-    caller: RomanCaller,
-    session: RomanSession,
-    alertType: Extract<
-      CoachAlertType,
-      'roman_urgent_reply' | 'roman_eating_disorder_reply' | 'roman_crisis_reply'
-    >,
-    userMessageId: string | undefined,
-  ): Promise<boolean> {
-    if (caller.role !== 'student' || session.surface !== 'client' || !this.coachAlerts) {
-      return false;
-    }
-    const once = alertType === 'roman_eating_disorder_reply';
-    try {
-      const user = await this.prisma.user.findUnique({
-        where: { id: caller.id },
-        select: { coach_id: true },
-      });
-      if (!user?.coach_id) return false;
-      await this.coachAlerts.createAlert({
-        ...(once ? { id: onceAlertId(alertType, session.id) } : {}),
-        coachId: user.coach_id,
-        clientId: caller.id,
-        alertType,
-        severity: once ? 'warning' : 'critical',
-        message: SAFETY_ALERT_PUSH_BODY[alertType],
-        ...(alertType === 'roman_crisis_reply'
-          ? {}
-          : { payload: { roman_message_id: userMessageId ?? null } }),
-      });
-      return true;
-    } catch (err) {
-      if ((err as { code?: unknown } | null)?.code === 'P2002') return false;
-      this.logger.warn(`roman.safety_alert_failed: ${romanErrorTag(err)}`);
-      return false;
-    }
-  }
-
-  /** A deterministic safety reply: stored once, audited by reason code only, then emitted. */
+  /** A deterministic safety reply: stored once, in the client's own chat, then emitted. */
   private async *fixedSafetyReply(
     caller: RomanCaller,
     session: RomanSession,
     text: string,
-    reason: string,
     replyId?: string,
   ): AsyncGenerator<RomanStreamChunk> {
     const persisted = await this.appendMessage(caller, session.id, {
@@ -1535,21 +1498,10 @@ export class RomanService implements OnModuleDestroy {
       interrupted: false,
       id: replyId,
     });
-    // OR-115-1 (C-651-5): one neutral action name and no class in the log
-    // line. The closed reason code lives only in AuditLog.metadata, which
-    // the owner audit list never returns and #608's erasure manifest nulls
-    // for this actor.
+    // OR-115-1 (C-651-5): no class and no person in the log line.
     this.logger.warn(
       `roman.turn session=${session.id} prompt_version=${romanPromptVersionOf(session.surface)} model_call=false template=fixed`,
     );
-    await this.audit?.write({
-      action: AuditAction.ROMAN_SAFETY_ROUTE,
-      actorId: caller.id,
-      actorRole: caller.role,
-      targetType: 'RomanSession',
-      targetId: session.id,
-      metadata: { route_reason: reason },
-    });
     yield { type: 'delta', text };
     yield { type: 'done', text, messageId: persisted.id, interrupted: false };
   }
@@ -1672,9 +1624,10 @@ export class RomanService implements OnModuleDestroy {
     const coachId = ran?.applied.find((a) => a.coach_id)?.coach_id;
     const keep = !coachId || (await this.egress.coachConsented(coachId));
     const dropped = keep || !ran ? [] : ran.applied.filter((a) => a.coach_id).map((a) => a.kind);
-    const run = ran && dropped.length
-      ? { applied: ran.applied.filter((a) => !a.coach_id), omitted: [...ran.omitted, ...dropped] }
-      : ran;
+    const run =
+      ran && dropped.length
+        ? { applied: ran.applied.filter((a) => !a.coach_id), omitted: [...ran.omitted, ...dropped] }
+        : ran;
     if (!run || run.applied.length === 0) return { augmentRun: run, sendSubject: subject };
     const memory = clientDataSubject(caller.id, 'client', 'memory', keep ? coachId : undefined);
     return { augmentRun: run, sendSubject: memory };
@@ -1701,7 +1654,11 @@ export class RomanService implements OnModuleDestroy {
       });
       // Raw against raw: the stored turn is the text as sent, quote included.
       if (storedTurn !== undefined && rows[0]?.content === storedTurn) rows.shift();
-      const own = await this.ownWordsOf(caller, sessionId, rows.slice(0, 5).map((r) => r.content));
+      const own = await this.ownWordsOf(
+        caller,
+        sessionId,
+        rows.slice(0, 5).map((r) => r.content),
+      );
       return own.join('. ');
     } catch (err) {
       this.logger.warn(`roman.safety_history_failed: ${romanErrorTag(err)}`);
@@ -1715,9 +1672,16 @@ export class RomanService implements OnModuleDestroy {
    * (ROMAN-QUOTE-READERS-BE: the shared read and proof, roman-quote-read.ts). No text in that shape: no read; a
    * failed read leaves every text whole: today's answer.
    */
-  private async ownWordsOf(caller: RomanCaller, sessionId: string, texts: string[]): Promise<string[]> {
-    return ownWordsOfTurns(this.prisma, caller.id, texts.map((text) => ({ text, sessionId })), (code) =>
-      this.logger.warn(`roman.safety_quote_failed: ${code}`),
+  private async ownWordsOf(
+    caller: RomanCaller,
+    sessionId: string,
+    texts: string[],
+  ): Promise<string[]> {
+    return ownWordsOfTurns(
+      this.prisma,
+      caller.id,
+      texts.map((text) => ({ text, sessionId })),
+      (code) => this.logger.warn(`roman.safety_quote_failed: ${code}`),
     );
   }
 
@@ -1802,9 +1766,7 @@ export class RomanService implements OnModuleDestroy {
    */
   async assertDailyCapacity(caller?: RomanCaller): Promise<void> {
     const now = new Date();
-    const dayStart = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-    );
+    const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
     let used: number;
     try {
       const agg = await this.prisma.aiRequestAudit.aggregate({
@@ -2210,7 +2172,7 @@ export function postCheckContextOf(ctx: RomanClientContext): PostCheckContext {
     targets: ctx.targets,
     today: ctx.today,
     last_7_days: ctx.last_7_days,
-    macro_method: { floor_kcal: ctx.macro_method.floor_kcal },
+    macro_method: { floor_kcal: ctx.macro_method.floor_kcal, held: ctx.macro_method.held },
     coach: { has_coach: ctx.coach.has_coach, coach_first_name: ctx.coach.coach_first_name },
     kcal_facts: {
       intake_entries_today: ctx.today.entries.map((e) => e.kcal),

@@ -102,6 +102,7 @@ function commentRow(n: number): CommunityMessage {
     recipient_user_id: null,
     sender_id: WS,
     kind: 'text',
+    title: null,
     body: `m${n}`,
     voice_url: null,
     voice_duration_ms: null,
@@ -113,6 +114,7 @@ function commentRow(n: number): CommunityMessage {
     plan_context_payload: null,
     parent_message_id: null,
     parent_message_at: null,
+    in_space: true,
     coach_seen_at: null,
     coach_acked_at: null,
     coach_replied_at: null,
@@ -141,14 +143,12 @@ function makePrisma() {
   // default the anchor resolves to a stub `{ id }` (cursor valid in scope);
   // tests that exercise stale/foreign/deleted cursors override the resolver to
   // return null (anchor not in scope → degrade to page 1).
-  let challengeFindFirst: (
-    args: Record<string, unknown>,
-  ) => { id: string } | null = (args) => ({
+  let challengeFindFirst: (args: Record<string, unknown>) => { id: string } | null = (args) => ({
     id: ((args.where as { id?: string }).id ?? '') as string,
   });
-  let participationFindFirst: (
-    args: Record<string, unknown>,
-  ) => { id: string } | null = (args) => ({
+  let participationFindFirst: (args: Record<string, unknown>) => { id: string } | null = (
+    args,
+  ) => ({
     id: ((args.where as { id?: string }).id ?? '') as string,
   });
   const challengeFindFirstArgs: Record<string, unknown>[] = [];
@@ -182,9 +182,7 @@ function makePrisma() {
         // A sender_id-only select would be an opt-in sentinel pre-load — route
         // it into optInFindManyArgs so the R4 "no unbounded pre-load" guards can
         // assert it NEVER happens, without polluting the comments assertions.
-        if (
-          (args.select as { sender_id?: boolean } | undefined)?.sender_id
-        ) {
+        if ((args.select as { sender_id?: boolean } | undefined)?.sender_id) {
           optInFindManyArgs.push(args);
           return [];
         }
@@ -206,17 +204,13 @@ function makePrisma() {
     participationFindFirstArgs,
     commentFindFirstArgs,
     setChallengeRows: (r: CommunityChallenge[]) => (challengeRows = r),
-    setParticipationRows: (r: CommunityChallengeParticipation[]) =>
-      (participationRows = r),
+    setParticipationRows: (r: CommunityChallengeParticipation[]) => (participationRows = r),
     setCommentRows: (r: CommunityMessage[]) => (commentRows = r),
-    setCommentFindFirst: (r: CommunityMessage | null) =>
-      (commentFindFirst = r),
-    setChallengeFindFirst: (
-      fn: (args: Record<string, unknown>) => { id: string } | null,
-    ) => (challengeFindFirst = fn),
-    setParticipationFindFirst: (
-      fn: (args: Record<string, unknown>) => { id: string } | null,
-    ) => (participationFindFirst = fn),
+    setCommentFindFirst: (r: CommunityMessage | null) => (commentFindFirst = r),
+    setChallengeFindFirst: (fn: (args: Record<string, unknown>) => { id: string } | null) =>
+      (challengeFindFirst = fn),
+    setParticipationFindFirst: (fn: (args: Record<string, unknown>) => { id: string } | null) =>
+      (participationFindFirst = fn),
     prisma,
   };
 }
@@ -397,14 +391,8 @@ describe('listChallenges pagination (D-040)', () => {
       limit: 20,
     });
     // Ordering is the deterministic compound [created_at desc, id desc].
-    expect(h.calls[0].args.orderBy).toEqual([
-      { created_at: 'desc' },
-      { id: 'desc' },
-    ]);
-    expect(h.calls[1].args.orderBy).toEqual([
-      { created_at: 'desc' },
-      { id: 'desc' },
-    ]);
+    expect(h.calls[0].args.orderBy).toEqual([{ created_at: 'desc' }, { id: 'desc' }]);
+    expect(h.calls[1].args.orderBy).toEqual([{ created_at: 'desc' }, { id: 'desc' }]);
     // Same input → same boundary across two queries.
     expect(first.items.map((c) => c.id)).toEqual([id(2), id(1)]);
     expect(second.items.map((c) => c.id)).toEqual(first.items.map((c) => c.id));
@@ -483,20 +471,11 @@ describe('listChallenges pagination (D-040)', () => {
     // The page query carries the member visibility predicate.
     const where = h.calls[0].args.where as Record<string, unknown>;
     expect(where.workspace_id).toBe(WS);
-    expect(where.OR).toEqual([
-      { cohort_id: null },
-      { cohort_id: { in: [VISIBLE_COHORT] } },
-    ]);
+    expect(where.OR).toEqual([{ cohort_id: null }, { cohort_id: { in: [VISIBLE_COHORT] } }]);
     // The cursor anchor was resolved INSIDE that same visibility predicate.
     expect(h.challengeFindFirstArgs).toHaveLength(1);
-    const anchorWhere = h.challengeFindFirstArgs[0].where as Record<
-      string,
-      unknown
-    >;
-    expect(anchorWhere.OR).toEqual([
-      { cohort_id: null },
-      { cohort_id: { in: [VISIBLE_COHORT] } },
-    ]);
+    const anchorWhere = h.challengeFindFirstArgs[0].where as Record<string, unknown>;
+    expect(anchorWhere.OR).toEqual([{ cohort_id: null }, { cohort_id: { in: [VISIBLE_COHORT] } }]);
     expect(anchorWhere.id).toBe(HIDDEN_ID);
     // Hidden-id cursor did not resolve in scope → degrade to the first page.
     expect(h.calls[0].args.cursor).toBeUndefined();
@@ -538,10 +517,7 @@ describe('listChallenges pagination (D-040)', () => {
     // The page query is visibility-scoped, so the DB could never have surfaced
     // the hidden-cohort row at the boundary in the first place.
     const where = h.calls[0].args.where as Record<string, unknown>;
-    expect(where.OR).toEqual([
-      { cohort_id: null },
-      { cohort_id: { in: [VISIBLE_COHORT] } },
-    ]);
+    expect(where.OR).toEqual([{ cohort_id: null }, { cohort_id: { in: [VISIBLE_COHORT] } }]);
   });
 });
 
@@ -565,9 +541,7 @@ describe('listParticipationsByProgress pagination (D-040)', () => {
 
   it('limit=20 with 21 rows → 20 items + nextCursor = 20th id; with 19 → null', async () => {
     const many = makePrisma();
-    many.setParticipationRows(
-      Array.from({ length: 21 }, (_, i) => participationRow(i + 1)),
-    );
+    many.setParticipationRows(Array.from({ length: 21 }, (_, i) => participationRow(i + 1)));
     const full = await many.repo.listParticipationsByProgress({
       challengeId: CH,
       consent: null,
@@ -577,9 +551,7 @@ describe('listParticipationsByProgress pagination (D-040)', () => {
     expect(full.nextCursor).toBe(id(20));
 
     const few = makePrisma();
-    few.setParticipationRows(
-      Array.from({ length: 19 }, (_, i) => participationRow(i + 1)),
-    );
+    few.setParticipationRows(Array.from({ length: 19 }, (_, i) => participationRow(i + 1)));
     const last = await few.repo.listParticipationsByProgress({
       challengeId: CH,
       consent: null,
@@ -608,9 +580,7 @@ describe('listParticipationsByProgress pagination (D-040)', () => {
   it('stale cursor degrades to the first page within the challenge scope', async () => {
     const h = makePrisma();
     h.setParticipationFindFirst(() => null); // anchor not resolvable in scope
-    h.setParticipationRows(
-      Array.from({ length: 21 }, (_, i) => participationRow(i + 1)),
-    );
+    h.setParticipationRows(Array.from({ length: 21 }, (_, i) => participationRow(i + 1)));
     const page = await h.repo.listParticipationsByProgress({
       challengeId: CH,
       consent: null,
@@ -625,10 +595,7 @@ describe('listParticipationsByProgress pagination (D-040)', () => {
     expect(page.nextCursor).toBe(id(20));
     // The anchor was resolved INSIDE the challenge scope.
     expect(h.participationFindFirstArgs).toHaveLength(1);
-    const where = h.participationFindFirstArgs[0].where as Record<
-      string,
-      unknown
-    >;
+    const where = h.participationFindFirstArgs[0].where as Record<string, unknown>;
     expect(where.challenge_id).toBe(CH);
     expect(where.id).toBe(id(999));
   });
@@ -670,9 +637,7 @@ describe('listParticipationsByProgress pagination (D-040)', () => {
     // for a participation whose user holds no opt-in sentinel.
     h.setParticipationFindFirst((args) => {
       const where = args.where as { id?: string };
-      return where.id === NON_OPTED_ID
-        ? null
-        : { id: (where.id ?? '') as string };
+      return where.id === NON_OPTED_ID ? null : { id: (where.id ?? '') as string };
     });
     const rows = Array.from({ length: 5 }, (_, i) => participationRow(i + 1));
     h.setParticipationRows(rows);
@@ -705,10 +670,7 @@ describe('listParticipationsByProgress pagination (D-040)', () => {
     // The cursor anchor was resolved INSIDE that same consent predicate, and
     // the predicate is byte-identical to the page query's predicate.
     expect(h.participationFindFirstArgs).toHaveLength(1);
-    const anchorWhere = h.participationFindFirstArgs[0].where as Record<
-      string,
-      unknown
-    >;
+    const anchorWhere = h.participationFindFirstArgs[0].where as Record<string, unknown>;
     expect(anchorWhere.challenge_id).toBe(CH);
     expect(anchorWhere.user).toEqual(where.user);
     expect(JSON.stringify(anchorWhere.user)).toBe(JSON.stringify(where.user));
@@ -733,11 +695,7 @@ describe('listParticipationsByProgress pagination (D-040)', () => {
     // We stage limit(2) + 1 = 3 opted-in rows; the hidden non-opted row that
     // would conceptually sit at the boundary is absent from the DB result
     // exactly as the predicate guarantees.
-    const optedRows = [
-      participationRow(1),
-      participationRow(2),
-      participationRow(3),
-    ];
+    const optedRows = [participationRow(1), participationRow(2), participationRow(3)];
     // A non-opted participation that, absent the predicate, would have sorted
     // into the boundary/overflow slot. It must never surface.
     const HIDDEN_NON_OPTED = participationRow(99);
@@ -902,9 +860,7 @@ describe('leaderboard consent is bounded DB-side (B-PAG-1 R4 scope guard)', () =
   // and NO unbounded opt-in findMany (sender_id select) is ever issued.
   it('issues only the bounded limit+1 page read — never an unbounded opt-in pre-load', async () => {
     const h = makePrisma();
-    h.setParticipationRows(
-      Array.from({ length: 21 }, (_, i) => participationRow(i + 1)),
-    );
+    h.setParticipationRows(Array.from({ length: 21 }, (_, i) => participationRow(i + 1)));
     await h.repo.listParticipationsByProgress({
       challengeId: CH,
       consent: { workspaceId: WS },
@@ -913,9 +869,7 @@ describe('leaderboard consent is bounded DB-side (B-PAG-1 R4 scope guard)', () =
     // No unbounded opt-in sentinel pre-load occurred.
     expect(h.optInFindManyArgs).toHaveLength(0);
     // The single participation read is bounded by take: limit + 1.
-    const participationCalls = h.calls.filter(
-      (c) => c.model === 'communityChallengeParticipation',
-    );
+    const participationCalls = h.calls.filter((c) => c.model === 'communityChallengeParticipation');
     expect(participationCalls).toHaveLength(1);
     expect(participationCalls[0].args.take).toBe(21);
   });

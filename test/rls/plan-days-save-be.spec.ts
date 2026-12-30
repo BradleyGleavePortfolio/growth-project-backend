@@ -1,7 +1,8 @@
 /**
- * PLAN-DAYS-SAVE-BE: PUT /coach/clients/:clientId/plan-days/:id on the replayed migration chain: the real services and
- * the route as WorkoutBuilderModule registers it, over HTTP with the API's own checks of the request and its own error
- * answers; only the login is a stand-in. Races hold one transaction open until the other one waits for the row.
+ * PLAN-DAYS-SAVE-BE, PLAN-DAYS-LATER-BE and PLAN-DAYS-UNDO-BE: PUT /coach/clients/:clientId/plan-days/:id and POST
+ * .../plan-days/undo on the replayed migration chain: the real services and the route as WorkoutBuilderModule registers it,
+ * over HTTP with the API's own checks of the request and its own error answers; only the login is a stand-in. Races hold
+ * one transaction open until the other one waits.
  * Fictional people: head coaches K and O, F (the former coach), S and T of K's team (S seated for the client asked
  * about), W, an owner. The clock: Wednesday 2026-10-14 18:00 UTC.
  * Runs in the rls-live-tests job. Gate: TEST_DATABASE_URL. No URL: skip, except under CI=true.
@@ -19,6 +20,7 @@ import { PrismaService } from '../../src/prisma.service';
 import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
 import { WorkoutService } from '../../src/workout/workout.service';
 import { takeOffPlan } from '../../src/workout-builder/planned-workout-removal';
+import { ProgramDeliveryService } from '../../src/workout-builder/program-delivery.service';
 import { WorkoutBuilderModule } from '../../src/workout-builder/workout-builder.module';
 import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -74,7 +76,20 @@ function put(day: any, { exercises, note }: any) {
 
 (DB_URL ? describe : describe.skip)('PLAN-DAYS-SAVE', () => {
   const url = DB_URL.replace('connection_limit=1', 'connection_limit=6');
-  const prisma = new PrismaService({ datasources: { db: { url } } });
+  const log = [{ emit: 'event' as const, level: 'query' as const }];
+  const prisma = new PrismaService({ datasources: { db: { url } }, log });
+  /** The beginning of each statement but "SELECT 1", Prisma's own look at a connection that stood idle: no call asks it. */
+  let asked: string[] = [];
+  stub<any>(prisma).$on('query', ({ query }: { query: string }) => {
+    if (query !== 'SELECT 1') asked.push(query.slice(0, 60));
+  });
+  /** Waits until nothing was asked of the database for 300 ms: what a call still does after its answer is over. */
+  const quiet = async () => {
+    for (let before = -1; before !== asked.length; ) {
+      before = asked.length;
+      await new Promise((next) => setTimeout(next, 300));
+    }
+  };
   const scope = new SubCoachScopeService(prisma);
   const builder = new WorkoutBuilderService(prisma, undefined, scope);
   const audit = new AuditService(prisma);
@@ -92,11 +107,38 @@ function put(day: any, { exercises, note }: any) {
   /** A client of `coach` with one day on Wednesday. */
   const one = async (rows: any[] = DAY, coach = K): Promise<[string, string]> => {
     const client_id = await person(coach);
+    return [client_id, await single(client_id, rows, coach)];
+  };
+  const single = async (client_id: string, rows: any[], coach = K) => {
     const own = { coach_id: coach, name: 'Full body A', type: 'strength' as const };
     const data = { ...own, exercises: { create: rows } };
     const { id } = await prisma.workoutPlan.create({ data });
     const day = { client_id, scheduled_for: '2026-10-14T00:00:00Z' };
-    return [client_id, (await builder.assignPlan(coach, id, day)).id];
+    return (await builder.assignPlan(coach, id, day)).id;
+  };
+  /** A program, Tuesday and Friday, on the client's plan as the library or a package puts it there: its days, in order. */
+  const program = async (
+    clientId: string,
+    source: 'bulk_assign' | 'package',
+    weeks: number,
+    rows: any[],
+  ) => {
+    const own = { coach_id: K, name: 'Strength base', owner_user_id: K, weeks, days_per_week: 2 };
+    const { id: masterProgramId } = await prisma.workoutProgram.create({ data: own });
+    const plan = { coach_id: K, name: 'Full body A', type: 'strength' as const, is_template: true };
+    for (let day = 0; day < weeks * 2; day++) {
+      const at = { program_id: masterProgramId, week_index: day >> 1, day_index: day % 2 ? 4 : 1 };
+      await prisma.workoutPlan.create({ data: { ...plan, ...at, exercises: { create: rows } } });
+    }
+    const by = { tenantCoachId: K, actingUserId: K, authorKind: 'coach' as const };
+    const startAt = new Date('2026-10-19T00:00:00Z');
+    const what = { masterProgramId, clientId, source, startAt, deliveryKey: randomUUID() };
+    const { program_id } = await new ProgramDeliveryService(prisma).deliver({ ...what, ...by });
+    const days = await prisma.clientWorkoutAssignment.findMany({
+      where: { client_id: clientId, workout_plan: { program_id } },
+      orderBy: { scheduled_for: 'asc' },
+    });
+    return days.map((d) => d.id);
   };
   const seat = (client_id: string) =>
     prisma.subCoachAssignment.create({ data: { head_coach_id: K, sub_coach_id: S, client_id } });
@@ -130,6 +172,17 @@ function put(day: any, { exercises, note }: any) {
   const edit = (client: string, id: string, over: object, more: object = {}, as?: Call) =>
     change(client, id, (d) => ({ exercises: list(d, over), ...more }), as);
 
+  const undo = (client: string, change_id: string, ids: string[], as?: Call) =>
+    call('POST', `${client}/plan-days/undo`, { change_id, ids }, as);
+  /** The client logs a set of the exercise with this number, on the phone. */
+  const trained = (client: string, plan_assignment_id: string, plan_order: number) => {
+    const none: any = { emit: jest.fn(), invalidateForUser: jest.fn() };
+    const set = { exercise_name: 'Any', muscle_group: 'legs', sets_completed: 1, plan_order };
+    const exercises = [{ ...set, reps_per_set: [8], weight_per_set: [0], plan_assignment_id }];
+    const data = { workout_name: 'Day', workout_type: 'strength', exercises };
+    return new WorkoutService(prisma, none, none).createWorkout(client, stub(data));
+  };
+
   const copyOf = (assignment_id: string) =>
     prisma.clientWorkoutAssignmentSnapshot.findFirstOrThrow({ where: { assignment_id } });
   const column = async (id: string) => (await copyOf(id)).coach_edits_json as any;
@@ -143,7 +196,8 @@ function put(day: any, { exercises, note }: any) {
   /** Everything stored of a client's days, and how many changes the audit log knows. */
   const stored = async (client_id: string) => {
     const all = { where: { client_id }, include: { snapshot: true } };
-    const days = await prisma.clientWorkoutAssignment.findMany(all);
+    const orderBy = { id: 'asc' as const };
+    const days = await prisma.clientWorkoutAssignment.findMany({ ...all, orderBy });
     return JSON.stringify([days, (await audited(client_id)).length]);
   };
   /** Nothing of the client's days changes while `work` runs. */
@@ -206,7 +260,8 @@ function put(day: any, { exercises, note }: any) {
       expect(out).toMatchObject({ status: 200, changed: [id], stayed: [] });
       const { version, note, ...rest } = day;
       expect([before, note]).toEqual([{ ...rest, version: before.version, note: null }, 'Go slow']);
-      const last = { change_id: out.change_id, by: K, at: NOW, version, note_before: null };
+      const none = { note_before: null, note_by_before: null };
+      const last = { change_id: out.change_id, by: K, at: NOW, version, ...none };
       const kept = { next: 6, first: expect.any(Array), origins: {}, versions: [] };
       const by = { last: { ...last, exercises: false }, note_by: K, kept_earlier: false };
       expect((await copyOf(id)).exercises_json).toEqual(old);
@@ -381,7 +436,10 @@ function put(day: any, { exercises, note }: any) {
           values.map((value) => ({ exercises: [{ from: 1, [field]: value }] })),
         ),
         ...lists.map((exercises) => ({ exercises })),
-        ...[{ note: `${long}x` }, { note: 5 }, { note: 'x', also: [] }, { note: 'x', version: '' }],
+        ...[{ note: `${long}x` }, { note: 5 }, { note: 'x', version: '' }],
+        ...[null, 'x', ['made-up'], [5], [id], [A, A], Array.from({ length: 201 }, randomUUID)].map(
+          (also) => ({ note: 'x', also }),
+        ),
         ...[
           { note: 'x', version: 5 },
           { note: 'x', exercises: null },
@@ -583,18 +641,101 @@ function put(day: any, { exercises, note }: any) {
       expect(await read(y.A, y.id)).toBeUndefined();
     });
 
-    it('a client who moves to another coach while a save waits for the day: that save is refused', async () => {
+    it('a client who moves to another coach while a save waits for a day: that save is refused', async () => {
       const [A, id] = await one();
-      const { version } = await read(A, id);
+      const later = await single(A, DAY);
+      for (const held of [id, later]) {
+        await moveTo(K, A);
+        const { version } = await read(A, id);
+        const body = { version, exercises: [{ from: 1 }], also: held === id ? undefined : [later] };
+        let saved: Promise<any> | undefined;
+        const wait = await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT 1 FROM "ClientWorkoutAssignment" WHERE "id" = ${held} FOR UPDATE`;
+          saved = save(A, id, body);
+          const waits = await waited();
+          await moveTo(O, A);
+          return waits;
+        });
+        expect([wait, (await saved).status, (await audited(A)).length]).toEqual([true, 403, 0]);
+      }
+    });
+
+    it('a save over 12 days while the client finishes one of them, in both orders: what was trained stays', async () => {
+      const none: any = { emit: jest.fn(), invalidateForUser: jest.fn() };
+      const logged = { exercise_name: 'Any', muscle_group: 'legs', sets_completed: 1 };
+      const set = { ...logged, reps_per_set: [8], weight_per_set: [0], plan_order: 1 };
+      const start = async () => {
+        const [A, id] = await one();
+        const rest = await program(A, 'bulk_assign', 6, [exercise(1, SQUAT), exercise(2, PUSH)]);
+        const [late, also] = [rest[4], rest.slice(0, 11)];
+        const { version } = await read(A, id);
+        const body = { version, also, exercises: list({ exercises: DAY }, { 1: { sets: 4 } }) };
+        // Trained as it was given, before the coach's change reached the phone.
+        const exercises = [{ ...set, plan_assignment_id: late }];
+        const data = { workout_name: 'Day', workout_type: 'strength', exercises };
+        await new WorkoutService(prisma, none, none).createWorkout(A, stub(data));
+        const finish = (b: WorkoutBuilderService) => others.finish(b, A, late);
+        return { late, also, id, finish, saving: () => save(A, id, body) };
+      };
+      const day = async (id: string) => {
+        const { completed_at } = await prisma.clientWorkoutAssignment.findFirstOrThrow({
+          where: { id },
+        });
+        const { exercises_json: rows, coach_edits_json: edits }: any = await copyOf(id);
+        return [completed_at !== null, rows[0].order, rows[0].sets, edits?.versions.length ?? 0];
+      };
+      const x = await start();
       let saved: Promise<any> | undefined;
       const wait = await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT 1 FROM "ClientWorkoutAssignment" WHERE "id" = ${id} FOR UPDATE`;
-        saved = save(A, id, { version, note: 'x' });
-        const held = await waited();
-        await moveTo(O, A);
-        return held;
+        await x.finish(new WorkoutBuilderService(stub(tx)));
+        saved = x.saving();
+        return waited();
       });
-      expect([wait, (await saved).status, (await audited(A)).length]).toEqual([true, 403, 0]);
+      const out = await saved;
+      const rest = x.also.filter((d) => d !== x.late);
+      expect([wait, out.status, out.changed, out.stayed]).toEqual([
+        true,
+        200,
+        [x.id, ...rest],
+        [x.late],
+      ]);
+      expect([await day(x.late), await day(rest[9])]).toEqual([
+        [true, 1, 3, 0],
+        [false, 3, 4, 1],
+      ]);
+      const y = await start();
+      const [also, mine] = await savedFirst(y.saving, () => y.finish(builder));
+      expect([also, mine.changed, mine.stayed]).toEqual([true, [y.id, ...y.also], []]);
+      expect(await day(y.late)).toEqual([true, 1, 3, 2]); // the version that was trained stands again
+    });
+
+    it('a change taken back while the client finishes one of its days, in both orders: what was trained stays', async () => {
+      const start = async () => {
+        const [A, id] = await one();
+        const late = await single(A, DAY);
+        const { change_id } = await edit(A, id, { 1: { sets: 4 } }, { also: [late] });
+        await trained(A, late, 6);
+        const finish = (b: WorkoutBuilderService) => others.finish(b, A, late);
+        const day = async () => {
+          const { state, exercises, kept_earlier } = await read(A, late);
+          return [state, exercises[0].order, exercises[0].sets, kept_earlier];
+        };
+        return { id, late, finish, day, undoing: () => undo(A, change_id, [late, id]) };
+      };
+      const x = await start();
+      let undone: Promise<any> | undefined;
+      const wait = await prisma.$transaction(async (tx) => {
+        await x.finish(new WorkoutBuilderService(stub(tx)));
+        undone = x.undoing();
+        return waited();
+      });
+      const out = await undone;
+      expect([wait, out.back, out.stayed]).toEqual([true, [x.id], [x.late]]);
+      expect(await x.day()).toEqual(['done', 6, 4, false]);
+      const y = await start();
+      const [also, mine] = await savedFirst(y.undoing, () => y.finish(builder));
+      expect([also, mine.back, mine.stayed]).toEqual([true, [y.late, y.id], []]);
+      expect(await y.day()).toEqual(['done', 6, 4, true]); // the version that was trained stands again
     });
 
     const others: Record<string, (b: WorkoutBuilderService, A: string, id: string) => any> = {
@@ -645,6 +786,314 @@ function put(day: any, { exercises, note }: any) {
         expect((await column(y.id)).versions[0].rows[0].sets).toBe(3);
       },
     );
+  });
+
+  describe('the change goes on to the days of "also"', () => {
+    const rows = async (id: string) => (await copyOf(id)).exercises_json as any[];
+
+    it('one tap over a library program, a package and single workouts: only what fits, only this client, one change', async () => {
+      const [[A, id], [B, theirs]] = [await one(), await one()];
+      const library = await program(A, 'bulk_assign', 2, [exercise(1, SQUAT), exercise(2, PUSH)]);
+      const bought = await program(A, 'package', 1, [
+        exercise(1, 'plank', TIMED),
+        exercise(7, 'back-squat', { sets: 5, weight_lbs: 80, notes: 'Deep' }),
+      ]);
+      const alone = await Promise.all(
+        [DAY, [exercise(1, PUSH)], DAY, DAY, DAY, DAY].map((d) => single(A, d)),
+      );
+      const [twin, other, done, left, broken, bare] = alone;
+      const set = (day: string, data: object) =>
+        prisma.clientWorkoutAssignment.update({ where: { id: day }, data });
+      await set(done, { completed_at: new Date() });
+      await set(left, { skipped_at: new Date() });
+      await set(twin, { client_note: 'Mine' });
+      await write(broken, { exercises_json: [exercise(1, SQUAT), { order: 2, notes: 'No name' }] });
+      await prisma.clientWorkoutAssignmentSnapshot.delete({ where: { assignment_id: bare } });
+      const plans = () => prisma.workoutPlanExercise.findMany({ orderBy: { id: 'asc' } });
+      const [before, was, still] = [await plans(), await stored(B), [other, done, left, broken]];
+      const copies = async () => JSON.stringify(await Promise.all(still.map(copyOf)));
+      const kept = await copies();
+
+      const no = [theirs, other, done, randomUUID(), left, broken, bare];
+      const fits = [...library, twin, ...bought];
+      const also = [...no.slice(0, 3), ...fits, ...no.slice(3)];
+      const as = { key: randomUUID() };
+      const over = {
+        1: { ...OWN, sets: 4 },
+        4: { weight_lbs: 0.1 + 0.2 },
+        5: { rest_seconds: 60 },
+      };
+      const out = await edit(A, id, over, { also, note: 'x' }, as);
+      expect(out).toMatchObject({ status: 200, changed: [id, ...fits], stayed: no });
+      // The twin reads as this day does, its own note aside; the others keep their own numbers.
+      const now = await read(A, twin);
+      expect([seen(now), now.note]).toEqual([seen(out.day), 'Mine']);
+      expect(of(now, 'was')).toEqual(of(out.day, 'was'));
+      expect(
+        (await rows(library[0])).map((r) => [r.order, r.exercise_external_id, r.sets]),
+      ).toEqual([
+        [3, 'my-own-move', 4],
+        [4, PUSH, 3],
+      ]);
+      const [plank, squat] = await rows(bought[1]);
+      expect(plank).toMatchObject({ order: 8, exercise_external_id: 'plank', rest_seconds: 60 });
+      expect(squat).toMatchObject({ order: 9, ...OWN, sets: 5, weight_lbs: null, notes: null });
+      for (const day of fits) {
+        const { last, versions, note_by } = await column(day);
+        const [change, note] = [
+          { change_id: as.key, by: K, at: NOW },
+          day === twin ? 'Mine' : null,
+        ];
+        expect([last, note_by]).toMatchObject([
+          { ...change, exercises: true, note_before: note },
+          null,
+        ]);
+        expect(versions).toMatchObject([{ ...change, note }]);
+      }
+      expect((await column(twin)).last.version).toBe(now.version);
+      const none = { where: { assignment_id: bare } };
+      expect(await prisma.clientWorkoutAssignmentSnapshot.count(none)).toBe(0);
+      expect([await copies(), await plans(), await stored(B)]).toEqual([kept, before, was]);
+      const [row, ...more] = await audited(A);
+      expect(more).toEqual([]);
+      expect(row.metadata).toEqual({ change_id: as.key, days: 8, exercises: true, note: true });
+      expect(row).toMatchObject({ target_type: 'workout_assignment', target_id: id });
+
+      // The same key after one of the days was changed again and one is finished: the same answer, nothing written.
+      await edit(A, twin, { 6: { sets: 9 } });
+      await builder.completeAssignment(A, library[0], stub({ idempotency_key: randomUUID() }));
+      const again = { version: 'old', exercises: [{ from: 1 }], also };
+      const { changed, stayed, status } = await untouched(A, () => save(A, id, again, as));
+      expect([status, changed, stayed]).toEqual([200, [id, ...fits], no]);
+    });
+
+    it('a refused day writes nothing anywhere; the note alone, or what changes nothing, stays on this day', async () => {
+      const [A, id] = await one();
+      const twin = await single(A, DAY);
+      const also = [twin, ...Array.from({ length: 199 }, randomUUID)];
+      const late = { version: 'old', exercises: [{ from: 1, sets: 9 }], also };
+      expect((await untouched(A, () => save(A, id, late))).code).toBe('day_changed');
+      const same = await untouched(A, () => edit(A, id, {}, { also }));
+      expect([same.changed, same.stayed]).toEqual([[], also]);
+      const noted = await edit(A, id, {}, { also, note: 'Easy' });
+      expect([noted.changed, noted.stayed, (await read(A, twin)).note]).toEqual([[id], also, null]);
+      const none = await edit(A, id, {}, { also: [], note: null });
+      expect([none.changed, none.stayed]).toEqual([[id], []]);
+      const all = await edit(A, id, { 1: { sets: 9 } }, { also });
+      expect([all.changed, all.stayed]).toEqual([[id, twin], also.slice(1)]);
+    });
+
+    it('24 days cost as many queries as one', async () => {
+      const counts: [number, string[]][] = [];
+      for (const more of [0, 23]) {
+        const A = await person(K);
+        const [id, ...rest] = await program(A, 'bulk_assign', 12, [exercise(1, SQUAT)]);
+        const { days } = await call('GET', `${A}/plan-days?week=2026-10-20`);
+        const exercises = [{ from: 1, sets: 4 }];
+        const body = { version: days[0].version, exercises, also: rest.slice(0, more) };
+        await quiet(); // what the call above still does
+        asked = [];
+        const { changed } = await save(A, id, body);
+        await quiet();
+        counts.push([changed.length, [...asked].sort()]);
+      }
+      const [[one, statements], many] = counts;
+      expect([one, many]).toEqual([1, [24, statements]]);
+      expect(statements.length).toBeGreaterThan(5);
+    });
+  });
+
+  it('swapped on every day and back again by hand: a light day has its own first weight, not the one of the edited day', async () => {
+    const [A, id] = await one([exercise(1, SQUAT, { weight_lbs: 155 })]);
+    const light = await single(A, [exercise(1, SQUAT, { weight_lbs: 95 })]);
+    const before = await read(A, light);
+    await edit(A, id, { 1: { exercise_external_id: FRONT } }, { also: [light] });
+    const back = { exercise_external_id: SQUAT, weight_lbs: 155 };
+    const out = await edit(A, id, { 2: back }, { also: [light] });
+    expect(out.changed).toEqual([id, light]);
+    const [now] = (await read(A, light)).exercises;
+    expect(now).toEqual({ ...before.exercises[0], order: 3, alternatives: 0 });
+  });
+
+  describe('a change taken back', () => {
+    const set = (id: string, data: object) =>
+      prisma.clientWorkoutAssignment.update({ where: { id }, data });
+    /** A day as the coach reads it, without its numbers and its version, and what the client is told was changed. */
+    const shown = async (client: string, id: string) => {
+      const { version: _version, exercises, ...day } = await read(client, id);
+      const rows = exercises.map(({ order: _order, ...row }: any) => row);
+      return { ...day, rows, told: (await builder.getMyAssignment(client, id)).coach_changes };
+    };
+
+    it('at once: each day it reached reads as before, for coach and client; one audit row; the same key again', async () => {
+      const [[A, id], [B, theirs]] = [await one(), await one()];
+      const [twin, other] = [await single(A, DAY), await single(A, [exercise(1, PUSH)])];
+      await set(id, { client_note: 'From the plan' });
+      const days = () => Promise.all([id, twin, other].map((day) => shown(A, day)));
+      const [before, was] = [await days(), await stored(B)];
+      const list = [{ from: 1, ...OWN }, { from: 4 }]; // a swap, and two of four taken off
+      const sent = () => ({ exercises: list, note: 'Easy', also: [twin, other] });
+      const out = await change(A, id, sent);
+      expect([out.changed, out.stayed]).toEqual([[id, twin], [other]]);
+      expect((await days()).map((d) => d.told)).toEqual([
+        expect.objectContaining({ note_by: K, removed: [PUSH, 'plank'] }),
+        expect.objectContaining({ note_by: null, removed: [PUSH, 'plank'] }),
+        null,
+      ]);
+
+      const [as, ids] = [{ key: randomUUID() }, [theirs, id, other, randomUUID(), twin]];
+      const answer = { status: 200, back: [id, twin], stayed: [theirs, other, ids[3]] };
+      expect(await undo(A, out.change_id, ids, as)).toEqual(answer);
+      expect([await days(), await stored(B)]).toEqual([before, was]);
+      expect(before.map((d) => d.told)).toEqual([null, null, null]);
+      const [, row, ...more] = await audited(A);
+      const what = { exercises: true, note: true, undo: true };
+      expect([row.metadata, more]).toEqual([{ change_id: as.key, days: 2, ...what }, []]);
+      const who = { actor_id: K, actor_role: 'coach', tenant_coach_id: K, ip: '203.0.113.7' };
+      expect(row).toMatchObject({ ...who, target_type: 'workout_assignment', target_id: id });
+
+      // The same key after a later save and a finish: the same lists. Another key: nothing is left to take back.
+      await edit(A, twin, { 8: { sets: 9 } });
+      await builder.completeAssignment(A, id, stub({ idempotency_key: randomUUID() }));
+      expect(await untouched(A, () => undo(A, out.change_id, ids, as))).toEqual(answer);
+      const turned = { status: 200, back: [twin, id], stayed: [ids[3], other, theirs] };
+      const backwards = [...ids].reverse();
+      expect(await undo(A, out.change_id, backwards, as)).toEqual(turned);
+      const late = await untouched(A, () => undo(A, out.change_id, ids));
+      expect(late).toEqual({ status: 200, back: [], stayed: ids });
+    });
+
+    it('a day saved, noted, counted anew by Roman, finished or left out since stays, and so does a damaged one', async () => {
+      const [A, id] = await one();
+      const kinds = ['saved', 'noted', 'counted', 'done', 'left out', 'damaged', 'free'];
+      const days = await Promise.all(kinds.map(() => single(A, DAY)));
+      const [saved, noted, counted, done, left, damaged, free] = days;
+      const { change_id, changed } = await edit(A, id, { 1: { sets: 4 } }, { also: days });
+      expect(changed).toEqual([id, ...days]);
+      await edit(A, saved, { 7: { sets: 5 } });
+      await set(noted, { client_note: 'New' });
+      const { fingerprint } = stub<any>(await builder.readAssignmentPrescription(prisma, counted));
+      const sets = { expectedFingerprint: fingerprint, sets: new Map([[6, 2]]) };
+      await prisma.$transaction((tx) => builder.replaceAssignmentSets(tx, counted, sets));
+      await builder.completeAssignment(A, done, stub({ idempotency_key: randomUUID() }));
+      await builder.updateAssignment(A, left, { skip: true });
+      const { exercises_json } = await copyOf(damaged);
+      const broken = [...stub<object[]>(exercises_json), { order: 99, notes: 'No name' }];
+      await write(damaged, { exercises_json: broken });
+      const kept = async () => {
+        const still = await Promise.all(days.slice(0, 6).map(copyOf));
+        return JSON.stringify(still);
+      };
+      const before = await kept();
+      const out = await undo(A, change_id, [...days, id]);
+      expect([out.back, out.stayed]).toEqual([[free, id], days.slice(0, 6)]);
+      expect(await kept()).toBe(before);
+      expect((await audited(A)).pop()!.metadata).toMatchObject({ days: 2, note: false });
+    });
+
+    it('a workout started in between: the finish shows the version that was trained, before or after the change', async () => {
+      const [A, id] = await one();
+      const twin = await single(A, DAY);
+      const { change_id } = await edit(A, id, { 1: { sets: 4 } }, { note: 'Easy', also: [twin] });
+      expect((await undo(A, change_id, [id, twin])).back).toEqual([id, twin]);
+      expect((await edit(A, id, { 10: { sets: 9 } })).changed).toEqual([id]); // and saved again
+      for (const [day, number, sets, note, told] of [
+        [id, 6, 4, 'Easy', { note_by: K, rows: [{ order: 6, was: { sets: 3 } }], removed: [] }],
+        [twin, 1, 3, null, null],
+      ] as const) {
+        await trained(A, day, number);
+        await builder.completeAssignment(A, day, stub({ idempotency_key: randomUUID() }));
+        const now = await read(A, day);
+        const first = { order: number, sets };
+        expect(now).toMatchObject({ state: 'done', note, exercises: [first, {}, {}, {}] });
+        const mine = (await builder.getMyAssignment(A, day)).coach_changes;
+        expect(mine).toEqual(told && { by: K, ...told });
+      }
+    });
+
+    it('a note alone: the numbers stay and it has its old writer again; and an undo is taken back itself', async () => {
+      const [A, id] = await one();
+      await seat(A);
+      await set(id, { client_note: 'From the plan' });
+      const before = await read(A, id);
+      const noted = await change(A, id, () => ({ note: 'Easy' }));
+      const told = async () => (await builder.getMyAssignment(A, id)).coach_changes;
+      expect(await told()).toMatchObject({ note_by: K, rows: [] });
+      const back = await undo(A, noted.change_id, [id], { who: S, key: randomUUID() });
+      expect([back.back, await read(A, id), await told()]).toEqual([[id], before, null]);
+      const [, { metadata }]: any = await audited(A);
+      expect(metadata).toMatchObject({ days: 1, exercises: false, note: true });
+      expect((await undo(A, metadata.change_id, [id], { who: S })).back).toEqual([id]);
+      // The coach whose words stand again is still the one who wrote them.
+      expect([await read(A, id), (await told())!.note_by]).toEqual([noted.day, K]);
+    });
+
+    it('0 and 202 ids and a wrong field: 400; no access: 403; a change of another client or of nobody: all stay', async () => {
+      const [[A, id], [B, theirs]] = [await one(), await one()];
+      const { change_id } = await edit(A, id, { 1: { sets: 4 } });
+      const foreign = await edit(B, theirs, { 1: { sets: 4 } });
+      const ids = [id, theirs];
+      await untouched(A, async () => {
+        const many = Array.from({ length: 202 }, randomUUID);
+        for (const wrong of [[], many, [id, id], ['made-up'], id, null, undefined]) {
+          const out = await undo(A, change_id, stub(wrong));
+          expect([wrong, out.status]).toEqual([wrong, 400]);
+        }
+        for (const wrong of [undefined, null, '', 'made-up', 5]) {
+          expect([wrong, (await undo(A, stub(wrong), ids)).status]).toEqual([wrong, 400]);
+        }
+        const more = { change_id, ids, note: 'x' };
+        expect((await call('POST', `${A}/plan-days/undo`, more)).status).toBe(400);
+        // The key names the undo itself: with the one of the change every day would read as done already.
+        for (const key of ['made-up', change_id]) {
+          expect((await undo(A, change_id, ids, { key })).status).toBe(400);
+        }
+        for (const who of [O, T]) expect((await undo(A, change_id, ids, { who })).status).toBe(403);
+        const student = { who: A, role: 'student' };
+        expect((await undo(A, change_id, ids, student)).status).toBe(403);
+        expect((await undo('made-up', change_id, ids)).status).toBe(400);
+        expect((await undo(randomUUID(), change_id, ids)).status).toBe(404);
+        for (const unknown of [foreign.change_id, randomUUID()]) {
+          const out = await untouched(B, () => undo(A, unknown, ids));
+          expect(out).toEqual({ status: 200, back: [], stayed: ids });
+        }
+        // No audit row, no change.
+        jest.spyOn(audit, 'writeTx').mockRejectedValueOnce(new Error('full'));
+        expect((await undo(A, change_id, ids)).status).toBe(500);
+        // The client moves to another coach right after the first look.
+        const real = builder.assertCanAccessClient.bind(builder);
+        jest.spyOn(builder, 'assertCanAccessClient').mockImplementationOnce(async (...asked) => {
+          await real(...asked);
+          await moveTo(O, A);
+        });
+        expect((await undo(A, change_id, ids)).status).toBe(403);
+        await moveTo(K, A);
+      });
+      const most = [...Array.from({ length: 200 }, randomUUID), id];
+      expect((await undo(A, change_id, most)).back).toEqual([id]);
+    });
+
+    it('24 days cost as many queries as one', async () => {
+      const counts: [number, string[]][] = [];
+      for (const more of [0, 23]) {
+        const A = await person(K);
+        const [id, ...rest] = await program(A, 'bulk_assign', 12, [exercise(1, SQUAT)]);
+        const { days } = await call('GET', `${A}/plan-days?week=2026-10-20`);
+        const body = { version: days[0].version, note: 'Easy', also: rest.slice(0, more) };
+        const { change_id, changed } = await save(A, id, {
+          ...body,
+          exercises: [{ from: 1, sets: 4 }],
+        });
+        await quiet(); // what the call above still does
+        asked = [];
+        const { back } = await undo(A, change_id, changed);
+        await quiet();
+        counts.push([back.length, [...asked].sort()]);
+      }
+      const [[one, statements], many] = counts;
+      expect([one, many]).toEqual([1, [24, statements]]);
+      expect(statements.length).toBeGreaterThan(5);
+    });
   });
 
   it('an old day without a copy: a plan changed since is told; a save gives the day a copy of its own', async () => {

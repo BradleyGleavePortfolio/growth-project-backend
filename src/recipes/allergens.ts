@@ -4,9 +4,9 @@
  *
  * A recipe's author declares which of these allergens it contains
  * (`Recipe.allergens`) and confirms the list is complete
- * (`Recipe.allergens_declared`). A client's library hides a recipe their coach
- * shares only when a DECLARED allergen matches one saved on the client's
- * profile. Nothing here reads recipe text: no ingredient or title keyword is
+ * (`Recipe.allergens_declared`). A client's list hides a recipe their coach
+ * shares, or one of the app's library, only when a DECLARED allergen matches one
+ * saved on the client's profile. Nothing here reads recipe text: no ingredient or title keyword is
  * ever guessed into an allergen, because a missed keyword would look like
  * safety. An undeclared recipe is shown and labelled as undeclared.
  *
@@ -72,8 +72,12 @@ const SAVED_ANSWER_ALLERGENS: ReadonlyMap<string, readonly AllergenCode[]> = new
   ['nuts', ['peanuts', 'tree_nuts']],
 ]);
 
-function fold(raw: string): string {
-  return raw.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+/** How a saved answer is compared: trimmed, lower-cased, spaces, hyphens and underscores as one space. */
+export function fold(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, ' ');
 }
 
 /** The allergens a saved answer maps to; empty for anything else. */

@@ -251,6 +251,9 @@ describe('evaluateEnv', () => {
         'https://apps.apple.com/app/id6765847915',
         'https://play.google.com/store/apps/details/TGP_Fitness?id=com.growthproject.app',
       ],
+      // ANDROID-INVITE-BE: Google's invite link of this app.
+      ['the internal test', IOS, 'https://play.google.com/apps/internaltest/4701234567890123456'],
+      ['the closed test', IOS, 'https://play.google.com/apps/testing/com.growthproject.app'],
     ])('%s: no line at the start', (_name, ios, android) => {
       expect(boot(ios, android)).toEqual([]);
     });
@@ -271,7 +274,7 @@ describe('evaluateEnv', () => {
       [
         'a test program',
         'https://testflight.apple.com/join/AbCd1234',
-        'https://play.google.com/apps/testing/com.growthproject.app',
+        'https://play.google.com/apps/testing/com.example.other',
       ],
       [
         'a page of ours on another host',

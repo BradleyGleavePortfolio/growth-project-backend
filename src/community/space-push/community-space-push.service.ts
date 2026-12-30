@@ -25,7 +25,7 @@ import { NotificationKind } from '../../notifications/notification-kind';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { PrismaService } from '../../prisma.service';
 import { isBannedFromWorkspace } from '../community-ban';
-import { fullNamesFor, readersNow } from '../community-space-access';
+import { COACH_ROLES, fullNamesFor, readersNow } from '../community-space-access';
 import { memberName } from '../member-display-name';
 import { mentionsOn } from '../messages/community-message-mentions';
 import { CommunityRealtimeService } from '../realtime/community-realtime.service';
@@ -97,7 +97,7 @@ export class CommunitySpacePushService implements OnModuleInit {
 
   private async coachOnly(userId: string, workspaceId: string): Promise<void> {
     const ws = await this.prisma.communityWorkspace.findUnique({
-      where: { id: workspaceId },
+      where: { id: workspaceId, coach: { role: { in: COACH_ROLES } } },
       select: { coach_id: true },
     });
     if (!ws || ws.coach_id !== userId)
@@ -167,6 +167,7 @@ export class CommunitySpacePushService implements OnModuleInit {
           sender_id: true,
           parent_message_id: true,
           high_alert: true,
+          in_space: true,
         },
       });
       if (!m?.cohort_id) return;
@@ -191,7 +192,9 @@ export class CommunitySpacePushService implements OnModuleInit {
         m.sender_id,
         m.workspace_id,
         cohortId,
-        true,
+        // THREADS-BE: a reply that stands in its thread only is no news of the space; it rings the person replied to
+        // and the people it names.
+        m.in_space !== false,
         m.parent_message_id,
         m.high_alert,
       );

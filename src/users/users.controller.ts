@@ -20,7 +20,7 @@ import { UsersService } from './users.service';
 import { PreferencesService } from './preferences.service';
 import { AccountService } from './account.service';
 import { AccountDeletionService } from '../account-deletion/account-deletion.service';
-import type { UserPreferencesDto } from './preferences.dto';
+import type { UserPreferencesPatch } from './preferences.dto';
 import { AllowDeletionScheduled } from '../common/decorators/allow-deletion-scheduled.decorator';
 import { SetMyNameDto } from './dto/set-my-name.dto';
 import { UpdatePushTokenDto } from './dto/update-push-token.dto';
@@ -43,7 +43,9 @@ export class UsersController {
 
   @ApiOperation({
     summary: 'Get personalization preferences',
-    description: 'Returns current preferences with defaults filled in.',
+    description:
+      'Returns current preferences with defaults filled in, and tour: { skipped, seen }, what the account remembers ' +
+      'of the tour of the app.',
   })
   @ApiResponse({ status: 200, description: 'Preferences object.' })
   @Get('me/preferences')
@@ -53,12 +55,14 @@ export class UsersController {
 
   @ApiOperation({
     summary: 'Patch personalization preferences',
-    description: 'Merges a partial UserPreferencesDto into the stored prefs.',
+    description:
+      'Merges a partial UserPreferencesDto into the stored prefs. tour takes { seen?: string[], skipped?: true, ' +
+      'restart?: true }: seen adds, skipped sticks, restart empties both first.',
   })
   @ApiResponse({ status: 200, description: 'Updated preferences object.' })
   @ApiResponse({ status: 400, description: 'Validation error.' })
   @Patch('me/preferences')
-  patchPreferences(@Request() req: AuthedRequest, @Body() body: Partial<UserPreferencesDto>) {
+  patchPreferences(@Request() req: AuthedRequest, @Body() body: UserPreferencesPatch) {
     return this.preferencesService.patchPreferences(req.user.id, body);
   }
 

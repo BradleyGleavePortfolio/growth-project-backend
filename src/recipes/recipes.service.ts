@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { readIngredientLine } from '../common/ingredient-line';
 import { PrismaService } from '../prisma.service';
 import { CreateRecipeDto } from './recipes.dto';
 import {
@@ -7,6 +8,7 @@ import {
   assertNoRecipeImageUrl,
   canShareRecipes,
   hiddenForAllergens,
+  offeredRecipesWhere,
   recipeHiddenForAllergens,
   recipeNotFound,
   recipeSharingCoachOnly,
@@ -23,12 +25,13 @@ import {
 /** GET /recipes/allergens: the one allergen list and the viewer's saved allergens. */
 export interface RecipeAllergenGuide {
   allergens: Array<{ code: AllergenCode; label: string }>;
-  /** Shared recipes declaring any of these are hidden from this viewer. */
+  /** Shared and library recipes declaring any of these are hidden from this viewer. */
   your_allergens: AllergenCode[];
 }
 
 /**
- * Recipes: private by default, shared only inside a coach's own client roster.
+ * Recipes: the app's own library for everyone; a person's recipe private by
+ * default, shared only inside a coach's own client roster.
  * The access policy (who sees what, the photo rule, the allergen rule, the
  * error codes) lives in ./recipe-access.ts and ./allergens.ts; this service
  * only applies it. Every read loads the viewer's saved allergens itself, so
@@ -39,14 +42,20 @@ export class RecipesService {
   constructor(private prisma: PrismaService) {}
 
   /**
-   * GET /recipes: the viewer's own recipes plus the ones their coach shares,
-   * minus shared ones that declare an allergen saved on the viewer's profile.
+   * GET /recipes: the viewer's own recipes, the ones their coach shares and the
+   * library offers, minus shared and library ones that declare an allergen saved
+   * on the viewer's profile. Persons' recipes come first, newest first, then the
+   * library by its key.
    */
   async list(viewer: RecipeViewer) {
     const avoid = await loadViewerAllergens(this.prisma, viewer.id);
     const recipes = await this.prisma.recipe.findMany({
-      where: visibleRecipesWhere(viewer, avoid),
-      orderBy: { created_at: 'desc' },
+      where: offeredRecipesWhere(viewer, avoid),
+      orderBy: [
+        { library_key: { sort: 'asc', nulls: 'first' } },
+        { created_at: 'desc' },
+        { id: 'asc' }, // two of one moment: the same order on every read
+      ],
       take: RECIPE_LIST_LIMIT,
       include: { _count: { select: { saved_by: true } } },
     });
@@ -56,6 +65,8 @@ export class RecipesService {
   /**
    * GET /recipes/:id. 404 RECIPE_NOT_FOUND when missing or not visible;
    * 404 RECIPE_HIDDEN_FOR_ALLERGENS when it declares one of the viewer's allergens.
+   * `ingredient_lines` is `ingredients` read into parts, one for each line in the
+   * same order; it is worked out here, never stored, and in no other answer.
    */
   async getById(recipeId: string, viewer: RecipeViewer) {
     const avoid = await loadViewerAllergens(this.prisma, viewer.id);
@@ -69,7 +80,11 @@ export class RecipesService {
     if (!recipe) throw recipeNotFound();
     if (hiddenForAllergens(recipe, viewer, avoid)) throw recipeHiddenForAllergens();
     const { saved_by, ...rest } = recipe;
-    return { ...toRecipeView(rest), isSaved: saved_by.length > 0 };
+    return {
+      ...toRecipeView(rest),
+      isSaved: saved_by.length > 0,
+      ingredient_lines: rest.ingredients.map((line) => readIngredientLine(line)),
+    };
   }
 
   /**
@@ -149,7 +164,7 @@ export class RecipesService {
     const saved = await this.prisma.savedRecipe.findMany({
       where: { user_id: viewer.id, recipe: visibleRecipesWhere(viewer, avoid) },
       include: { recipe: { include: { _count: { select: { saved_by: true } } } } },
-      orderBy: { saved_at: 'desc' },
+      orderBy: [{ saved_at: 'desc' }, { recipe_id: 'asc' }],
       take: RECIPE_LIST_LIMIT,
     });
     return saved.map((s) => toRecipeView(s.recipe));

@@ -34,6 +34,11 @@ interface MockPrisma {
     findUnique: jest.Mock;
     findMany: jest.Mock;
   };
+  coachProfile: {
+    upsert: jest.Mock;
+    updateMany: jest.Mock;
+  };
+  $transaction: jest.Mock;
 }
 
 function buildPrisma(overrides: Partial<MockPrisma> = {}): MockPrisma {
@@ -46,10 +51,12 @@ function buildPrisma(overrides: Partial<MockPrisma> = {}): MockPrisma {
         created_at: new Date(),
         updated_at: new Date(),
       })),
-      update: jest.fn(async ({ data, where }: { data: Record<string, unknown>; where: { id: string } }) => ({
-        id: where.id,
-        ...data,
-      })),
+      update: jest.fn(
+        async ({ data, where }: { data: Record<string, unknown>; where: { id: string } }) => ({
+          id: where.id,
+          ...data,
+        }),
+      ),
     },
     teamSubCoachAssignment: {
       findMany: jest.fn(async () => []),
@@ -72,6 +79,11 @@ function buildPrisma(overrides: Partial<MockPrisma> = {}): MockPrisma {
       findUnique: jest.fn(async () => null),
       findMany: jest.fn(async () => []),
     },
+    coachProfile: {
+      upsert: jest.fn(async () => ({})),
+      updateMany: jest.fn(async () => ({ count: 0 })),
+    },
+    $transaction: jest.fn(async (writes: Promise<unknown>[]) => Promise.all(writes)),
     ...overrides,
   };
   return base;
@@ -127,9 +139,9 @@ describe('TeamService.upsertProfile', () => {
   it('rejects empty business_name with BadRequestException', async () => {
     const prisma = buildPrisma();
     const svc = new TeamService(prisma as never, null as never, null as never);
-    await expect(
-      svc.upsertProfile('head-1', { business_name: '   ' }),
-    ).rejects.toThrow(BadRequestException);
+    await expect(svc.upsertProfile('head-1', { business_name: '   ' })).rejects.toThrow(
+      BadRequestException,
+    );
   });
 
   it('generates a unique team_code on first create', async () => {
@@ -141,6 +153,23 @@ describe('TeamService.upsertProfile', () => {
     expect(result.business_name).toBe('Acme Fitness');
     expect(result.team_code).toMatch(/^GP-TEAM-[A-Z2-9]+$/);
     expect(prisma.teamProfile.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  // COACH-COUNT-BE: what clients read is written in the same transaction.
+  it('writes the trimmed name to the coach card too, and touches nothing else on it', async () => {
+    const prisma = buildPrisma();
+    const svc = new TeamService(prisma as never, null as never, null as never);
+    await svc.upsertProfile('head-1', { business_name: '  Acme Fitness ' });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.coachProfile.upsert).toHaveBeenCalledWith({
+      where: { user_id: 'head-1' },
+      create: {
+        user_id: 'head-1',
+        invite_code: expect.stringMatching(/^TGP-/),
+        business_name: 'Acme Fitness',
+      },
+      update: { business_name: 'Acme Fitness' },
+    });
   });
 
   it('preserves the existing team_code on update', async () => {

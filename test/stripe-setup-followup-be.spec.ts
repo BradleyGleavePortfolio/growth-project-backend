@@ -40,6 +40,7 @@ import { NotificationKind } from '../src/notifications/notification-kind';
 import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
 import { notificationTableFrom } from './support/notification-table';
 import { incomingLinkPath, resolveAppLink } from './utils/phone-link-routes';
+import { stub } from './utils/trial-fakes';
 
 type Row = Record<string, unknown>;
 const ROOT = path.join(__dirname, '..');
@@ -104,18 +105,20 @@ function grantWorld(pkgOverrides: Row = {}) {
     coachPackage: {
       findUnique: jest.fn(async ({ where }: { where: Row }) => byId(packages, where.id)),
     },
+    dunningState: { findFirst: jest.fn(async () => null) }, // no payment is open
     clientPurchase: {
       findUnique: jest.fn(async ({ where }: { where: Row }) =>
         where.id !== undefined
           ? byId(purchases, where.id)
           : (purchases.find((p) => p.idempotency_key === where.idempotency_key) ?? null),
       ),
-      upsert: jest.fn(async ({ where, create }: { where: Row; create: Row }) => {
-        const found = purchases.find((p) => p.idempotency_key === where.idempotency_key);
-        if (found) return { ...found };
-        const row = { id: randomUUID(), created_at: new Date(), ...create };
-        purchases.push(row);
-        return { ...row };
+      findUniqueOrThrow: jest.fn(async ({ where }: { where: Row }) => ({
+        ...purchases.find((p) => p.idempotency_key === where.idempotency_key),
+      })),
+      createMany: jest.fn(async ({ data }: { data: Row }) => {
+        if (purchases.some((p) => p.idempotency_key === data.idempotency_key)) return { count: 0 };
+        purchases.push({ id: randomUUID(), created_at: new Date(), ...data });
+        return { count: 1 };
       }),
     },
     purchaseFanout: {
@@ -157,7 +160,12 @@ function grantWorld(pkgOverrides: Row = {}) {
     createNotification: jest.fn(async (_input: Row): Promise<unknown> => ({ id: randomUUID() })),
     sendPush: jest.fn(async (_input: Row) => undefined),
   };
-  const fanout = new PurchaseFanoutService(undefined, undefined, notifications as never);
+  const fanout = new PurchaseFanoutService(
+    undefined,
+    undefined,
+    notifications as never,
+    stub<never>(db),
+  );
   const grants = new InviteGrantService(
     db as never,
     { write: jest.fn(async () => undefined) } as never,
@@ -166,10 +174,8 @@ function grantWorld(pkgOverrides: Row = {}) {
   return { coach, client, pkgId, db, notifications, fanout, grants };
 }
 
-// The alert is sent fire-and-forget after commit; let its three awaits run.
-async function settle() {
-  for (let i = 0; i < 10; i += 1) await Promise.resolve();
-}
+// The alert is sent fire-and-forget after commit; let its two reads and three sends run.
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
  * The three calls the "New purchase" alert makes at main: the in-app row, the
@@ -221,6 +227,7 @@ describe('STRIPE-SETUP-FOLLOWUP-BE G1: a free grant alert opens the client, not 
     code: 'JOINCODE1',
     package_id: w.pkgId,
     grant_mode: mode,
+    coach_link: true,
   });
 
   const cases: Array<

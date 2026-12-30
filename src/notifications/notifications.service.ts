@@ -24,6 +24,7 @@ import {
   TimeZoneSource,
 } from './notifications.dto';
 import { usableTimeZone } from './local-time';
+import { keepCalendarZone } from '../scheduling/coach-calendar-zone';
 import { NotificationKind, NotificationKindValue } from './notification-kind';
 import { NotificationCategory, DEFAULT_NOTIFICATION_CATEGORY } from './notification-category.enum';
 import { PushAbortedError, PushDeliveryResult } from './push-delivery.types';
@@ -352,7 +353,7 @@ export class NotificationsService implements OnModuleInit {
     auditCtx: { ip?: string | null; userAgent?: string | null; actorRole?: string | null } = {},
     /** How the save runs: on its own, or in the caller's transaction. A second try runs it all again. */
     run: <T>(save: (db: Prisma.TransactionClient) => Promise<T>) => Promise<T> = (save) =>
-      save(this.prisma),
+      data.timezone === undefined ? save(this.prisma) : this.prisma.$transaction(save),
   ) {
     // Explicit field mapping — never spread `data` directly into the Prisma
     // call. Defense-in-depth alongside ValidationPipe's whitelist stripping.
@@ -441,6 +442,7 @@ export class NotificationsService implements OnModuleInit {
     );
 
     const save = async (db: Prisma.TransactionClient) => {
+      if (fields.timezone) await keepCalendarZone(db, userId, fields.timezone);
       const existing = await db.notificationPreferences.findUnique({
         where: { user_id: userId },
       });
@@ -526,7 +528,8 @@ export class NotificationsService implements OnModuleInit {
    * timezone_updated_at. A UTC alias is acknowledged but not stored
    * (`stored: false`), so a device that cannot report its zone never
    * overwrites a real one. Creates the preferences row when needed (the
-   * other columns take their schema defaults).
+   * other columns take their schema defaults). COACH-ZONE-BE: the first zone
+   * of a coach is kept as the calendar's in the same save.
    */
   async setTimeZone(
     userId: string,
@@ -553,16 +556,19 @@ export class NotificationsService implements OnModuleInit {
       };
     }
     const now = new Date();
-    const row = await this.prisma.notificationPreferences.upsert({
-      where: { user_id: userId },
-      create: {
-        user_id: userId,
-        timezone: zone,
-        timezone_source: source,
-        timezone_updated_at: now,
-      },
-      update: { timezone: zone, timezone_source: source, timezone_updated_at: now },
-      select: { timezone: true, timezone_source: true, timezone_updated_at: true },
+    const row = await this.prisma.$transaction(async (tx) => {
+      await keepCalendarZone(tx, userId, zone);
+      return tx.notificationPreferences.upsert({
+        where: { user_id: userId },
+        create: {
+          user_id: userId,
+          timezone: zone,
+          timezone_source: source,
+          timezone_updated_at: now,
+        },
+        update: { timezone: zone, timezone_source: source, timezone_updated_at: now },
+        select: { timezone: true, timezone_source: true, timezone_updated_at: true },
+      });
     });
     return { ...row, stored: true };
   }
@@ -694,8 +700,8 @@ export class NotificationsService implements OnModuleInit {
    * (lock-screen-copy.ts: no health details, no message text); `data`
    * carries only tap routing (the screen, the deep link and ids).
    *
-   * `dedupe_key` makes an event exactly once (booking events, each Roman
-   * safety coach alert) and it never collapses; without it, repeats in the
+   * `dedupe_key` makes an event exactly once (booking events, each safety
+   * coach alert) and it never collapses; without it, repeats in the
    * same conversation (same kind and deep link) collapse.
    * With `tx` the push commits or rolls back with the caller's write.
    * Never throws without `tx`; returns null when suppressed or unwired.
@@ -712,7 +718,12 @@ export class NotificationsService implements OnModuleInit {
             RenewalOffer &
             Pick<
               SendPathContext,
-              'otherUserId' | 'alsoUserId' | 'coachThread' | 'dunning' | 'workoutUpdated'
+              | 'otherUserId'
+              | 'alsoUserId'
+              | 'coachThread'
+              | 'dunning'
+              | 'workoutUpdated'
+              | 'clientRequest'
             >)
         | null;
       dedupe_key?: string | null;
@@ -758,7 +769,7 @@ export class NotificationsService implements OnModuleInit {
               input.tap_client_id,
               input.tap_purchase_id,
             ),
-            // Owner 57d: a Roman safety alert push opens that alert.
+            // Owner 57d: a safety alert push opens that alert.
             ...(input.context?.safetyAlert && input.context.alertId
               ? safetyAlertTap(input.context.alertId)
               : {}),
@@ -1213,9 +1224,10 @@ export function pushTapData(
     bookingRole !== null &&
     typeof sessionId === 'string' &&
     sessionId.length > 0;
-  // FU-WORKLOG-126: a workout push (assigned, updated or reminder) opens the
-  // client's Workouts tab, where the coach's workout is, instead of the inbox.
-  const workout = ['workout_assigned', 'workout_updated', 'workout_reminder'].includes(kind);
+  // FU-WORKLOG-126: a workout push (assigned or reminder) opens the client's
+  // Workouts tab, where the coach's workout is, instead of the inbox. An updated
+  // one names no screen of its own: the phone follows its link to that workout.
+  const workout = ['workout_assigned', 'workout_reminder'].includes(kind);
   const drip = kind === 'drip_released' && !!purchaseId;
   const actionScreen = booking
     ? BOOKING_PUSH_SCREEN[bookingRole]

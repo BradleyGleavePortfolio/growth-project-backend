@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'fs';
 import { PublicPagesController } from '../src/public-pages/public-pages.controller';
 import {
   renderHelpPage,
@@ -222,6 +223,30 @@ describe('PublicPagesController help pages', () => {
     expect(html).not.toMatch(/account has not been promoted|Rotate button/i);
   });
 
+  // INVITE-GET-PAID-BE (#DYN-E29): every coach finishes Get paid before anything is shared, free too.
+  it('setup and first-client say Get paid comes before sharing, a free package too', () => {
+    const setup = renderHelpPage('setup');
+    expect(setup).toContain('Finish Get paid setup before you share a package, a free one too.');
+    expect(setup).toContain('<li>The Stripe status confirms client payments can be accepted.</li>');
+    expect(renderHelpPage('first-client')).toContain(
+      '<li>Check Settings \u2192 Packages and Payouts (Stripe Connect): invites can be shared once ' +
+        'Get paid setup is finished. Inviting and messaging do not require a coach subscription.</li>',
+    );
+    const checklist = readFileSync('docs/help/coach-setup-checklist.md', 'utf8');
+    expect(checklist.replace(/\s+/g, ' ')).toContain(
+      'Finish Get paid setup before you share a package, a free one too.',
+    );
+  });
+
+  it('no help page says a free package works without Stripe, or that only paid ones need it', () => {
+    const docs = readdirSync('docs/help').map((f) => readFileSync(`docs/help/${f}`, 'utf8'));
+    for (const text of [...ALL_PAGES.map((page) => renderHelpPage(page)), ...docs]) {
+      const words = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      expect(words).not.toMatch(/without (?:Stripe|Get paid)/i);
+      expect(words).not.toMatch(/(?:for|if offering) (?:an? )?paid packages?/i);
+    }
+  });
+
   it('first-client explains the real landing page and post-install invite fallback', () => {
     const html = renderHelpPage('first-client');
     expect(html).toContain('coach name');
@@ -256,7 +281,7 @@ describe('PublicPagesController help pages', () => {
     const html = renderHelpPage('faq');
     expect(html).toContain('Is there a coach app?');
     expect(html).toContain(
-      'Coach tools are available in The Growth Project mobile app. Sign in with a coach account ' +
+      'Coach tools are available in the TGP Fitness mobile app. Sign in with a coach account ' +
         'to manage clients, messages, training programs, coaching packages and availability.',
     );
     expect(html).not.toMatch(/web-only/i);

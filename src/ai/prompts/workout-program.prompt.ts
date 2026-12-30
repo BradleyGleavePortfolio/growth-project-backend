@@ -1,5 +1,7 @@
 import { ClientContext } from '../context/client-context.types';
+import { daysForProgram, todayLine } from '../context/workout-days';
 import { CoachAIPrompt } from './prompt.types';
+import { SETS_DONE_RULE } from './sets-done-rule';
 import type { PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-fields';
 import { rowOf } from '../../workout/same-exercise';
 import { UNTRUSTED_TEXT_RULE, fenceUntrusted } from '../utils/untrusted-text';
@@ -8,6 +10,7 @@ import type { WorkoutContextV2 } from '../context/workout-context.service';
 import {
   InjuryAreaV2,
   PROGRAM_BOUNDS as PB,
+  UNNAMED_EXERCISE,
   substitutionGuide,
   toInjuryAreas,
 } from '../gateway/workout-builder/training-substitutions';
@@ -62,6 +65,25 @@ export interface WorkoutProgramPayload {
   coach_notes: string;
 }
 
+/** Over 21,333 tokens the client package refuses a call that does not stream. */
+const ANSWER_TOKENS_MAX = 21_000;
+const ANSWER_TOKENS_MIN = 4_096;
+
+/**
+ * The most tokens the answer for a program of this size may have: room for 8 exercises a day (a row of the schema with a short
+ * note is about 240 characters, at most 100 tokens), 50 for the day around them, and 600 for the summary and the coach notes.
+ */
+export function programAnswerTokens(weeks: number, daysPerWeek: number): number {
+  const room = 600 + weeks * daysPerWeek * (50 + 8 * 100);
+  return Math.min(ANSWER_TOKENS_MAX, Math.max(ANSWER_TOKENS_MIN, room));
+}
+
+/**
+ * The most training days (weeks times days a week) the model is asked for: about 16,800 tokens at 300 a day, what it writes in the
+ * 240 seconds the phone listens at 70 a second. Reckoned, not measured: the first real try after the release may move it.
+ */
+export const PROGRAM_TRAINING_DAYS_MAX = 56;
+
 const ONLY_A_COACH_PICKS = SEED_EXERCISES.filter((e) => e.coach_only).map((e) => e.name);
 
 const SYSTEM = `You are the strength-and-conditioning brain inside The Growth Project.
@@ -93,6 +115,9 @@ ABSOLUTE RULES:
    Choose an advanced exercise (muscle up, snatch, pistol squat) only when
    profile.workout_experience is advanced or the coach asks for it by name.
    The server swaps any other.
+12. ${SETS_DONE_RULE}
+   Say them only in coach_notes, never in summary, a day's name or
+   the notes of an exercise: the client reads those.
 
 OUTPUT SCHEMA (return ONLY valid JSON conforming to this shape):
 {
@@ -124,9 +149,17 @@ OUTPUT SCHEMA (return ONLY valid JSON conforming to this shape):
   ],
   "coach_notes": "<3-5 sentences on progression / cues / when to deload>"
 }
+Write the JSON on one line, with no line breaks and no spaces between its parts.
+Keep the notes of an exercise to 10 words or fewer, or null.
 
 ${UNTRUSTED_TEXT_RULE}
 `;
+
+/** The name a coach reads: the one the row came with, else the one our list has for its id, else "Exercise". Never the id. */
+function nameOf(name: unknown, id: string): string {
+  if (typeof name === 'string' && name.trim()) return name;
+  return rowOf(id, undefined)?.name ?? UNNAMED_EXERCISE;
+}
 
 function validateRow(raw: unknown, weekIdx: number, dayIdx: number): WorkoutProgramExerciseRow {
   if (!raw || typeof raw !== 'object') {
@@ -135,7 +168,7 @@ function validateRow(raw: unknown, weekIdx: number, dayIdx: number): WorkoutProg
   const o = raw as Record<string, unknown>;
   const exId = String(o.exercise_external_id ?? '').trim();
   if (!exId) throw new Error(`week ${weekIdx} day ${dayIdx}: exercise_external_id required`);
-  const name = String(o.name ?? exId);
+  const name = nameOf(o.name, exId);
   return {
     exercise_external_id: exId,
     name,
@@ -162,13 +195,14 @@ function numberOf(v: unknown, field: string): number {
 
 export const WorkoutProgramPrompt: CoachAIPrompt<WorkoutProgramInput, WorkoutProgramPayload> = {
   name: 'workout-program',
-  version: 'v6',
+  version: 'v8',
   system: SYSTEM,
   buildUser(ctx, input) {
     const lines: string[] = [];
     lines.push('GENERATE_WORKOUT_PROGRAM');
     lines.push(`weeks: ${input.weeks}`);
     lines.push(`days_per_week: ${input.daysPerWeek}`);
+    lines.push(todayLine(ctx));
     if (input.focus) lines.push(`focus: ${sanitizePromptInput(input.focus)}`);
     if (input.notes) lines.push(`coach_notes: ${sanitizePromptInput(input.notes)}`);
     const areas = input.injuryAreas ?? toInjuryAreas(ctx.profile?.injuries);
@@ -250,11 +284,14 @@ function serializeContextForPrompt(ctx: ClientContext) {
       equipment_access: p.equipment_access,
       preferred_training_time: p.preferred_training_time,
     },
-    recent_workouts: ctx.recent_workout_assignments.slice(0, 8).map((a) => ({
+    recent_workouts: daysForProgram(ctx).map((a) => ({
       date: a.date,
       completed: a.completed_at !== null,
       post_rpe: a.post_rpe,
       plan_type: a.plan_type,
+      sets_assigned: a.sets_assigned,
+      sets_done: a.sets_done,
+      exercises_skipped: a.exercises_skipped,
     })),
     coach: { has_coach: ctx.coach.has_coach },
   };

@@ -5,7 +5,7 @@ import { randomUUID } from 'crypto';
  * and repositories touch. Enough of the query language for the safety flow
  * spec: equality, null, in / notIn / lt / lte / gt / gte / not, OR / AND,
  * composite unique keys, to-one relation filters, `some` on to-many
- * relations, nested select, orderBy, take, distinct, groupBy with _count. It is deliberately strict: an
+ * relations, nested select, orderBy, take, distinct, groupBy with _count and _max. It is deliberately strict: an
  * unknown delegate method throws so the spec cannot pass by accident.
  *
  * Transactions (B-610-13) behave like Postgres for what the specs assert:
@@ -27,15 +27,28 @@ interface Args {
   orderBy?: unknown;
   take?: number;
   distinct?: string[];
-  /** groupBy: the fields to group on and the `_count: { _all: true }` it returns per group. */
+  /** groupBy: the fields to group on, and the `_count: { _all: true }` and `_max: { field: true }` it returns per group. */
   by?: string[];
   _count?: Record<string, boolean>;
+  _max?: Record<string, boolean>;
   data?: Row;
   create?: Row;
   update?: Row;
 }
 
-const OPS = new Set(['in', 'notIn', 'lt', 'lte', 'gt', 'gte', 'not', 'equals', 'some']);
+const OPS = new Set([
+  'in',
+  'notIn',
+  'lt',
+  'lte',
+  'gt',
+  'gte',
+  'not',
+  'equals',
+  'some',
+  'startsWith',
+  'path',
+]);
 
 /** relation name -> [table, local fk field, remote field] */
 const TO_ONE: Record<string, [string, string, string]> = {
@@ -47,6 +60,7 @@ const TO_ONE: Record<string, [string, string, string]> = {
   author: ['user', 'author_id', 'id'],
   user: ['user', 'user_id', 'id'],
   client: ['user', 'client_id', 'id'],
+  coach: ['user', 'coach_id', 'id'],
 };
 const TO_MANY: Record<string, [string, string]> = {
   memberships: ['communityMembership', 'workspace_id'],
@@ -54,7 +68,12 @@ const TO_MANY: Record<string, [string, string]> = {
   // `blocks_set: { none }` and `blocks_received: { none }` on User.
   blocks_set: ['userBlock', 'blocker_id'],
   blocks_received: ['userBlock', 'blocked_id'],
+  cohorts: ['communityCohort', 'workspace_id'],
+  // COMMUNITY-ALERT-BE: a space's own rows; `memberships` alone is a workspace's.
+  'communityCohort.memberships': ['communityMembership', 'cohort_id'],
 };
+const toMany = (table: string, k: string): [string, string] | undefined =>
+  TO_MANY[`${table}.${k}`] ?? TO_MANY[k];
 
 let clock = Date.UTC(2026, 8, 1, 12, 0, 0);
 function nextDate(): Date {
@@ -170,20 +189,35 @@ export class InMemoryPrisma {
   authorLeft(workspaceId: string, spaceId: string | null, a: string): boolean {
     const w = this.table('communityWorkspace').find((r) => r.id === workspaceId);
     const u = this.table('user').find((r) => r.id === a);
-    return !!w && !!u && u.role === 'student' && (u.coach_id ?? null) !== (w.coach_id ?? null) &&
+    return (
+      !!w &&
+      !!u &&
+      u.role === 'student' &&
+      (u.coach_id ?? null) !== (w.coach_id ?? null) &&
       !this.table('communityCohort').some((c) => c.id === spaceId && c.visibility === 'public') &&
-      !this.table('communityMembership').some((m) => m.workspace_id === w.id && m.user_id === a &&
-        m.role !== 'student' && m.status !== 'removed');
+      !this.table('communityMembership').some(
+        (m) =>
+          m.workspace_id === w.id &&
+          m.user_id === a &&
+          m.role !== 'student' &&
+          m.status !== 'removed',
+      )
+    );
   }
 
   /** (#168-4) NOT app.community_author_unbanned: an active ban on the author in that community. */
   authorBanned(workspaceId: string, a: string): boolean {
-    return this.table('communityWorkspaceBan').some((b) => b.workspace_id === workspaceId && b.user_id === a && b.lifted_at == null);
+    return this.table('communityWorkspaceBan').some(
+      (b) => b.workspace_id === workspaceId && b.user_id === a && b.lifted_at == null,
+    );
   }
 
   /** app.users_in_block: a block either way between the two people. */
   inBlock(x: string, y: string): boolean {
-    return this.table('userBlock').some((b) => (b.blocker_id === x && b.blocked_id === y) || (b.blocker_id === y && b.blocked_id === x));
+    return this.table('userBlock').some(
+      (b) =>
+        (b.blocker_id === x && b.blocked_id === y) || (b.blocker_id === y && b.blocked_id === x),
+    );
   }
 
   /**
@@ -197,16 +231,34 @@ export class InMemoryPrisma {
     const w = this.table('communityWorkspace').find((r) => r.id === workspaceId);
     const u = this.table('user').find((r) => r.id === clientId);
     if (!w || !u || !coachId || clientId === coachId || w.coach_id !== coachId) return false;
-    if (u.role !== 'student' || (u.coach_id ?? null) === w.coach_id || this.authorBanned(workspaceId, clientId)) return false;
+    if (
+      u.role !== 'student' ||
+      (u.coach_id ?? null) === w.coach_id ||
+      this.authorBanned(workspaceId, clientId)
+    )
+      return false;
     const inCommunity = this.table('communityMembership').some((m) => {
       const c = this.table('communityCohort').find((s) => s.id === m.cohort_id);
       const visibility = (c?.visibility ?? 'members') as string;
-      return !!c && m.workspace_id === workspaceId && m.user_id === clientId && m.status === 'active' &&
-        c.workspace_id === workspaceId && visibility !== 'public' && c.archived_at == null && (c.status ?? 'active') === 'active' &&
-        (m.role !== 'student' || visibility !== 'package');
+      return (
+        !!c &&
+        m.workspace_id === workspaceId &&
+        m.user_id === clientId &&
+        m.status === 'active' &&
+        c.workspace_id === workspaceId &&
+        visibility !== 'public' &&
+        c.archived_at == null &&
+        (c.status ?? 'active') === 'active' &&
+        (m.role !== 'student' || visibility !== 'package')
+      );
     });
-    const thread = this.table('communityMessage').some((t) => t.workspace_id === workspaceId && t.scope === 'dm' &&
-      ((t.sender_id === coachId && t.recipient_user_id === clientId) || (t.sender_id === clientId && t.recipient_user_id === coachId)));
+    const thread = this.table('communityMessage').some(
+      (t) =>
+        t.workspace_id === workspaceId &&
+        t.scope === 'dm' &&
+        ((t.sender_id === coachId && t.recipient_user_id === clientId) ||
+          (t.sender_id === clientId && t.recipient_user_id === coachId)),
+    );
     return inCommunity && thread;
   }
 
@@ -286,7 +338,7 @@ export class InMemoryPrisma {
         continue;
       }
       if (k === 'NOT') {
-        if (this.matches(name, row, v as Where)) return false;
+        if ([v].flat().some((w) => this.matches(name, row, w as Where))) return false;
         continue;
       }
       const cell = row[k];
@@ -307,8 +359,9 @@ export class InMemoryPrisma {
           if (!target || !this.matches(t, target, obj)) return false;
           continue;
         }
-        if (TO_MANY[k]) {
-          const [t, fk] = TO_MANY[k];
+        const many = toMany(name, k);
+        if (many) {
+          const [t, fk] = many;
           const children = this.table(t).filter((r) => r[fk] === row.id);
           const some = obj.some as Where | undefined;
           if (some && !children.some((c) => this.matches(t, c, some))) return false;
@@ -327,7 +380,12 @@ export class InMemoryPrisma {
     return true;
   }
 
-  private ops(cell: unknown, o: Record<string, unknown>): boolean {
+  private ops(value: unknown, o: Record<string, unknown>): boolean {
+    // A JSON column's `path`: the condition is on the value at that path.
+    const at = (v: unknown, k: string) => (v as Row | null | undefined)?.[k];
+    const cell = 'path' in o ? (o.path as string[]).reduce<unknown>(at, value) : value;
+    if ('startsWith' in o && !(typeof cell === 'string' && cell.startsWith(o.startsWith as string)))
+      return false;
     if ('equals' in o && !eq(cell, o.equals)) return false;
     if ('in' in o && !(o.in as unknown[]).some((x) => eq(cell, x))) return false;
     if ('notIn' in o && (o.notIn as unknown[]).some((x) => eq(cell, x))) return false;
@@ -354,6 +412,12 @@ export class InMemoryPrisma {
         out[k] = target
           ? this.project(t, target, (v as { select?: Record<string, unknown> }).select)
           : null;
+      } else if (toMany(name, k) && typeof v === 'object') {
+        const [t, fk] = toMany(name, k)!;
+        const { where, select: of } = v as { where?: Where; select?: Record<string, unknown> };
+        out[k] = this.table(t)
+          .filter((r) => r[fk] === row.id && this.matches(t, r, where))
+          .map((r) => this.project(t, r, of));
       } else {
         out[k] = row[k];
       }
@@ -443,9 +507,21 @@ export class InMemoryPrisma {
         return [...groups.values()].map((rs) => ({
           ...Object.fromEntries((a.by ?? []).map((f) => [f, rs[0][f] ?? null])),
           ...(a._count ? { _count: { _all: rs.length } } : {}),
+          ...(a._max
+            ? {
+                _max: Object.fromEntries(
+                  Object.keys(a._max).map((f) => [f, this.sort(rs, { [f]: 'desc' })[0][f] ?? null]),
+                ),
+              }
+            : {}),
         }));
       },
-      create: async (a = {}) => this.project(name, this.seed(name, a.data ?? {}), a.select),
+      create: async (a = {}) => {
+        // The primary key, as Postgres holds it.
+        if (a.data?.id !== undefined && rows().some((r) => r.id === a.data!.id))
+          throw Object.assign(new Error(`${name}.create: id taken`), { code: 'P2002' });
+        return this.project(name, this.seed(name, a.data ?? {}), a.select);
+      },
       update: async (a = {}) => {
         const r = find(a)[0];
         if (!r) throw new Error(`${name}.update: no row`);
@@ -524,7 +600,11 @@ export function activeSql(strings: readonly string[]): string {
       while (j < s.length && !(s[j] === '"' && s[j + 1] !== '"')) j += s[j] === '"' ? 2 : 1;
       out += s.slice(i, j + 1);
       i = j + 1;
-    } else if (c === '$' && !/\w/.test(s[i - 1] ?? '') && /^\$(?:[A-Za-z_]\w*)?\$/.test(s.slice(i))) {
+    } else if (
+      c === '$' &&
+      !/\w/.test(s[i - 1] ?? '') &&
+      /^\$(?:[A-Za-z_]\w*)?\$/.test(s.slice(i))
+    ) {
       const tag = (/^\$(?:[A-Za-z_]\w*)?\$/.exec(s.slice(i)) as RegExpExecArray)[0];
       const end = s.indexOf(tag, i + tag.length);
       i = end < 0 ? s.length : end + tag.length;
@@ -544,6 +624,8 @@ export const RAW_SQL_ASKS = {
   block: 'app.users_in_block',
   live: '"deleted_at" IS NULL',
   access: 'app.community_can_access',
+  // COMMUNITY-GUARDS-BE: a community's coach whose role may not coach today is not its coach.
+  coachRole: '"role" NOT IN',
 } as const;
 export type RawSqlAsk = keyof typeof RAW_SQL_ASKS;
 
@@ -577,10 +659,13 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
           pairs.set(`${r.cohort_id}:${a}`, { w: r.workspace_id, s: r.cohort_id, a });
         }
       }
-      return [...pairs.values()].filter((p) =>
-        (asks.stays && db.authorLeft(p.w as string, p.s as string, p.a as string)) ||
-        (asks.unbanned && db.authorBanned(p.w as string, p.a as string)) ||
-        (asks.block && db.inBlock(viewer, p.a as string)))
+      return [...pairs.values()]
+        .filter(
+          (p) =>
+            (asks.stays && db.authorLeft(p.w as string, p.s as string, p.a as string)) ||
+            (asks.unbanned && db.authorBanned(p.w as string, p.a as string)) ||
+            (asks.block && db.inBlock(viewer, p.a as string)),
+        )
         .map((p) => ({ s: p.s, a: p.a }));
     },
   },
@@ -591,7 +676,9 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
     // The spaces whose community has no active ban on the viewer; without the ban line, every space.
     answer(db, asks, values) {
       const [ids, ws, viewer] = values as [string[], string[], string];
-      return ids.flatMap((id, n) => (asks.unbanned && db.authorBanned(ws[n], viewer) ? [] : [{ id }]));
+      return ids.flatMap((id, n) =>
+        asks.unbanned && db.authorBanned(ws[n], viewer) ? [] : [{ id }],
+      );
     },
   },
   {
@@ -610,7 +697,11 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
     answer(db, asks, values) {
       const [ws, spaces, authors] = values as [string[], string[], string[]];
       return authors.flatMap((a, n) =>
-        (asks.stays && db.authorLeft(ws[n], spaces[n] || null, a)) || (asks.unbanned && db.authorBanned(ws[n], a)) ? [] : [{ n }]);
+        (asks.stays && db.authorLeft(ws[n], spaces[n] || null, a)) ||
+        (asks.unbanned && db.authorBanned(ws[n], a))
+          ? []
+          : [{ n }],
+      );
     },
   },
   {
@@ -620,16 +711,19 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
     reader: 'CommunityAccessService.formerClientsIn (src/community/community-access.service.ts)',
     marker: 'app.community_dm_former_client',
     reads: [],
-    // The clients of the [coach, client] pairs the function lets keep their thread.
+    // The clients of the [coach, client] pairs the function lets keep their thread. The coach's role (the query's
+    // second condition) is not modelled here: test/rls/community-coach-role-rls.spec.ts runs it on Postgres.
     answer(db, _rules, values) {
       const [coaches, clients, workspaceId] = values as [string[], string[], string];
-      return clients.flatMap((k, i) => (db.dmFormerClient(workspaceId, coaches[i], k) ? [{ id: k }] : []));
+      return clients.flatMap((k, i) =>
+        db.dmFormerClient(workspaceId, coaches[i], k) ? [{ id: k }] : [],
+      );
     },
   },
   {
     reader: 'spacesOpenTo (src/community/community-space-access.ts)',
     marker: 'app.community_can_access',
-    reads: ['access'],
+    reads: ['access', 'coachRole'],
     // app.community_can_access (20270502005600): the space's coach, or a member in good standing who is not banned
     // and, for a student, still coached by the community's coach. The function is the rule, so it is the marker.
     answer(db, asks, values) {
@@ -637,12 +731,31 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
       if (!asks.access) return [];
       return spaces.flatMap((c, i) => {
         const u = people[i];
-        const ws = db.table('communityWorkspace').find((w) =>
-          db.table('communityCohort').some((r) => r.id === c && r.workspace_id === w.id));
-        const open = !!ws && (ws.coach_id === u || (
-          !db.authorBanned(ws.id as string, u) &&
-          db.table('communityMembership').some((m) => m.cohort_id === c && m.user_id === u && (m.status === 'active' || (!!listed && m.status !== 'removed')) &&
-            (m.role !== 'student' || db.table('user').some((p) => p.id === u && p.coach_id === ws.coach_id)))));
+        const ws = db
+          .table('communityWorkspace')
+          .find((w) =>
+            db.table('communityCohort').some((r) => r.id === c && r.workspace_id === w.id),
+          );
+        const person = db.table('user').find((p) => p.id === u);
+        const lostRole =
+          asks.coachRole &&
+          ws?.coach_id === u &&
+          !['coach', 'owner'].includes(person?.role as string);
+        const open =
+          !!ws &&
+          !lostRole &&
+          (ws.coach_id === u ||
+            (!db.authorBanned(ws.id as string, u) &&
+              db
+                .table('communityMembership')
+                .some(
+                  (m) =>
+                    m.cohort_id === c &&
+                    m.user_id === u &&
+                    (m.status === 'active' || (!!listed && m.status !== 'removed')) &&
+                    (m.role !== 'student' ||
+                      db.table('user').some((p) => p.id === u && p.coach_id === ws.coach_id)),
+                )));
         return open ? [{ k: `${c}:${u}` }] : [];
       });
     },

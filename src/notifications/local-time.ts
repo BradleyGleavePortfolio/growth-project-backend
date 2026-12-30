@@ -94,6 +94,18 @@ export function dayLabel(target: Date, tz: string, now: Date = new Date()): stri
   )}`;
 }
 
+/** "October 22, 2026" in `tz`: the day in the text of an email. */
+export function formatLongDay(d: Date, tz: string): string {
+  return clean(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    }).format(d),
+  );
+}
+
 /** "Tue, Jun 2 at 8:30 AM PDT" in `tz`. */
 export function formatDateTime(d: Date, tz: string): string {
   const date = clean(

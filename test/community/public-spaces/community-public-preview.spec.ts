@@ -193,6 +193,24 @@ describe('COMMUNITY-PUBLIC-PREVIEW-BE: the routes', () => {
     expect(droid.out.body).toContain(`intent://s/${TOKEN}#Intent;scheme=tgp;package=`);
   });
 
+  it('PIN-PUBLIC-BE: the page says "Pinned" beside a pinned first post, and nothing beside another one', async () => {
+    process.env.FEATURE_COMMUNITY_API = 'true';
+    const shown = async (pinned: boolean) => {
+      const view = { ...VIEW, posts: [{ ...VIEW.posts[0], title: 'Welcome', pinned }] };
+      const web = new SpaceLandingController(
+        stub<CommunityPublicPreviewService>({ find: async () => view }),
+        countingMisses().misses,
+      );
+      const ios = makeRes();
+      await web.page(TOKEN, ios.res, 'iPhone');
+      return ios.out.body;
+    };
+    expect(await shown(true)).toMatch(
+      /<span class="tag">Coach<\/span> <span class="when">Pinned<\/span><\/p>/,
+    );
+    expect(await shown(false)).not.toContain('Pinned');
+  });
+
   it('with the community switch off, the page answers the one bad-link page and reads nothing', async () => {
     const find = jest.fn(async () => VIEW);
     const web = new SpaceLandingController(
@@ -250,10 +268,12 @@ describe("COMMUNITY-PUBLIC-PREVIEW-BE: the coach's own text is sent exactly as t
         findMany: async () => [{ name: 'Riley Quinn' }, { name: 'Dana Lee' }],
       },
       communitySpaceRead: { findMany: async () => [] },
+      communitySpacePin: { findUnique: async () => null }, // CHAT-PIN-BE: nothing on top
       communityMessage: {
         findMany: async () => [
           {
             id: '00000000-0000-4000-8000-000000000001',
+            title: null,
             body,
             created_at: new Date(Date.UTC(2026, 11, 1, 7)),
           },

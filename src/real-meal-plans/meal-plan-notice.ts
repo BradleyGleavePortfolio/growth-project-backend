@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { closedPiecesOf, notClosed } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import type { PrismaService } from '../prisma.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import type { NotificationsService } from '../notifications/notifications.service';
@@ -21,8 +22,14 @@ import type { NotificationsService } from '../notifications/notifications.servic
 export const MEAL_PLAN_NOTICE_WINDOW_MS = 10 * 60_000;
 
 const WORDS = {
-  [NotificationKind.MEAL_PLAN_UPDATED]: { title: 'Meal plan updated', body: 'Your coach updated your meal plan.' },
-  [NotificationKind.MEAL_PLAN_ASSIGNED]: { title: 'New meal plan', body: 'Your coach assigned a new meal plan.' },
+  [NotificationKind.MEAL_PLAN_UPDATED]: {
+    title: 'Meal plan updated',
+    body: 'Your coach updated your meal plan.',
+  },
+  [NotificationKind.MEAL_PLAN_ASSIGNED]: {
+    title: 'New meal plan',
+    body: 'Your coach assigned a new meal plan.',
+  },
 };
 
 type Assignment = { id: string; client_id: string };
@@ -41,7 +48,9 @@ const logger = new Logger('MealPlanNotice');
 
 /** The kind and the error's name only. */
 const skipped = (kind: MealPlanChange['kind'], err: unknown) =>
-  logger.warn(`meal plan notice skipped: kind=${kind} error=${err instanceof Error ? err.name : 'unknown'}`);
+  logger.warn(
+    `meal plan notice skipped: kind=${kind} error=${err instanceof Error ? err.name : 'unknown'}`,
+  );
 
 const listOf = async (assignments: MealPlanChange['assignments']) =>
   typeof assignments === 'function' ? assignments() : assignments;
@@ -56,26 +65,41 @@ export function planDay(dateIso?: string): Date {
   return day;
 }
 
-/** A plan applies on `day` if starts_on <= day and (ends_on is null or ends_on >= day). */
-export function inForceWhere(clientId: string, day: Date): Prisma.DailyMealPlanAssignmentWhereInput {
+/**
+ * A plan applies on `day` if starts_on <= day and (ends_on is null or ends_on >= day), and it is not of a package plan
+ * closed for want of payment (UNPAID-PLAN-CLOSES-BE): `closed`, the ids of closedPieces.
+ */
+export function inForceWhere(
+  clientId: string,
+  day: Date,
+  closed: readonly string[],
+): Prisma.DailyMealPlanAssignmentWhereInput {
   return {
     client_id: clientId,
+    ...notClosed(closed),
     starts_on: { lte: day },
     OR: [{ ends_on: null }, { ends_on: { gte: day } }],
     // MEALPLAN-END (OWN-1): an archive hides a plan from its own coach's client, as GET /meal-plans and
     // Roman's context do; a moved client keeps an earlier coach's plan, frozen copy included (owner 4).
-    daily_meal_plan: { OR: [{ archived_at: null }, { coach: { students: { none: { id: clientId } } } }] },
+    daily_meal_plan: {
+      OR: [{ archived_at: null }, { coach: { students: { none: { id: clientId } } } }],
+    },
   };
 }
 
 /** The ones of these assignments their client sees today. */
-export async function inForceToday(prisma: PrismaService, assignments: Assignment[]): Promise<Assignment[]> {
+export async function inForceToday(
+  prisma: PrismaService,
+  assignments: Assignment[],
+): Promise<Assignment[]> {
   if (assignments.length === 0) return [];
   const day = planDay();
+  const clients = [...new Set(assignments.map((a) => a.client_id))];
+  const { ids: closed } = await closedPiecesOf(prisma, clients);
   return prisma.dailyMealPlanAssignment.findMany({
     where: {
       id: { in: assignments.map((a) => a.id) },
-      OR: [...new Set(assignments.map((a) => a.client_id))].map((clientId) => inForceWhere(clientId, day)),
+      OR: clients.map((clientId) => inForceWhere(clientId, day, closed)),
     },
     select: { id: true, client_id: true },
   });
@@ -113,13 +137,18 @@ export async function tellMealPlanChange(
     const theirs = new Set(
       (
         await prisma.user.findMany({
-          where: { id: { in: [...new Set(all.map((a) => a.client_id))] }, ...coachStudent(change.coachId) },
+          where: {
+            id: { in: [...new Set(all.map((a) => a.client_id))] },
+            ...coachStudent(change.coachId),
+          },
           select: { id: true },
         })
       ).map((u) => u.id),
     );
     const reached = all.filter((a) => theirs.has(a.client_id));
-    const today = new Set(change.reach === 'gone' ? [] : (await inForceToday(prisma, reached)).map((a) => a.id));
+    const today = new Set(
+      change.reach === 'gone' ? [] : (await inForceToday(prisma, reached)).map((a) => a.id),
+    );
     const links = new Map<string, Set<string>>();
     for (const a of reached) {
       if (change.reach === 'today' && !today.has(a.id)) continue;
@@ -153,7 +182,12 @@ export async function tellMealPlanChange(
           channel: 'inapp',
           payload: { title: words.title, ...change.payload },
         });
-        await notifications.sendPush({ user_id: clientId, kind: change.kind, body: words.body, deep_link: deepLink });
+        await notifications.sendPush({
+          user_id: clientId,
+          kind: change.kind,
+          body: words.body,
+          deep_link: deepLink,
+        });
       } catch (err) {
         skipped(change.kind, err);
       }

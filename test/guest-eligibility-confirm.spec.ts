@@ -29,7 +29,10 @@ async function service(env: Record<string, string | undefined>) {
       GuestCheckoutService,
       { provide: PrismaService, useValue: {} },
       { provide: StripeConnectApiService, useValue: {} },
-      { provide: SupabaseService, useValue: { getClient: () => ({ auth: { admin: { generateLink } } }) } },
+      {
+        provide: SupabaseService,
+        useValue: { getClient: () => ({ auth: { admin: { generateLink } } }) },
+      },
       { provide: ConfigService, useValue: { get: (k: string) => env[k] } },
       { provide: NotificationsService, useValue: {} },
       { provide: CheckoutService, useValue: {} },
@@ -75,7 +78,10 @@ describe('GUEST-ELIGIBILITY 2 — the new buyer confirms the email, then lands o
   });
 
   async function sent(inviteLink: string | null) {
-    const { svc } = await service({ RESEND_API_KEY: 're_test', EMAIL_FROM_ADDRESS: 'TGP Fitness <hello@trygrowthproject.com>' });
+    const { svc } = await service({
+      RESEND_API_KEY: 're_test',
+      EMAIL_FROM_ADDRESS: 'TGP Fitness <hello@trygrowthproject.com>',
+    });
     const fetchMock = jest.fn(async () => ({ ok: true, status: 200 }));
     const fetchDouble: any = fetchMock;
     global.fetch = fetchDouble;
@@ -88,17 +94,21 @@ describe('GUEST-ELIGIBILITY 2 — the new buyer confirms the email, then lands o
   it('new account: the approved confirm email (subject, button, fallback line)', async () => {
     const mail = await sent('https://sb.example/auth/v1/verify?token=t&type=invite');
     expect(mail.subject).toBe('Confirm your email to start with Coach One on TGP Fitness');
-    expect(mail.html).toContain("Confirm this is your email, and we'll finish setting up your TGP Fitness account.");
+    expect(mail.html).toContain(
+      "Confirm this is your email, and we'll finish setting up your TGP Fitness account.",
+    );
     expect(mail.html).toContain('>Confirm my email</a>');
     expect(mail.html).toContain('href="https://sb.example/auth/v1/verify?token=t&amp;type=invite"');
-    expect(mail.html).toContain('The link works for 24 hours. If it runs out, open the TGP Fitness app, tap Forgot password? and enter <strong>ann@example.com</strong>.');
+    expect(mail.html).toContain(
+      'The link works for 24 hours. If it runs out, open the TGP Fitness app, tap Forgot password? and enter <strong>ann@example.com</strong>.',
+    );
     expect(mail.html).not.toContain('Activate your account');
   });
 
   it('existing account (no invite link): unchanged sign-in nudge and subject', async () => {
     const mail = await sent(null);
-    expect(mail.subject).toBe('Coach One is ready for you on Growth Project');
-    expect(mail.html).toContain('to your existing Growth Project account');
+    expect(mail.subject).toBe('Coach One is ready for you on TGP Fitness');
+    expect(mail.html).toContain('to your existing TGP Fitness account');
     expect(mail.html).not.toContain('Confirm my email');
   });
 });

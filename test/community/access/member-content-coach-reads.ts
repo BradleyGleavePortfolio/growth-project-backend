@@ -34,19 +34,56 @@ export function loadPrivate<T>(file: string, name: string): T {
   const abs = join(REPO_ROOT, file);
   const js = ts.transpileModule(readFileSync(abs, 'utf8'), {
     fileName: abs,
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021, esModuleInterop: true },
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2021,
+      esModuleInterop: true,
+    },
   }).outputText;
   const mod: { exports: Record<string, unknown> } = { exports: {} };
   const load = (p: string): unknown => require(p.startsWith('.') ? join(dirname(abs), p) : p);
   const run = stub<(e: unknown, r: unknown, m: unknown, f: string, d: string) => void>(
-    new Function('exports', 'require', 'module', '__filename', '__dirname', `${js}\nexports.__kt2Private = ${name};`),
+    new Function(
+      'exports',
+      'require',
+      'module',
+      '__filename',
+      '__dirname',
+      `${js}\nexports.__kt2Private = ${name};`,
+    ),
   );
   run(mod.exports, load, mod, abs, dirname(abs));
   return stub<T>(mod.exports.__kt2Private);
 }
 
-/** The double for the coaching-chat tables; every other delegate (and raw SQL) answers empty. */
-export function focusDb(w: AccessWorld, real = ['coachMessage', 'userBlock', 'user', 'conversationReview']): unknown {
+/**
+ * NEEDS-ANSWER-BE: raw SQL answers empty, but for the one question of messaging/unanswered.ts: each client asked about
+ * waits with their message, deleted or not, so a case shows the reader's own rule on the words. The rule itself is
+ * proven on Postgres (test/rls/unanswered-rls.spec.ts).
+ */
+const rawAnswers =
+  (w: AccessWorld) =>
+  async (sql?: { strings?: string[]; values?: unknown[] }): Promise<unknown[]> => {
+    if (!sql?.strings?.join('').includes('"done_up_to"')) return [];
+    const asked = (sql.values ?? []).flat();
+    const at = new Date();
+    return w.db
+      .table('coachMessage')
+      .filter((m) => asked.includes(m.sender_id))
+      .map((m) => ({
+        client_id: m.client_id,
+        count: 1,
+        since: at,
+        last_at: at,
+        last_message_id: m.id,
+      }));
+  };
+
+/** The double for the coaching-chat tables; every other delegate answers empty, raw SQL as rawAnswers says. */
+export function focusDb(
+  w: AccessWorld,
+  real = ['coachMessage', 'userBlock', 'user', 'conversationReview'],
+): unknown {
   const empty = {
     findMany: async () => [],
     groupBy: async () => [],
@@ -61,7 +98,7 @@ export function focusDb(w: AccessWorld, real = ['coachMessage', 'userBlock', 'us
     {
       get: (_t, prop) => {
         if (typeof prop !== 'string' || prop === 'then') return undefined;
-        if (prop === '$queryRaw' || prop === '$queryRawUnsafe') return async () => [];
+        if (prop === '$queryRaw' || prop === '$queryRawUnsafe') return rawAnswers(w);
         if (prop === '$transaction') {
           return async (x: unknown) =>
             Array.isArray(x) ? Promise.all(x) : stub<(tx: unknown) => Promise<unknown>>(x)(proxy);
@@ -106,10 +143,21 @@ export const COACH_READS: CoachRead[] = [
       "reader's own rule (countedMessagesFor on each message) holds without the caller's",
     count: async (w, author) => {
       const contactRings = loadPrivate<
-        (p: unknown, s: unknown, from: Date, now: Date, clientIds: string[]) => Promise<{ replies: { received: number } }>
+        (
+          p: unknown,
+          s: unknown,
+          from: Date,
+          now: Date,
+          clientIds: string[],
+        ) => Promise<{ replies: { received: number } }>
       >('src/coach/command-center/coach-home-day.ts', 'contactRings');
       const roster = [author.id, w.control.id];
-      const scope = { coachId: w.coach.id, ownerCoachId: w.coach.id, clientIds: roster, needsYou: [] };
+      const scope = {
+        coachId: w.coach.id,
+        ownerCoachId: w.coach.id,
+        clientIds: roster,
+        needsYou: [],
+      };
       return (await contactRings(w.db, scope, SINCE, UNTIL, roster)).replies.received;
     },
   },
@@ -142,7 +190,9 @@ export const COACH_READS: CoachRead[] = [
     runs: [...BLOCKS, 'removed or deleted'],
     notRun: `${NO_BAN}; in production the roster (and so a departure) comes from SubCoachScopeService`,
     count: async (w) => {
-      const service = Object.assign(Object.create(CommandCenterService.prototype), { prisma: focusDb(w) });
+      const service = Object.assign(Object.create(CommandCenterService.prototype), {
+        prisma: focusDb(w),
+      });
       return (await service.getOverview(w.coach.id)).unread_messages;
     },
   },
@@ -153,7 +203,9 @@ export const COACH_READS: CoachRead[] = [
     runs: [...BLOCKS, 'removed or deleted'],
     notRun: `${NO_BAN}; in production the roster (and so a departure) comes from SubCoachScopeService`,
     count: async (w) => {
-      const service = Object.assign(Object.create(CommandCenterService.prototype), { prisma: focusDb(w) });
+      const service = Object.assign(Object.create(CommandCenterService.prototype), {
+        prisma: focusDb(w),
+      });
       return (await service.getInbox(w.coach.id, {})).total_unread;
     },
   },
@@ -164,8 +216,15 @@ export const COACH_READS: CoachRead[] = [
     runs: [...BLOCKS, 'removed or deleted'],
     notRun: `${NO_BAN}; the roster (and so a departure) comes from the caller`,
     count: async (w, author) => {
-      const service = Object.assign(Object.create(CoachBriefService.prototype), { prisma: focusDb(w) });
-      const out = await service.aggregateSoloContext(w.coach.id, [author.id, w.control.id], 'UTC', '2026-10-30');
+      const service = Object.assign(Object.create(CoachBriefService.prototype), {
+        prisma: focusDb(w),
+      });
+      const out = await service.aggregateSoloContext(
+        w.coach.id,
+        [author.id, w.control.id],
+        'UTC',
+        '2026-10-30',
+      );
       return out.unreadThreads.length;
     },
   },
@@ -177,9 +236,17 @@ export const COACH_READS: CoachRead[] = [
     notRun: `${NO_BAN}; owner 4b: a moved client's old thread stays with this coach`,
     voice: true,
     count: async (w, author) => {
-      const service = Object.assign(Object.create(CoachBriefService.prototype), { prisma: focusDb(w) });
-      const items = [author.id, w.control.id].map((id) => ({ type: 'message_unread', client_id: id, detail: '(voice message)' }));
-      const keep: (i: unknown) => unknown = await service.ownThreadPreviews(w.coach.id, [{ brief_mode: 'solo_coach', action_items: items }]);
+      const service = Object.assign(Object.create(CoachBriefService.prototype), {
+        prisma: focusDb(w),
+      });
+      const items = [author.id, w.control.id].map((id) => ({
+        type: 'message_unread',
+        client_id: id,
+        detail: '(voice message)',
+      }));
+      const keep: (i: unknown) => unknown = await service.ownThreadPreviews(w.coach.id, [
+        { brief_mode: 'solo_coach', action_items: items },
+      ]);
       const out = keep(items);
       return Array.isArray(out) ? out.length : 0;
     },
@@ -187,7 +254,12 @@ export const COACH_READS: CoachRead[] = [
 ];
 
 /** Put the author under `rule` as the coach sees it; `messageId` is the author's message. */
-export async function applyCoachRule(w: AccessWorld, rule: AccessRule, author: User, messageId: string): Promise<void> {
+export async function applyCoachRule(
+  w: AccessWorld,
+  rule: AccessRule,
+  author: User,
+  messageId: string,
+): Promise<void> {
   switch (rule) {
     case 'blocked by the viewer':
       await w.safety.block(w.coach, author.id);
@@ -204,7 +276,12 @@ export async function applyCoachRule(w: AccessWorld, rule: AccessRule, author: U
       return;
     }
     case 'departed (moved to another coach)': {
-      const other = w.db.seed('user', { role: 'coach', name: 'Coach Three', deleted_at: null, coach_id: null });
+      const other = w.db.seed('user', {
+        role: 'coach',
+        name: 'Coach Three',
+        deleted_at: null,
+        coach_id: null,
+      });
       Object.assign(author, { coach_id: other.id });
       return;
     }

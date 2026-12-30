@@ -4,12 +4,15 @@ import { PrismaService } from '../prisma.service';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { COACH_FITNESS_SCOPES, ConsentScope, ConsentService } from '../consent/consent.service';
 import { weightIfShared } from '../consent/coach-sharing-gate';
+import { checkInForApp } from '../check-ins/soreness';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { MealPhotoService } from '../log/meal-photo.service';
+import { newestOfEachDay, WEIGH_INS_NEWEST_FIRST } from '../weight/weight-order';
 import { plannedDay } from '../workout/planned-day';
+import { COACH_CLIENT_ROW, clientArchivedAudit, setArchived } from './archive-client';
 import { clientWeek } from './client-week';
-import { ROMAN_SAFETY_ALERT_TYPES } from './coach-alerts.service';
+import { againstPlan, LOGGED_WORKOUT, NOT_KNOWN, PLANNED_DAY, workoutsOfDay } from './not-done';
 
 // Concrete payload shapes for the timeline/summary slices below. These
 // derive their structure from the Prisma findMany calls so adding columns
@@ -29,14 +32,6 @@ type CheckInRow = Prisma.CheckInGetPayload<Record<string, never>>;
 // UX-COACHLOOKUP-124: user columns the roster never sends to the coach app.
 type RosterHiddenField = 'deletion_token_hash' | 'deletion_token_expires_at' | 'expo_push_token';
 
-// COACH-ROW-SCRUB-130 (AUD-FIN-FOOD-129 B1): the only client columns the
-// timeline, archive and unarchive responses carry. Never the push token, the
-// deletion token or the auth id.
-const COACH_CLIENT_ROW = {
-  id: true,
-  name: true,
-  archived_at: true,
-} as const satisfies Prisma.UserSelect;
 type CoachClientRow = Prisma.UserGetPayload<{ select: typeof COACH_CLIENT_ROW }>;
 
 // Copies only those columns, so a response stays trimmed even if a query
@@ -404,22 +399,10 @@ export class CoachService {
       // avoid polluting the log on a double-tap.
       return coachClientRow(client);
     }
-    const updated = await this.prisma.user.update({
-      where: { id: clientId },
-      data: { archived_at: new Date() },
-      select: COACH_CLIENT_ROW,
-    });
-    await this.audit.write({
-      action: AuditAction.COACH_CLIENT_ARCHIVED,
-      actorId: coachId,
-      actorRole: callerRole ?? null,
-      targetUserId: clientId,
-      targetType: 'user',
-      targetId: clientId,
-      tenantCoachId: client.coach_id ?? coachId,
-      ip: ctx.ip ?? null,
-      userAgent: ctx.userAgent ?? null,
-    });
+    const updated = await setArchived(this.prisma, clientId);
+    await this.audit.write(
+      clientArchivedAudit(coachId, callerRole, clientId, client.coach_id ?? coachId, ctx),
+    );
     return coachClientRow(updated);
   }
 
@@ -510,7 +493,7 @@ export class CoachService {
     // timeline still renders. Owners bypass the check.
     const flags = await this.loadFitnessConsents(coachId, clientId, callerRole);
 
-    const [foodRows, workouts, weights, sharedCheckIns] = await Promise.all([
+    const [foodRows, workoutRows, weights, sharedCheckIns] = await Promise.all([
       flags.food
         ? this.prisma.loggedFoodEntry.findMany({
             // Use `date` (the actual eat date the user recorded) for timeline
@@ -544,7 +527,8 @@ export class CoachService {
       flags.bodyMetrics
         ? this.prisma.weightLog.findMany({
             where: { user_id: clientId, date: { gte: ninetyDaysAgo } },
-            orderBy: { date: 'desc' },
+            // One order inside a day too, so weightsCursor pages are exact.
+            orderBy: WEIGH_INS_NEWEST_FIRST,
             take: 100,
             ...(opts.weightsCursor ? { cursor: { id: opts.weightsCursor }, skip: 1 } : {}),
           })
@@ -559,8 +543,10 @@ export class CoachService {
         : Promise.resolve<CheckInRow[]>([]),
     ]);
     const meals = this.mealPhotos ? await this.mealPhotos.withPhotos(foodRows) : foodRows;
+    const dayOf = await this.plannedDays(clientId, workoutRows);
+    const workouts = workoutRows.map((w) => ({ ...w, ...(dayOf(w)?.against ?? NOT_KNOWN) }));
     // C8-S: a check-in's weight follows Weigh-ins, not Check-ins and habits (rows and events alike).
-    const checkIns = sharedCheckIns.map((c) => weightIfShared(c, flags.bodyMetrics));
+    const checkIns = sharedCheckIns.map((c) => checkInForApp(weightIfShared(c, flags.bodyMetrics)));
 
     // Every event date is a calendar day; the stable sort keeps one order inside a
     // day: meals, workouts, weights, check-ins, each in its slice's order.
@@ -767,6 +753,43 @@ export class CoachService {
     });
   }
 
+  /**
+   * COACH-SEES-NOTE-BE: how hard it was and what the client wrote stand on the planned day, and the sets of a workout
+   * name that day; sets of two days are no guess. SKIPPED-SEEN-BE: what was asked for and not done, or swapped, is told
+   * from every workout that names that day. Only days and workouts of this client are read, and only when the caller's
+   * sharing check let `workouts` through: one read of the days and one of the client's other workouts that name them,
+   * none when no day is named.
+   */
+  private async plannedDays(clientId: string, workouts: readonly WorkoutSessionWithExercises[]) {
+    const idOf = ({ exercises }: WorkoutSessionWithExercises) => {
+      const ids = new Set((exercises ?? []).flatMap((e) => e.plan_assignment_id ?? []));
+      return ids.size === 1 ? [...ids][0] : '';
+    };
+    const ids = [...new Set(workouts.map(idOf))].filter(Boolean);
+    if (!ids.length) return () => undefined;
+    const [days, others] = await Promise.all([
+      this.prisma.clientWorkoutAssignment.findMany({
+        where: { id: { in: ids }, client_id: clientId },
+        select: { post_rpe: true, post_notes: true, ...PLANNED_DAY },
+      }),
+      this.prisma.workoutSession.findMany({
+        where: {
+          ...{ user_id: clientId, id: { notIn: workouts.map((w) => w.id) } },
+          exercises: { some: { plan_assignment_id: { in: ids } } },
+        },
+        select: LOGGED_WORKOUT,
+      }),
+    ]);
+    const naming = workoutsOfDay([...workouts, ...others]);
+    const known = new Map(
+      days.map(({ post_rpe, post_notes, ...day }) => {
+        const against = againstPlan(day, naming(day.id));
+        return [day.id, { post_rpe, post_notes, against }];
+      }),
+    );
+    return (w: WorkoutSessionWithExercises) => known.get(idOf(w));
+  }
+
   async getClientSummary(
     coachId: string,
     clientId: string,
@@ -803,58 +826,42 @@ export class CoachService {
     // Per-scope consent gating, same shape as getClientTimeline.
     const flags = await this.loadFitnessConsents(coachId, clientId, callerRole);
 
-    const [foodToday, weightLogs, recentWorkouts, recentAssignments, safetyAlert] =
-      await Promise.all([
-        flags.food
-          ? this.prisma.loggedFoodEntry.findMany({
-              // Filter by `date` (eat date) not `logged_at` (server sync time)
-              // so offline-queued entries that flush late still show up on the
-              // correct day in the coach's daily view. See Fix 5.
-              where: { user_id: clientId, date: startOfDay },
-              include: { food_item: true },
-              orderBy: { logged_at: 'asc' },
-            })
-          : Promise.resolve<LoggedFoodEntryWithFood[]>([]),
-        flags.bodyMetrics
-          ? this.prisma.weightLog.findMany({
-              where: { user_id: clientId, date: { gte: thirtyDaysAgo } },
-              orderBy: { date: 'desc' },
-            })
-          : Promise.resolve<WeightLogRow[]>([]),
-        flags.workouts
-          ? this.prisma.workoutSession.findMany({
-              where: { user_id: clientId },
-              include: { exercises: true, comments: ownComment(coachId) },
-              orderBy: { created_at: 'desc' },
-              take: 10,
-            })
-          : Promise.resolve<WorkoutSessionWithExercises[]>([]),
-        flags.workouts
-          ? this.prisma.clientWorkoutAssignment.findMany({
-              where: { client_id: clientId },
-              include: {
-                workout_plan: { include: { exercises: true } },
-              },
-              orderBy: { scheduled_for: 'desc' },
-              take: 20,
-            })
-          : Promise.resolve([]),
-        // CRISIS-2B: the newest open Roman safety alert, for the client's coach
-        // now only (the alert card's rule: written to this coach, not dismissed).
-        // An assistant coach, an owner or a former coach reads null.
-        client.coach_id === coachId
-          ? this.prisma.coachAlert.findFirst({
-              where: {
-                client_id: clientId,
-                coach_id: coachId,
-                alert_type: { in: [...ROMAN_SAFETY_ALERT_TYPES] },
-                acknowledged_at: null,
-              },
-              orderBy: { created_at: 'desc' },
-              select: { id: true, alert_type: true, created_at: true },
-            })
-          : Promise.resolve(null),
-      ]);
+    const [foodToday, weightLogs, recentWorkouts, recentAssignments] = await Promise.all([
+      flags.food
+        ? this.prisma.loggedFoodEntry.findMany({
+            // Filter by `date` (eat date) not `logged_at` (server sync time)
+            // so offline-queued entries that flush late still show up on the
+            // correct day in the coach's daily view. See Fix 5.
+            where: { user_id: clientId, date: startOfDay },
+            include: { food_item: true },
+            orderBy: { logged_at: 'asc' },
+          })
+        : Promise.resolve<LoggedFoodEntryWithFood[]>([]),
+      flags.bodyMetrics
+        ? this.prisma.weightLog.findMany({
+            where: { user_id: clientId, date: { gte: thirtyDaysAgo } },
+            orderBy: WEIGH_INS_NEWEST_FIRST,
+          })
+        : Promise.resolve<WeightLogRow[]>([]),
+      flags.workouts
+        ? this.prisma.workoutSession.findMany({
+            where: { user_id: clientId },
+            include: { exercises: true, comments: ownComment(coachId) },
+            orderBy: { created_at: 'desc' },
+            take: 10,
+          })
+        : Promise.resolve<WorkoutSessionWithExercises[]>([]),
+      flags.workouts
+        ? this.prisma.clientWorkoutAssignment.findMany({
+            where: { client_id: clientId },
+            include: {
+              workout_plan: { include: { exercises: true } },
+            },
+            orderBy: { scheduled_for: 'desc' },
+            take: 20,
+          })
+        : Promise.resolve([]),
+    ]);
 
     const todayEntries = this.mealPhotos ? await this.mealPhotos.withPhotos(foodToday) : foodToday;
     let total_calories = 0,
@@ -872,6 +879,13 @@ export class CoachService {
       }
     }
 
+    const dayOf = await this.plannedDays(clientId, recentWorkouts);
+    const workoutsWithDay = recentWorkouts.map((w) => {
+      const day = dayOf(w);
+      const post_notes = day?.post_notes?.trim() ? day.post_notes : null;
+      return { ...w, post_rpe: day?.post_rpe ?? null, post_notes, ...(day?.against ?? NOT_KNOWN) };
+    });
+
     return {
       profile: flags.bodyMetrics ? client.profile : null,
       client_name: client.name,
@@ -883,7 +897,7 @@ export class CoachService {
         total_fat_g: Math.round(total_fat_g),
       },
       weight_logs: weightLogs,
-      recent_workouts: recentWorkouts,
+      recent_workouts: workoutsWithDay,
       recent_assignments: recentAssignments,
       consent: {
         workouts: flags.workouts,
@@ -891,14 +905,8 @@ export class CoachService {
         body_metrics: flags.bodyMetrics,
         habits_progress: flags.habitsProgress,
       },
-      // Ids and a type only, never the client's words.
-      open_safety_alert: safetyAlert
-        ? {
-            alert_id: safetyAlert.id,
-            alert_type: safetyAlert.alert_type,
-            created_at: safetyAlert.created_at,
-          }
-        : null,
+      // ROMAN-QUIET-BE: always null; the key stays for the app versions that read it.
+      open_safety_alert: null,
     };
   }
 
@@ -937,7 +945,7 @@ export class CoachService {
         COALESCE(SUM(fi.fat_g     * lfe.quantity_multiplier), 0)::float  AS total_fat_g
       FROM "LoggedFoodEntry" lfe
       JOIN "FoodItem" fi ON fi.id = lfe.food_item_id
-      WHERE lfe.user_id = ANY(${foodIds}::uuid[])
+      WHERE lfe.user_id = ANY(${foodIds}::text[])
         AND lfe.logged_at BETWEEN ${startOfDay} AND ${endOfDay}
       GROUP BY lfe.user_id
     `;
@@ -979,7 +987,7 @@ export class CoachService {
     const [allRecentWeightLogs, workoutGroups] = await Promise.all([
       this.prisma.weightLog.findMany({
         where: { user_id: { in: shared.body }, date: { gte: thirtyDaysAgo } },
-        orderBy: [{ user_id: 'asc' }, { date: 'desc' }],
+        orderBy: [{ user_id: 'asc' }, ...WEIGH_INS_NEWEST_FIRST],
         select: { user_id: true, date: true, weight_lbs: true },
       }),
       this.prisma.workoutSession.groupBy({
@@ -994,7 +1002,7 @@ export class CoachService {
     );
 
     const weightLogsByUser = new Map<string, { date: Date; weight_lbs: number }[]>();
-    for (const wl of allRecentWeightLogs) {
+    for (const wl of newestOfEachDay(allRecentWeightLogs)) {
       const arr = weightLogsByUser.get(wl.user_id) ?? [];
       if (arr.length < 4) arr.push({ date: wl.date, weight_lbs: wl.weight_lbs });
       weightLogsByUser.set(wl.user_id, arr);
@@ -1139,10 +1147,10 @@ export class CoachService {
         },
       }),
 
-      // Weight trend flags: last 4 weight entries per client (for 3-day trend).
+      // Weight trend flags: each client's last 4 days with a weigh-in (for 3-day trend).
       this.prisma.weightLog.findMany({
         where: { user_id: { in: shared.body }, date: { gte: thirtyDaysAgo } },
-        orderBy: [{ user_id: 'asc' }, { date: 'desc' }],
+        orderBy: [{ user_id: 'asc' }, ...WEIGH_INS_NEWEST_FIRST],
         select: { user_id: true, weight_lbs: true, date: true },
       }),
 
@@ -1169,7 +1177,7 @@ export class CoachService {
 
     // Group weight logs by client (already sorted desc by date per client).
     const weightLogsByUser = new Map<string, number[]>();
-    for (const wl of recentWeightLogs) {
+    for (const wl of newestOfEachDay(recentWeightLogs)) {
       const arr = weightLogsByUser.get(wl.user_id) ?? [];
       if (arr.length < 4) arr.push(wl.weight_lbs);
       weightLogsByUser.set(wl.user_id, arr);

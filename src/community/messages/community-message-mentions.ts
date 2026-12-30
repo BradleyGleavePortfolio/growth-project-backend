@@ -10,6 +10,7 @@ import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../prisma.service';
 import { fullNamesFor } from '../community-space-access';
 import { memberName } from '../member-display-name';
+import { withoutHiddenInWords } from '../safety/community-content-filter';
 
 export const mentionsOn = (): boolean => process.env.FEATURE_COMMUNITY_MENTIONS === 'true';
 
@@ -92,6 +93,8 @@ export async function mentionable(
     SELECT u."id", u."name" FROM "User" u
     WHERE u."id" = ANY(${asked}::text[])
       AND app.community_can_access(${cohortId}::uuid, u."id")
+      AND NOT EXISTS (SELECT 1 FROM "community_cohorts" c JOIN "community_workspaces" w ON w."id" = c."workspace_id"
+                      WHERE c."id" = ${cohortId}::uuid AND w."coach_id" = u."id" AND u."role" NOT IN ('coach', 'owner'))
       AND NOT EXISTS (SELECT 1 FROM "community_space_reads" r
                       WHERE r."cohort_id" = ${cohortId}::uuid AND r."user_id" = u."id" AND r."left_at" IS NOT NULL)
       AND NOT app.users_in_block(${senderId}, u."id")`;
@@ -111,8 +114,9 @@ export async function mentionRows(
     senderId,
     ask.places.map((p) => p.user_id),
   );
-  const names = new Map(people.map((p) => [p.id, memberName(p.name, ask.full(cohortId, p.id))]));
-  return keptPlaces(body, ask.places, names);
+  const shown = (p: { id: string; name: string | null }) =>
+    withoutHiddenInWords(memberName(p.name, ask.full(cohortId, p.id)));
+  return keptPlaces(body, ask.places, new Map(people.map((p) => [p.id, shown(p)])));
 }
 
 /**
@@ -144,6 +148,8 @@ export async function mentionsFor(
     FROM "community_message_mentions" mm JOIN "User" u ON u."id" = mm."user_id"
     WHERE mm."message_id" = ANY(${[...messageIds]}::uuid[])
       AND app.community_can_access(mm."cohort_id", mm."user_id")
+      AND NOT EXISTS (SELECT 1 FROM "community_cohorts" c JOIN "community_workspaces" w ON w."id" = c."workspace_id"
+                      WHERE c."id" = mm."cohort_id" AND w."coach_id" = u."id" AND u."role" NOT IN ('coach', 'owner'))
       AND NOT EXISTS (SELECT 1 FROM "community_space_reads" r
                       WHERE r."cohort_id" = mm."cohort_id" AND r."user_id" = mm."user_id" AND r."left_at" IS NOT NULL)
       AND NOT app.users_in_block(${viewerId}, mm."user_id")

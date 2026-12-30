@@ -25,6 +25,7 @@ coach's own roster.
 | --------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `coach.controller.ts` | `/coach/*` HTTP surface; class-level `@UseGuards(JwtAuthGuard, CoachGuard)`                                         |
 | `coach.service.ts`    | Roster filtering, timeline aggregation, alert rules, guidelines persistence                                         |
+| `not-done.ts`         | What the coach asked for on a planned day and the client did not do, or swapped (a plain function)                  |
 | `coach.module.ts`     | Wires the controller and service; imports `AuthModule`, `NotificationsModule`, and `AdminModule` (via `forwardRef`) |
 
 ## Endpoints
@@ -133,11 +134,41 @@ coach read. The client's own read is `getClientGuidelines(clientId)`
 client), returned as the text and its dates under the names the app's
 Coach guidelines screen reads.
 
+## Asked for and not done
+
+Each workout of the client summary (`recent_workouts`) and of the Timeline (`workouts`, and the same row under
+`events[].ref`) carries two keys, both worked out when read (`not-done.ts`), nothing is stored:
+
+- `not_done`: `[{ plan_order, exercise_external_id, asked_sets, done_sets }]`, the coach's exercises with fewer sets
+  done than asked, in the plan's order; 0 done sets is "skipped". One whose sets were all taken out in Edit workout
+  still stands in `exercises` with 0 sets, and is here once.
+- `swapped`: `[{ plan_order, exercise_external_id, done_exercise_external_id }]`, the coach's exercise and the one the
+  client did in its place (`null` when our exercise list does not hold it). Swapped away and back to the coach's own
+  is no swap; its sets count.
+
+`[]` is nothing to tell; `null`, always both, is not known: no planned day or two of them, a day without a frozen copy,
+another version of the day, or exercises on no plan of which the save at Finish does not tell by name. Also when one
+that was swapped in has other sets now than in the save (Edit workout), and when a coach's exercise with sets missing
+was done under its own name as one on no plan (two swapped for each other, or added again and done there). The day is
+compared as it was frozen, with the set counts the coach approved, against every workout that names it, so two workouts
+of one day say the same. Of the save (`completion_payload`, the phone's word) only `plan_order`, `instead_of`,
+`exerciseName` (looked up in our list and compared, never handed on) and `sets[].status` are read, up to 200 exercises
+and 200 sets of each; a longer or broken one counts as none. One read of the days and one of the client's other workouts
+that name them for the whole answer, none when no workout names a day.
+
+Roman's facts for the coach (`ClientContextWorkoutAssignment`, `src/ai/context`) carry the same comparison of each day
+in three numbers, `sets_assigned`, `sets_done` and `exercises_skipped`, all `null` when it is not known or when no
+workout names the day; never an exercise by name. Two reads: the newest ten up to the client's own today (for a look at
+14 or 30 days, two for each of its days), and the next ten ahead. `workout-days.ts` there says which of them each text for
+the coach gets, and the one line in which both texts say the client's own day. In the draft of a program the numbers may
+stand only in the coach's notes, as the client reads the summary, the names and the notes of the exercises.
+
 ## Alerts
 
 `getAlerts` runs two rules per client:
 
-- `weight_increasing` — last 3+ weight logs are strictly increasing.
+- `weight_increasing` — the client's last 3 or 4 days with a weigh-in (of the
+  last 30 days) go strictly up. A day counts once, by its newest weigh-in.
 - `missed_workouts` — no `WorkoutSession` in the last 5 days.
 
 Both queries are batched (`groupBy`, `findMany` with `_count`) so the
@@ -161,6 +192,7 @@ endpoint is one round-trip per rule, not one per client.
 | `test/coach-ptm-risk-board.spec.ts`          | Role guard (coach ✓, owner ✓, student 403, unauth 403); happy path (rows are redacted, risk_score/success_score null); empty roster; cross-coach isolation; bucket filter forwarded; cursor pagination |
 | `test/coach.service.spec.ts`                 | Tenancy, archive/unarchive, alert rule output                                                                                                                                                          |
 | `test/coach-timeline.spec.ts`                | 90-day timeline composition + ordering                                                                                                                                                                 |
+| `test/skipped-seen.spec.ts`                  | `not_done` and `swapped` on both routes; the same with the real services in `test/rls/skipped-seen-rls.spec.ts`                                                                                        |
 | `test/coach-client-row-redaction.spec.ts`    | Timeline, archive and unarchive send the client as `{ id, name, archived_at }` only: no push token, deletion token or auth id                                                                          |
 | `test/coach-sub-coach-client-lookup.spec.ts` | A sub-coach's archive, unarchive, timeline and summary lookups match only an assigned client: the client id and the caller scope are combined with `AND` (B-878-SOL-I-131-1)                           |
 | `test/v1-coach.service.spec.ts`              | The BFF analogue under `src/v1/`                                                                                                                                                                       |
@@ -186,6 +218,9 @@ endpoint is one round-trip per rule, not one per client.
   is no separate ACL.
 - Archived clients (`archived_at IS NOT NULL`) drop out of the default
   roster but remain readable through `/coach/clients?status=archived`.
+  Nothing new is given to them: the routes that give a program, a meal
+  plan or a workout answer as for a client of another coach. What they
+  have, or have bought, stays and is delivered.
 - The mobile-side `archiveClient` analytics event fires only after the
   database mutation succeeds.
 - Archive and unarchive are immutably audited as
@@ -228,11 +263,18 @@ crosses a behavioral threshold.
 
 ### Alert types
 
-| `alert_type`          | Severity   | Triggered by                                                        |
-| --------------------- | ---------- | ------------------------------------------------------------------- |
-| `risk_red_transition` | `critical` | `PtmRecomputeService` — bucket flips `green/amber → red`            |
-| `consecutive_misses`  | `warning`  | `CheckInsService` — client has ≥ 3 consecutive missed check-in days |
-| `streak_dropped`      | `info`     | `CheckInsService` — prior streak ≥ 7, new streak = 0                |
+| `alert_type`             | Severity   | Triggered by                                                         |
+| ------------------------ | ---------- | -------------------------------------------------------------------- |
+| `risk_red_transition`    | `critical` | `PtmRecomputeService` — bucket flips `green/amber → red`             |
+| `consecutive_misses`     | `warning`  | `CheckInsService` — client has ≥ 3 consecutive missed check-in days  |
+| `streak_dropped`         | `info`     | `CheckInsService` — prior streak ≥ 7, new streak = 0                 |
+| `community_photo_safety` | `critical` | the safety check stopped a photo of the client in a space chat       |
+| `community_text_safety`  | `critical` | something the client wrote in the community set off the safety check |
+
+The two `community_*_safety` types are the only safety alerts (`SAFETY_ALERT_TYPES`). They reach the client's own coach and the
+leaders of that community, never the owner's lists. A safety reply of Roman (911, 988, urgent, eating disorder) tells nobody: no
+row, no push, no audit entry (owner #DYN-E75, 2026-12-26). The rule `CoachAlert_alert_type_check` on the table refuses the three
+types such a reply once wrote, and `open_safety_alert` in the client summary is always null.
 
 ### Endpoints
 
@@ -261,11 +303,17 @@ complete writes `User.name` + the `CoachProfile` card columns and sets
 `consultation_completed_at` and `completed_at` (the app gate) in one
 transaction. No Stripe, package or subscription check (B02).
 
-| Method | Path                           | Who           | Behavior                                                                |
-| ------ | ------------------------------ | ------------- | ----------------------------------------------------------------------- |
-| `GET`  | `/coach/consultation`          | coach / owner | Draft or prefill, resume step, `/join` link                             |
-| `PUT`  | `/coach/consultation`          | coach / owner | Save a partial draft; 409 once complete                                 |
-| `POST` | `/coach/consultation/complete` | coach / owner | Validate (name 1-80, clients today), write the card, finish; idempotent |
+| Method  | Path                           | Who           | Behavior                                                                |
+| ------- | ------------------------------ | ------------- | ----------------------------------------------------------------------- |
+| `GET`   | `/coach/consultation`          | coach / owner | Draft or prefill, resume step, `/join` link                             |
+| `PUT`   | `/coach/consultation`          | coach / owner | Save a partial draft; 409 once complete                                 |
+| `POST`  | `/coach/consultation/complete` | coach / owner | Validate (name 1-80, clients today), write the card, finish; idempotent |
+| `GET`   | `/coach/card`                  | coach / owner | `{ bio }`, the bio clients read (`CoachProfile.bio`)                    |
+| `PATCH` | `/coach/card`                  | coach / owner | Change it, before and after the consultation is finished                |
+
+`PATCH /coach/card` takes `{ bio: string | null }`: at most 280 characters, trimmed, an empty text is null. While the
+consultation is open its draft takes the same words, so finishing it puts no older bio back. A coach without a
+`CoachProfile` row gets 404 `coach_profile_missing`.
 
 ## Module dependency note (Phase 1E)
 

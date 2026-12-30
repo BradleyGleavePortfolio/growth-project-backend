@@ -27,11 +27,12 @@ on:
 permissions:
   contents: read
 
-# The same rule as ci.yml: a newer run for a PR cancels that PR's older run.
-# Every other event gets a group of its own run id: never queued or cancelled.
+# The same rule as ci.yml: a newer run for a PR cancels that PR's older run, a new push
+# on main every older run of main. On main a run by hand or started again stays.
+# To test an older commit of main: start this workflow by hand on a branch at that commit.
 concurrency:
-  group: optional-checks-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: optional-checks-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   speed-test:

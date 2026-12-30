@@ -2,7 +2,8 @@
  * PLAN-DAYS-TELL-BE (#DYN-E30): the one place a client is told that a coach changed the workout they do next. Whoever
  * writes a planned day calls tellWorkoutChange after the commit, with each workout it really changed and never waits.
  *  - Which: only a workout on the first day, from the client's today on, that has an open one; of two, the earlier.
- *  - One inbox row and one push, the same two lines, no name, note, exercise or day; the tap opens that workout.
+ *  - One inbox row and one push, the same two lines, no name, note, exercise or day. A tap on either follows the link and
+ *    opens that very workout (the push names no screen of its own: pushTapData).
  *  - At most one in WORKOUT_CHANGE_WINDOW_MS for one workout, and none while a push for it waits: that one says the
  *    same words, and a new one would put its own `was` over the older day it is compared with.
  *  - Asked again when the push goes out (workoutChangeStillDue, by held-push-source.ts).
@@ -10,6 +11,7 @@
  */
 import { Logger } from '@nestjs/common';
 import { isDunningV2Enabled } from '../checkout/dunning-v2/dunning-v2.feature';
+import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { clientWeek } from '../coach/client-week';
 import { ELIGIBLE_CLIENT, isDunningLockedOut } from '../engagement/workout-reminder-due';
 import { NotificationKind } from '../notifications/notification-kind';
@@ -46,7 +48,11 @@ export async function tellWorkoutChange(
   try {
     const { today, todayFrom, dayOf } = clientWeek(new Date(), zone);
     const open = await prisma.clientWorkoutAssignment.findMany({
-      where: openFromToday(clientId, today, todayFrom),
+      // UNPAID-PLAN-CLOSES-BE: a day that is closed to the client is not one they do next.
+      where: {
+        ...openFromToday(clientId, today, todayFrom),
+        ...openWorkoutsWhere(await closedPieces(prisma, clientId)),
+      },
       select: { id: true, scheduled_for: true },
       orderBy: [{ scheduled_for: 'asc' }, { id: 'asc' }],
       take: OPEN_MAX,
@@ -97,6 +103,8 @@ export type ChangeDb = Pick<
   PrismaService,
   | 'clientWorkoutAssignment'
   | 'dunningState'
+  | 'clientPurchase'
+  | 'scheduledDrop'
   | 'notificationPreferences'
   | 'coachProfile'
   | 'coachingSession'
@@ -106,7 +114,8 @@ export type ChangeDb = Pick<
 /**
  * Whether a push about a changed workout still has something to show: it is this client's, open and not of a day that
  * is over, its day differs from the one before the change, and the client can open it (a live student, not locked out
- * for a payment; the workout reminder's own two checks). A failed read throws.
+ * for a payment, the workout reminder's own two checks; and not a day of a plan closed for want of payment). A failed
+ * read throws.
  */
 export async function workoutChangeStillDue(
   prisma: ChangeDb,
@@ -117,6 +126,7 @@ export async function workoutChangeStillDue(
   const workout = await prisma.clientWorkoutAssignment.findFirst({
     where: {
       ...{ id: assignmentId, client_id: clientId, completed_at: null, skipped_at: null },
+      ...openWorkoutsWhere(await closedPieces(prisma, clientId, now)),
       client: ELIGIBLE_CLIENT,
     },
     select: {

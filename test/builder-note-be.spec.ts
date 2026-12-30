@@ -168,7 +168,11 @@ describe('BUILDER-NOTE: every place in the source', () => {
   });
 
   it('that makes a workout takes the note along, except a new workout and an import', () => {
-    const makers = after(/\bworkoutPlan\.create\(|\bplanRows\.push\(/g, 600);
+    // A day of a program and a copied week are both written from dayPlanRows, whose row is looked at itself.
+    const makers = after(
+      /\bworkoutPlan\.create\((?!\{ data: planRow \})|\bplanRows\.push\(|\bplanRow = \{/g,
+      600,
+    );
     expect(makers.length).toBeGreaterThanOrEqual(7);
     const silent = makers.filter((w) => !/day_note/.test(w.row)).map((w) => w.name);
     const [imported, blank] = ['scout/reconstruct/native/native-writers.ts', 'workout-builder'];

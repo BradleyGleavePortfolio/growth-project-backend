@@ -491,6 +491,19 @@ describe('notice to move or cancel (cancel_notice_hours)', () => {
     );
   });
 
+  it.each(['before', 'after'])(
+    'pin: the buffer %s a session is a whole number from 0 to 240',
+    async (side) => {
+      const { svc } = harness();
+      const save = (n: number) =>
+        svc.updateMyBookingOptions(COACH, { [`buffer_${side}_minutes`]: n });
+      for (const n of [-1, 0.5, 241, Number.NaN])
+        expect((await failure(save(n))).message).toMatch(/must be a whole number from 0 to 240\.$/);
+      for (const n of [240, 0])
+        expect(await save(n)).toMatchObject({ [`buffer_${side}_minutes`]: n });
+    },
+  );
+
   it('accepts the range ends, and a client cannot set it', async () => {
     const { svc } = harness();
     for (const hours of [168, 0]) {
@@ -666,11 +679,16 @@ describe('moved fields (moved_from_start_at, moved_by_role, last_moved_at)', () 
   it('older app builds ignore them: the view only adds three keys and keeps every other', async () => {
     const { svc, db } = harness();
     confirmed(db, 's1');
-    const NEW_KEYS = ['last_moved_at', 'moved_by_role', 'moved_from_start_at'];
+    // `repeats` came later (SESSIONS-ROW-BE), added the same way.
+    const NEW_KEYS = ['last_moved_at', 'moved_by_role', 'moved_from_start_at', 'repeats'];
     const before = await svc.getSession(CLIENT, 's1');
     expect(before).toMatchObject(UNMOVED);
     // The keys the session view had before C4MOVED, unchanged.
-    expect(Object.keys(before).filter((k) => !NEW_KEYS.includes(k)).sort()).toEqual(
+    expect(
+      Object.keys(before)
+        .filter((k) => !NEW_KEYS.includes(k))
+        .sort(),
+    ).toEqual(
       [
         ...['id', 'coach_id', 'client_id', 'session_type_id', 'status', 'start_at', 'end_at'],
         ...['title', 'coach_notes_md', 'client_recap_md', 'video_provider', 'video_url'],
@@ -686,5 +704,37 @@ describe('moved fields (moved_from_start_at, moved_by_role, last_moved_at)', () 
     const rest = (v: object) =>
       Object.entries(v).filter(([k]) => !NEW_KEYS.includes(k) && !k.endsWith('_at'));
     expect(rest(after)).toEqual(rest(before));
+  });
+});
+
+describe('open times follow the hours of the coach (OPEN-TIMES-BE)', () => {
+  const ask = async (svc: SchedulingService, type: string, from: string) => {
+    const range = { from, to: local(5, '23:00'), session_type_id: type };
+    return (await svc.getOpenSlots(CLIENT, 'coach-1', range)).slots.map((s) => s.start_at);
+  };
+
+  it('asked at 9:41 a session of 45 minutes is offered at 10:30, 11:15, 12:00', async () => {
+    const { db, svc } = harness();
+    db.addSessionType({ id: 'st-45', coach_id: 'coach-1', name: 'Check', duration_minutes: 45 });
+    jest.setSystemTime(new Date(local(5, '09:41')));
+    try {
+      const listed = await ask(svc, 'st-45', local(5, '09:41'));
+      // 9:45 is inside the notice of five minutes.
+      expect(listed.slice(0, 3)).toEqual(['10:30', '11:15', '12:00'].map((t) => local(5, t)));
+    } finally {
+      jest.setSystemTime(NOW);
+    }
+  });
+
+  it('joined hours for one kind of session count for that kind only', async () => {
+    const { db, svc } = harness();
+    db.availability.length = 0;
+    for (const id of ['st-own', 'st-other']) {
+      db.addSessionType({ id, coach_id: 'coach-1', name: id, duration_minutes: 90 });
+    }
+    db.addWindow('coach-1', 1, 9 * 60, 10 * 60);
+    db.addWindow('coach-1', 1, 10 * 60, 11 * 60, 'st-own');
+    expect(await ask(svc, 'st-own', local(5, '08:00'))).toEqual([local(5, '09:00')]);
+    expect(await ask(svc, 'st-other', local(5, '08:00'))).toEqual([]);
   });
 });

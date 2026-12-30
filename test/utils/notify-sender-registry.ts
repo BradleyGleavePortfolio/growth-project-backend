@@ -23,7 +23,7 @@ import type { SendVia } from './notify-sender-scan';
  * The five rules (KT-4):
  * - Mute all (`NotificationPreferences.muted`, owner #171-3): stops every device push except money kinds
  *   (MONEY_NOTIFICATION_KINDS) and a push whose context passes (MUTE_ALL_PASS, or a safety alert key of
- *   SAFETY_ALERT_PUSH_BODY but community_crisis_text, owner #168-18 and #203-E21). It never stops an in-app row. A renewal offer (RENEWAL_OFFER,
+ *   SAFETY_ALERT_PUSH_BODY, owner #168-18). It never stops an in-app row. A renewal offer (RENEWAL_OFFER,
  *   STORE-B2) is not a money pass: Mute all stops it, and it is sent only after the person's yes in the app.
  * - Quiet hours (21:00 to 08:00 in the recipient's zone, OR-113-5): a push waits to 08:00 unless it is urgent
  *   (quietHoursFor in push-quiet-hours.ts, or the nudge QuietHoursPolicy for the senders that use it).
@@ -280,7 +280,7 @@ export const IMPORTS_WITHOUT_SEND: ImportWithoutSend[] = [
   {
     file: 'src/scheduling/scheduling.service.ts',
     name: 'BookingEmitter',
-    why: 'hands its optional BookingEmitter to the SchedulingSessionLifecycleService it builds; the sends are in that service (registered)',
+    why: 'hands its optional BookingEmitter to the SchedulingSessionLifecycleService and the SchedulingCoachBookingService it builds; the sends are in those (registered)',
   },
   {
     file: 'src/notifications/notifications.controller.ts',
@@ -399,6 +399,30 @@ export const SENDERS: SenderRow[] = [
     recipient: 'a client on the coach roster',
     covered:
       'not driven here: LO-1180R4B C (btest/LO-1180R4B-ai-send-notification-push) holds the failing test',
+  },
+  // ── Requests a client sends to the coach ──────────────────────────────────────────────────────
+  {
+    file: 'src/copilot/copilot.service.ts',
+    fn: 'CopilotService.send',
+    via: ['sendPush'],
+    kinds: ['coach_request_waiting'],
+    sends:
+      'push (one per Send that changed the row; none while another request the same client sent in the last 10 minutes waits; asked again when it goes out)',
+    muteAll: MUTE_CORE,
+    quietHours: QH_CORE,
+    mute: NO_MUTE,
+    blockBan: OWN_COACH,
+    recipient:
+      "the client's coach at the moment of Send; when the push goes out, a coach with no waiting request of a client they have now gets nothing",
+    funnel: [
+      {
+        kind: NotificationKind.COACH_REQUEST_WAITING,
+        muteAll: 'stops',
+        quietHours: 'held',
+        note: 'not money',
+      },
+    ],
+    covered: 'funnel table here; test/copilot/coach-request-push.spec.ts drives the sender',
   },
   // ── Billing, checkout and money ───────────────────────────────────────────────────────────────
   ...['BillingService.applyTransferFailed', 'BillingService.applyPayoutFailed'].map(
@@ -522,45 +546,6 @@ export const SENDERS: SenderRow[] = [
     recipient: 'the coach a refund or dispute takes money from',
     covered:
       'not driven here (settlement world); test/dunning-kind-fix-notification-kinds.spec.ts drives it with Mute all on',
-  },
-  {
-    file: 'src/community/safety/community-safety.service.ts',
-    fn: 'CommunitySafetyService.alertStaff',
-    via: ['createNotification', 'sendPush'],
-    kinds: ['coach_alert'],
-    // CRISIS-STAFF-OFF-BE (owner #203-E34): off for v1, so production sends nothing; the rules below are the code's
-    // when it is turned on. The funnel entry sends this push through sendPush itself (not through alertStaff) and
-    // counts a due outbox row as sent, so it runs as it did with the switch off; the registry has no outcome for
-    // "dropped at send", which crisis-staff-off.spec.ts O2 drives.
-    sends:
-      'nothing for v1 (#203-E34: COMMUNITY_CRISIS_STAFF_ALERT_ON is false, alertStaff returns at its first line and the push worker drops a queued one as obsolete); when on: inapp + push',
-    muteAll: {
-      does: 'stops',
-      why: 'a normal push (owner #203-E21 "Op 1: normal push"): its safety key keeps the line but not the Mute all pass (push-preferences.ts); the inbox row stays',
-    },
-    quietHours: {
-      does: 'held',
-      why: 'not urgent: held to 08:00 in the recipient zone (quietHoursFor); at most one push per staff account per poster per UTC day',
-    },
-    mute: NO_MUTE,
-    blockBan: {
-      does: 'n/a',
-      why: 'a safety alert about a member must reach TGP staff; it holds no text or name',
-    },
-    recipient:
-      'nobody for v1 (#203-E34); when on: every owner-role account (not deleted, not scheduled for deletion), minus the poster (#200-S1 op 1)',
-    funnel: [
-      {
-        kind: NotificationKind.COACH_ALERT,
-        context: { safetyAlert: 'community_crisis_text' },
-        urgent: false,
-        muteAll: 'stops',
-        quietHours: 'held',
-        note: 'community text that matched the crisis check',
-      },
-    ],
-    covered:
-      'funnel table here (sendPush with this context); test/community/safety/crisis-staff-off.spec.ts drives the off path (every caller, the queued push dropped at send); community-crisis-text.table.spec.ts drives every write path with it on',
   },
   {
     file: 'src/checkout/reconciliation-daily.cron.ts',
@@ -1356,6 +1341,7 @@ export const SENDERS: SenderRow[] = [
     [
       ['approveSession', 'the client whose request the coach approved'],
       ['attachManualVideoLink', 'the client of the session'],
+      ['cancelFollowing', 'the client of the sessions, once for all of them'],
       ['cancelSession', 'the other side of the session'],
       ['declineSession', 'the client whose request the coach declined'],
       ['promptForMissingLink', 'the coach of a session with no video link'],
@@ -1368,6 +1354,11 @@ export const SENDERS: SenderRow[] = [
       `SchedulingSessionLifecycleService.${fn}`,
       recipient,
     ),
+  ),
+  bookingRow(
+    'src/scheduling/scheduling-coach-booking.service.ts',
+    'SchedulingCoachBookingService.book',
+    'the client of the sessions a coach booked, once for all of them',
   ),
   // ── Meal plans ────────────────────────────────────────────────────────────────────────────────
   {

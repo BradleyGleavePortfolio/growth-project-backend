@@ -70,10 +70,11 @@ describe('R11-00 prompt seam', () => {
   // then for CF-ROMAN-COPY-B-128 (client framing assumes no coach, real tab names).
   // Re-pinned again: the calorie floor no longer yields to a lower coach target.
   // Re-pinned for C6-SERVER (owner rule C-6): one reworded tone sentence, roman-client-v5.
+  // Re-pinned for ROMAN-MAP-BE, all four: the app's map and its name, TGP Fitness (roman-client-v6, roman-coach-v2).
   const MAIN = {
     client_plain: {
       input: { surface: 'client' as const, voice: v0 },
-      hash: '8689412117cc976775272e7d36111a648ffdafa1e83f8319f6808776eb2babb4',
+      hash: '7d50bbfa3c762133f193c9b8758af73a7a833f3eecc64d614052983dc1329860',
     },
     coach_plain: {
       input: {
@@ -82,7 +83,7 @@ describe('R11-00 prompt seam', () => {
         subjectContext: 'Weekly brief for the coach.',
       },
       // Re-pinned for COACH-ROMAN-SURFACE-130 (coach framing: no client data, no invented numbers).
-      hash: 'f2f65e8a1e5a165f1e51f2b5f429317c34701c6282fd236673a0128842fb6248',
+      hash: '759b8e105988d16328acafc89ed3350ef7fe7136b93b793ebffacae12469919f',
     },
     client_data: {
       input: {
@@ -91,11 +92,11 @@ describe('R11-00 prompt seam', () => {
         routerHint: 'Hint line.',
         clientData: CLIENT_DATA,
       },
-      hash: '3652015e737dee2dbceae7d4b161887c9f9e03001a1ae592463b2c8bee0bb6c4',
+      hash: 'cc618d254186b3130852bc25de2335be5b00e7150be08f51dea41cff34123fcd',
     },
     client_unavailable: {
       input: { surface: 'client' as const, voice: v1, clientDataUnavailable: true },
-      hash: '7c2436d8d6bb8549b2448a6dd839858839e049cbe797d831005690963c9fa3e8',
+      hash: 'd8eb42abe3ea36441f5b2dde835eaa3ea1aaafe877d2cd67d4342fc2d25921b3',
     },
   };
 
@@ -111,8 +112,12 @@ describe('R11-00 prompt seam', () => {
         c.hash,
       ]);
       // R11-T3: tools false (or any coach prompt) is byte-identical to main.
-      expect([name, sha(buildRomanSystemPrompt({ ...c.input, tools: false }))]).toEqual([name, c.hash]);
-      if (c.input.surface === 'coach') expect(sha(buildRomanSystemPrompt({ ...c.input, tools: true }))).toBe(c.hash);
+      expect([name, sha(buildRomanSystemPrompt({ ...c.input, tools: false }))]).toEqual([
+        name,
+        c.hash,
+      ]);
+      if (c.input.surface === 'coach')
+        expect(sha(buildRomanSystemPrompt({ ...c.input, tools: true }))).toBe(c.hash);
     }
   });
 

@@ -11,12 +11,15 @@ import {
 import { randomUUID } from 'crypto';
 import type { CoachPackage, InviteGrantMode, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { AuditAction, AuditService } from '../audit/audit.service';
+import { AuditAction, AuditService, type AuditWriteInput } from '../audit/audit.service';
 import { CheckoutContractGate } from '../contracts/checkout-contract-gate.service';
 import { ContractRequiredException } from '../contracts/contract-required.exception';
 import { isContractsEnabled } from '../contracts/contracts.feature';
 import { PurchaseFanoutService } from '../packages/purchase-fanout.service';
 import { coachingCoachFor } from '../packages/coach-selling';
+import { givenOnPurpose } from '../invite-codes/join-package';
+import { effectiveLock } from '../checkout/dunning-v2/dunning-effective-access';
+import { isDunningV2Enabled } from '../checkout/dunning-v2/dunning-v2.feature';
 import { ConsentScope, ConsentService } from '../consent/consent.service';
 
 // Partner launch C01 — invite-code → package grants and free packages.
@@ -121,10 +124,83 @@ export type CodeBinding = {
   code: string;
   package_id: string | null;
   grant_mode: InviteGrantMode;
+  /** The coach's own link, or one it replaced: for everybody, not made for one purpose. */
+  coach_link: boolean;
 };
 
 type GrantActor = { id: string; role: string; email?: string | null };
 type Ctx = { ip?: string | null; userAgent?: string | null };
+
+const REVOKED_GRANT = {
+  id: true,
+  coach_user_id: true,
+  package_id: true,
+  source: true,
+  grant_metadata: true,
+} as const satisfies Prisma.ClientPurchaseSelect;
+type RevokedGrant = Prisma.ClientPurchaseGetPayload<{ select: typeof REVOKED_GRANT }>;
+
+/**
+ * Takes back the grants `where` names, on the caller's transaction when there is one; `each` runs for every row this
+ * call moved. Conditional tombstone: only while the row is still active or pending (a concurrent revoke wins once; a
+ * concurrent activation is revoked right after it commits).
+ */
+export async function revokeGrantRows(
+  db: Pick<Prisma.TransactionClient, 'clientPurchase'>,
+  where: Prisma.ClientPurchaseWhereInput,
+  by: { id: string; reason: string | null; now?: Date },
+  each: (row: RevokedGrant) => Promise<void>,
+): Promise<string[]> {
+  const live = { ...where, ...REVOCABLE_GRANT_WHERE };
+  const rows = await db.clientPurchase.findMany({ where: live, select: REVOKED_GRANT });
+  const now = by.now ?? new Date();
+  const revoked: string[] = [];
+  for (const row of rows) {
+    const prior = (row.grant_metadata ?? {}) as Record<string, unknown>;
+    const flipped = await db.clientPurchase.updateMany({
+      where: { ...live, id: row.id },
+      data: {
+        entitlement_active: false,
+        // Not 'canceled': churn / subscription readers key on that status
+        // for Stripe subscriptions. The guard rejects anything outside
+        // paid/active/trialing, so 'revoked' closes the paywall.
+        status: GRANT_REVOKED_STATUS,
+        canceled_at: now,
+        grant_metadata: {
+          ...prior,
+          revoked_at: now.toISOString(),
+          revoked_by_user_id: by.id,
+          revoke_reason: by.reason,
+        } as Prisma.InputJsonValue,
+      },
+    });
+    if (flipped.count !== 1) continue;
+    revoked.push(row.id);
+    await each(row);
+  }
+  return revoked;
+}
+
+/** The audit row of one grant taken back, the same from every door. */
+export const grantRevokedAudit = (
+  actor: GrantActor,
+  clientId: string,
+  row: RevokedGrant,
+  reason: string | null,
+  ctx: Ctx,
+): AuditWriteInput => ({
+  action: AuditAction.ENTITLEMENT_GRANT_REVOKED,
+  actorId: actor.id,
+  actorRole: actor.role,
+  actorEmail: actor.email ?? null,
+  tenantCoachId: row.coach_user_id,
+  targetUserId: clientId,
+  targetType: 'client_purchase',
+  targetId: row.id,
+  ip: ctx.ip ?? null,
+  userAgent: ctx.userAgent ?? null,
+  metadata: { source: row.source, package_id: row.package_id, reason },
+});
 
 /** The delegates the grant path needs; satisfied by PrismaService and by an interactive `tx`. */
 export type GrantDb = Pick<Prisma.TransactionClient, 'clientPurchase' | 'coachPackage'> &
@@ -263,11 +339,19 @@ export class InviteGrantService implements OnModuleInit {
         code: profile.invite_code,
         package_id: profile.invite_code_package_id,
         grant_mode: profile.invite_code_grant_mode,
+        coach_link: true,
       };
     }
     const row = await this.prisma.inviteCode.findUnique({
       where: { code },
-      select: { id: true, code: true, coach_id: true, package_id: true, grant_mode: true },
+      select: {
+        id: true,
+        code: true,
+        coach_id: true,
+        package_id: true,
+        grant_mode: true,
+        successor_code: true,
+      },
     });
     if (!row) return null;
     return {
@@ -277,6 +361,7 @@ export class InviteGrantService implements OnModuleInit {
       code: row.code,
       package_id: row.package_id,
       grant_mode: row.grant_mode,
+      coach_link: !!row.successor_code,
     };
   }
 
@@ -405,12 +490,13 @@ export class InviteGrantService implements OnModuleInit {
     const idempotencyKey = grantIdempotencyKey(pkg.id, input.clientUserId);
     const now = new Date();
     const sessionId = `grant_${randomUUID()}`;
-    // Native ON CONFLICT on the UNIQUE idempotency_key: two concurrent
-    // attaches / claims cannot both insert, and the loser never sees P2002
-    // (which would abort an enclosing interactive transaction — Opus A2b).
-    const row = await db.clientPurchase.upsert({
-      where: { idempotency_key: idempotencyKey },
-      create: {
+    // INSERT ... ON CONFLICT DO NOTHING on the UNIQUE idempotency_key: of two
+    // concurrent attaches / claims one writes the row, the other waits for it
+    // and writes nothing. Neither sees P2002 (which would abort an enclosing
+    // interactive transaction); both then read the one row that stands. An
+    // upsert with an empty update is a read and an insert, and can see it.
+    await db.clientPurchase.createMany({
+      data: {
         client_user_id: input.clientUserId,
         coach_user_id: input.coachUserId,
         package_id: pkg.id,
@@ -430,7 +516,10 @@ export class InviteGrantService implements OnModuleInit {
           ...(active ? { granted_at: now.toISOString() } : { pending_since: now.toISOString() }),
         } as Prisma.InputJsonValue,
       },
-      update: {},
+      skipDuplicates: true,
+    });
+    const row = await db.clientPurchase.findUniqueOrThrow({
+      where: { idempotency_key: idempotencyKey },
       select: {
         id: true,
         status: true,
@@ -794,6 +883,41 @@ export class InviteGrantService implements OnModuleInit {
   }
 
   /**
+   * LOCK-HOLDS-BE: the one rule of every door that gives a free package nobody picked on purpose (the
+   * join, claim-free, claim-grant): none is added beside a plan whose payment is open. The purchase of
+   * that plan, behind the lock (effectiveLock) or in its ten days with this coach. Null: none, the
+   * switch is off, or the package is on the account already (in the ten days a waiting grant too).
+   */
+  async unpaidPlanBeside(clientId: string, pkg: CoachPackage): Promise<string | null> {
+    if (!isDunningV2Enabled()) return null;
+    const lock = await effectiveLock(this.prisma, clientId);
+    if (lock.locked) return lock.lockedPurchaseId;
+    const mine = await this.prisma.clientPurchase.findUnique({
+      where: { idempotency_key: grantIdempotencyKey(pkg.id, clientId) },
+      select: { id: true },
+    });
+    if (mine) return null;
+    const purchase = { client_user_id: clientId, coach_user_id: pkg.coach_id };
+    const open = await this.prisma.dunningState.findFirst({
+      // As the status answer reads it (DunningV2Service.getClientStatus): a renewal that waits on
+      // the coach's own Stripe account (step -1) is no payment the client owes.
+      where: { status: 'active', client_canceled_at: null, step_index: { gte: 0 }, purchase },
+      select: { purchase_id: true },
+    });
+    return open?.purchase_id ?? null;
+  }
+
+  private async refuseBesideUnpaidPlan(clientId: string, pkg: CoachPackage): Promise<void> {
+    const purchase_id = await this.unpaidPlanBeside(clientId, pkg);
+    if (!purchase_id) return;
+    throw new ConflictException({
+      code: 'PLAN_PAYMENT_OPEN',
+      message: 'Nothing was added. A payment for the plan you hold is still open.',
+      purchase_id,
+    });
+  }
+
+  /**
    * An already-attached client of the code's coach claims the grant a bound
    * code carries (web /join page for existing clients; retry after consent).
    * Sol SOL-C01-A2: coach membership is NOT permission — the client must
@@ -827,6 +951,7 @@ export class InviteGrantService implements OnModuleInit {
     if (!pkg || pkg.coach_id !== binding.coach_id || !pkg.is_active || pkg.archived_at) {
       throw new NotFoundException({ error: 'PACKAGE_NOT_FOUND', message: 'Package not available' });
     }
+    if (!givenOnPurpose(pkg, binding)) await this.refuseBesideUnpaidPlan(client.id, pkg);
     const person = await this.prisma.user.findUnique({
       where: { id: client.id },
       select: { id: true, email: true, name: true, role: true, coach_id: true },
@@ -890,6 +1015,7 @@ export class InviteGrantService implements OnModuleInit {
         message: 'This package is not free; purchase it through checkout',
       });
     }
+    await this.refuseBesideUnpaidPlan(client.id, pkg);
     const person = await this.prisma.user.findUnique({
       where: { id: client.id },
       select: { id: true, email: true, name: true, role: true, coach_id: true },
@@ -1012,73 +1138,22 @@ export class InviteGrantService implements OnModuleInit {
       throw new NotFoundException({ error: 'CLIENT_NOT_FOUND', message: 'Client not found' });
     }
 
-    const rows = await this.prisma.clientPurchase.findMany({
-      where: {
+    const reason = input.reason ?? null;
+    const revokedIds = await revokeGrantRows(
+      this.prisma,
+      {
         client_user_id: client.id,
         source: { in: [...GRANT_SOURCES] },
-        ...REVOCABLE_GRANT_WHERE,
         ...(coachScope ? { coach_user_id: coachScope } : {}),
         ...(input.package_id ? { package_id: input.package_id } : {}),
       },
-      select: {
-        id: true,
-        coach_user_id: true,
-        package_id: true,
-        source: true,
-        grant_metadata: true,
+      { id: actor.id, reason },
+      async (row) => {
+        // Stop future drops for the grant, mirroring refunds.
+        if (this.fanout) await this.fanout.cancelPendingForPurchase(row.id, 'grant_revoked');
+        void this.audit.write(grantRevokedAudit(actor, client.id, row, reason, ctx));
       },
-    });
-    if (rows.length === 0) return { revoked: 0, purchase_ids: [] };
-
-    const now = new Date();
-    const revokedIds: string[] = [];
-    for (const row of rows) {
-      const prior = (row.grant_metadata ?? {}) as Record<string, unknown>;
-      // Conditional tombstone: same source/tenant scope as the read, and only
-      // while the row is still active or pending (a concurrent revoke wins
-      // once; a concurrent activation is revoked right after it commits).
-      const flipped = await this.prisma.clientPurchase.updateMany({
-        where: {
-          id: row.id,
-          source: { in: [...GRANT_SOURCES] },
-          ...REVOCABLE_GRANT_WHERE,
-          ...(coachScope ? { coach_user_id: coachScope } : {}),
-        },
-        data: {
-          entitlement_active: false,
-          // Not 'canceled': churn / subscription readers key on that status
-          // for Stripe subscriptions. The guard rejects anything outside
-          // paid/active/trialing, so 'revoked' closes the paywall.
-          status: GRANT_REVOKED_STATUS,
-          canceled_at: now,
-          grant_metadata: {
-            ...prior,
-            revoked_at: now.toISOString(),
-            revoked_by_user_id: actor.id,
-            revoke_reason: input.reason ?? null,
-          } as Prisma.InputJsonValue,
-        },
-      });
-      if (flipped.count !== 1) continue;
-      revokedIds.push(row.id);
-      // Stop future drops for the grant, mirroring refunds.
-      if (this.fanout) {
-        await this.fanout.cancelPendingForPurchase(row.id, 'grant_revoked');
-      }
-      void this.audit.write({
-        action: AuditAction.ENTITLEMENT_GRANT_REVOKED,
-        actorId: actor.id,
-        actorRole: actor.role,
-        actorEmail: actor.email ?? null,
-        tenantCoachId: row.coach_user_id,
-        targetUserId: client.id,
-        targetType: 'client_purchase',
-        targetId: row.id,
-        ip: ctx.ip ?? null,
-        userAgent: ctx.userAgent ?? null,
-        metadata: { source: row.source, package_id: row.package_id, reason: input.reason ?? null },
-      });
-    }
+    );
     return { revoked: revokedIds.length, purchase_ids: revokedIds };
   }
 }

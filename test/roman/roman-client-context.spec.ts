@@ -155,7 +155,7 @@ describe('R3 builder — P1 Maya golden facts', () => {
     ]);
     expect(ctx.plan?.next_session?.exercises[0]).toMatchObject({
       sets: 3,
-      reps_or_duration_seconds: 10,
+      reps: 10,
       cue: 'Chest tall, knees track toes',
     });
     expect(ctx.plan?.recent_completions).toEqual([
@@ -650,13 +650,13 @@ describe('R3 renderer — delimiting, hash and the token cap', () => {
         has_notes: true,
         notes: pad(140),
       }));
-      big.plan.next_session!.exercises = Array.from({ length: 8 }, () => ({
+      const rows = Array.from({ length: 8 }, () => ({
         name: pad(60),
         sets: 3,
-        reps_or_duration_seconds: 10,
-        unit: 'seconds' as const,
+        seconds: 10,
         cue: pad(80),
       }));
+      Object.assign(big.plan.next_session!, { exercises: rows });
       big.plan.today_session = big.plan.next_session;
     }
     const untruncated = JSON.stringify(big).length / 4;
@@ -689,6 +689,26 @@ describe('R3 renderer — delimiting, hash and the token cap', () => {
     );
     // the input is not mutated
     expect(big.logged_workouts).toHaveLength(5);
+
+    // ROMAN-DAY-BE: the same client with 60 exercises today and 60 on the next day, 24 of each listed.
+    const exercises = Array.from({ length: 24 }, (_, i) => ({
+      ...{ name: `${pad(57)} ${i}`, sets: 3, reps: 10, cue: i < 8 ? pad(80) : null },
+    }));
+    const day = Object.assign({ ...big.plan!.next_session! }, { exercise_count: 60, exercises });
+    const full = renderClientContext({
+      ...big,
+      plan: { ...big.plan!, today_session: day, next_session: day },
+    });
+    expect(full.estimated_tokens).toBeLessThanOrEqual(ROMAN_CONTEXT_HARD_CAP_TOKENS);
+    const eight = { ...day, exercises: exercises.slice(0, 8) };
+    expect(full.context.plan?.today_session).toEqual(eight);
+    expect(full.context.plan?.next_session).toEqual(eight);
+    expect(full.context.data_quality.truncated.slice(0, 3)).toEqual([
+      'plan.next_session.exercises.short',
+      'plan.today_session.exercises.short',
+      'wearables.days',
+    ]);
+    expect(full.rendered).toContain('today_session has 60 exercises, only the first 8 are listed');
   });
 });
 

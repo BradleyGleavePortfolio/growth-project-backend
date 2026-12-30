@@ -30,9 +30,9 @@ export interface Exercise extends Partial<
   instructions: string[];
   /** Animated picture. Empty for a row of our list. */
   gifUrl: string;
-  /** Optional MP4/HLS video URL (YMove / MuscleWiki providers). */
+  /** A video: for a row of our list the signed link to its clip (ExerciseClips), when there is one. */
   video_url?: string | null;
-  /** Which provider served `video_url` (e.g. 'ymove', 'musclewiki'). */
+  /** Where `video_url` comes from: 'own' for a clip of ours. */
   video_provider?: string | null;
 }
 

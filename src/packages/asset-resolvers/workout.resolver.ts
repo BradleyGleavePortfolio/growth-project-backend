@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { WorkoutBuilderService } from '../../workout-builder/workout-builder.service';
 import { ProgramDeliveryService } from '../../workout-builder/program-delivery.service';
+import { packageProgramKey, resentProgramKey } from '../drop-status';
 import { ResolverSubCoachScope } from './sub-coach-scope.helper';
 import type {
   AssignableAssetMaterialiseInput,
@@ -163,6 +164,7 @@ export class WorkoutAssetResolver implements AssignableAssetResolver {
         scheduled_for: scheduledFor.toISOString(),
       },
       idempotencyKey,
+      true, // bought: a workout that the coach took out since is delivered all the same
     );
 
     if (!assignment || typeof assignment !== 'object' || !('id' in assignment)) {
@@ -188,9 +190,9 @@ export class WorkoutAssetResolver implements AssignableAssetResolver {
     scheduledDropId: string | null;
   }): string {
     if (parts.clientPurchaseId && parts.contentId) {
-      return `pkg:p=${parts.clientPurchaseId}:c=${parts.contentId}`;
+      return packageProgramKey(parts.clientPurchaseId, parts.contentId);
     }
-    if (parts.scheduledDropId) return `pkg:drop=${parts.scheduledDropId}`;
+    if (parts.scheduledDropId) return resentProgramKey(parts.scheduledDropId);
     return `pkg:${parts.clientId}:${parts.assetId}:no-drop`;
   }
 

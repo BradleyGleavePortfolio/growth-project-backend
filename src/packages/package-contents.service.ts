@@ -22,8 +22,20 @@ import {
   type CadenceKind,
   type PushToExistingResponse,
 } from './package-contents.dto';
-import { clientCadencePayload, computeFireAt as sharedComputeFireAt } from './drip-fire-at';
+import {
+  clientCadencePayload,
+  clientClocks,
+  computeFireAt as sharedComputeFireAt,
+  hasDay,
+  isText,
+  planOf,
+  plannedMoment,
+  planPiece,
+  type Clock,
+} from './drip-fire-at';
 import { AuditService } from '../audit/audit.service';
+import { assertAsks } from './check-in-asks';
+import { wordsToKeep } from './message-words';
 import { nameForClient } from '../workout-builder/program-name';
 
 // Prisma's `TransactionClient` minus `$transaction` / `$connect` / etc.
@@ -100,6 +112,12 @@ export class PackageContentsService {
   ): Promise<CoachPackageContent> {
     await this.packages.requireOwnedPackage(tenantCoachId, packageId);
     const input = this.parseCreate(body);
+    if (input.asset_type === 'auto_message') {
+      input.display_title = wordsToKeep(input.display_title);
+      input.display_caption = wordsToKeep(input.display_caption);
+    }
+    this.assertHourOfText(input.asset_type, input.cadence_payload);
+    assertAsks(input, input.cadence_payload);
 
     // (PR-18 B2, #5) Actor-scope guard. A sub-coach must prove they belong
     // to this head-coach team (and, for client-bound assets, that they can
@@ -230,6 +248,8 @@ export class PackageContentsService {
     }
 
     const buildData = (row: CoachPackageContent): Record<string, unknown> => {
+      this.assertHourOfText(row.asset_type, cadence?.cadence_payload);
+      assertAsks(row, cadence?.cadence_payload);
       // auto_message body contract — if patching titles/captions for an
       // auto_message row, ensure the row STILL has a non-empty body after
       // the patch. (PR-7's AutoMessageAssetResolver reads body from
@@ -247,9 +267,11 @@ export class PackageContentsService {
         });
       }
       const data: Record<string, unknown> = {};
+      const text = (typed: string | null) =>
+        row.asset_type === 'auto_message' ? wordsToKeep(typed) : typed;
       if (input.display_order !== undefined) data.display_order = input.display_order;
-      if (input.display_title !== undefined) data.display_title = input.display_title;
-      if (input.display_caption !== undefined) data.display_caption = input.display_caption;
+      if (input.display_title !== undefined) data.display_title = text(input.display_title);
+      if (input.display_caption !== undefined) data.display_caption = text(input.display_caption);
       if (input.asset_revision_id !== undefined) data.asset_revision_id = input.asset_revision_id;
       if (cadence) {
         data.cadence_kind = cadence.cadence_kind;
@@ -473,7 +495,10 @@ export class PackageContentsService {
   //      created_at — completion/milestone anchors collapse to NULL
   //      for those kinds, see drip-fire-at.ts). Two buyers with
   //      different purchase dates get DIFFERENT recomputed fire_at
-  //      for a relative_to_purchase cadence.
+  //      for a relative_to_purchase cadence. PACKAGE-DAYS-BE: a text
+  //      gets its day and hour on the client's clock (planPiece). One
+  //      whose new moment is past for a client, and one whose day a
+  //      person picked, keep their day and take the words alone.
   //   5. Whole push runs in one $transaction — all pending drops
   //      update or none. The per-package display_order advisory lock
   //      is acquired even though we don't touch display_order: a
@@ -571,6 +596,21 @@ export class PackageContentsService {
 
     const now = new Date();
 
+    // PACKAGE-DAYS-BE: whose clock, for a text; read before the transaction.
+    const clockOf = new Map<string, Clock>();
+    if (isText(content)) {
+      const waiting = await this.prisma.clientPurchase.findMany({
+        where: { id: { in: allDropsForContent.map((d) => d.client_purchase_id) } },
+        select: { id: true, client_user_id: true },
+      });
+      const clocks = await clientClocks(
+        this.prisma,
+        waiting.map((p) => p.client_user_id),
+        coachUserId,
+      );
+      for (const p of waiting) clockOf.set(p.id, clocks.get(p.client_user_id)!);
+    }
+
     const result = await this.prisma.$transaction(async (tx) => {
       // Reuse PR-8's per-package advisory lock so a concurrent
       // attach/reorder/patch on the same package serializes behind us.
@@ -622,6 +662,7 @@ export class PackageContentsService {
           status: true,
           cadence_kind: true,
           cadence_payload: true,
+          fire_at: true,
         },
       });
       if (drops.length === 0) {
@@ -643,7 +684,7 @@ export class PackageContentsService {
       // completion with this push waits for the piece before it here.
       const pieces = await tx.coachPackageContent.findMany({
         where: { package_id: packageId, removed_at: null },
-        select: { id: true, display_order: true },
+        select: { id: true, display_order: true, asset_type: true },
       });
 
       // Compute the per-drop recompute IN MEMORY, then issue per-row
@@ -661,12 +702,26 @@ export class PackageContentsService {
         // CRITICAL: anchor is the BUYER's own purchase time, NOT the
         // coach's now. Two buyers with different purchase dates get
         // different recomputed fire_at for a relative cadence.
-        const newFireAt = sharedComputeFireAt(
-          liveContent.cadence_kind,
-          liveContent.cadence_payload,
-          anchor,
-          sharedNow,
-        );
+        let schedule: Prisma.ScheduledDropUncheckedUpdateManyInput = {
+          cadence_kind: liveContent.cadence_kind,
+          cadence_payload: clientCadencePayload(liveContent, pieces, drop) as Prisma.InputJsonValue,
+          fire_at: sharedComputeFireAt(
+            liveContent.cadence_kind,
+            liveContent.cadence_payload,
+            anchor,
+            sharedNow,
+          ),
+        };
+        if (isText(liveContent)) {
+          schedule = this.textSchedule(
+            liveContent,
+            drop,
+            anchor,
+            sharedNow,
+            clockOf.get(drop.client_purchase_id),
+            schedule,
+          );
+        }
         // Re-assert status='pending' in the WHERE so a sibling
         // dispatcher claim mid-tx can never flip a row we believed
         // was pending. updateMany honors the composite filter:
@@ -684,13 +739,7 @@ export class PackageContentsService {
             display_caption: liveContent.display_caption,
             asset_revision_id: liveContent.asset_revision_id,
             asset_type: liveContent.asset_type,
-            cadence_kind: liveContent.cadence_kind,
-            cadence_payload: clientCadencePayload(
-              liveContent,
-              pieces,
-              drop,
-            ) as Prisma.InputJsonValue,
-            fire_at: newFireAt,
+            ...schedule,
           },
         });
         if (updated.count !== 1) {
@@ -741,6 +790,34 @@ export class PackageContentsService {
       buyers_affected: result.buyers_affected,
       skipped_delivered,
     });
+  }
+
+  /** PACKAGE-DAYS-BE: a waiting text's day and hour in push-to-existing; {} leaves the ones it has. */
+  private textSchedule(
+    piece: CoachPackageContent,
+    row: { cadence_payload: Prisma.JsonValue },
+    purchase: Date,
+    now: Date,
+    clock: Clock = { zone: 'America/Los_Angeles', own: false },
+    otherwise: Prisma.ScheduledDropUncheckedUpdateManyInput,
+  ): Prisma.ScheduledDropUncheckedUpdateManyInput {
+    const had = planOf(row.cadence_payload);
+    if (had?.hand) return {};
+    if (!hasDay(piece.cadence_kind)) return otherwise;
+    const next = planPiece(piece, purchase, now, clock, had?.day1);
+    if (!next?.plan || !next.fire_at) return {};
+    const cadence_payload = {
+      ...(piece.cadence_payload as Prisma.JsonObject),
+      plan: { ...next.plan },
+    };
+    const hour = plannedMoment(cadence_payload, clock.zone);
+    if (!hour || hour <= now) return {};
+    return {
+      cadence_kind: piece.cadence_kind,
+      cadence_payload,
+      // Early for a client without a zone of its own: then the gate looks at the next tick.
+      fire_at: next.fire_at > now ? next.fire_at : now,
+    };
   }
 
   // Atomic reorder. The caller MUST supply exactly the current set of
@@ -835,7 +912,16 @@ export class PackageContentsService {
   } {
     const parsed = CreateContentSchema.safeParse(body);
     if (!parsed.success) {
-      throw this.zodToBadRequest(parsed.error, 'CONTENT_INVALID');
+      // An hour that is no hour, or on a kind without a day, is told by the same code as on patch, and so is what
+      // a check-in asks.
+      const cadence = parsed.error.issues.some(
+        (i) =>
+          (i.path[0] === 'cadence_payload' && (i.path[1] === 'at' || i.path[1] === 'check_in')) ||
+          (i.code === 'unrecognized_keys' &&
+            i.path.join('.') === 'cadence_payload' &&
+            i.keys.some((key) => key === 'at' || key === 'check_in')),
+      );
+      throw this.zodToBadRequest(parsed.error, cadence ? 'CADENCE_INVALID' : 'CONTENT_INVALID');
     }
     const data = parsed.data as {
       asset_type: AssetType;
@@ -874,6 +960,16 @@ export class PackageContentsService {
       throw this.zodToBadRequest(parsed.error, 'CONTENT_INVALID');
     }
     return parsed.data;
+  }
+
+  // PACKAGE-DAYS-BE: only a text has an hour; every other piece is there at 0:00 of its day.
+  private assertHourOfText(asset_type: string, cadence_payload: unknown): void {
+    if (asset_type === 'auto_message') return;
+    if ((cadence_payload as { at?: string } | undefined)?.at === undefined) return;
+    throw new BadRequestException({
+      error: 'CADENCE_INVALID',
+      message: 'Only messages and check-ins have an hour.',
+    });
   }
 
   // PR-7-aligned auto_message contract: the resolver

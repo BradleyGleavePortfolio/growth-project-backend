@@ -418,7 +418,7 @@ export class CoachConnectService {
       }, 0) / 100;
 
     const activeClients = await this.prisma.user.count({
-      where: { coach_id: coachUserId, role: 'student', deleted_at: null },
+      where: { coach_id: coachUserId, role: 'student', deleted_at: null, archived_at: null },
     });
     const clientsAdded30d = await this.prisma.user.count({
       where: {

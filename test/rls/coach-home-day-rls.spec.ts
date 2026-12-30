@@ -309,7 +309,11 @@ if (!DB_URL && process.env.CI === 'true') {
         replies: { answered: 1, received: 2 },
         reach_outs: { contacted: 1, goal: 2, contacted_ids: [A] },
       });
-      expect((await service.getOverview(K, { now: NOW })).home).toBeUndefined();
+      const plain = await service.getOverview(K, { now: NOW });
+      expect(plain.home).toBeUndefined();
+      // EMAIL-NAME-BE: the same clients as the ring. In the evening before, only B had checked in.
+      const lastEvening = await service.getOverview(K, { now: t('2026-10-14T06:59:00Z') });
+      expect([plain.active_today, lastEvening.active_today]).toEqual([2, 1]);
     });
 
     it("K's sub-coach reads only A; L reads only C, on L's New York date", async () => {

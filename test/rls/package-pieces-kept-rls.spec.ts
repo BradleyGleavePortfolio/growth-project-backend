@@ -329,6 +329,27 @@ if (!DB_URL && process.env.CI === 'true') {
       expect(await holds(ben)).toEqual(['Leg day', 'Well done']);
     });
 
+    // PACKAGE-DAYS-BE takes this corner along (the DECISION on the job above): nobody can finish a message.
+    it('a piece behind a message: Mid day is out, Ben buys, the message goes out too, Ben finishes Leg day: Arm day arrives', async () => {
+      const pkg = await newPackage('Strong start');
+      const [leg, mid, arm] = [
+        await workout('Leg day'),
+        await workout('Mid day'),
+        await workout('Arm day'),
+      ];
+      await add(pkg, 'workout_plan', leg, NOW, 'Leg day');
+      const hello = await add(pkg, 'auto_message', 'message', NOW, 'Welcome');
+      const middle = await add(pkg, 'workout_plan', mid, DONE, 'Mid day');
+      await add(pkg, 'workout_plan', arm, DONE, 'Arm day');
+      await contents.softDelete(kim, pkg, middle);
+      const ben = await person('Ben', kim);
+      await buy(ben, pkg);
+      await contents.softDelete(kim, pkg, hello);
+      await finish(ben, leg);
+      await tick();
+      expect(await holds(ben)).toEqual(['Arm day', 'Leg day', 'Welcome']);
+    });
+
     it('pin: a finish sent twice sends nothing twice', async () => {
       const c = await chain();
       const ana = await person('Ana', kim);
@@ -431,7 +452,7 @@ if (!DB_URL && process.env.CI === 'true') {
     it('the walk: Kim, Ana, Ben and Cleo', async () => {
       const table: string[] = [];
       let heard = 0;
-      /** The client's own list, by the server; the words for a waiting piece are the app's (dropRow.tsx). */
+      /** The client's own list, by the server, messages left out; the words for a waiting piece are the app's (dropRow.tsx). */
       const reads = async (who: string, sale: string) =>
         (
           await CheckoutService.prototype.listDropsForBuyer.call(
@@ -443,7 +464,7 @@ if (!DB_URL && process.env.CI === 'true') {
           .filter((d) => d.status !== 'fired')
           .map(
             (d) =>
-              `${d.display_title ?? 'a message'}: "${d.fire_at ? 'on its way' : 'Unlocks when you complete the previous step'}"`,
+              `${d.display_title}: "${d.fire_at ? 'on its way' : 'Unlocks when you complete the previous step'}"`,
           )
           .sort();
       const has = async (who: string) => (await holds(who)).join(', ') || 'nothing';
@@ -530,9 +551,9 @@ if (!DB_URL && process.env.CI === 'true') {
       process.stdout.write(table.map((line) => `WALK ${line}\n`).join(''));
       const waiting = 'Unlocks when you complete the previous step';
       expect(table).toEqual([
-        `a. Ana buys | Ana holds Leg day | Ana reads Arm day: "${waiting}", Well done: "${waiting}" | Kim is told: Ana just bought Strong start ($49.00)`,
+        `a. Ana buys | Ana holds Leg day | Ana reads Arm day: "${waiting}" | Kim is told: Ana just bought Strong start ($49.00)`,
         'b. Kim takes Leg day out | Ana holds Leg day | Kim is told: nothing',
-        `c. Ben buys now | Ben holds nothing | Ben reads Arm day: "${waiting}", Well done: "${waiting}" | Kim is told: Ben just bought Strong start ($49.00)`,
+        `c. Ben buys now | Ben holds nothing | Ben reads Arm day: "${waiting}" | Kim is told: Ben just bought Strong start ($49.00)`,
         'd. Ana finishes Leg day | finished | Ana holds Arm day, Leg day | Kim is told: nothing',
         'e1. Ana finishes Arm day | finished | Ana holds Arm day, Leg day, Well done | Kim is told: nothing',
         'e2. the same finish again, a second tick | Ana holds Arm day, Leg day, Well done | Ben holds nothing | Kim is told: nothing',

@@ -30,7 +30,7 @@ function viewerOf(req: AuthedRequest): RecipeViewer {
 export class RecipesController {
   constructor(private recipesService: RecipesService) {}
 
-  /** GET /recipes — the caller's own recipes plus the ones their coach shares with clients. */
+  /** GET /recipes — the caller's own recipes, the ones their coach shares with clients and the app's library. */
   @Get()
   async list(@Request() req: AuthedRequest) {
     return this.recipesService.list(viewerOf(req));
@@ -44,7 +44,7 @@ export class RecipesController {
 
   /**
    * GET /recipes/allergens — the one allergen list authors declare from, and
-   * the caller's saved allergens that hide shared recipes declaring them.
+   * the caller's saved allergens that hide shared and library recipes declaring them.
    * Declared before ':id' so it is not read as a recipe id.
    */
   @Get('allergens')

@@ -303,7 +303,7 @@ describe('K1WEEK service: the zone that defines the week, and the gates', () => 
   });
 
   it('runs by day, then moment, then id: Monday 21:00 before a plain Tuesday, whose moment is an hour earlier', async () => {
-    const { days } = await inZone('America/New_York');
+    const { days, findMany } = await inZone('America/New_York');
     expect(
       await days('2026-10-13T07:00-04:00 2026-10-13T00:00Z 2026-10-13 2026-10-12T21:00-04:00'),
     ).toEqual([
@@ -312,6 +312,8 @@ describe('K1WEEK service: the zone that defines the week, and the gates', () => 
       '2026-10-13T00:00Z 2026-10-13',
       '2026-10-13T07:00-04:00 2026-10-13',
     ]);
+    const orderBy = [{ scheduled_for: 'asc' }, { id: 'asc' }];
+    expect(findMany.mock.calls[0][0]).toMatchObject({ orderBy });
   });
 
   it('a done and a skipped day keep their marks, and a row keeps its five fields', async () => {

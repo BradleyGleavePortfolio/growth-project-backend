@@ -15,7 +15,8 @@ export const MAX_DIFF_SERIALIZED_BYTES = 256 * 1024;
 
 /**
  * A recoverable materialisation error. The approval service surfaces a thrown
- * materialiser error as a 500 (keeping the draft 'pending' for retry); using a
+ * materialiser error as a 500 (keeping the draft 'pending' for retry), and
+ * `PLAN_GONE` below as a 404 with its code; using a
  * typed error with a stable `code` lets ops grep the cause without parsing free
  * text. Distinct from `ConflictException` (which the approval service treats as
  * a benign 409 race outcome — see ai-approval.service.ts).
@@ -29,6 +30,9 @@ export class LiveCreateMaterialiseError extends Error {
     this.name = 'LiveCreateMaterialiseError';
   }
 }
+
+/** WORKOUT-GONE-BE: the workout of the draft was taken out, or is not this coach's to change (any more). */
+export const PLAN_GONE = 'AI_LIVE_CREATE_PLAN_NOT_FOUND';
 
 /**
  * Enforce the 256KB serialised-size cap on a parsed diff. Throws a
@@ -54,10 +58,7 @@ export function assertDiffSerializedSizeWithinLimit(diff: WorkoutDiff): void {
  * means a concurrent edit serialised against this write; the caller should
  * retry. Anything else (including our own typed errors) is rethrown unchanged.
  */
-export function coercePrismaWriteConflict(
-  err: unknown,
-  capability: string,
-): unknown {
+export function coercePrismaWriteConflict(err: unknown, capability: string): unknown {
   // Already-typed domain errors pass through untouched.
   if (
     err instanceof ConflictException ||
@@ -73,8 +74,7 @@ export function coercePrismaWriteConflict(
     return new ConflictException({
       error: 'gateway_concurrent_edit_retry',
       capability,
-      reason:
-        'A concurrent write serialised against this operation. Retry the approval.',
+      reason: 'A concurrent write serialised against this operation. Retry the approval.',
     });
   }
   return err;

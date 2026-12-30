@@ -42,6 +42,8 @@ const ROWS = z.array(z.unknown()).transform((stored, ctx) => {
 });
 const TEXT = z.string().nullable();
 const CHANGE = { change_id: z.string(), by: z.string(), at: z.string() };
+/** PLAN-DAYS-MOVE-BE: the day's newest move by a coach, and every day that went with it. */
+const MOVED = z.object({ ...CHANGE, from: z.string(), to: z.string(), ids: z.array(z.string()) });
 const EDITS = z.object({
   /** The next free exercise number; it never goes down. */
   next: z.int(),
@@ -56,20 +58,36 @@ const EDITS = z.object({
   versions: z.array(
     z.object({ change_id: TEXT, by: TEXT, at: TEXT, rows: ROWS, note: TEXT, note_by: TEXT }),
   ),
-  /** The latest save of any kind: the version right after it, whether it changed the exercises, the note before it. */
+  /**
+   * The latest save of any kind: the version right after it, whether it changed the exercises, the note before it, and
+   * who wrote that one where the note alone was changed (else the version kept says it).
+   */
   last: z
-    .object({ ...CHANGE, version: z.string(), exercises: z.boolean(), note_before: TEXT })
+    .object({
+      ...{ ...CHANGE, version: z.string(), exercises: z.boolean(), note_before: TEXT },
+      note_by_before: TEXT.optional(),
+    })
     .nullable(),
   /** Who wrote the note that stands. */
   note_by: TEXT,
   /** The client finished an earlier version, and the day shows that one. */
   kept_earlier: z.boolean(),
+  /** Not an edit: a column may hold this part alone (hasEdits), and each write of the edits keeps it (writeDays). */
+  moved: MOVED.optional(),
 });
 export type PlanDayEdits = z.infer<typeof EDITS>;
 
+/** Whether the column holds more than a move, which leaves the day itself as it was. */
+export const hasEdits = (column: unknown): boolean =>
+  column !== null && column !== undefined && Object.keys(column).join() !== 'moved';
+
+/** The newest move of the day; null: none. */
+export const moveOf = (column: unknown): z.infer<typeof MOVED> | null =>
+  z.object({ moved: MOVED }).safeParse(column).data?.moved ?? null;
+
 /** The column as stored. One that cannot be read counts as "no edits known"; the log names the day, never its words. */
 export function readEdits(column: unknown, assignmentId: string): PlanDayEdits | null {
-  if (column === null || column === undefined) return null;
+  if (!hasEdits(column)) return null;
   const read = EDITS.safeParse(column);
   if (read.success) return read.data;
   logger.warn(`coach edits of assignment ${assignmentId} cannot be read: no edits known`);
@@ -91,6 +109,12 @@ export function firstGiven(
 }
 const originOf = (edits: PlanDayEdits | null, order: number): number =>
   edits?.origins[order] ?? order;
+/** The exercise with this number as the day was first given it; none when it was added, or when no coach changed the day. */
+export const givenAs = (
+  edits: PlanDayEdits | null,
+  order: number,
+): AssignmentExerciseRow | undefined =>
+  edits?.first.find((r) => r.order === originOf(edits, order));
 
 const WAS_FIELDS = [
   'exercise_external_id',
@@ -110,7 +134,7 @@ export interface RowChange {
 }
 
 /** An exercise is compared by its key, a note without the spaces around it (a blank one is none). */
-function compared(
+export function compared(
   row: Omit<AssignmentExerciseRow, 'order'>,
   field: (typeof WAS_FIELDS)[number],
 ): unknown {
@@ -210,7 +234,10 @@ export function versionText(rows: readonly AssignmentExerciseRow[], note: string
  * and the note, without the numbers, as a day that is put back has new ones (versionText holds them, so it cannot say),
  * and without a superset of one, which the phone draws as a normal exercise and the first save makes one.
  */
-export function dayText(rows: readonly AssignmentExerciseRow[], note: string | null): string {
+export function dayText(
+  rows: readonly Omit<AssignmentExerciseRow, 'order'>[],
+  note: string | null,
+): string {
   const read = aloneIsNormal(rows).map((r) => [
     ...WAS_FIELDS.map((f) => compared(r, f)),
     r.superset_group_id,
@@ -288,9 +315,12 @@ export interface PlanDayChange {
   by: string;
   at: string;
   note: string | null;
+  /** Who wrote that note, when it is one of before (takenBack). */
+  note_by?: string | null;
 }
 /** Who wrote the note that stands after the change. */
 const noteBy = ({ note, edits }: PlanDayState, change: PlanDayChange): string | null => {
+  if (change.note_by !== undefined) return change.note_by;
   if (change.note === note) return edits?.note_by ?? null;
   return change.note ? change.by : null;
 };
@@ -306,6 +336,7 @@ export function withNewNote(day: PlanDayState, change: PlanDayChange): PlanDayEd
     last: {
       ...{ change_id: change.id, by: change.by, at: change.at },
       ...{ version: versionText(rows, change.note), exercises: false, note_before: note },
+      note_by_before: edits?.note_by ?? null,
     },
     note_by: noteBy(day, change),
     kept_earlier: edits?.kept_earlier ?? false,
@@ -319,15 +350,17 @@ export const isKnownKey = (edits: PlanDayEdits | null, key: string): boolean =>
 /**
  * One change of the exercises: the new rows, all with new numbers in the coach's order, and the new column. A row keeps
  * its origin through any number of changes, also when the coach put another exercise in its place. Null, and nothing
- * may be written, when the day's rows share a number or the list names a number twice or one that does not stand.
+ * may be written, when the day's rows share a number or the list names a number twice or one that is not in `named`: the
+ * rows that stand, or those of a kept version the day goes back to.
  */
 export function withNewNumbers(
   day: PlanDayState,
   list: readonly PlacedRow[],
   change: PlanDayChange,
+  named: readonly AssignmentExerciseRow[] = day.rows,
 ): { rows: AssignmentExerciseRow[]; edits: PlanDayEdits } | null {
   const { rows: standing, note, edits, roman } = day;
-  const numbers = new Set(standing.map((r) => r.order));
+  const numbers = new Set(named.map((r) => r.order));
   const from = list.flatMap((r) => r.from ?? []);
   if (!ownNumbers(standing) || new Set(from).size !== from.length) return null;
   if (from.some((n) => !numbers.has(n))) return null;
@@ -359,4 +392,51 @@ export function withNewNumbers(
       kept_earlier: false,
     },
   };
+}
+
+/**
+ * PLAN-DAYS-MOVE-BE: a saved workout with the coach's list for it (none: as it is) and note, as the first state of a new
+ * day: the client never had another one, so no version stands before it, nothing reads as changed and nothing can be
+ * taken back. The column then says that the day is not the workout itself, and who wrote the note; null: it is.
+ */
+export function firstState(
+  { rows, note }: Pick<PlanDayState, 'rows' | 'note'>,
+  list: readonly PlacedRow[] | undefined,
+  change: PlanDayChange,
+): { rows: AssignmentExerciseRow[]; edits: PlanDayEdits | null } | null {
+  const day = { rows, note, edits: null, roman: [] };
+  const changed = list !== undefined && !leavesAll(rows, list);
+  if (!changed && change.note === note) return { rows, edits: null };
+  const next = changed
+    ? withNewNumbers(day, aloneIsNormal(list), change)
+    : { rows, edits: withNewNote(day, change) };
+  const none = { origins: {}, versions: [], last: null };
+  return next && { rows: next.rows, edits: { ...next.edits, first: next.rows, ...none } };
+}
+
+/**
+ * PLAN-DAYS-UNDO-BE: the day with its latest change taken back, as one more save: the exercises (with new numbers, so a
+ * client who started in between is still recognised) or the note alone, with its writer, as they were before `changeId`.
+ * Null, and the day stays, when that is not its latest change or what stands is not what it left: a later save, a note
+ * written elsewhere, a set count of Roman.
+ */
+export function takenBack(
+  day: PlanDayState,
+  changeId: string,
+  by: Pick<PlanDayChange, 'id' | 'by' | 'at'>,
+): { rows: AssignmentExerciseRow[]; note: string | null; edits: PlanDayEdits } | null {
+  const { rows, note: stands, edits } = day;
+  if (!edits?.last || edits.last.change_id !== changeId) return null;
+  const { last, versions } = edits;
+  if (last.version !== versionText(rows, stands)) return null;
+  if (!last.exercises) {
+    const { note_before: note, note_by_before: note_by = null } = last;
+    return { rows, note, edits: withNewNote(day, { ...by, note, note_by }) };
+  }
+  const before = versions.find((v) => v.change_id === changeId);
+  if (!before) return null;
+  const { note, note_by } = before;
+  const list = before.rows.map(({ order: from, ...row }) => ({ ...row, from }));
+  const back = withNewNumbers(day, list, { ...by, note, note_by }, before.rows);
+  return back && { ...back, note };
 }

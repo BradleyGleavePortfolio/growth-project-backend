@@ -3,6 +3,7 @@
 // download, sign-up, email-link, invite, space and pay pages are rendered and
 // read here, one row per page.
 import { POLICY_LAST_REVIEWED, renderTrustPage } from '../src/public-pages/trust-pages.html';
+import { renderAndroidInvite } from '../src/public-pages/android-invite.html';
 import { renderHelpPage } from '../src/public-pages/help-pages.html';
 import {
   renderBillingUpdateCardPage,
@@ -30,6 +31,7 @@ import { renderDownloadErrorPage } from '../src/data-export/data-export.controll
 const STORE = 'https://apps.apple.com/app/x';
 const PLAY = 'https://play.google.com/store/apps/details?id=x';
 const ANDROID = 'com.growthproject.app';
+const INVITE = `https://play.google.com/apps/testing/${ANDROID}`;
 
 const TRUST = ['privacy', 'consumer-health', 'terms', 'security', 'status'] as const;
 const HELP = [
@@ -66,6 +68,13 @@ const PAGES: Record<string, string> = {
   ...Object.fromEntries(HELP.map((p) => [`help: ${p}`, renderHelpPage(p)])),
   'download: ios': renderDownloadPage('ios'),
   'download: android': renderDownloadPage('android'),
+  'download: android, by invite': renderAndroidInvite(INVITE),
+  'download: android, by invite and code': renderAndroidInvite(INVITE, {
+    coach_name: 'Sam',
+    business_name: null,
+    code: 'GP-X1Y2Z3',
+    nonce: 'n',
+  }),
   'sign up: no code': renderSignupPage(null),
   'sign up: with a code': renderSignupPage('GP-A1B2C3'),
   'update card': renderBillingUpdateCardPage(),

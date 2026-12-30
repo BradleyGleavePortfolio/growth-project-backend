@@ -348,6 +348,20 @@ async function seed(state: State): Promise<void> {
     payload: { client_id: MOVED },
     deep_link: `/coach/clients/${MOVED}`,
   });
+  // A recipe has a creator or a library key, never both (CHECK "Recipe_creator_or_library"; RECIPES-BE): the generic
+  // row is the client's own recipe, and one of the app's, which every coach reads, stands beside it, its allergens
+  // declared as the table asks (CHECK "Recipe_library_allergens").
+  const [recipe] = world.table('Recipe');
+  world.table('Recipe').push({
+    ...recipe,
+    ...{
+      id: uuid(11),
+      created_by_id: null,
+      library_key: 'tgp/apple-oats',
+      allergens_declared: true,
+    },
+  });
+  recipe.library_key = null;
   // Reference rows the app checks at boot (a migration seeds them in production).
   const def = world.table('WearableMetricDef')[0];
   const metrics = Object.keys(METRIC_BUCKET) as Array<keyof typeof METRIC_BUCKET>;

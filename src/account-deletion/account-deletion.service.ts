@@ -39,6 +39,7 @@ import {
   objectTargets,
   recordVoiceErasures,
 } from '../community/voice/voice-erasure';
+import { chatPhotoErasures, PHOTO_CARD_TYPE } from '../messaging/chat-photos';
 
 // ─── State machine ────────────────────────────────────────────────────────────
 //
@@ -815,6 +816,16 @@ export class AccountDeletionService {
           where: { author_id: userId },
           select: { id: true, storage_key: true },
         });
+        // CHAT-PHOTO-ERASE-BE: photos their coaches sent them lie in the senders' folders, and the
+        // manifest takes the messages that name them.
+        const photosReceived = await tx.coachMessage.findMany({
+          where: {
+            client_id: userId,
+            sender_id: { not: userId },
+            card: { card_type: PHOTO_CARD_TYPE },
+          },
+          select: { sender_id: true, card: { select: { card_type: true, snapshot: true } } },
+        });
         const voiceWork = await recordVoiceErasures(
           tx,
           [
@@ -823,6 +834,7 @@ export class AccountDeletionService {
             // SC-BE3: their space chat photos, sent or never sent, are flat
             // files in their `<uid>/` folder in community-images.
             { kind: 'image_folder', target: userId },
+            ...photosReceived.flatMap((m) => chatPhotoErasures(m.card, m.sender_id)),
           ],
           'account_deletion',
           now,

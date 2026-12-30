@@ -54,7 +54,7 @@ import { VoiceUploadProvider } from './voice-upload.provider';
 import { verifyPublishableVoiceKey } from './voice-storage-key';
 import { CommunitySafetyService } from '../safety/community-safety.service';
 import { placeOf } from '../community-space-access';
-import { assertSpaceTakesReplies } from '../space-replies';
+import { assertSpaceTakesReplies, threadOnly } from '../space-replies';
 
 /**
  * REMOVED-BY-BE (#174-4): who removed a note, on a coach-removed note only
@@ -553,6 +553,7 @@ export class CommunityVoiceService {
       Boolean(dto.parent_message_id), // the same test replyParent uses
     );
     const parent = await this.replyParent(user, space, dto.parent_message_id);
+    const alone = threadOnly(dto.also_to_space, parent !== null); // THREADS-BE, the text reply's rule
 
     // A-610-1 bucket binding: only a key the server minted for THIS caller
     // (valid issuance MAC, canonical shape, recent) is accepted, checked after
@@ -569,7 +570,7 @@ export class CommunityVoiceService {
     // a lost reply gets the first note back; any other use of the key (another
     // place or parent, or a note since deleted or hidden) stays the 409.
     const first = await this.repo.findByStorageKey(dto.storage_key);
-    if (first) return this.replay(user, workspaceId, scope, parent, first);
+    if (first) return this.replay(user, workspaceId, scope, parent, alone, first);
 
     // Upload confirmed: the object must exist at the exact minted key, be
     // audio, and fit the declared limits (the stored size is authoritative).
@@ -600,10 +601,11 @@ export class CommunityVoiceService {
       mimeType: dto.mime_type,
       waveformPeaks: peaksToBytes(dto.waveform_peaks),
       parent,
+      ...(alone ? { inSpace: false as const } : {}),
       answersClients: user.role === 'coach' || user.role === 'owner',
     };
     const { row, replayed } = await this.repo.createVoiceNote(seed);
-    if (replayed) return this.replay(user, workspaceId, scope, parent, row); // a racing create won
+    if (replayed) return this.replay(user, workspaceId, scope, parent, alone, row); // a racing create won
 
     this.track(user.id, COMMUNITY_TELEMETRY_EVENTS.voiceNotePublished, {
       workspace_id: workspaceId,
@@ -632,7 +634,7 @@ export class CommunityVoiceService {
   /**
    * VOICE-IDEM-BE replay: the first note is returned (same body as its create,
    * nothing written, no ping or telemetry) only to its author, in the same
-   * space or thread with the same reply parent, while it and its chat message
+   * space or thread with the same reply parent (also to the space or not), while it and its chat message
    * are live. Every gate in create() has already run for this request.
    */
   private async replay(
@@ -640,6 +642,7 @@ export class CommunityVoiceService {
     workspaceId: string,
     scope: { cohortId: string | null; conversationId: string | null },
     parent: VoiceNoteSeed['parent'],
+    alone: boolean,
     row: CommunityVoiceNote,
   ): Promise<VoiceNoteResponse> {
     const chat = row.cohort_id ? await this.repo.findChatMessage(row.id) : null;
@@ -649,7 +652,8 @@ export class CommunityVoiceService {
         : chat?.kind === 'voice' &&
           chat.deleted_at === null &&
           chat.visibility === 'active' &&
-          chat.parent_message_id === (parent?.id ?? null);
+          chat.parent_message_id === (parent?.id ?? null) &&
+          (chat.in_space === false) === alone;
     if (
       !live ||
       row.soft_deleted_at !== null ||
@@ -686,7 +690,7 @@ export class CommunityVoiceService {
       : tapped;
     if (
       space?.posting_policy === 'coach' &&
-      !(await this.access.isWorkspaceCoach(space.workspace_id, root.sender_id))
+      !(await this.access.isWorkspaceCoach(space.workspace_id, root.sender_id, true))
     ) {
       await this.access.assertCanPost(space, user);
     }

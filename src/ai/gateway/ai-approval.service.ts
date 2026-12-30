@@ -28,6 +28,7 @@ import {
   parseCoachMessageEdit,
 } from './materialisers/coach-message.materialiser';
 import type { MaterializeResult } from './materialisers/capability-materialiser.interface';
+import { LiveCreateMaterialiseError, PLAN_GONE } from './materialisers/__shared/live-create.shared';
 import { ConsentScope, ConsentService } from '../../consent/consent.service';
 import { ReportAlertService } from '../../report-alerts/report-alert.service';
 import type { ReportReason } from '../../messages-safety/dto/report-message.dto';
@@ -241,6 +242,7 @@ export class AiApprovalService {
    * this coach may no longer read that client's check-ins, the draft is withheld. Sharing on returns it.
    * FIX-1234R1: a pending draft is also withheld once the check-in's note, mood, energy or sleep differ from what it was
    * written from (its stored hash); changing them back returns it. Decided rows keep the rule above only.
+   * CHECKIN-ASKS-BE: and once the client gave, changed or took back an answer to a coach's own question after it.
    */
   private async unsharedCheckInDrafts<T extends DraftRowForReader>(
     coachId: string,
@@ -269,7 +271,13 @@ export class AiApprovalService {
           ])
         : new Map<string, Set<string>>(),
     ]);
-    const now = new Map(rows.map((r) => [r.id, { owner: r.user_id, hash: checkInSent(r).hash }]));
+    const given = await this.ownAnswersGiven(rows.map((r) => r.id));
+    const now = new Map(
+      rows.map((r) => [
+        r.id,
+        { owner: r.user_id, hash: checkInSent(r, given.get(r.id) ?? []).hash },
+      ]),
+    );
     const readable = (d: T) => {
       const checkIn = now.get(checkInRefOf(d.provenance) ?? '');
       return (
@@ -281,6 +289,18 @@ export class AiApprovalService {
       );
     };
     return new Set(bound.filter((d) => !readable(d)).map((d) => d.id));
+  }
+
+  /**
+   * CHECKIN-ASKS-BE: `givenAt` (check-in-questions.ts) of these check-ins, picked by the database: the moments alone
+   * are read here, so no question and no answer reaches this service.
+   */
+  private async ownAnswersGiven(ids: string[]): Promise<Map<string, string[]>> {
+    if (ids.length === 0) return new Map();
+    const rows = await this.prisma.$queryRaw<Array<{ id: string; given: string[] }>>`
+      SELECT "id", jsonb_path_query_array("answers", '$.asks[*] ? (@.own[*].value != null).at') AS "given"
+      FROM "CheckIn" WHERE "id" IN (${Prisma.join(ids)}) AND "answers" IS NOT NULL`;
+    return new Map(rows.map((r) => [r.id, r.given]));
   }
 
   /**
@@ -798,6 +818,10 @@ export class AiApprovalService {
             // — it's a benign concurrency outcome and the winner will
             // record the success. Re-throw so the caller sees a 409.
             throw err;
+          }
+          // WORKOUT-GONE-BE: a workout that was taken out is an expected refusal too; the draft stays as it is.
+          if (err instanceof LiveCreateMaterialiseError && err.code === PLAN_GONE) {
+            throw new NotFoundException({ code: PLAN_GONE, message: 'Workout plan not found' });
           }
           // Surface as a 500 with the underlying message so the coach UI
           // can render a retry CTA. The draft remains in 'pending' status,
