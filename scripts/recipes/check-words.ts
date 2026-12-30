@@ -283,7 +283,7 @@ const BAKED = 'bread|buns|pita|muffin|(?<!corn )tortilla|granola';
 const SAUCES = 'barbecue|sweet and sour|worcestershire|enchilada';
 const MAY_HOLD: Record<AllergenCode, RegExp> = {
   peanuts: /almond|walnut|granola|cocoa/,
-  tree_nuts: /peanut butter|coconut|granola|whole grain bread|cocoa/,
+  tree_nuts: /peanut butter|coconut|granola|whole grain bread|buns|cocoa/,
   dairy: new RegExp(`${MADE}|${BAKED}`),
   eggs: /pasta|spaghetti|macaroni|fettuccine|lasagna|buns|cocoa|dressing|soup mix|ranch/,
   fish: /dressing|barbecue|seaweed/,

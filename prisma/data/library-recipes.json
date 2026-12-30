@@ -3610,7 +3610,7 @@
     ],
     "tags": ["dinner", "high-protein", "quick", "has-beef"],
     "contains": ["dairy", "gluten"],
-    "may_contain": ["eggs", "soy", "sesame"],
+    "may_contain": ["tree_nuts", "eggs", "soy", "sesame"],
     "source_name": null,
     "source_page": null
   },

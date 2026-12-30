@@ -238,7 +238,8 @@ describe('a word nobody looked up', () => {
     ...['macaroni', 'spaghetti', 'hamburger buns', 'cocoa powder'].map(besideRice('eggs')),
     ...['pepperoni', 'hamburger buns', 'cocoa powder'].map(besideRice('soy')),
     ...['pepperoni', 'evaporated milk', 'cream cheese', 'ricotta'].map(besideRice('dairy')),
-    ...['cocoa powder'].flatMap((food) => ['peanuts', 'tree_nuts'].map((c) => besideRice(c)(food))),
+    ...['hamburger buns', 'cocoa powder'].map(besideRice('tree_nuts')),
+    besideRice('peanuts')('cocoa powder'),
   ])('%s: its allergen is found, or the line is named', (line, code) => {
     const found = read(line);
     if (typeof found !== 'string')

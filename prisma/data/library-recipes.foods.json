@@ -737,7 +737,7 @@
     "whole wheat flour": { "contains": ["gluten"], "may_contain": [] },
     "whole wheat hamburger buns": {
       "contains": ["gluten"],
-      "may_contain": ["dairy", "eggs", "soy", "sesame"]
+      "may_contain": ["tree_nuts", "dairy", "eggs", "soy", "sesame"]
     },
     "whole wheat pita": { "contains": ["gluten"], "may_contain": ["dairy", "soy", "sesame"] },
     "whole wheat pitas": { "contains": ["gluten"], "may_contain": ["dairy", "soy", "sesame"] },
