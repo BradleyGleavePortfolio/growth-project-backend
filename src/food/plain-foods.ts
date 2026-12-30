@@ -284,7 +284,11 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['cake', 174944, cut(144, 1729)],
   ['chocolate cake', 172697, cut(95, 1137)],
   ['cheesecake', 172711, cut(125, 480, { bare: 125 })],
-  ['apple pie', 175011, cut(125, 1000, { bare: 125 })],
+  ['pound cake', 172704, cut(61, 366)],
+  ['apple pie, pie', 175011, cut(125, 1000, { bare: 125 })],
+  ['pumpkin pie', 172787, cut(133, 995, { bare: 133 })],
+  ['pecan pie', 175021, cut(133, 833, { bare: 133 })],
+  ['cherry pie', 172780, cut(125, 1000, { bare: 125 })],
   ['ice cream, vanilla ice cream', 167575],
   ['chocolate, milk chocolate', 167587, { bare: 44 }],
   ['dark chocolate', 'Dark chocolate, 70-85% cacao'],
@@ -376,7 +380,7 @@ export function plainFood(text: string, asked: Partial<ParsedFoodQuery> = {}): P
   const typed = number ? (parseNumeric(number) ?? 0) : 1;
   const isWhole = size === 'whole';
   // "2 whole avocados" are two, "whole almonds" are no single one.
-  if (isWhole && !number && !weights.piece) return null;
+  if (isWhole && !number && !weights.whole && !weights.piece) return null;
   const isCount = (!size || isWhole) && !unit;
   const isPart = isCount && (isWhole || typed < 1);
   const each = isPart

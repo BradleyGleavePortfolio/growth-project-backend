@@ -59,6 +59,8 @@ const LARGE_UNITS: Record<string, readonly [CanonicalUnit, number]> = {
 // Sorted longest-first to anchor regex greedily on multi-letter units.
 const UNIT_ALTERNATION = [...Object.keys(UNIT_MAP), ...Object.keys(LARGE_UNITS)]
   .sort((a, b) => b.length - a.length)
+  // "1 pound cake" is one cake of that name.
+  .map((unit) => (unit === 'pound' ? 'pound(?!\\s+cakes?\\b)' : unit))
   .join('|');
 
 // Allow: decimal ("0.5", "1.25"), fraction ("1/2", "3/4", "1 1/2"), or integer ("12").
@@ -83,15 +85,26 @@ const SPELLED_RE = new RegExp(
   'i',
 );
 
+// "slice of pizza": one of it.
+const UNIT_FIRST_RE = new RegExp(`^(?:${UNIT_ALTERNATION})\\s+of\\s`, 'i');
+
+/** "1 lb 8 oz" as "24 oz", as a kitchen scale shows it. */
+const inOunces = (text: string) =>
+  text.replace(
+    /(?<![\w./])(\d+)\s*(?:lbs?|pounds?)\.?\s+(\d+(?:\.\d+)?)\s*(?:oz|ounces?)\b/i,
+    (_, pounds: string, ounces: string) => `${Number(pounds) * 16 + Number(ounces)} oz`,
+  );
+
 /** The text with its amount in front and in figures, or null when there is no amount behind the food or in words. */
 export function amountInFront(q: string): string | null {
-  const text = q.trim();
-  const inFigures = text.replace(SPELLED_RE, (_, part?: string, word = '') => {
+  const text = inOunces(q.trim());
+  const counted = text.replace(UNIT_FIRST_RE, '1 $&');
+  const inFigures = counted.replace(SPELLED_RE, (_, part?: string, word = '') => {
     if (part) return /half/i.test(part) ? '1/2 ' : '1/4 ';
     return `${NUMBER_WORDS.indexOf(word.toLowerCase()) + 1 || 1} `;
   });
   const front = inFigures === text ? text.replace(BEHIND_RE, '$2 $1') : inFigures;
-  return front === text ? null : front;
+  return front === q.trim() ? null : front;
 }
 
 // "2 slices (16g)", "1 PAN FRIED SLICE", "4 PCS", and not "1 cup slices" or "1 inch slice".
@@ -130,7 +143,7 @@ export function parseFoodQuery(q: string, readsPieces = true): ParsedFoodQuery {
   const trimmed = (q || '').trim();
   if (!trimmed) return { foodName: '' };
 
-  const match = QUERY_RE.exec(trimmed);
+  const match = QUERY_RE.exec(inOunces(trimmed));
   const pieces = match || !readsPieces ? null : PIECES_RE.exec(trimmed);
   if (pieces)
     return {

@@ -91,6 +91,13 @@ async function search(typed: string, setup: Setup = {}) {
     },
   };
   const service = new FoodService(stub<PrismaService>(prisma));
+  const once = service.search.bind(service);
+  let rounds = 0;
+  jest.spyOn(service, 'search').mockImplementation(async (...asked) => {
+    // Read as typed, and at most once more with the amount in front.
+    if ((rounds += 1) > 2) throw new Error(`"${typed}" is searched without end`);
+    return once(...asked);
+  });
   return service.search(typed, 20, 'member');
 }
 const names = (answer: { results: { name: string }[] }) => answer.results.map((r) => r.name);
@@ -214,6 +221,15 @@ describe('a number and a size', () => {
     ['1/2 cheesecake', 'Cake, cheesecake', 8.5, undefined, undefined],
     ['whole cheesecake', 'Cake, cheesecake', 17, undefined, undefined],
     ['1 apple pie', 'Pie, apple', undefined, 125, 'g'],
+    ['pie', 'Pie, apple', 4.4, undefined, undefined],
+    ['pumpkin pie', 'Pie, pumpkin', 4.68, undefined, undefined],
+    ['pecan pie', 'Pie, pecan', 4.68, undefined, undefined],
+    ['1 cherry pie', 'Pie, cherry', undefined, 125, 'g'],
+    ['1 pound cake', 'Cake, pound', 1, undefined, undefined],
+    ['a pound cake', 'Cake, pound', 1, undefined, undefined],
+    ['2 pound cakes', 'Cake, pound', 2, undefined, undefined],
+    ['1 lb pound cake', 'Cake, pound', undefined, 16, 'oz'],
+    ['whole pumpkin pie', 'Pie, pumpkin', 35, undefined, undefined],
     ['1 whole apple pie', 'Pie, apple', 35.25, undefined, undefined],
     ['1 cake', 'Cake, yellow', 1, undefined, undefined],
     ['whole cake', 'Cake, yellow', 12, undefined, undefined],
@@ -324,6 +340,11 @@ describe('a number and a size', () => {
     ['half a pound of ground beef', '1/2 lb of ground beef'],
     ['quarter chicken', '1/4 chicken'],
     ['half cheesecake', '1/2 cheesecake'],
+    ['whole chicken', '1 whole chicken'],
+    ['slice of pizza', '1 slice of pizza'],
+    ['cup of rice', '1 cup of rice'],
+    ['1 lb 8 oz ground beef', '24 oz ground beef'],
+    ['ground beef 1 lb 8 oz', '24 oz ground beef'],
     ['half and half 2 tbsp', '2 tbsp half and half'],
     ['2% milk 1 cup', '1 cup 2% milk'],
   ])('"%s" answers as "%s"', async (typed, same) => {
@@ -350,12 +371,25 @@ describe('a number and a size', () => {
     ]);
     // "seven grain bread" and "one bar": a number without a unit is no amount of any other food.
     expect((await search('seven buffalo top round steak')).results).toEqual([]);
-    // Grams of protein and the size of a pack are no amount of it.
-    for (const typed of ['buffalo top round steak 20g', 'buffalo top round steak 3 lb']) {
+    // The size of a pack is no amount of it, and neither are the grams of protein of a bar.
+    for (const [typed, amount] of [
+      ['buffalo top round steak 20g', 20],
+      ['buffalo top round steak 44 oz', 44],
+      ['buffalo top round steak 3 lb', undefined],
+    ] as const) {
       const { results, parsed_quantity } = await search(typed);
-      expect([results[0].name, parsed_quantity]).toEqual([answer.results[0].name, undefined]);
+      expect([results[0].name, parsed_quantity]).toEqual([answer.results[0].name, amount]);
     }
+    const bar = await search('formulated bar 20g');
+    expect([bar.results.length > 0, bar.parsed_quantity]).toEqual([true, undefined]);
   });
+
+  it('two amounts and no food come to an end', async () => {
+    const typed = ['177g 223g', '3 oz 85g', '4 oz 113g', '1 cup 240 g', '391 g 214 g'];
+    for (let i = 0; i < 40; i += 1)
+      typed.push(`${60 + ((i * 137) % 540)}g ${60 + ((i * 211) % 540)}g`);
+    for (const text of typed) expect((await search(text, { status: 200 })).query).toBe(text);
+  }, 30_000);
 
   it('a word alone opens with one of it where the row is listed by another measure', async () => {
     const answer = await search('croissant');
@@ -491,5 +525,27 @@ describe('what stays as it was', () => {
   it('the answer is no longer than asked for', async () => {
     const own = Array.from({ length: 9 }, (_, i) => `Rice ${i}`);
     expect((await search('rice', { own })).results.length).toBeLessThanOrEqual(20);
+  });
+});
+
+// Review case: few grams behind a food that is not in the list are the amount, as they are in front of it.
+describe('few grams behind any other food', () => {
+  it.each([
+    ['trail mix 30g', '30g trail mix'],
+    ['macadamia nuts 30g', '30g macadamia nuts'],
+    ['heavy cream 30g', '30g heavy cream'],
+    ['cornstarch 10g', '10g cornstarch'],
+    ['pumpkin seeds 40 g', '40 g pumpkin seeds'],
+    ['shredded mozzarella 28g', '28g shredded mozzarella'],
+    ['smoked salmon 50g', '50g smoked salmon'],
+    ['caesar dressing 30g', '30g caesar dressing'],
+  ])('"%s" opens with the amount of "%s"', async (typed, same) => {
+    const [answer, expected] = [await search(typed), await search(same)];
+    expect(expected.results.length).toBeGreaterThan(0);
+    expect([answer.results[0].name, answer.parsed_quantity, answer.parsed_unit]).toEqual([
+      expected.results[0].name,
+      expected.parsed_quantity,
+      expected.parsed_unit,
+    ]);
   });
 });

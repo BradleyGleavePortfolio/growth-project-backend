@@ -1281,7 +1281,12 @@ export class FoodService implements OnModuleInit {
    * own custom foods, never another person's. The search cache holds shared
    * results only; the caller's own foods are read per request.
    */
-  async search(query: string, limit: number, viewerId: string): Promise<FoodSearchResponse> {
+  async search(
+    query: string,
+    limit: number,
+    viewerId: string,
+    isFirst = true,
+  ): Promise<FoodSearchResponse> {
     const rawQ = (query || '').trim();
     // FIX-1343-1: a limit that is not a number reads as the default, so no search is kept empty for everybody.
     if (!Number.isFinite(limit)) limit = SHARED_ANSWER_ROWS;
@@ -1420,16 +1425,26 @@ export class FoodService implements OnModuleInit {
       }
       results.splice(0, results.length, ...[...lead, first, ...rest].slice(0, limit));
     }
-    // FOOD-WORDS-SMALL-BE: any other food with such an amount and its unit is searched with it in front when the
-    // text as typed finds nothing ("kirkland chicken breast 4 oz"). Few grams are its protein ("quest bar 20g"), and more
-    // than a kilo is its pack ("kirkland almonds 3 lb"): then the food opens with its own serving.
-    if (!results.length && inFront && moved?.unit && !plain) {
+    // FOOD-WORDS-SMALL-BE: any other food with such an amount and its unit is searched once more with it in front when
+    // the text as typed has no amount and finds nothing ("kirkland chicken breast 4 oz"). Few grams of a bar or a shake
+    // are its protein ("quest bar 20g"), and a large weight is the pack ("kirkland almonds 3 lb"): then the food opens
+    // with its own serving.
+    if (
+      isFirst &&
+      !results.length &&
+      inFront &&
+      moved?.unit &&
+      !plain &&
+      typed.quantity === undefined
+    ) {
       const { quantity = 0, unit: typedUnit, foodName } = moved;
+      const isProtein = quantity <= 50 && /\b(protein|whey|bars?|shakes?)\b/i.test(foodName);
+      const mostOunces = /^[\d\s./]+(lb|pound)/i.test(inFront) ? 35 : 64;
       const isAmount =
         typedUnit === 'g'
-          ? quantity > 50 && quantity <= 1000
-          : typedUnit !== 'oz' || quantity <= 35;
-      const again = await this.search(isAmount ? inFront : foodName, limit, viewerId);
+          ? !isProtein && quantity <= 1000
+          : typedUnit !== 'oz' || quantity <= mostOunces;
+      const again = await this.search(isAmount ? inFront : foodName, limit, viewerId, false);
       return { ...again, query: rawQ };
     }
 
