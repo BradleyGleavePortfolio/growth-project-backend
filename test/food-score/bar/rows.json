@@ -2062,7 +2062,6 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cottage%20chese&pageSize=20&dataType=Branded",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20chese&search_simple=1&action=process&json=1&page_size=20",
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cottage%20cheese&pageSize=20",
-        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cottage%20cheese&pageSize=20&dataType=Branded",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20cheese&search_simple=1&action=process&json=1&page_size=20"
       ],
       "recorded": false,
