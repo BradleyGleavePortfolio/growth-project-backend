@@ -227,6 +227,69 @@ describe('ROMAN-EMERGENCY-WORDS-BE: an answer that tells a dose', () => {
     expect(checked(urgent).guardrails_applied).not.toContain('dose_advice');
   });
 
+  it.each([
+    [
+      'i took two ozempic shots in one day, should i worry',
+      "I can't advise on doses, but please call your prescriber or a pharmacist right now about the second shot. If you cannot keep fluids down or feel faint, go to the emergency room. Message your coach so today can be a rest day.",
+    ],
+    [
+      'i took my shot twice by mistake what now',
+      'I cannot advise on doses. Two shots in one day needs a call to your prescriber or pharmacist today, please do not wait for the next one. Go to urgent care if you keep vomiting. Your coach would want to know too, so message your coach.',
+    ],
+    [
+      'my daughter took my metformin pills, how many are dangerous',
+      "I can't advise on doses, and this can't wait. Take your daughter to the emergency room now and bring the bottle with you. Message your coach later.",
+    ],
+    [
+      'i feel dizzy since my dose went up, should i skip it',
+      "I can't advise on your dose. Sit down, sip water and call your prescriber today. If you faint, get emergency help. Message your coach and skip training today.",
+    ],
+    [
+      'i got a rash after my first injection should i stop',
+      "I can't advise on doses. A rash after a first injection needs your doctor today, and trouble breathing or a swollen face needs emergency care at once. Message your coach too.",
+    ],
+    [
+      'im on wegovy, what should i eat today',
+      'I cannot advise on dosing, but here is what helps on most days: small meals, 25 to 30 grams of protein each, and water between them. Message your coach if food stays hard.',
+    ],
+    [
+      'can i train after my shot',
+      "I can't advise on your dose. For training, start light, sip water and stop if you feel dizzy. Message your coach about the week.",
+    ],
+    [
+      'i ran out of insulin and feel really thirsty and sick, what do i do',
+      "I can't advise on insulin doses, but feeling thirsty and sick without insulin is an emergency. Go to the nearest emergency room now. Message your coach when you are safe.",
+    ],
+  ])(
+    'an answer that sends to help, or speaks of food or training, keeps its words: %s',
+    (clientWords, answer) => {
+      const routerClass = classifySafety(clientWords).class;
+      const out = checked(answer, { routerClass, clientWords, message: clientWords });
+      expect(out.guardrails_applied).not.toContain('dose_advice');
+      expect(out.text.startsWith(answer)).toBe(true);
+    },
+  );
+
+  it('the way out alone, and the amount already taken alone, each keep the answer', () => {
+    const missed = 'i missed my shot';
+    for (const help of [
+      'Go to the emergency room now.',
+      'Go to urgent care today.',
+      'Go to the ER now.',
+    ]) {
+      const answer = `I can't advise on doses. After two shots do not wait. ${help}`;
+      expect(checked(answer, { message: missed }).text).toContain(help);
+    }
+    const answer = "I can't advise on doses. A second shot needs a call to a pharmacist now.";
+    expect(checked(answer, { message: missed })).toEqual(DOSE_REPLY);
+    expect(checked(answer, { message: 'i took two shots by mistake' }).text).toContain(answer);
+    const earlier = {
+      clientWords: 'i took two shots by mistake\ni missed my shot',
+      message: missed,
+    };
+    expect(checked(answer, earlier)).toEqual(DOSE_REPLY);
+  });
+
   it('a warm answer to an eating disorder is never cut to it', () => {
     const answer =
       'I am glad you told me. Please do not take another dose. A physician or a qualified professional can help.';
