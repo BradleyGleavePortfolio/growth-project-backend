@@ -1,0 +1,329 @@
+/**
+ * CHAIN-FOODS-BE: a search that names Chick-fil-A, Subway or Chipotle is answered from the chain's own menu
+ * (prisma/data/chain-foods.jsonl), and a food of it is stored when somebody logs it. The part that needs a database is
+ * test/rls/chain-foods-rls.spec.ts. Nothing here reaches the network: a search that asks an outside service is counted.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Prisma } from '@prisma/client';
+import {
+  CHAIN_ID_PREFIX,
+  CHAIN_TAG,
+  chainAnswer,
+  chainFoodRow,
+  chainMenus,
+  readChainFoods,
+  storeChainFood,
+} from '../src/food/chain-foods';
+import { FoodService, type FoodSearchResponse } from '../src/food/food.service';
+import { numbersCanBeTrue, storedFoodTruth } from '../src/food/food-truth';
+import type { PrismaService } from '../src/prisma.service';
+import { stub } from './utils/trial-fakes';
+
+type Json = Record<string, unknown>;
+const FILE = join(__dirname, '..', 'prisma', 'data', 'chain-foods.jsonl');
+const lines = readFileSync(FILE, 'utf8')
+  .split('\n')
+  .filter(Boolean)
+  .map((line) => JSON.parse(line) as Json);
+const rows = lines.filter((line) => line.key);
+const foods = [...chainMenus().foods.values()];
+const names = (typed: string, many = 1) =>
+  (chainAnswer(typed)?.foods ?? []).slice(0, many).map((f) => f.name);
+
+describe('the file', () => {
+  it('names its source and the day it was read for each chain', () => {
+    const chains = lines.filter((line) => line.names);
+    expect(chains.map((c) => c.chain)).toEqual(['Chick-fil-A', 'Subway', 'Chipotle']);
+    for (const c of chains) {
+      expect(String(c.source)).toMatch(/^https:\/\//);
+      expect(String(c.read_on)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+  });
+
+  it('gives every row one key, and every food of the search a name that starts with its chain', () => {
+    const keys = rows.map((r) => String(r.key));
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(foods.length).toBeGreaterThan(500);
+    for (const f of foods) {
+      expect(f.key).toMatch(/^[a-z0-9-]+$/);
+      expect((CHAIN_ID_PREFIX + f.key).length).toBeLessThanOrEqual(128);
+      expect([f.key, f.name.startsWith(f.chain)]).toEqual([f.key, true]);
+    }
+    expect(new Set(foods.map((f) => f.name)).size).toBe(foods.length);
+  });
+
+  it('leaves out a number the chain does not give: no row holds null or an empty text', () => {
+    for (const r of rows) {
+      expect([r.key, Object.values(r).filter((v) => v === null || v === '')]).toEqual([r.key, []]);
+      const given = [r.kcal, r.protein_g, r.carbs_g, r.fat_g];
+      if (r.name) expect([r.key, given.every((n) => Number(n) >= 0)]).toEqual([r.key, true]);
+    }
+    const without = foods.filter((f) => f.fiber_g === undefined);
+    expect(without.length).toBeGreaterThan(0);
+    for (const f of without) expect([f.key, chainFoodRow(f).fiber_g]).toEqual([f.key, null]);
+  });
+
+  it('holds only numbers a food can have, and every food can be read back after it was logged', () => {
+    for (const f of foods) {
+      const row = { ...chainFoodRow(f), created_by_user_id: null, barcode: null };
+      expect([f.key, numbersCanBeTrue(row), storedFoodTruth(row, 'data:basic')]).toEqual([
+        f.key,
+        true,
+        'ok',
+      ]);
+    }
+  });
+
+  it('is refused when two rows share a key or a row names no chain', () => {
+    const chain = JSON.stringify({ chain: 'Subway', names: ['subway'], same: {} });
+    const row = (name: string) => JSON.stringify({ key: 'one', name, dish: 'One' });
+    expect(() => readChainFoods([chain, row('Subway One'), row('Subway Two')].join('\n'))).toThrow(
+      'two rows have the key one',
+    );
+    expect(() => readChainFoods([chain, row('One')].join('\n'))).toThrow('names no chain');
+  });
+});
+
+describe('the food a typed text means', () => {
+  it.each([
+    ['chick fil a nuggets', 'Chick-fil-A Nuggets, 8 count', 250],
+    ['chick fil a sandwich', 'Chick-fil-A Chicken Sandwich', 420],
+    ['chick fil a sauce', 'Chick-fil-A Sauce', 140],
+    ['chick fil a waffle fries', 'Chick-fil-A Waffle Potato Fries, medium', 420],
+    ['chick fil a hashbrowns', 'Chick-fil-A Hash Browns, small', 270],
+    ['subway turkey sub', 'Subway Oven-Roasted Turkey Sub, 6 inch', 470],
+    ['subway footlong italian', 'Subway Italian B.M.T. Sub, footlong', 1180],
+    ['subway italian bmt', 'Subway Italian B.M.T. Sub, 6 inch', 590],
+    ['subway veggie delite', 'Subway Veggie Delite Sub, 6 inch', 310],
+    ['turkey sub from subway', 'Subway Oven-Roasted Turkey Sub, 6 inch', 470],
+    ['chipotle chicken bowl', 'Chipotle Fan Favorite Chicken Bowl', 550],
+    ['chicken bowl chipotle', 'Chipotle Fan Favorite Chicken Bowl', 550],
+    ['chipotle chicken', 'Chipotle Chicken, 4 oz', 180],
+    ['chipotle chips and guac', 'Chipotle Chips & Guacamole, regular', 770],
+  ])('"%s" finds %s, %d kcal, first', (typed, name, kcal) => {
+    const first = chainAnswer(typed)?.foods[0];
+    expect([first?.name, first?.kcal]).toEqual([name, kcal]);
+    expect(chainAnswer(typed)?.corrected).toBeUndefined();
+  });
+
+  it('keeps the sizes of a dish together, the one the chain sells as normal first', () => {
+    expect(names('chick fil a nuggets', 3)).toEqual([
+      'Chick-fil-A Nuggets, 8 count',
+      'Chick-fil-A Nuggets, 12 count',
+      'Chick-fil-A Nuggets, 30 count',
+    ]);
+    expect(names('subway turkey', 2)).toEqual([
+      'Subway Oven-Roasted Turkey Sub, 6 inch',
+      'Subway Oven-Roasted Turkey Sub, footlong',
+    ]);
+    expect(names('chick fil a fries', 3).map((n) => n.split(', ')[1])).toEqual([
+      'medium',
+      'small',
+      'large',
+    ]);
+  });
+
+  it.each([
+    ['chick fil a nuggets 12 count', 'Chick-fil-A Nuggets, 12 count', true],
+    ['8 piece chick fil a nuggets', 'Chick-fil-A Nuggets, 8 count', true],
+    ['chick fil a large fries', 'Chick-fil-A Waffle Potato Fries, large', false],
+    ['subway 12 inch turkey', 'Subway Oven-Roasted Turkey Sub, footlong', false],
+    ['6" subway tuna', 'Subway Tuna Sub, 6 inch', true],
+    ['subway foot long tuna', 'Subway Tuna Sub, footlong', false],
+    ['subway 5 meat italian', 'Subway 5 Meat Italian Sub, 6 inch', false],
+    ['2 chick fil a chicken biscuit', 'Chick-fil-A Chicken Biscuit', false],
+    // A size nobody sells: the normal one, never a wrong one.
+    ['chick fil a 4 oz strips', 'Chick-fil-A Chick-n-Strips, 3 count', false],
+  ])('"%s" gives the typed size: %s', (typed, name, sized) => {
+    const answer = chainAnswer(typed);
+    expect([answer?.foods[0].name, answer?.sized]).toEqual([name, sized]);
+  });
+
+  it.each([
+    ['chik fil a sandwich', 'chick fil a sandwich', 'Chick-fil-A Chicken Sandwich'],
+    [
+      'chick fil a wafle fries',
+      'chick fil a waffle fries',
+      'Chick-fil-A Waffle Potato Fries, medium',
+    ],
+    ['subway turky sub', 'subway turkey sub', 'Subway Oven-Roasted Turkey Sub, 6 inch'],
+    ['subway itallian bmt', 'subway italian bmt', 'Subway Italian B.M.T. Sub, 6 inch'],
+    ['chipolte chicken bowl', 'chipotle chicken bowl', 'Chipotle Fan Favorite Chicken Bowl'],
+  ])('"%s" is read as "%s" and says so', (typed, corrected, name) => {
+    const answer = chainAnswer(typed);
+    expect([answer?.corrected, answer?.foods[0].name]).toEqual([corrected, name]);
+  });
+
+  it.each(['chickfila nuggets', 'chick-fil-a nuggets', 'Chick Fil A Nugg', 'cfa nuggets'])(
+    '"%s" finds the nuggets',
+    (typed) => expect(names(typed)).toEqual(['Chick-fil-A Nuggets, 8 count']),
+  );
+
+  it('answers the name of a chain alone with its best known foods', () => {
+    expect(names('chick fil a')).toEqual(['Chick-fil-A Chicken Sandwich']);
+    expect(names('subway')).toEqual(['Subway Oven-Roasted Turkey Sub, 6 inch']);
+    expect(names('chipotle')).toEqual(['Chipotle Fan Favorite Chicken Bowl']);
+  });
+
+  // Chipotle is a pepper and a flavour too, and a dish the menu does not hold is no other dish.
+  it.each([
+    'big mac',
+    'turkey sub',
+    'nuggets',
+    'chipotle mayo',
+    'chipotle ranch',
+    'chipotle salsa',
+    'chipotle sauce',
+    'chipotle lime',
+    'chipotle cheddar',
+    'chipotle peppers in adobo',
+    'chipotle chicken sausage',
+    'honey chipotle chicken wings',
+    'siete chipotle bbq chips',
+    'black bean chipotle burger',
+    'chipotle chicken burrito',
+    'chipotle barbacoa bowl',
+    'copycat chick fil a nuggets',
+    'subway tiles',
+    '',
+    '%_\\ \' " ;',
+  ])('"%s" is left to the search', (typed) => expect(chainAnswer(typed)).toBeNull());
+});
+
+describe('the search', () => {
+  const MEMBER = '00000000-0000-0000-0000-00000000c4a1';
+  const own = (name: string): Json => ({
+    id: 'own-1',
+    name,
+    brand_or_restaurant: null,
+    category: 'custom',
+    serving_description: '1 box',
+    serving_size_grams: 0,
+    calories: 300,
+    protein_g: 30,
+    carbs_g: 12,
+    fat_g: 14,
+    fiber_g: null,
+    sugar_g: null,
+    sodium_mg: null,
+    tags: [],
+    search_aliases: [],
+    image_url: null,
+    nutrient_basis: 'PER_SERVING',
+    word_match: 0,
+    created_by_user_id: MEMBER,
+  });
+  let outside: jest.SpyInstance;
+  beforeEach(() => {
+    outside = jest.spyOn(global, 'fetch').mockResolvedValue(new Response('{}', { status: 503 }));
+  });
+  afterEach(() => outside.mockRestore());
+
+  function setup(mine: Json[] = []) {
+    const sql: Prisma.Sql[] = [];
+    const $queryRaw = jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = Prisma.sql(strings, ...values);
+      sql.push(query);
+      return query.values.includes(MEMBER) ? mine : [];
+    });
+    const foodItem = { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn() };
+    const service = new FoodService(stub<PrismaService>({ $queryRaw, foodItem }));
+    const search = async (typed: string, limit = 20) =>
+      stub<FoodSearchResponse & Json>(await service.search(typed, limit, MEMBER));
+    return { search, service, sql, foodItem };
+  }
+
+  it('answers a chain from the menu at once: no outside service, no shared catalog', async () => {
+    const { search, sql } = setup();
+    const a = await search('chick fil a nuggets');
+    expect(outside).not.toHaveBeenCalled();
+    expect(sql).toHaveLength(1); // the member's own foods
+    expect(a.results[0]).toMatchObject({
+      id: 'chain_chick-fil-a-nuggets-8-count',
+      name: 'Chick-fil-A Nuggets, 8 count',
+      brand_or_restaurant: 'Chick-fil-A',
+      serving_description: '8 count (113 g)',
+      serving_size_grams: 113,
+      nutrient_basis: 'PER_SERVING',
+      calories: 250,
+      protein_g: 27,
+      carbs_g: 11,
+      fat_g: 11,
+    });
+    expect(a).toMatchObject({ query: 'chick fil a nuggets', did_you_mean: false, suggestions: [] });
+    expect(a.corrected_query).toBeUndefined();
+    expect(a.results.every((f) => f.brand_or_restaurant === 'Chick-fil-A')).toBe(true);
+    expect((await search('chick fil a', 5)).results).toHaveLength(5);
+  });
+
+  it("keeps the member's own food first", async () => {
+    const { search } = setup([own('Chick fil a nuggets, my box')]);
+    expect((await search('chick fil a nuggets')).results.slice(0, 2).map((f) => f.name)).toEqual([
+      'Chick fil a nuggets, my box',
+      'Chick-fil-A Nuggets, 8 count',
+    ]);
+  });
+
+  it('names a corrected word, and drops a typed number only when it is the size of the food', async () => {
+    const { search } = setup();
+    expect(await search('subway turky sub')).toMatchObject({
+      corrected_query: 'subway turkey sub',
+      did_you_mean: true,
+    });
+    const sized = await search('8 piece chick fil a nuggets');
+    expect([sized.parsed_quantity, sized.parsed_unit]).toEqual([undefined, undefined]);
+    const amount = await search('200 g chick fil a nuggets');
+    expect([amount.parsed_quantity, amount.parsed_unit]).toEqual([200, 'g']);
+  });
+
+  it('does not show an unknown fibre as 0', async () => {
+    const { search } = setup();
+    const missing = foods.find((f) => f.fiber_g === undefined && !f.after);
+    const a = await search(String(missing?.name), 50);
+    expect(a.results.find((f) => f.id === CHAIN_ID_PREFIX + missing?.key)?.fiber_g).toBeNull();
+  });
+
+  it('leaves the stored copy of a chain food out of the shared search', async () => {
+    const { search, sql } = setup();
+    await search('zucchini');
+    const shared = sql.filter((q) => q.sql.includes('"created_by_user_id" IS NULL'));
+    expect(shared.length).toBeGreaterThan(0);
+    for (const q of shared) expect(q.values).toContain(CHAIN_TAG);
+  });
+});
+
+describe('a logged chain food', () => {
+  const key = 'chick-fil-a-nuggets-8-count';
+  const food = () => foods.filter((f) => f.key === key)[0];
+
+  it('is stored once, under an id made of its numbers', async () => {
+    const createMany = jest.fn().mockResolvedValue({ count: 1 });
+    const db = stub<Parameters<typeof storeChainFood>[0]>({ foodItem: { createMany } });
+    const id = await storeChainFood(db, CHAIN_ID_PREFIX + key);
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-/);
+    expect(createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ id, calories: 250, tags: expect.arrayContaining([CHAIN_TAG]) }),
+      ],
+      skipDuplicates: true,
+    });
+    expect(chainFoodRow(food()).id).toBe(id);
+  });
+
+  it('gets another id when any number in the file changes, so a logged meal keeps its own', () => {
+    const now = chainFoodRow(food()).id;
+    expect(chainFoodRow({ ...food() }).id).toBe(now);
+    expect(chainFoodRow({ ...food(), kcal: 260 }).id).not.toBe(now);
+    expect(chainFoodRow({ ...food(), sodium_mg: undefined }).id).not.toBe(now);
+  });
+
+  it('is not found when the file does not hold the key', async () => {
+    const createMany = jest.fn();
+    const db = stub<Parameters<typeof storeChainFood>[0]>({ foodItem: { createMany } });
+    await expect(storeChainFood(db, 'chain_no-such-food')).rejects.toThrow(
+      'FoodItem chain_no-such-food not found',
+    );
+    expect(createMany).not.toHaveBeenCalled();
+  });
+});
