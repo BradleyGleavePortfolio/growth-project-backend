@@ -17,6 +17,10 @@
 #   - SENTRY_ORG / SENTRY_PROJECT
 #     unset                         → no-op with a printed warning; the CLI
 #                                      cannot resolve a project without them.
+#   - A call to Sentry is refused
+#     or takes over two minutes     → one fixed warning line, the calls after it
+#                                      are skipped, the build goes on. Readable
+#                                      stack traces are not worth a release.
 #
 # Required Fly secrets when full upload is desired:
 #   SENTRY_AUTH_TOKEN   internal-integration token, scope: project:releases
@@ -54,9 +58,21 @@ fi
 
 echo "[sentry] uploading sourcemaps from $DIST_DIR for release $RELEASE"
 
+# Best effort: a refusal or a hang at Sentry must not stop the image build.
+# fly-deploy.yml looks for this exact warning line; test/ci/deploy-says-where.spec.ts
+# holds the two together. SENTRY_CALL_LIMIT_SECONDS is for that test only.
+sentry_call() { # <new|upload|finalize> <arguments of the Sentry CLI>
+  local name="$1"
+  shift
+  if ! timeout --kill-after=10 "${SENTRY_CALL_LIMIT_SECONDS:-120}" npx --yes @sentry/cli@2.39.0 "$@"; then
+    echo "[sentry] WARNING: sourcemaps not uploaded ($name), the build goes on"
+    exit 0
+  fi
+}
+
 # `--unsafely-disable-prompts` would reject a non-tty; we never need prompts.
-npx --yes @sentry/cli@2.39.0 releases new "$RELEASE"
-npx --yes @sentry/cli@2.39.0 sourcemaps upload --release "$RELEASE" "$DIST_DIR"
-npx --yes @sentry/cli@2.39.0 releases finalize "$RELEASE"
+sentry_call new releases new "$RELEASE"
+sentry_call upload sourcemaps upload --release "$RELEASE" "$DIST_DIR"
+sentry_call finalize releases finalize "$RELEASE"
 
 echo "[sentry] sourcemaps uploaded for release $RELEASE"
