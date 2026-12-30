@@ -9,7 +9,7 @@ run-name: 'Food list: ${{ inputs.do }} ${{ inputs.list }}'
 # How it runs. The job "list" holds no secret and touches nothing of ours: it downloads the two public files, builds the
 # list with scripts/brand-foods/build.py, stops when a count of that page is off, and keeps the list as this run's own
 # file, with its checksum. After the approval, the job "food-list" copies that file into one running machine and runs
-# scripts/brand-foods/button.ts there with the app's own env (as recipes-load.yml does), so the address of the database
+# scripts/brand-foods/button.ts there with the app's own env (as the recipes' button does), so the address of the database
 # never leaves the machine. No new secret: FLY_API_TOKEN alone. The copy is deleted at the end.
 #
 # A load takes the list a look has made, named by its run and its checksum, so what is loaded is what was looked at.
