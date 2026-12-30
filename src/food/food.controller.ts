@@ -1,4 +1,15 @@
-import { Controller, Get, Post, Body, Param, Query, UseGuards, NotFoundException, Request } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
+  Query,
+  UseGuards,
+  NotFoundException,
+  Request,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { AuthedRequest } from '../auth/auth-request';
@@ -8,6 +19,17 @@ import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { OpenToCoachlessClient } from '../common/decorators/open-to-coachless-client.decorator';
 import { CreateFoodDto } from './food.dto';
+
+/** The most characters of a search text: a brand, a food and a size are far shorter. */
+export const SEARCH_TEXT_MAX = 200;
+/** The search text as the service takes it: one text. None lists the foods that stand there before anything is typed. */
+function searchText(q: unknown): string {
+  if (q === undefined) return '';
+  if (typeof q === 'string' && q.length <= SEARCH_TEXT_MAX) return q;
+  throw new BadRequestException(
+    `The search text must be one text of at most ${SEARCH_TEXT_MAX} characters.`,
+  );
+}
 
 @ApiTags('food')
 @Controller('foods')
@@ -23,8 +45,12 @@ export class FoodController {
   // UX-FOOD-PRIV-124: every read passes the caller, who sees the shared
   // catalog and their own custom foods only.
   @Get('search')
-  async search(@Request() req: AuthedRequest, @Query('q') q: string, @Query('limit') limit?: string) {
-    return this.foodService.search(q, limit ? parseInt(limit, 10) : 50, req.user.id);
+  async search(
+    @Request() req: AuthedRequest,
+    @Query('q') q?: unknown,
+    @Query('limit') limit?: string,
+  ) {
+    return this.foodService.search(searchText(q), limit ? parseInt(limit, 10) : 50, req.user.id);
   }
 
   /**
