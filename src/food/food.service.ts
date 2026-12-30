@@ -668,56 +668,46 @@ function rankFoodResults(
 /** Two rows whose calories in 100 g are this near say the same of a food: a fifth, or the 5 a label rounds to. */
 const SAME_KCAL_SHARE = 0.2;
 const LABEL_STEP = 5;
-/** A serving of fewer calories than this can be printed as 5, and one of fewer than 5 as 0 (21 CFR 101.9(c)(1)). */
-const LABEL_FIVE = 7.5;
-/** The grams of a big spoon: a food of 0 kcal in it has too few to print. */
-const SPOON = 30;
-/** So many times more or less is no other kind of the food but a wrong number: on a label, and typed in by the public. */
-const WRONG_TIMES = { label: 5, public: 1.5 };
+/** So many times more or less is no other kind of the food but a wrong number. */
+const WRONG_TIMES = 1.5;
 /**
- * ODD-NUMBER-BE: a first packaged row whose calories few others say gives way. Of the packaged rows of the same food, by
- * every word beside the typed ones, each counts those that say the same. The first of those with the most, three or more,
- * goes before a first row that has at most half as many and is WRONG_TIMES away: "Silk oat milk" 160, where the others say
- * 45; an apple cider vinegar of 222, where the others have 0 in a spoon. Public rows hold the numbers of a bottle, or of a
- * spoon, as those of 100 g; a label's are its own, and rice of 192 beside one of 378 is cooked. No row is left out.
+ * ODD-NUMBER-BE: a first row the public typed in gives way when its calories are WRONG_TIMES away from what most others
+ * say. Of the packaged rows of the same food, by every word of its name, each counts those that say the same. The first of
+ * those with the most, three or more, goes before a first row that has at most half as many: "Silk oat milk" 160, where
+ * the others say 45. Public rows hold the numbers of a bottle, or of a spoon, as those of 100 g. A label's number is its
+ * own: rice of 192 kcal beside one of 378 is cooked. A row of 0 says nothing here: a label prints 0 for a spoon of
+ * mustard. No row is left out.
  */
 function oddBehind(ranked: Scored[], own: ReadonlySet<string>, typed: string[]): Scored[] {
   const [first] = ranked;
   const kcal = (s: Scored) => Number(s.item.calories);
-  const grams = (s: Scored) => Number(s.item.serving_size_grams);
-  const says = (s: Scored) => kcal(s) > NO_KCAL;
-  const saysNone = (s: Scored) => isZero(s.item) && grams(s) > 0 && grams(s) <= SPOON;
-  // The member's own foods are theirs: none gives way, and none says anything of a public one.
-  const packaged = (s: Scored) =>
-    s.tier === 0 && !s.item.basic_food && s.holdsAll > 0 && !own.has(s.item.id);
-  if (!first || !packaged(first) || !says(first)) return ranked;
-  const agree = (a: Scored, b: Scored): boolean => {
-    if (isZero(a.item)) return isZero(b.item) || agree(b, a);
-    if (isZero(b.item)) return (kcal(a) * grams(b)) / 100 < LABEL_FIVE;
-    const most = Math.max(kcal(a), kcal(b));
-    return Math.abs(kcal(a) - kcal(b)) <= Math.max(LABEL_STEP, SAME_KCAL_SHARE * most);
-  };
+  // The member's own foods are theirs (sourceOf says so): none gives way, and none says anything of a public one.
+  const isPublic = (s: Scored) => sourceOf(s.item, own) === 'off';
+  const says = (s: Scored) =>
+    s.tier === 0 &&
+    !s.item.basic_food &&
+    s.holdsAll > 0 &&
+    !own.has(s.item.id) &&
+    kcal(s) > NO_KCAL;
+  if (!first || !isPublic(first) || !says(first)) return ranked;
+  const agree = (a: Scored, b: Scored) =>
+    Math.abs(kcal(a) - kcal(b)) <=
+    Math.max(LABEL_STEP, SAME_KCAL_SHARE * Math.max(kcal(a), kcal(b)));
   // Also a word its brand holds ("Cola" of Pepsi-Cola) or that only starts as typed ("Rotelle" is no "Rotel").
   const beside = (s: Scored) => words(s.item.name).filter((w) => !typed.includes(w));
   const foodOf = (s: Scored) =>
     `${s.namesOther} ${[...new Set([...s.untyped, ...beside(s)])].sort().join(' ')}`;
   const same = ranked.filter(
-    (s) =>
-      packaged(s) &&
-      (says(s) || saysNone(s)) &&
-      s.inBrand >= first.inBrand &&
-      foodOf(s) === foodOf(first),
+    (s) => says(s) && s.inBrand >= first.inBrand && foodOf(s) === foodOf(first),
   );
   // The public's rows are each typed in by somebody; a maker's label is one, however many packs carry it.
-  const isPublic = (s: Scored) => sourceOf(s.item, own) === 'off';
   const voice = (s: Scored) =>
     isPublic(s) ? s.item.id : `${s.item.brand_or_restaurant} ${kcal(s)}`;
   const sayers = (a: Scored) => new Set(same.filter((b) => agree(a, b)).map(voice)).size;
   const most = Math.max(...same.map(sayers));
   const next = same.find((s) => sayers(s) === most) ?? first;
-  if (most < 3 || agree(first, next) || sayers(first) > most / 2) return ranked;
   const [less, more] = [kcal(first), kcal(next)].sort((a, b) => a - b);
-  if (more <= (isPublic(first) ? WRONG_TIMES.public : WRONG_TIMES.label) * less) return ranked;
+  if (most < 3 || sayers(first) > most / 2 || more <= WRONG_TIMES * less) return ranked;
   return [next, ...ranked.filter((s) => s !== next)];
 }
 

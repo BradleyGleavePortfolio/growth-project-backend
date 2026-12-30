@@ -3,7 +3,7 @@
  * pack is not listed; and the search text is checked like the other inputs. No database and no network. The rows are real
  * ones of USDA FoodData Central Branded (public domain, 2026-10-29) and of Open Food Facts (Open Database License,
  * 2026-12-28), named by their number; the words of food are the names of the catalog that ships with the server. The two
- * dishes without a pack, and the packs beside the first rice, the pasta and the cola, are made up from one real row.
+ * dishes without a pack are made up, and so are the numbers of packs that stand beside a real rice, pasta, cola or mustard.
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -149,24 +149,6 @@ describe('ODD-NUMBER-BE: a number that few or none can stand behind is not the f
     expect((await kcals('silk oat milk', [usual[0], ...creamers], 'off'))[0]).toBe(45);
   });
 
-  it('a label of 5 kcal says the same as one of 0: "kosher dill whole pickles"', async () => {
-    const pickles = (id: string, brand: string, kcal: number): Food => [
-      id,
-      'KOSHER DILL WHOLE PICKLES',
-      brand,
-      '1 ONZ',
-      28,
-      [kcal, 0, 3.6, 0],
-    ];
-    const rows = [
-      pickles('2285892', 'SE GROCERS, Bi-Lo Inc.', 18),
-      pickles('1900898', 'Wegmans Food Markets, Inc.', 0),
-      pickles('2009580', 'ESSENTIAL EVERYDAY, Supervalu, Inc.', 0),
-      pickles('2100519', 'SCHNUCKS, Schnuck Markets, Inc.', 0),
-    ];
-    expect((await kcals('kosher dill whole pickles', rows, 'usda'))[0]).toBe(18);
-  });
-
   it('another kind of the food has no say: "whole foods peas" are no wasabi peas', async () => {
     const MAKER = 'Whole Foods Market, Inc.';
     const green: Food = [
@@ -262,25 +244,15 @@ describe('ODD-NUMBER-BE: a number that few or none can stand behind is not the f
     expect((await kcals('pepsi cola', listed, 'list'))[0]).toBe(44);
   });
 
-  it('three spoons of 0 kcal say more than one of 222: "apple cider vinegar"', async () => {
-    const spoon = (id: string, brand: string, n: Numbers = [0, 0, 0, 0]): Food => [
-      id,
-      'APPLE CIDER VINEGAR',
-      brand,
-      '1 Tbsp (15 ml)',
-      15,
-      n,
+  it('a row of 0 kcal has no say: "spicy brown mustard"', async () => {
+    const NAME = 'Spicy brown mustard';
+    const rows: Food[] = [
+      ['0041220177004', NAME, '', '100 g', 100, [200, 20, 20, 0]],
+      ...['Bell-View', 'Kroger', 'Signature Kitchens', 'Dietz & Watson'].map(
+        (brand, i): Food => [`000233352239${i}`, NAME, brand, '1 tsp (5 g)', 5, [0, 0, 0, 0]],
+      ),
     ];
-    const rows = [
-      spoon('1857358', 'MONARI FEDERZONI, Tarifold, Inc.', [222, 0, 50, 0]),
-      spoon('1893545', 'GIANT, Ahold USA, Inc.'),
-      spoon('2091844', 'COUNTY MARKET, Supervalu, Inc.'),
-      spoon('2064202', 'FOOD LION, Food Town Stores Inc.'),
-    ];
-    expect((await kcals('apple cider vinegar', rows, 'usda'))[0]).toBe(0);
-    // A bottle of 0 kcal in a whole glass says nothing: that is a public row without its numbers.
-    const glass = rows.map(([id, name, brand, , , n]): Food => [id, name, brand, '1 cup', 240, n]);
-    expect((await kcals('apple cider vinegar', glass, 'usda'))[0]).toBe(222);
+    expect((await kcals('spicy brown mustard', rows, 'off'))[0]).toBe(200);
   });
 
   it("the member's own food stays first, whatever it says", async () => {
