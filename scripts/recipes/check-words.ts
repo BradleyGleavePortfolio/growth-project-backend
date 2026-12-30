@@ -231,7 +231,6 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/cucumber/, 'Cucumber, with peel, raw'],
   [/zucchini/, 'Squash, summer, zucchini, includes skin, raw'],
   [/yellow squash/, 'Squash, summer, crookneck and straightneck, raw'],
-  [/mushrooms/, 'Mushrooms, white, raw'],
   [/diced potatoes/, 'Potatoes, hash brown, frozen, plain, unprepared'],
   [/potato/, 'Potatoes, flesh and skin, raw'],
   [/pumpkin/, 'Pumpkin, canned, without salt'],
@@ -300,7 +299,7 @@ const PLAIN = new Set(
     'about added all anchovy any arugula as beaten bite boneless bowl breading canned cherry chunks cold counter ' +
     'crumbled crushed cut dijon dish dishes dried drums each english fillet fillets finely flats florets for grated greek ' +
     'half halved hearts higher if in inch instant into kalamata kept kind large lean liquid long low mashed ' +
-    'medium melted minced mug no optional or other oz pan peeled pickle pieces pitted plain puree purpose quick ' +
+    'medium melted minced mug no optional or other oz pan peeled pickle pieces pitted plain puree purpose ' +
     'removed rinsed ripe rolled seed seeded seeds sharp shredded size skinless slices small smooth sodium some ' +
     'stalk stems strips such syrup the thick thin thinly tin toasted torn trimmed unsalted unseasoned unsweetened ' +
     'warm warmed wedges with'
