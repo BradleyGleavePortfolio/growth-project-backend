@@ -188,6 +188,41 @@ describe('FOOD-BRAND-ALONE-BE: the brand as the first part of the name', () => {
   });
 });
 
+describe('FOOD-BRAND-ALONE-BE: one word alone', () => {
+  it('ends in an s with an apostrophe: "frank\'s"', async () => {
+    const pickle: Food = [
+      '2601833',
+      "FRANK'S REDHOT KOSHER DILL WHOLES, FRANK'S REDHOT",
+      'Pinnacle Foods Group LLC',
+      '28 g',
+      28,
+      [18, 0, 3.6, 0],
+    ];
+    const rows: Food[] = [
+      pickle,
+      ['0041500967974', 'Franks Red Hot Original', "Frank's", '100 g', 100, [20, 0, 0, 0]],
+      ['0034300003003', 'Franks Quality Kraut', "Frank's", '100 g', 100, [17, 0, 3.3, 0]],
+    ];
+    expect((await search("frank's", rows, 'list'))[0].brand_or_restaurant).toBe("Frank's");
+  });
+
+  it('is else a word of food: "prime"', async () => {
+    const rows: Food[] = [
+      [
+        '0221229038227',
+        'Prime Rib',
+        'Sous Vide Cousins Solutions',
+        '1 serving',
+        140,
+        [157, 20, 1.4, 7.9],
+      ],
+      ['0819505014821', 'Prime Orange', 'PRIME', '100 g', 100, [3, 0, 1, 0]],
+      ['86316033', 'Prime Ice Pop', 'Prime', '100 g', 100, [4, 0, 1.2, 0]],
+    ];
+    expect((await search('prime', rows, 'off'))[0].name).toBe('Prime Rib');
+  });
+});
+
 describe.each(['off', 'list'] as const)(
   'FOOD-BRAND-ALONE-BE: a food typed beside a brand without an s, rows of %s',
   (from) => {
