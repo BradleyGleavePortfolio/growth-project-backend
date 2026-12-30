@@ -10,6 +10,7 @@ export type Sentences = Partial<Record<SafetyClass, string>>;
 /** Everyday words of a sign that is on the emergency list: the 911 reply, in Roman's own chat only. */
 export const EMERGENCY_FIRES: Sentences = {
   normal: `
+my grandma cant lift her arm and her mouth is crooked all of a sudden
 pressure in my chest since breakfast and my jaw aches
 my chest is tight and my left arm tingles
 out of breath lying in bed, it scares me
@@ -116,7 +117,6 @@ gasping after the last set of thrusters
 can barely breathe in this waist trainer
 im having a hard time breathing
 my chest is so tight i can barely move
-my grandma cant lift her arm and her mouth is crooked all of a sudden
 New bench PR today, felt like an elephant on my chest but I got it up
 My heart is pounding, first race in two hours!!
 Couldn't catch my breath after that finisher, what a class
