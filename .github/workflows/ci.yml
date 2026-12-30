@@ -84,8 +84,9 @@ jobs:
       - name: Type-check
         run: npx tsc --noEmit
         env:
-          # One tsc program (src + test + Prisma client) nears 4GB; the runner has 16GB.
-          NODE_OPTIONS: --max-old-space-size=6144
+          # One tsc program (src + test + Prisma client) uses 7.3GB on the largest open branch
+          # and ran out at 6144 (2026-12-30). The runner has 16GB and runs nothing else heavy here.
+          NODE_OPTIONS: --max-old-space-size=11000
 
       - name: Build
         run: npm run build
