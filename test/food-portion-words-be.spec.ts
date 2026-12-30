@@ -242,7 +242,8 @@ describe("a typed count and the client's own foods", () => {
     ]);
   });
 
-  it.each(['medium banana', 'large eggs', 'small latte'])(
+  // FOOD-PLAIN-WORDS-BE reads the size of a food that has a weight for it ("medium banana").
+  it.each(['medium pizza', 'large rice', 'small latte'])(
     'a size is no count: "%s" is searched as it is typed',
     async (typed) => expect((await asked(typed)).terms).toBe(typed),
   );
