@@ -4,6 +4,7 @@ import {
   Get,
   Patch,
   Post,
+  Put,
   Body,
   Param,
   Query,
@@ -29,6 +30,7 @@ import {
 import { THROTTLER_ROUTE_LIMITS } from '../throttler/throttler.config';
 import { CommunityWorkspaceParamsSchema, RenameWorkspaceDto } from './dto/community-workspace.dto';
 import { CommunityCohortParamsSchema } from './dto/community-cohort.dto';
+import { SetFullNameDto } from './full-name-choice';
 
 @ApiTags('community')
 @Controller('community')
@@ -48,6 +50,18 @@ export class CommunityController {
   @CommunityAlwaysReachable()
   async getMe(@Request() req: AuthedRequest) {
     return this.communityService.getMe(req.user);
+  }
+
+  /**
+   * PUT /community/me/full-name { show }: gated. A client says whether the coach's other clients read the full name
+   * (NAMES-OPT-IN). Answers what stands, as /me's full_name_choice; 404 community.full_name.nothing_to_choose.
+   */
+  @Put('me/full-name')
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard)
+  @Roles('student')
+  @Throttle({ default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_POSTS_PER_MIN } })
+  async setFullName(@Request() req: AuthedRequest, @Body() body: SetFullNameDto) {
+    return this.communityService.setFullName(req.user.id, body.show);
   }
 
   /** GET /community/today — bounded Today envelope (always reachable). */
