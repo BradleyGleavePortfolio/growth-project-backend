@@ -496,6 +496,24 @@ describe('true to its words', () => {
         'only while the flour and the spices are mixed, the next step',
       'vegetable-potato-salad: Cool the eggs in cold water, peel them, and cut them into quarters.':
         'cold water from the tap, only until a hand can hold them',
+      'zucchini-bread: Let it cool before you cut it into 12 slices.':
+        'done and safe when it leaves the oven; the page names no time',
+      'maple-pecan-granola: Let the granola cool on the sheet.':
+        'done when it leaves the oven; the page names no time',
+      'turkey-meatloaf-with-cranberry-glaze: Let it cool a little.':
+        'only off the heat before the raw turkey goes in; the page names no time',
+      'cornbread: Let it cool, then cut it into 10 pieces.':
+        'done and safe when it leaves the oven; the book names no time',
+      'candied-yams: Let them cool, peel them, and cut them into 1/4-inch slices.':
+        'only until a hand can hold them; the book names no time',
+      'peach-cobbler: Let it cool a little and cut it into 8 squares.':
+        'done and safe when it leaves the oven; the book names no time',
+      'sweet-potato-pie: Let it cool before you cut it into 8 slices.':
+        'done and safe when it leaves the oven; the book names no time',
+      'vegetable-kabobs: Soak wooden skewers in water while it cooks.':
+        'it says how long: as long as the corn, 10 minutes in the same step',
+      'honey-flan: Stand the cups in a baking dish and set it in the oven.':
+        'no wait, it says where they go',
     };
     const wait = /\b(chill|cool|(?<!the )rest|marinate|soak|sit|stand)\b/i;
     const steps = recipes.flatMap((r) =>
