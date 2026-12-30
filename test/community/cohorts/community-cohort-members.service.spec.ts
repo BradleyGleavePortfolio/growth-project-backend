@@ -6,7 +6,12 @@
  * email/user_id XOR, OWNER-coach removal protection, cross-cohort 403, and the
  * non-member 404 (non-leak) on read.
  */
-import { BadRequestException, ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  HttpException,
+  NotFoundException,
+} from '@nestjs/common';
 import type { User } from '@prisma/client';
 import { CommunityCohortMembersService } from '../../../src/community/cohorts/community-cohort-members.service';
 import { safetyWithBlocks } from '../safety/safety-test-helpers';
@@ -99,8 +104,18 @@ describe('CommunityCohortMembersService', () => {
 
   describe('list (roster)', () => {
     // C6-BVIS: the roster is everyone the rule lets in; a client of a clients space has no row.
-    const jane = { id: 'aaaaaaaa-0000-0000-0000-000000000001', name: 'Jane Client', email: 'jane@example.com', row: membership() };
-    const sam = { id: 'aaaaaaaa-0000-0000-0000-000000000002', name: 'Sam Client', email: 'sam@example.com', row: null };
+    const jane = {
+      id: 'aaaaaaaa-0000-0000-0000-000000000001',
+      name: 'Jane Client',
+      email: 'jane@example.com',
+      row: membership(),
+    };
+    const sam = {
+      id: 'aaaaaaaa-0000-0000-0000-000000000002',
+      name: 'Sam Client',
+      email: 'sam@example.com',
+      row: null,
+    };
     const space = (visibility = 'clients') => ({ id: COHORT_A, workspace_id: WS_A, visibility });
 
     it('gives a coach every person the rule lets in, row or not', async () => {
@@ -120,7 +135,9 @@ describe('CommunityCohortMembersService', () => {
       access.findCohort.mockResolvedValue(space('package'));
       access.isWorkspaceCoach.mockResolvedValue(true);
       repo.people.mockResolvedValue([sam, coach]);
-      repo.packageAccess.mockResolvedValue(new Map([[sam.id, { package_id: 'pkg-1', until: new Date('2026-12-09T00:00:00.000Z') }]]));
+      repo.packageAccess.mockResolvedValue(
+        new Map([[sam.id, { package_id: 'pkg-1', until: new Date('2026-12-09T00:00:00.000Z') }]]),
+      );
 
       const res = await service.list(coachA, COHORT_A, {});
       expect(res.members.map((m) => [m.role, m.access])).toEqual([
@@ -136,15 +153,24 @@ describe('CommunityCohortMembersService', () => {
       ['package', 'Jane'],
       ['members', 'Jane'],
       ['public', 'Jane'],
-    ])('sanitizes the roster for a non-coach the rule lets in (no PII/status): %s space -> %s', async (visibility, name) => {
-      access.findCohort.mockResolvedValue(space(visibility));
-      access.isWorkspaceCoach.mockResolvedValue(false);
-      access.canAccessCohort.mockResolvedValue(true);
-      repo.people.mockResolvedValue([jane]);
+    ])(
+      'sanitizes the roster for a non-coach the rule lets in (no PII/status): %s space -> %s',
+      async (visibility, name) => {
+        access.findCohort.mockResolvedValue(space(visibility));
+        access.isWorkspaceCoach.mockResolvedValue(false);
+        access.canAccessCohort.mockResolvedValue(true);
+        repo.people.mockResolvedValue([jane]);
 
-      const res = await service.list(student, COHORT_A, {} as never);
-      expect(res.members[0]).toMatchObject({ display_name: name, status: null, email: null, joined_at: null, access: null });
-    });
+        const res = await service.list(student, COHORT_A, {} as never);
+        expect(res.members[0]).toMatchObject({
+          display_name: name,
+          status: null,
+          email: null,
+          joined_at: null,
+          access: null,
+        });
+      },
+    );
 
     it('404s a reader the rule keeps out (non-leak)', async () => {
       access.findCohort.mockResolvedValue(space());
@@ -167,7 +193,10 @@ describe('CommunityCohortMembersService', () => {
       repo.people.mockResolvedValue([jane, sam]);
       const first = await service.list(coachA, COHORT_A, { limit: '1' });
       expect(first.members.map((m) => m.user_id)).toEqual([jane.id]);
-      const next = await service.list(coachA, COHORT_A, { limit: '1', cursor: first.next_cursor ?? undefined });
+      const next = await service.list(coachA, COHORT_A, {
+        limit: '1',
+        cursor: first.next_cursor ?? undefined,
+      });
       expect(next.members.map((m) => m.user_id)).toEqual([sam.id]);
     });
   });
@@ -226,10 +255,20 @@ describe('CommunityCohortMembersService', () => {
         role: 'student',
       } as never);
       expect(repo.upsertMembership).toHaveBeenCalledWith(
-        expect.objectContaining({ userId: 'aaaaaaaa-0000-0000-0000-000000000001', status: 'active', joinedAt: expect.any(Date) }),
+        expect.objectContaining({
+          userId: 'aaaaaaaa-0000-0000-0000-000000000001',
+          status: 'active',
+          joinedAt: expect.any(Date),
+        }),
       );
-      expect(repo.upsertMembership).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'invited' }));
-      expect(repo.liftWorkspaceBan).toHaveBeenCalledWith(WS_A, 'aaaaaaaa-0000-0000-0000-000000000001', coachA.id);
+      expect(repo.upsertMembership).not.toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'invited' }),
+      );
+      expect(repo.liftWorkspaceBan).toHaveBeenCalledWith(
+        WS_A,
+        'aaaaaaaa-0000-0000-0000-000000000001',
+        coachA.id,
+      );
       expect(res.member.status).toBe('active');
     });
 
@@ -264,7 +303,12 @@ describe('CommunityCohortMembersService', () => {
       const FOREIGN_CLIENT = 'bbbbbbbb-0000-0000-0000-0000000000f1';
       const users = [
         { id: OWN_CLIENT, name: 'Jane Client', email: 'jane@example.com', coachId: coachA.id },
-        { id: FOREIGN_CLIENT, name: 'Other Coach Client', email: 'other@example.com', coachId: coachB.id },
+        {
+          id: FOREIGN_CLIENT,
+          name: 'Other Coach Client',
+          email: 'other@example.com',
+          coachId: coachB.id,
+        },
       ];
       // Emulates the repository's scoped lookup: with a scope only the
       // workspace coach's own clients resolve; without one, anybody does.
@@ -281,18 +325,21 @@ describe('CommunityCohortMembersService', () => {
         repo.findUserByEmail.mockImplementation(scopedLookup('email'));
       });
 
-      it('refuses another coach\'s client by user_id: coded 404, no data, no membership or ban change', async () => {
+      it("refuses another coach's client by user_id: coded 404, no data, no membership or ban change", async () => {
         const err = await service
           .assign(coachA, COHORT_A, { user_id: FOREIGN_CLIENT, role: 'student' })
-          .then(() => null, (e: unknown) => e);
+          .then(
+            () => null,
+            (e: unknown) => e,
+          );
         expect(err).toBeInstanceOf(NotFoundException);
         expect(err instanceof NotFoundException ? err.getResponse() : null).toEqual({
           error: 'not_found',
           code: 'community.cohort.user_not_found',
         });
-        expect(JSON.stringify(err instanceof NotFoundException ? err.getResponse() : {})).not.toContain(
-          'other@example.com',
-        );
+        expect(
+          JSON.stringify(err instanceof NotFoundException ? err.getResponse() : {}),
+        ).not.toContain('other@example.com');
         expect(repo.findUserById).toHaveBeenCalledWith(FOREIGN_CLIENT, {
           workspaceId: WS_A,
           coachId: coachA.id,
@@ -301,7 +348,7 @@ describe('CommunityCohortMembersService', () => {
         expect(repo.upsertMembership).not.toHaveBeenCalled();
       });
 
-      it('refuses another coach\'s client by email the same way', async () => {
+      it("refuses another coach's client by email the same way", async () => {
         await expect(
           service.assign(coachA, COHORT_A, { email: 'other@example.com', role: 'student' }),
         ).rejects.toMatchObject({
@@ -315,9 +362,12 @@ describe('CommunityCohortMembersService', () => {
         expect(repo.upsertMembership).not.toHaveBeenCalled();
       });
 
-      it('still assigns the coach\'s own client', async () => {
+      it("still assigns the coach's own client", async () => {
         repo.upsertMembership.mockResolvedValue(membership());
-        const res = await service.assign(coachA, COHORT_A, { user_id: OWN_CLIENT, role: 'student' });
+        const res = await service.assign(coachA, COHORT_A, {
+          user_id: OWN_CLIENT,
+          role: 'student',
+        });
         expect(res.member.user_id).toBe(OWN_CLIENT);
         expect(repo.upsertMembership).toHaveBeenCalledWith(
           expect.objectContaining({ userId: OWN_CLIENT, status: 'active' }),
@@ -335,12 +385,18 @@ describe('CommunityCohortMembersService', () => {
       });
     });
 
-    const body: AssignMemberDto = { user_id: 'aaaaaaaa-0000-0000-0000-000000000001', role: 'student' };
+    const body: AssignMemberDto = {
+      user_id: 'aaaaaaaa-0000-0000-0000-000000000001',
+      role: 'student',
+    };
 
     it('SPACE-404-CLASS: no such space, another coach, a removed co-coach: the same 404 status and body', async () => {
       access.findCohort.mockResolvedValue(null);
       const absent = await denial(service.assign(coachB, COHORT_A, body));
-      expect(absent).toEqual({ status: 404, body: { error: 'not_found', code: 'community.cohort.not_found' } });
+      expect(absent).toEqual({
+        status: 404,
+        body: { error: 'not_found', code: 'community.cohort.not_found' },
+      });
       access.findCohort.mockResolvedValue({ id: COHORT_A, workspace_id: WS_B });
       access.isWorkspaceCoach.mockResolvedValue(false);
       access.canAccessCohort.mockResolvedValue(false);
@@ -373,7 +429,10 @@ describe('CommunityCohortMembersService', () => {
       );
       const res = await service.remove(coachA, COHORT_A, 'aaaaaaaa-0000-0000-0000-000000000001');
       expect(res.member.status).toBe('removed');
-      expect(repo.removeMembership).toHaveBeenCalledWith(COHORT_A, 'aaaaaaaa-0000-0000-0000-000000000001');
+      expect(repo.removeMembership).toHaveBeenCalledWith(
+        COHORT_A,
+        'aaaaaaaa-0000-0000-0000-000000000001',
+      );
       expect(repo.upsertMembership).not.toHaveBeenCalled(); // removing never writes a row back
     });
 
@@ -408,7 +467,10 @@ describe('CommunityCohortMembersService', () => {
     it('SPACE-404-CLASS: no such space, another coach, a removed co-coach: the same 404 status and body', async () => {
       access.findCohort.mockResolvedValue(null);
       const absent = await denial(service.remove(coachB, COHORT_A, who));
-      expect(absent).toEqual({ status: 404, body: { error: 'not_found', code: 'community.cohort.not_found' } });
+      expect(absent).toEqual({
+        status: 404,
+        body: { error: 'not_found', code: 'community.cohort.not_found' },
+      });
       access.findCohort.mockResolvedValue({ id: COHORT_A, workspace_id: WS_B });
       access.isWorkspaceCoach.mockResolvedValue(false);
       access.canAccessCohort.mockResolvedValue(false);
@@ -420,7 +482,9 @@ describe('CommunityCohortMembersService', () => {
       access.findCohort.mockResolvedValue({ id: COHORT_A, workspace_id: WS_B });
       access.isWorkspaceCoach.mockResolvedValue(false);
       access.canAccessCohort.mockResolvedValue(true);
-      await expect(service.remove(coachB, COHORT_A, who)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.remove(coachB, COHORT_A, who)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
       expect(repo.removeMembership).not.toHaveBeenCalled();
     });
   });
