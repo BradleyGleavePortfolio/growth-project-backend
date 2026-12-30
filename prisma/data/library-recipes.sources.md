@@ -1,6 +1,6 @@
 # Where the recipes of the app come from
 
-`library-recipes.json` holds 99 recipes. 84 come from six cookbooks of the US Department of Veterans Affairs (VA),
+`library-recipes.json` holds 96 recipes. 81 come from six cookbooks of the US Department of Veterans Affairs (VA),
 Nutrition and Food Services, and one from a book of the National Heart, Lung, and Blood Institute (NHLBI). They are works
 of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30. The other 14 are our own.
 
@@ -19,13 +19,9 @@ text, not legal advice. The single pages of the VA say more, see the next part.
 ## What the single pages of the VA say
 
 www.nutrition.va.gov also has many recipes as a file of one page. Some of those files carry a mark that the book leaves
-out. On 2026-12-30 the text of about 400 of them was searched for "adapted from", "submitted by" and "inspired by", and
-the marked ones were compared with every recipe here, by title and by foods. A dish under quite another name could be
-missed.
-
-Nine recipes were taken out for it, because the source's own page names another author: Turkey Sweet Potato Skillet,
-Southwest Chicken Soup, Pork Fried Rice, Honey Ginger Salmon Packets, Rosemary Tuna Sandwich, Shrimp Pineapple Fajitas,
-Skillet Shepherd's Pie, Tuna Rice Bowl, Lamb and Vegetable Kabobs. They are not to come back from these books.
+out. On 2026-12-30 about 400 of them were searched for "adapted from", "submitted by" and "inspired by", and the marked
+ones compared with every recipe here. Then two reviewers compared every recipe here, amount for amount, with 469 of the
+files. A file that nobody could open could still carry a mark.
 
 Six stay. Their pages name a dietitian who sent the recipe in, four of them with a hospital of the VA, and no other
 author:
@@ -34,15 +30,40 @@ author:
 - "Inspired by a recipe submitted by": Chicken Enchilada Skillet; Tomato, Spinach and Bean Pasta; Three-Bean Chili;
   Sweet and Sour Chickpeas
 
+## Twelve recipes that are out
+
+Another author may have written them, so they left before the first load. They are not to come back from these books,
+under this title or another. A dish of our own may carry the everyday name.
+
+| Recipe                      | Book                           | Page | Why                                         |
+| --------------------------- | ------------------------------ | ---- | ------------------------------------------- |
+| Southwest Chicken Soup      | One-Pot Meals, November 2022   | 33   | the single page names another author        |
+| Turkey Sweet Potato Skillet | One-Pot Meals, November 2022   | 41   | the single page names another author        |
+| Pork Fried Rice             | One-Pot Meals, November 2022   | 61   | the single page names another author        |
+| Shrimp Pineapple Fajitas    | One-Pot Meals, November 2022   | 66   | the single page names another author        |
+| Fish Tacos with Lime Slaw   | One-Pot Meals, November 2022   | 69   | the same dish is in Healthy Cooking at Home |
+| Rosemary Tuna Sandwich      | One-Pot Meals, November 2022   | 70   | the single page names another author        |
+| Tuna Rice Bowl              | One-Pot Meals, November 2022   | 72   | the single page names another author        |
+| Honey Ginger Salmon Packets | One-Pot Meals, November 2022   | 73   | the single page names another author        |
+| Unstuffed Pepper Skillet    | Garden to Table, 2021          | 78   | the same dish is in Healthy Cooking at Home |
+| Loaded Vegetable Omelet     | Garden to Table, 2021          | 79   | the same dish is in Healthy Cooking at Home |
+| Skillet Shepherd's Pie      | Cooking Around the World, 2022 | 66   | the single page names another author        |
+| Lamb and Vegetable Kabobs   | Cooking Around the World, 2022 | 73   | the single page names another author        |
+
+Healthy Cooking at Home (March 2021) is a cookbook of the VA. It says on page 6 that its recipes "have been inspired by
+and adapted from a variety of online resources", and names none of them. So nothing is used from it, nor a dish of
+another book that has the same foods in the same amounts. Every recipe here was compared with every recipe of that book,
+line by line, on 2026-12-30.
+
 ## The books
 
 | Book                                                             | Recipes | File on www.nutrition.va.gov, the last one on www.nhlbi.nih.gov       |
 | ---------------------------------------------------------------- | ------- | --------------------------------------------------------------------- |
 | Cooking with Ease, January 2023                                  | 24      | NUTRITION/docs/Cookbooks/CookingWithEaseCookbookJAN2023.pdf           |
 | Cost-Friendly Cooking, 2026                                      | 23      | NUTRITION/docs/Cookbooks/CostFriendlyCooking2026.pdf                  |
-| One-Pot Meals, November 2022                                     | 10      | NUTRITION/docs/Cookbooks/OnePotMealsCookbookNOV2022.pdf               |
+| One-Pot Meals, November 2022                                     | 9       | NUTRITION/docs/Cookbooks/OnePotMealsCookbookNOV2022.pdf               |
 | Practical Plant-Based Cooking, May 2023                          | 12      | NUTRITION/docs/Cookbooks/PracticalPlantBasedCookingMAY2023.pdf        |
-| Garden to Table, 2021                                            | 6       | NUTRITION/docs/UpdatedPatientEd/2021GardentoTableCookbook.pdf         |
+| Garden to Table, 2021                                            | 4       | NUTRITION/docs/UpdatedPatientEd/2021GardentoTableCookbook.pdf         |
 | Cooking Around the World, 2022                                   | 9       | NUTRITION/docs/UpdatedPatientEd/2022CookingAroundtheWorldCookbook.pdf |
 | Heart-Healthy Home Cooking African American Style, February 2021 | 1       | sites/default/files/publications/WEHL-RecipeBook_508.pdf              |
 
@@ -62,8 +83,8 @@ author:
 - Added: a safe temperature where the book had none, how long it keeps, what a store brand may hold, and the mark for
   pork on sausage, whose casing is often pork.
 
-Two more books of the VA are not used: Healthy Cooking at Home (March 2021) says it was adapted from online resources,
-and the oncology cookbook marks many recipes as adapted from blogs, magazines and newspapers.
+Two more books of the VA are not used: Healthy Cooking at Home, see above, and the oncology cookbook, which marks many
+recipes as adapted from blogs, magazines and newspapers.
 
 ## What a store brand may hold
 

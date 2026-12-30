@@ -583,52 +583,6 @@
     "source_page": 41
   },
   {
-    "library_key": "tgp/loaded-vegetable-omelet",
-    "title": "Loaded Vegetable Omelet",
-    "description": "Three eggs, three vegetables, one pan.",
-    "meal": "breakfast",
-    "prep_time_min": 10,
-    "cook_time_min": 10,
-    "servings": 1,
-    "calories": 363,
-    "protein": 26.1,
-    "carbs": 12.9,
-    "fat": 22.9,
-    "fiber": 2.4,
-    "ingredients": [
-      "3 eggs (150 g), large",
-      "3 tbsp lowfat milk (46 g), 1%",
-      "1/4 tsp black pepper",
-      "1 tsp olive oil (5 g)",
-      "1/3 cup onion (53 g), finely diced",
-      "1/3 cup mushrooms (25 g), finely diced",
-      "1/3 cup bell pepper (50 g), finely diced",
-      "cooking spray",
-      "2 tbsp shredded reduced-fat cheddar (14 g)"
-    ],
-    "instructions": [
-      "Whisk the eggs, milk and pepper.",
-      "Heat the oil in a 10-inch nonstick pan over medium-high heat. Cook the onion, mushrooms and bell pepper for 3 to 5 minutes. Move them to a plate.",
-      "Coat the pan with cooking spray and turn the heat to medium-low.",
-      "Pour in the eggs, cover, and cook for 2 to 4 minutes without stirring, until firm (160°F).",
-      "Spread the vegetables and cheddar over one half and fold the other half on top.",
-      "Turn off the heat, cover, and wait 2 to 3 minutes for the cheese to melt."
-    ],
-    "tags": [
-      "breakfast",
-      "vegetarian",
-      "pescatarian",
-      "gluten-free",
-      "high-protein",
-      "low-carb",
-      "quick"
-    ],
-    "contains": ["dairy", "eggs"],
-    "may_contain": ["soy"],
-    "source_name": "Garden to Table, 2021, US Department of Veterans Affairs",
-    "source_page": 79
-  },
-  {
     "library_key": "tgp/white-bean-shakshuka",
     "title": "White Bean Shakshuka",
     "description": "Eggs in warm tomato and beans.",
@@ -1982,46 +1936,6 @@
     "source_page": 52
   },
   {
-    "library_key": "tgp/fish-tacos-slaw",
-    "title": "Fish Tacos with Lime Slaw",
-    "description": "Flaky fish and a crisp, tangy slaw.",
-    "meal": "dinner",
-    "prep_time_min": 20,
-    "cook_time_min": 10,
-    "servings": 4,
-    "calories": 380,
-    "protein": 26,
-    "carbs": 36,
-    "fat": 15.1,
-    "fiber": 5.7,
-    "ingredients": [
-      "4 tbsp lime juice (60 g)",
-      "2 tbsp olive oil (27 g)",
-      "1 tbsp honey (21 g)",
-      "1/2 tsp black pepper (1 g)",
-      "1/4 tsp salt (2 g)",
-      "4 cups shredded cabbage (280 g)",
-      "1/4 cup fresh cilantro (4 g), chopped",
-      "2 tbsp salt-free taco seasoning (16 g)",
-      "1/4 cup plain nonfat Greek yogurt (61 g)",
-      "1/4 cup olive oil mayonnaise (60 g)",
-      "1 lb white fish fillets (454 g), such as cod",
-      "8 corn tortillas (208 g), 6-inch, warmed"
-    ],
-    "instructions": [
-      "Whisk half of the lime juice, half of the oil, the honey, pepper and salt. Toss in the cabbage and cilantro.",
-      "Stir half of the taco seasoning and 1 tablespoon of lime juice into the yogurt and mayonnaise.",
-      "Mix the rest of the taco seasoning, lime juice and oil. Rub it over the fish.",
-      "Cook the fish in a nonstick pan over medium-high heat for 2 to 4 minutes on each side, until it flakes easily (145°F).",
-      "Break it into pieces. Fill the tortillas with the sauce, fish and slaw. Two make a serving."
-    ],
-    "tags": ["dinner", "pescatarian", "high-protein"],
-    "contains": ["dairy", "eggs", "fish"],
-    "may_contain": ["soy", "gluten"],
-    "source_name": "One-Pot Meals, November 2022, US Department of Veterans Affairs",
-    "source_page": 69
-  },
-  {
     "library_key": "tgp/chicken-vegetable-stir-fry",
     "title": "Chicken Vegetable Stir-Fry",
     "description": "Ginger, garlic and honey over brown rice.",
@@ -2060,46 +1974,6 @@
     "may_contain": [],
     "source_name": "Garden to Table, 2021, US Department of Veterans Affairs",
     "source_page": 27
-  },
-  {
-    "library_key": "tgp/unstuffed-pepper-skillet",
-    "title": "Unstuffed Pepper Skillet",
-    "description": "Stuffed peppers with none of the stuffing.",
-    "meal": "dinner",
-    "prep_time_min": 10,
-    "cook_time_min": 30,
-    "servings": 4,
-    "calories": 379,
-    "protein": 30.3,
-    "carbs": 27.8,
-    "fat": 17.6,
-    "fiber": 5.6,
-    "ingredients": [
-      "1 lb lean ground turkey (454 g), 93% lean",
-      "1/2 cup quick-cooking brown rice (44 g), uncooked",
-      "1 can diced tomatoes (411 g), 14.5 oz, no salt added",
-      "1 can tomato sauce (227 g), 8 oz, no salt added",
-      "1 cup low-sodium beef broth (240 g)",
-      "2 cups bell pepper (298 g), diced",
-      "1 cup onion (160 g), diced",
-      "1 tbsp brown sugar (14 g)",
-      "1 tsp Italian seasoning (1 g)",
-      "1/2 tsp black pepper (1 g)",
-      "3/4 cup shredded cheddar (84 g)"
-    ],
-    "instructions": [
-      "Brown the turkey in a large pan over medium-high heat for 6 to 8 minutes, breaking it up, until no pink is left (165°F).",
-      "Stir in the rice for 2 minutes.",
-      "Add everything but the cheddar. Bring to a boil, then turn the heat down.",
-      "Cover and cook for the time on the rice package, stirring every 5 to 10 minutes.",
-      "When the rice is tender, turn off the heat and add the cheddar. Cover for 5 minutes.",
-      "Leftovers keep 4 days in the fridge. Reheat them until steaming hot (165°F)."
-    ],
-    "tags": ["dinner", "high-protein", "meal-prep", "has-beef"],
-    "contains": ["dairy"],
-    "may_contain": ["soy", "gluten"],
-    "source_name": "Garden to Table, 2021, US Department of Veterans Affairs",
-    "source_page": 78
   },
   {
     "library_key": "tgp/white-fish-cucumber-capers",

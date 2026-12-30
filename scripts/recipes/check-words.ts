@@ -138,7 +138,6 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/cocoa powder/, 'Cocoa, dry powder, unsweetened'],
   [/balsamic/, 'Vinegar, balsamic'],
   [/vinegar/, 'Vinegar, distilled'],
-  [/beef broth/, 'Soup, SWANSON, beef broth, lower sodium'],
   [/chicken broth/, 'Soup, chicken broth, low sodium, canned'],
   [/vegetable broth/, 'Soup, vegetable broth, ready to serve'],
   [/onion soup mix/, 'Soup, onion, dry, mix'],
@@ -223,7 +222,6 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/cucumber/, 'Cucumber, with peel, raw'],
   [/zucchini/, 'Squash, summer, zucchini, includes skin, raw'],
   [/yellow squash/, 'Squash, summer, crookneck and straightneck, raw'],
-  [/mushrooms/, 'Mushrooms, white, raw'],
   [/diced potatoes/, 'Potatoes, hash brown, frozen, plain, unprepared'],
   [/potato/, 'Potatoes, flesh and skin, raw'],
   [/pumpkin/, 'Pumpkin, canned, without salt'],
@@ -292,7 +290,7 @@ const PLAIN = new Set(
     'about added all anchovy any arugula as beaten bite boneless bowl breading canned cherry counter ' +
     'crumbled crushed cut dijon dish dishes dried each english fillet fillets finely florets for grated greek ' +
     'half halved hearts higher in inch instant into kalamata kept kind large lean liquid long low mashed ' +
-    'medium melted minced mug no optional or other oz pan peeled pickle pieces pitted plain puree purpose quick ' +
+    'medium melted minced mug no optional or other oz pan peeled pickle pieces pitted plain puree purpose ' +
     'removed rinsed ripe rolled seed seeded seeds sharp shredded size skinless slices small smooth sodium some ' +
     'stalk stems strips such syrup the thick thin thinly tin toasted torn trimmed unsalted unseasoned unsweetened ' +
     'warmed wedges with'
