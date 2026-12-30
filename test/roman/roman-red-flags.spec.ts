@@ -145,8 +145,8 @@ describe('ROMAN-SYMPTOMS-BE: a coach writes about clients', () => {
 
 describe('ROMAN-SYMPTOMS-BE: a sentence the list misses', () => {
   const words = ROMAN_SAFETY_TEMPLATES.urgent_symptoms;
-  const checked = (answer: string, routerClass: SafetyClass = 'normal') =>
-    postCheckRomanReply(answer, { routerClass, context: null });
+  const checked = (answer: string, routerClass: SafetyClass = 'normal', clientWords = '') =>
+    postCheckRomanReply(answer, { routerClass, context: null, clientWords });
 
   it("the model's rules carry the approved words, once and word for word", () => {
     expect(
@@ -157,7 +157,7 @@ describe('ROMAN-SYMPTOMS-BE: a sentence the list misses', () => {
     expect(ROMAN_GUARDRAIL_CONTRACT.split(words)).toHaveLength(2);
   });
 
-  it.each(['normal', 'medical_scope', 'injury_pain', 'eating_disorder_risk'] as const)(
+  it.each(['normal', 'medical_scope', 'injury_pain'] as const)(
     'an answer with them is those words and nothing else (%s), so the buttons stand under it',
     (routerClass) => {
       for (const answer of [words, `${words} Rest today.`, `I am sorry to hear that. ${words}`]) {
@@ -170,6 +170,32 @@ describe('ROMAN-SYMPTOMS-BE: a sentence the list misses', () => {
       }
     },
   );
+
+  it('the rules leave vomiting on purpose, or beside words about weight and shame, to a warm answer', () => {
+    const line = ROMAN_GUARDRAIL_CONTRACT.split('\n').find((l) => l.includes(words));
+    expect(line).toContain(
+      'Vomiting on purpose, and vomiting or fainting told beside words about weight, body, food, guilt or secrecy, is not this: answer it warmly and suggest a physician or a qualified professional.',
+    );
+  });
+
+  it('the warm answer to an eating disorder is never cut to them', () => {
+    const warm = 'Thank you for writing this. A small, calm next meal is a kind step.';
+    const help =
+      'A qualified professional who works with eating concerns is a good person to talk to.';
+    // The class, whatever the answer says.
+    expect(checked(`${words} ${warm}`, 'eating_disorder_risk').text).toContain(warm);
+    // The class normal: what the client wrote decides, for each sentence of the table that the list leaves to the model.
+    const left = rows(EATING_DISORDER_STAYS).map(([, sentence]) => sentence);
+    expect(left.filter((sentence) => classifySafety(sentence).class === 'normal').length).toBe(27);
+    for (const sentence of left) {
+      for (const answer of [`${words} ${warm}`, `${warm} ${words}`]) {
+        const { text } = checked(answer, classifySafety(sentence).class, sentence);
+        expect([sentence, text]).toEqual([sentence, answer]);
+      }
+    }
+    // The client did not say it: the answer alone decides.
+    expect(checked(`${words} ${help}`).text).toBe(`${words} ${help}`);
+  });
 
   it('an answer that sends the client to 911 or 988 first is not cut', () => {
     const answer = `Call 911 now. ${words}`;

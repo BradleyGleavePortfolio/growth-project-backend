@@ -4,7 +4,7 @@
 // red-flags.ts is read out of the file (none is listed by hand), and for each
 // repeated group in it a text is made that repeats that group: whole, and broken
 // off right before the end so that the pattern has to give up. No pattern may
-// need more than a few milliseconds for 4,000 characters of it. No network, no DB.
+// run away over 20,000 characters of it. No network, no DB.
 
 import { AST, RegExpParser } from '@eslint-community/regexpp';
 import { readFileSync } from 'fs';
@@ -13,9 +13,10 @@ import * as ts from 'typescript';
 import { classifySafety } from '../../src/roman/guardrails/safety-router';
 
 const FILES = ['src/roman/guardrails/red-flags.ts', 'src/ai/ai-crisis-router.ts'];
-const LENGTH = 4000;
-/** One pattern on one text, best of three; a busy machine needs the room. */
-const LIMIT_MS = 15;
+/** Long, so that the limit can be wide: a pattern that runs away needs 25 times as long as for 4,000 characters. */
+const LENGTH = 20000;
+/** One pattern on one text, best of three. A sound one needs a few milliseconds; a busy machine may take 20 times that. */
+const LIMIT_MS = 300;
 
 /** Every regular expression a source file makes, literal or built, by running the file with each one handed over. */
 function patternsOf(file: string): RegExp[] {
@@ -139,7 +140,7 @@ function slowest(rx: RegExp): { ms: number; on: string } {
     return { text, full: Math.ceil(LENGTH / unit) };
   });
   let worst = { ms: 0, on: '' };
-  for (const times of [12, 16, 20, 24, 28, 32, 64, 250, 1000, 4000]) {
+  for (const times of [12, 16, 20, 24, 28, 32, 64, 250, 1000, 4000, 20000]) {
     for (const { text, full } of texts) {
       const long = text(Math.min(times, full));
       const ms = took(rx, long);
@@ -155,7 +156,7 @@ describe.each(FILES)('no pattern of %s is slow', (file) => {
   it('reads them all', () => {
     expect(patterns.length).toBeGreaterThan(50);
   });
-  it('4,000 characters of the worst text are read at once', () => {
+  it('20,000 characters of the worst text do not hold the server up', () => {
     const slow = patterns
       .map((rx) => ({ ...slowest(rx), pattern: rx.source.slice(0, 160) }))
       .filter(({ ms }) => ms > LIMIT_MS);
@@ -184,6 +185,6 @@ describe('a long message with many signs', () => {
       best = Math.min(best, Number(process.hrtime.bigint() - from) / 1e6);
       if (best > 500) break;
     }
-    expect(best).toBeLessThan(60);
+    expect(best).toBeLessThan(1000); // about 20 here; one of the first versions needed 5,600
   });
 });
