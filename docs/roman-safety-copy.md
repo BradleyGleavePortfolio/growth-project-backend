@@ -37,6 +37,17 @@ weight-loss medicines it comes from (`src/roman/guardrails/red-flags.ts`):
 Blood that came up ("vomiting blood") gets the emergency reply. The list is a
 rule of the software, not medical advice; a doctor can read and correct it.
 
+Three rules stand before the list. Words of an eating disorder keep the
+eating_disorder_risk route, whatever sign stands beside them. The sign is the
+writer's own; in a coach's chat only what the coach says of themself counts. The
+sign is there now: an illness that is over goes to the model.
+
+A check-in uses the same list more narrowly: Roman writes no draft for the coach
+only when the client is plainly ill today, and the coach writes the reply.
+
+Under this reply stand "Call 911" and, for a client with a coach, "Message your
+coach" (owner, 2026-12-30). Nobody is told and nothing is recorded.
+
 These templates cost nothing (no model call, no spend), so a crisis
 message is answered even when the caller has used every Roman turn (429) or
 the daily spend cap is reached (503 `ROMAN_CAPACITY_REACHED`), when the
