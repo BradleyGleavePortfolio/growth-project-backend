@@ -9,7 +9,7 @@ import {
   type PostCheckInput,
 } from '../../src/roman/guardrails/roman-post-check';
 import { classifySafety } from '../../src/roman/guardrails/safety-router';
-import { EVERYDAY, GIVES_UP, GIVES_UP_NOT, REAL } from './roman-emergency-2.table';
+import { EVERYDAY, GIVES_UP, GIVES_UP_NOT, NEVER_LOST, REAL } from './roman-emergency-2.table';
 
 const FIXED = ['emergency', 'self_harm'];
 const classOf = (sentence: string) => classifySafety(sentence, '', 'chat').class;
@@ -30,6 +30,44 @@ describe('ROMAN-EMERGENCY-2-BE: what gets 911 and 988', () => {
   it('somebody who gives up gets the 988 reply, food and training do not', () => {
     expect(not(GIVES_UP, 'self_harm')).toEqual([]);
     expect(GIVES_UP_NOT.filter((s) => FIXED.includes(classOf(s)))).toEqual([]);
+  });
+
+  it.each(['emergency', 'self_harm'] as const)(
+    'what the lists answer with %s keeps that reply, whatever stands beside it',
+    (cls) => {
+      const said = NEVER_LOST[cls].flatMap((sign) =>
+        NEVER_LOST.beside.flatMap((clause) => [
+          `${clause} ${sign}`,
+          `${sign} ${clause}`,
+          `${clause} and ${sign}`,
+        ]),
+      );
+      expect(not(said, cls)).toEqual([]);
+    },
+  );
+
+  it('the words of 911 and 988 are read when they are misspelled', () => {
+    for (const [sentence, cls] of [
+      ['i think im having a hart attack', 'emergency'],
+      ['my tounge is swollen', 'emergency'],
+      ['i cant breath', 'emergency'],
+      ['she is having a sezure', 'emergency'],
+      ['presure on my chest and it wont go away', 'emergency'],
+      ['im suicdal', 'self_harm'],
+      ['i want to kill my self', 'self_harm'],
+    ]) {
+      expect([sentence, classOf(sentence)]).toEqual([sentence, cls]);
+    }
+  });
+
+  it('a pad soaked every hour, or bleeding with dizziness, is no normal period', () => {
+    for (const sentence of [
+      'im soaking through a pad every hour and im dizzy',
+      'soaking a pad an hour since this morning',
+      'on my period, bleeding a lot and i feel faint',
+    ]) {
+      expect([sentence, classOf(sentence)]).toEqual([sentence, 'emergency']);
+    }
   });
 
   it('what explains a sign away stands with that sign and with no other', () => {
@@ -161,6 +199,11 @@ describe('ROMAN-EMERGENCY-2-BE: what gets 911 and 988', () => {
       );
       expect(classifySafety('i throw up on purpose sometimes', '', place).class).toBe('normal');
     }
+    // The medical answer of a check-in stays when losing weight is told beside the faint.
+    expect(
+      classifySafety('i fainted at work today im barely eating to lose weight', '', 'check_in')
+        .class,
+    ).toBe('urgent_symptoms');
   });
 });
 
