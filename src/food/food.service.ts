@@ -446,8 +446,8 @@ function namesTheFood(item: FoodResult, q: string): boolean {
  * hold every typed word, its name no other word and its brand the typed one. Open Food Facts then adds more foods, but no
  * better first one. A row of 0 kcal is not taken for it: the rows still to come may say more (zeroBehind).
  */
-function isTypedFood(item: FoodResult | undefined, q: string, brands: TypedBrands): boolean {
-  if (!item || isZero(item)) return false;
+function isTypedFood(item: FoodResult, q: string, brands: TypedBrands): boolean {
+  if (isZero(item)) return false;
   const { score, whole } = matchOf(item, q);
   if (whole && !isBranded(item) && namesFood(item, score, q)) return true;
   const typed = words(q);
@@ -1122,12 +1122,29 @@ export const HUNDRED_GRAMS = '100\u00a0g';
 /** FOOD-SECOND-TRY-BE: how long after a refusal Open Food Facts is asked once more. */
 const OFF_SECOND_TRY_MS = 500;
 /**
- * FOOD-SPEED-BE: so long the first answer waits for Open Food Facts when its first row is the typed food (isTypedFood).
- * Asked 48 times on 2026-12-30, it gave no rows in less than 2.9 s: half a second more would not bring them, and with this
- * wait the rows at hand are there within a second.
+ * FOOD-SPEED-BE: so long the first answer waits for Open Food Facts when the typed food is at hand (isTypedFood). Asked 73
+ * times on 2026-12-30, it gave no rows in less than 2.6 s: half a second more would not bring them, and with this wait the
+ * rows at hand are there within about a second.
  */
 const OFF_SHORT_WAIT_MS = 600;
-const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/**
+ * FOOD-SPEED-BE: no first answer waits longer for it: 34 of its 40 answers with rows came within 4 s. A word that may be a
+ * mistake is still to be searched corrected after that, so it gets less.
+ */
+const OFF_LONGEST_WAIT_MS = 4000;
+const OFF_LONGEST_WAIT_CANDIDATE_MS = 3400;
+/** Keeps no process open. */
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
+
+/** FOOD-SPEED-BE: how one search asks its sources, and when its first answer may go out (firstAnswer). */
+interface SearchReads {
+  /** A question of one search is asked once, however often its answer is put together. */
+  once<T>(question: string, ask: () => Promise<T>): Promise<T>;
+  /** The same for Open Food Facts. For an early answer, what it has not said yet counts as refused. */
+  off(q: string, ask: () => Promise<FoodResult[]>): Promise<FoodResult[]>;
+  /** Then an early answer is put together, and goes out when its rows (the caller's own foods first) will do. */
+  look(when: Promise<void>, willDo: (rows: FoodResult[], q: string) => boolean): void;
+}
 
 /** Throws on an upstream answer we must not keep; a 404 is "nothing found", as before. */
 function upstreamFailed(response: Response, source: string): void {
@@ -1372,13 +1389,13 @@ export class FoodService implements OnModuleInit {
     const mine = correctFoodQuery(q, vocabulary, own) !== correctFoodQuery(q, vocabulary);
     const shared =
       (!mine && cached) ||
-      // FOOD-SPEED-BE: the first answer that will do, or the full one. The full one goes on without the request and is kept
-      // for the next search; what goes wrong in it then reaches nobody.
-      (await new Promise<SharedAnswer>((resolve, reject) => {
-        const rows = Math.max(limit, SHARED_ANSWER_ROWS);
-        const key = mine ? null : cacheKey;
-        this.searchShared(q, rows, key, vocabulary, own, resolve).then(resolve, reject);
-      }));
+      (await this.firstAnswer(
+        q,
+        Math.max(limit, SHARED_ANSWER_ROWS),
+        mine ? null : cacheKey,
+        vocabulary,
+        own,
+      ));
     const corrected = shared.corrected_query;
     const searched = corrected ?? q;
 
@@ -1404,10 +1421,61 @@ export class FoodService implements OnModuleInit {
   }
 
   /**
+   * FOOD-SPEED-BE: the first answer that will do, or the full one (searchShared). The full one goes on without the request and
+   * is kept for the next search; what goes wrong in it then reaches nobody. Whatever Open Food Facts does, an answer goes out
+   * after OFF_LONGEST_WAIT_MS, as if it had refused.
+   */
+  private firstAnswer(
+    q: string,
+    limit: number,
+    cacheKey: string | null,
+    vocabulary: FoodVocabulary,
+    own: readonly FoodResult[],
+  ): Promise<SharedAnswer> {
+    const asked = new Map<string, Promise<unknown>>();
+    const once = <T>(question: string, ask: () => Promise<T>) => {
+      const answer = asked.get(question) ?? ask();
+      asked.set(question, answer);
+      return answer as Promise<T>;
+    };
+    const offAsked = new Map<string, Promise<FoodResult[]>>();
+    const late = () => Promise.reject<FoodResult[]>(new Error('Open Food Facts is late'));
+    const early: SearchReads = {
+      once,
+      off: (text) => Promise.race([offAsked.get(text) ?? late(), late()]),
+      look: () => {},
+    };
+    return new Promise((resolve, reject) => {
+      let isOut = false;
+      const look: SearchReads['look'] = (when, willDo) =>
+        void when
+          .then(async () => {
+            if (isOut) return;
+            const answer = await this.searchShared(q, limit, null, vocabulary, own, early);
+            if (!willDo([...own, ...answer.results], answer.query)) return;
+            isOut = true;
+            resolve(answer);
+          })
+          .catch((err) =>
+            this.logger.warn(`FoodService: no early answer: ${describeFailure(err)}`),
+          );
+      const off: SearchReads['off'] = (text, ask) => {
+        const answer = ask();
+        offAsked.set(text, answer);
+        return answer;
+      };
+      const isCandidate = correctFoodQuery(q, vocabulary, own) !== null;
+      look(pause(isCandidate ? OFF_LONGEST_WAIT_CANDIDATE_MS : OFF_LONGEST_WAIT_MS), () => true);
+      this.searchShared(q, limit, cacheKey, vocabulary, own, { once, off, look })
+        .then(resolve, reject)
+        .finally(() => (isOut = true));
+    });
+  }
+
+  /**
    * The shared local catalog, then USDA + OpenFoodFacts only for gaps (FOOD-USDA-BE U4), ranked and cached. When the
    * catalog has LOCAL_ENOUGH_WHOLE rows holding every typed word as a whole word, it answers alone. BRAND-FOODS-BE:
    * when it does not, our own brand list is read too, so a brand is found when a live source refuses.
-   * FOOD-SPEED-BE: `first` is given the answer without Open Food Facts when that is late and the first row will do.
    */
   private async searchShared(
     q: string,
@@ -1415,7 +1483,7 @@ export class FoodService implements OnModuleInit {
     cacheKey: string | null,
     vocabulary: FoodVocabulary,
     own: readonly FoodResult[],
-    first: (answer: SharedAnswer) => void,
+    reads: SearchReads,
     corrected?: string,
     // FIX-1292-4 (LO-1292-4 B1): in the corrected phase, the USDA and Open Food Facts rows the typed words found.
     // BRAND-FOODS-BE: and the brand list's.
@@ -1427,7 +1495,8 @@ export class FoodService implements OnModuleInit {
     // FOOD-TRUE-BE (LO-FOOD C8): the catalog is a source too; a catalog query the database refuses finds nothing, as
     // before (and still asks USDA and Open Food Facts), and that answer is not cached either.
     let failed = false;
-    const catalog = await this.searchCatalog(q, LOCAL_SEARCH_TAKE, null).catch(() => {
+    const readCatalog = () => this.searchCatalog(q, LOCAL_SEARCH_TAKE, null);
+    const catalog = await reads.once(`catalog ${q}`, readCatalog).catch(() => {
       failed = true;
       return { rows: [], whole: 0 };
     });
@@ -1443,38 +1512,8 @@ export class FoodService implements OnModuleInit {
     let usdaRefused = false;
     // FOOD-SECOND-TRY-BE: the same for Open Food Facts: counted brand words stand in for its rows (food-spelling.ts).
     let offRefused = false;
-    // BRAND-FOODS-BE: one food shows once, so the list adds only what the catalog and the live sources did not list. A
-    // stored copy of a list row stands in for that row, and shows only where the list is read.
-    const fromList = () =>
-      notYetListed(
-        [
-          ...(listed ? catalog.rows.filter(storedFromList) : []),
-          ...list.flatMap((row) => this.mapBrandFood(row) ?? []),
-        ],
-        [...local, ...usda, ...branded, ...off],
-      );
-    const merged = (): SharedAnswer => {
-      // Merge: local catalog first, then USDA (reliable nutrition, its Branded foods next), then OFF (images), then
-      // our own brand list.
-      const listRows = fromList();
-      const results = rankFoodResults(
-        [...local, ...usda, ...branded, ...off, ...listRows],
-        q,
-        limit,
-        undefined,
-        typedBrands(q, vocabulary),
-        new Set(listRows.map((item) => item.id)),
-      );
-
-      return {
-        list_ids: listRows.map((item) => item.id),
-        results,
-        suggestions: [],
-        did_you_mean: corrected !== undefined,
-        query: q,
-        ...(corrected !== undefined ? { corrected_query: corrected } : {}),
-      };
-    };
+    const askBranded = (text: string) =>
+      reads.once(`branded ${text}`, () => this.searchUSDA(text, 20, 'Branded'));
     // FR-1212R1 (LS-1212 B1, LO-1212 B1): the catalog answers alone only when it also holds a row named for the food
     // itself; 40 rows made with it ("Bread, oatmeal", "Cookies, oatmeal") still ask USDA, as on main.
     if (catalog.whole < LOCAL_ENOUGH_WHOLE || !local.some((item) => namesTheFood(item, q))) {
@@ -1486,55 +1525,50 @@ export class FoodService implements OnModuleInit {
         local.map((item) => item.brand_or_restaurant),
       );
       listed = true;
-      const listRead = readBrandList(this.prisma, q).catch(() => {
+      const readList = () => readBrandList(this.prisma, q);
+      const listRead = reads.once(`list ${q}`, readList).catch(() => {
         // As a live source that refused: these rows are missing, so the answer is not cached.
         failed = true;
         return typed?.list ?? [];
       });
       let refusedOnce = () => {};
       const refusal = new Promise<void>((resolve) => (refusedOnce = resolve));
-      const offAsked = Promise.allSettled([
-        this.searchOpenFoodFacts(q, 20, typed?.offRefused ? undefined : refusedOnce),
-      ]);
-      const late = pause(OFF_SHORT_WAIT_MS);
-      const settled = await Promise.allSettled([
-        this.searchUSDA(q, 20),
-        ...(brandWords && !candidate ? [this.searchUSDA(brandWords, 20, 'Branded')] : []),
-      ]);
-      [usda, branded = []] = settled.map((r) => (r.status === 'fulfilled' ? r.value : []));
-      list = await listRead;
-      usdaRefused = settled[0].status === 'rejected';
-      // FOOD-SPEED-BE: the first answer goes out without Open Food Facts when that is late and the first row is the typed
-      // food, or when it refused for the moment and a row holds every typed word. A word that may be a mistake waits: its
-      // rows say which word is a brand.
-      const brands = typedBrands(q, vocabulary);
-      const waits = new Map([
-        ['late', late.then(() => 'late')],
-        ['refused', refusal.then(() => 'refused')],
-      ]);
-      while (!candidate && waits.size) {
-        const came = await Promise.race([offAsked.then(() => 'answered'), ...waits.values()]);
-        if (!waits.delete(came)) break;
-        const answer = merged();
-        const { results } = answer;
-        const isEnough =
-          came === 'late'
-            ? isTypedFood(results[0], q, brands)
-            : results.some(holdsEveryWord(q, brands, results));
-        if (isEnough) {
-          first(answer);
-          break;
-        }
+      // FOOD-SPEED-BE: the typed food at hand is enough when Open Food Facts is late, and a row that holds every typed word
+      // when it refused for the moment. A word that may be a mistake waits: the rows there say if it is a brand.
+      if (!candidate) {
+        const brandsOf = (text: string) => typedBrands(text, vocabulary);
+        reads.look(pause(OFF_SHORT_WAIT_MS), (rows, text) =>
+          rows.slice(0, own.length + 1).some((row) => isTypedFood(row, text, brandsOf(text))),
+        );
+        reads.look(refusal, (rows, text) => rows.some(holdsEveryWord(text, brandsOf(text), rows)));
       }
-      const [offAnswer] = await offAsked;
-      off = offAnswer.status === 'fulfilled' ? offAnswer.value : [];
-      offRefused = offAnswer.status === 'rejected';
-      failed = failed || offRefused || settled.some((r) => r.status === 'rejected');
+      const settled = await Promise.allSettled([
+        reads.once(`usda ${q}`, () => this.searchUSDA(q, 20)),
+        reads.off(q, () =>
+          this.searchOpenFoodFacts(q, 20, typed?.offRefused ? undefined : refusedOnce),
+        ),
+        ...(brandWords && !candidate ? [askBranded(brandWords)] : []),
+      ]);
+      [usda, off, branded = []] = settled.map((r) => (r.status === 'fulfilled' ? r.value : []));
+      list = await listRead;
+      failed = failed || settled.some((r) => r.status === 'rejected');
+      usdaRefused = settled[0].status === 'rejected';
+      offRefused = settled[1].status === 'rejected';
       // FIX-1292-4 (LO-1292-4 B1): a source that refused the corrected words is answered by the rows it gave the typed
       // words; a source that answered them keeps its own answer. A refusal set failed, so this answer is not cached.
       if (typed && usdaRefused) usda = typed.usda;
       if (typed && offRefused) off = typed.off;
     }
+    // BRAND-FOODS-BE: one food shows once, so the list adds only what the catalog and the live sources did not list. A
+    // stored copy of a list row stands in for that row, and shows only where the list is read.
+    const fromList = () =>
+      notYetListed(
+        [
+          ...(listed ? catalog.rows.filter(storedFromList) : []),
+          ...list.flatMap((row) => this.mapBrandFood(row) ?? []),
+        ],
+        [...local, ...usda, ...branded, ...off],
+      );
     if (candidate) {
       // FIX-1292-1 (F1): a typed word a catalog or USDA row found here holds is kept; only the rest is corrected and
       // searched, and that answer is cached only when this one was a real answer too. An Open Food Facts name is typed
@@ -1567,23 +1601,37 @@ export class FoodService implements OnModuleInit {
           failed ? null : cacheKey,
           vocabulary,
           own,
-          first,
+          reads,
           fixed,
-          {
-            usda,
-            off,
-            list,
-            offRefused,
-          },
+          { usda, off, list, offRefused },
         );
       if (brandWords && !usdaRefused)
-        branded = await this.searchUSDA(brandWords, 20, 'Branded').catch(() => {
+        branded = await askBranded(brandWords).catch(() => {
           failed = true;
           return [];
         });
     }
 
-    const answer = merged();
+    // Merge: local catalog first, then USDA (reliable nutrition, its Branded foods next), then OFF (images), then
+    // our own brand list.
+    const listRows = fromList();
+    const results = rankFoodResults(
+      [...local, ...usda, ...branded, ...off, ...listRows],
+      q,
+      limit,
+      undefined,
+      typedBrands(q, vocabulary),
+      new Set(listRows.map((item) => item.id)),
+    );
+
+    const answer: SharedAnswer = {
+      list_ids: listRows.map((item) => item.id),
+      results,
+      suggestions: [],
+      did_you_mean: corrected !== undefined,
+      query: q,
+      ...(corrected !== undefined ? { corrected_query: corrected } : {}),
+    };
     // R4 (LS-FOOD B4): a failed or timed-out upstream is not an answer. Keep
     // this list out of the cache so the next search asks again; a real
     // (possibly empty) answer from every source is cached as before.
