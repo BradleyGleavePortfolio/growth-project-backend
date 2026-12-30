@@ -8,7 +8,7 @@
  * word alone means where the row's own portion is far from it (a croissant is listed by the ounce, a kiwi by the cup). No
  * number here is ours. A word that is not sure is not in the list. Singular and plural are one word.
  */
-import type { ParsedFoodQuery } from './food-query-parser';
+import { parseNumeric, type ParsedFoodQuery } from './food-query-parser';
 import { foldedWords } from './food-spelling';
 
 /** A food of the lists: USDA's number, or the name of a built-in food. */
@@ -20,20 +20,31 @@ interface Weights {
   medium?: number;
   large?: number;
   slice?: number;
-  /** A typed "piece" of a food that is eaten in parts: `one` is then the whole one ("1 pizza"). */
+  /** A typed "piece" of a food that is eaten in parts: `one` is then the whole one ("1 pizza"), unless `whole` is. */
   piece?: number;
+  /** The whole one where one is a part of it ("1 cheesecake" is a slice): "whole cheesecake", "1/2 cheesecake". */
+  whole?: number;
+  /** The row a part of the whole one is counted on: half a chicken is no half of a chicken breast. */
+  parts?: Row;
   bare?: number;
   /** More than so many are not meant as a count: "14 pizza" are inches, "97 ham" is 97% fat free. */
   most?: number;
-  /** A number in front names the kind and counts nothing: "96 ground beef", "2 milk", "4 cheese pizza". */
+  /** A number in front names the kind: "96 ground beef", "2 milk", "4 cheese pizza". A 1, a part and "2 milks" count. */
   kinds?: true;
   /** The raw or dry row: ounces and grams are weighed before cooking, as the label on the package counts them. */
   weighed?: Row;
+  /** So many grams at most are weighed dry: "40 g oatmeal" are oats, "300 g oatmeal" is the cooked bowl. */
+  dryTo?: number;
   /** The row that is counted, where the word alone is a dish of many ("2 hash browns"). */
   counted?: Row;
 }
 
 const piece = (one: number, rest: Weights = {}): Weights => ({ one, ...rest });
+/** A cake or a pie: one of it is a slice. */
+const cut = (slice: number, whole: number, rest: Weights = {}): Weights => ({
+  ...{ one: slice, slice, piece: slice, whole },
+  ...rest,
+});
 const sizes = (small: number, medium: number, large: number, rest: Weights = {}): Weights => ({
   one: medium,
   small,
@@ -47,7 +58,8 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['rice, white rice, cooked rice, steamed rice', 'Rice, white, long-grain, cooked'],
   ['brown rice', 'Rice, brown, long-grain, cooked'],
   ['fried rice', 167668],
-  ['oatmeal, porridge', 171675, { weighed: 'Oats, rolled, dry' }],
+  ['oatmeal, porridge', 171675, { weighed: 'Oats, rolled, dry', dryTo: 100 }],
+  ['cooked oatmeal, cooked oats', 171675],
   ['oats, rolled oats', 'Oats, rolled, dry'],
   ['quinoa', 'Quinoa, cooked'],
   ['couscous', 169700, { weighed: 169699 }],
@@ -87,7 +99,12 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['poached egg', 172186, piece(50)],
   // Meat
   [
-    'chicken, chicken breast',
+    'chicken',
+    'Chicken breast, cooked, roasted',
+    piece(113, { weighed: 'Chicken breast, raw, skinless', whole: 598, parts: 171450 }),
+  ],
+  [
+    'chicken breast',
     'Chicken breast, cooked, roasted',
     piece(113, { weighed: 'Chicken breast, raw, skinless' }),
   ],
@@ -135,18 +152,18 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['sardine', 175139, piece(12, { bare: 92 })],
   ['tofu', 'Tofu, firm'],
   // Dairy
-  ['milk, whole milk', 'Milk, whole, 3.25% fat', { kinds: true }],
+  ['milk, whole milk', 'Milk, whole, 3.25% fat', piece(244, { kinds: true })],
   ['2% milk, reduced fat milk', 'Milk, 2% fat'],
   ['1% milk, low fat milk, lowfat milk', 170872],
   ['skim milk, nonfat milk, fat free milk', 'Milk, skim, nonfat'],
   ['almond milk, unsweetened almond milk', 'Almond milk, unsweetened'],
   ['soy milk, soymilk', 172446],
-  ['chocolate milk', 170879, { kinds: true }],
-  ['yogurt, plain yogurt', 'Yogurt, plain, whole milk', { kinds: true }],
+  ['chocolate milk', 170879, piece(250, { kinds: true })],
+  ['yogurt, plain yogurt', 'Yogurt, plain, whole milk', piece(245, { kinds: true })],
   [
     'greek yogurt, plain greek yogurt, nonfat greek yogurt',
     'Greek yogurt, plain, nonfat',
-    { kinds: true },
+    piece(170, { kinds: true }),
   ],
   ['cheese, cheddar, cheddar cheese', 'Cheddar cheese', { kinds: true, piece: 28 }],
   ['american cheese', 170853, piece(21, { slice: 21 })],
@@ -240,7 +257,7 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['chia seed', 170554],
   // Dishes
   ['pizza', 173292, piece(853, { piece: 107, most: 4 })],
-  ['cheese pizza', 173292, { kinds: true, piece: 107 }],
+  ['cheese pizza', 173292, piece(853, { piece: 107, most: 4, kinds: true })],
   ['pepperoni pizza', 173295, piece(895, { piece: 111, most: 4 })],
   ['burger, hamburger', 170694, piece(97)],
   ['cheeseburger', 170691, piece(127)],
@@ -264,8 +281,14 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['cookie, chocolate chip cookie', 172716, piece(12.9)],
   ['brownie', 172713, piece(56, { bare: 56 })],
   ['donut, doughnut, glazed donut', 172758, sizes(31, 64, 75, { bare: 64 })],
-  ['cheesecake', 172711, piece(480, { slice: 125, piece: 125, bare: 125 })],
-  ['apple pie', 175011, piece(1000, { slice: 125, piece: 125, bare: 125 })],
+  ['cake', 174944, cut(144, 1729)],
+  ['chocolate cake', 172697, cut(95, 1137)],
+  ['cheesecake', 172711, cut(125, 480, { bare: 125 })],
+  ['pound cake', 172704, cut(61, 366)],
+  ['apple pie, pie', 175011, cut(125, 1000, { bare: 125 })],
+  ['pumpkin pie', 172787, cut(133, 995, { bare: 133 })],
+  ['pecan pie', 175021, cut(133, 833, { bare: 133 })],
+  ['cherry pie', 172780, cut(125, 1000, { bare: 125 })],
   ['ice cream, vanilla ice cream', 167575],
   ['chocolate, milk chocolate', 167587, { bare: 44 }],
   ['dark chocolate', 'Dark chocolate, 70-85% cacao'],
@@ -330,10 +353,11 @@ const byWord = new Map(
 
 /** So much of one food is no portion. */
 const MOST_GRAMS = 5000;
+const OUNCE = 28.35;
 
-/** 1=a number ("2", "1.5", "1/2"), 2=a size, 3=the food. "of" is what "2 cups of rice" leaves in front of the food. */
+/** 1=a number ("2", "1.5", "1/2", "1 1/2"), 2=a size, 3=the food. "of" is what "2 cups of rice" leaves in front of the food. */
 const ASKED_RE =
-  /^(?:of\s+)?(?:(\d{1,2}(?:\.\d+)?|1\/[2-4]|[23]\/[34])\s+)?(?:(small|medium|large)\s+)?(\S.*)$/i;
+  /^(?:of\s+)?(?:((?:\d\s+)?(?:1\/[2-4]|[23]\/[34])|\d{1,2}(?:\.\d+)?)\s+)?(?:(small|medium|large|whole)\s+)?(\S.*)$/i;
 
 /**
  * The everyday food a text names, when the whole text is one: a number, a size and the word, no brand and no word more.
@@ -341,32 +365,47 @@ const ASKED_RE =
  * read off the text before ("6 pieces", "2 slices").
  */
 export function plainFood(text: string, asked: Partial<ParsedFoodQuery> = {}): PlainFood | null {
-  const [, number, size, word] = ASKED_RE.exec(text.trim()) ?? [];
-  const found = word ? byWord.get(foldedWords(word).join(' ')) : undefined;
+  const foodOf = (words: string) => byWord.get(foldedWords(words).join(' '));
+  const [, number, typedSize, rest] = ASKED_RE.exec(text.trim()) ?? [];
+  // "whole milk" and "whole wheat bread" are foods, "whole cheesecake" is all of one.
+  const isName = typedSize && foodOf(`${typedSize} ${rest}`);
+  const [size, word] = isName
+    ? [undefined, `${typedSize} ${rest}`]
+    : [typedSize?.toLowerCase(), rest];
+  const found = word ? foodOf(word) : undefined;
   if (!found) return null;
   const { row, weights } = found;
   const { unit, quantity = 1 } = asked;
-  const each = size
-    ? weights[size.toLowerCase() as 'small' | 'medium' | 'large']
-    : unit === 'slice'
-      ? weights.slice
-      : unit === 'piece'
-        ? (weights.piece ?? weights.one)
-        : unit
-          ? undefined
-          : weights.one;
-  if ((size && !each) || (number && !size && weights.kinds)) return null;
   if (!size && !number && !unit) return { word, row, grams: weights.bare, counted: false };
-  const [top, under = '1'] = (number ?? '1').split('/');
-  const count = (Number(top) / Number(under)) * quantity;
+  const typed = number ? (parseNumeric(number) ?? 0) : 1;
+  const isWhole = size === 'whole';
+  // "2 whole avocados" are two, "whole almonds" are no single one.
+  if (isWhole && !number && !weights.whole && !weights.piece) return null;
+  const isCount = (!size || isWhole) && !unit;
+  const isPart = isCount && (isWhole || typed < 1);
+  const each = isPart
+    ? (weights.whole ?? weights.one)
+    : isCount
+      ? weights.one
+      : size
+        ? weights[size as 'small' | 'medium' | 'large']
+        : unit === 'slice'
+          ? weights.slice
+          : unit === 'piece'
+            ? (weights.piece ?? weights.one)
+            : undefined;
+  if (size && !each) return null;
+  // "2 milk" is a kind of milk; "1 milk", "1/2 milk" and "2 milks" are so many of it.
+  const isAmount = isCount && (typed === 1 || (each && (isPart || /s$/i.test(word))));
+  if (weights.kinds && number && !size && !isAmount) return null;
+  const count = typed * quantity;
   const grams = each && each * count;
-  const isCount = !size && !unit;
   // Nobody means 80 hamburgers: the number says something else ("80 hamburger" is 80% lean).
   if (!(count > 0) || (isCount && count > (weights.most ?? count)) || (grams ?? 0) > MOST_GRAMS)
     return null;
-  const other =
-    unit === 'g' || unit === 'oz'
-      ? weights.weighed
-      : (isCount || unit === 'piece') && weights.counted;
+  const weight = unit === 'g' ? count : unit === 'oz' ? count * OUNCE : undefined;
+  const other = weight
+    ? weight <= (weights.dryTo ?? weight) && weights.weighed
+    : (isPart && weights.parts) || ((isCount || unit === 'piece') && weights.counted);
   return { word, row: other || row, grams, counted: true };
 }
