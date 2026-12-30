@@ -37,14 +37,30 @@ text, not legal advice.
 - Changed: Peanut Butter Bites counts two balls as a serving, the book one. Spinach and Pepper Frittata and Grilled
   Fish and Zucchini Packets leave out the potatoes of the book. Cottage Cheese Herb Dip makes three servings, the book
   six. Crispy Chickpea Falafel leaves out a pinch of cardamom. Skillet Pepperoni Pizza is the Stovetop Tortilla Pizza
-  of the book with pepperoni and twice the cheese. Baked Mac and Cheese makes four servings, the book eight.
-  Peanut Butter Cookies leaves out the sugar on the fork. Egg Salad Sandwich has one egg more, yogurt for half of the
-  mayonnaise, and eggs cooked on the stove; the book heats them whole in the microwave.
+  of the book with pepperoni and twice the cheese; its credit line says so. Baked Mac and Cheese makes four servings,
+  the book eight. Peanut Butter Cookies leaves out the sugar on the fork. Egg Salad Sandwich has one egg more and
+  yogurt for half of the mayonnaise, as its credit line says; its eggs cook on the stove, the book heats them whole in
+  the microwave.
 - Added: a safe temperature where the book had none, how long it keeps, what a store brand may hold, and the mark for
   pork on sausage, whose casing is often pork.
 
 Two more books of the VA are not used: Healthy Cooking at Home (March 2021) says it was adapted from online resources,
 and the oncology cookbook marks many recipes as adapted from blogs, magazines and newspapers.
+
+## What a store brand may hold
+
+One rule for foods that are made alike, in `library-recipes.foods.json` and again in `scripts/recipes/check-words.ts`:
+
+- Bread, buns, English muffins, pita: tree nuts, dairy, eggs, soy, sesame.
+- Breadcrumbs: dairy, eggs, soy, sesame. Of 100 US breadcrumbs read in Open Food Facts, 21 name egg.
+- Wheat tortillas: dairy, soy, sesame. No label found names egg.
+- Dry pasta and couscous: eggs.
+- Cocoa: peanuts, tree nuts, dairy, eggs, soy, gluten. Chocolate chips hold soy and may hold the rest but eggs.
+- Broth, deli meat, pepperoni, sausage, taco and fajita seasoning: dairy, soy, gluten.
+- Cheese in blocks, slices or shreds: nothing beside its dairy.
+
+Read on 2026-12-30 at https://world.openfoodfacts.org and in a web search, not on packages. Where that leaves a doubt,
+the warning stands.
 
 ## Our own recipes
 

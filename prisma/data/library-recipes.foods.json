@@ -547,7 +547,7 @@
     "corn tortillas": { "contains": [], "may_contain": ["gluten"] },
     "cornstarch": { "contains": [], "may_contain": [] },
     "cottage cheese": { "contains": ["dairy"], "may_contain": [] },
-    "couscous": { "contains": ["gluten"], "may_contain": [] },
+    "couscous": { "contains": ["gluten"], "may_contain": ["eggs"] },
     "crumbled feta": { "contains": ["dairy"], "may_contain": [] },
     "crushed pineapple in juice": { "contains": [], "may_contain": [] },
     "crushed tomatoes": { "contains": [], "may_contain": [] },
@@ -653,7 +653,10 @@
     "olive oil mayonnaise": { "contains": ["eggs"], "may_contain": ["soy"] },
     "onion": { "contains": [], "may_contain": [] },
     "onion powder": { "contains": [], "may_contain": [] },
-    "panko breadcrumbs": { "contains": ["gluten"], "may_contain": ["dairy", "soy", "sesame"] },
+    "panko breadcrumbs": {
+      "contains": ["gluten"],
+      "may_contain": ["dairy", "eggs", "soy", "sesame"]
+    },
     "paprika": { "contains": [], "may_contain": [] },
     "part-skim ricotta": { "contains": ["dairy"], "may_contain": [] },
     "pasta": { "contains": ["gluten"], "may_contain": ["eggs"] },
@@ -742,20 +745,26 @@
     "whole almonds": { "contains": ["tree_nuts"], "may_contain": ["peanuts"] },
     "whole grain bread": {
       "contains": ["gluten"],
-      "may_contain": ["tree_nuts", "dairy", "soy", "sesame"]
+      "may_contain": ["tree_nuts", "dairy", "eggs", "soy", "sesame"]
     },
     "whole grain pasta": { "contains": ["gluten"], "may_contain": ["eggs"] },
     "whole wheat English muffin": {
       "contains": ["gluten"],
-      "may_contain": ["dairy", "soy", "sesame"]
+      "may_contain": ["tree_nuts", "dairy", "eggs", "soy", "sesame"]
     },
     "whole wheat flour": { "contains": ["gluten"], "may_contain": [] },
     "whole wheat hamburger buns": {
       "contains": ["gluten"],
       "may_contain": ["tree_nuts", "dairy", "eggs", "soy", "sesame"]
     },
-    "whole wheat pita": { "contains": ["gluten"], "may_contain": ["dairy", "soy", "sesame"] },
-    "whole wheat pitas": { "contains": ["gluten"], "may_contain": ["dairy", "soy", "sesame"] },
+    "whole wheat pita": {
+      "contains": ["gluten"],
+      "may_contain": ["tree_nuts", "dairy", "eggs", "soy", "sesame"]
+    },
+    "whole wheat pitas": {
+      "contains": ["gluten"],
+      "may_contain": ["tree_nuts", "dairy", "eggs", "soy", "sesame"]
+    },
     "whole wheat tortilla": { "contains": ["gluten"], "may_contain": ["dairy", "soy", "sesame"] },
     "whole wheat tortillas": { "contains": ["gluten"], "may_contain": ["dairy", "soy", "sesame"] },
     "yellow squash": { "contains": [], "may_contain": [] },
@@ -1820,7 +1829,6 @@
       { "food": "baking powder", "usda": [[172803, 6.9]] },
       { "food": "salt", "usda": [[173468, 1.5]] },
       { "food": "plain nonfat Greek yogurt", "usda": [[170894, 184]] },
-      { "food": "all-purpose flour", "usda": [[168894, 8]] },
       { "food": "olive oil", "usda": [[171413, 5]] },
       { "food": "tomato sauce", "usda": [[169074, 81]] },
       { "food": "Italian seasoning", "usda": [[171328, 1]] },

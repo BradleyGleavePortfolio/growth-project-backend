@@ -286,12 +286,15 @@ const HOLDS: Record<AllergenCode, RegExp> = {
 const MADE =
   'deli|sausage|pepperoni|cocoa|chocolate|broth|soup|onion mix|(taco|fajita|ranch) seasoning|dressing';
 const BAKED = 'bread|buns|pita|muffin|(?<!corn )tortilla|granola';
+/** A bakery that makes loaves makes them beside egg bread and nut bread. */
+const BAKERY = 'bread(?!crumb)|buns|pita|muffin';
+const PASTA = 'pasta|spaghetti|macaroni|fettuccine|lasagna|couscous';
 const SAUCES = 'barbecue|sweet and sour|worcestershire|enchilada';
 const MAY_HOLD: Record<AllergenCode, RegExp> = {
   peanuts: /almond|walnut|granola|cocoa|chocolate/,
-  tree_nuts: /peanut butter|coconut|granola|whole grain bread|buns|cocoa|chocolate/,
+  tree_nuts: new RegExp(`${BAKERY}|peanut butter|coconut|granola|cocoa|chocolate`),
   dairy: new RegExp(`${MADE}|${BAKED}`),
-  eggs: /pasta|spaghetti|macaroni|fettuccine|lasagna|buns|cocoa|dressing|soup mix|ranch/,
+  eggs: new RegExp(`${BAKERY}|${PASTA}|breadcrumb|cocoa|dressing|soup mix|ranch`),
   fish: /dressing|barbecue|seaweed/,
   shellfish: /seaweed/,
   soy: new RegExp(
@@ -308,7 +311,7 @@ const PLAIN = new Set(
     'crumbled crushed cut dijon dish dishes dried drums each english fillet fillets finely flats florets for grated greek ' +
     'half halved hearts higher if in inch instant into kalamata kept kind large lean light liquid long low mashed ' +
     'medium melted minced mug no optional or other oz pan peeled pickle pieces pitted plain puree purpose quick ' +
-    'removed rinsed ripe rolled seeded sharp shelled shredded size skinless slices small smooth snack sodium ' +
+    'removed rinsed ripe rolled seeded sharp shelled shredded size skinless slices small smooth snack sodium some ' +
     'stalk stems strips syrup the thick thin thinly tin toasted torn trimmed unsalted unseasoned unsweetened ' +
     'warmed wedges with'
   ).split(' '),
