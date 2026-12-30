@@ -1,7 +1,7 @@
 /**
  * FOOD-SPEED-BE: a search whose first row is the typed food waits for Open Food Facts for a moment only, and one that
  * holds every typed word in some row does not wait for its second try. What comes late is kept for the next search. A
- * search without such a row waits as before, but never longer than about four seconds in all.
+ * search without such a row waits longer: four seconds when a row holds every typed word, six when none does.
  *
  * The vocabulary is the release catalog (prisma/data). Every answer of the two services is a TEST ROW in the service's own
  * answer shape. No live call, no real key.
@@ -80,6 +80,7 @@ function setup(
   late = LATE_MS,
   refusedFirst = false,
   own: string[] = [],
+  usdaLate = 0,
 ) {
   const asked = { usda: [] as string[], off: [] as string[], database: 0 };
   let answered = 0;
@@ -87,6 +88,7 @@ function setup(
     const url = new URL(String(input));
     if (url.hostname === 'api.nal.usda.gov') {
       asked.usda.push(url.searchParams.get('query') ?? '');
+      if (usdaLate) await new Promise((resolve) => setTimeout(resolve, usdaLate));
       return new Response(JSON.stringify({ foods: usda }));
     }
     asked.off.push(url.searchParams.get('search_terms') ?? '');
@@ -226,7 +228,7 @@ describe('FOOD-SPEED-BE: without the typed food at hand the search waits as befo
   });
 });
 
-describe('FOOD-SPEED-BE: no search waits longer than about four seconds for Open Food Facts', () => {
+describe('FOOD-SPEED-BE: the longest waits for the outside services, by a clock of its own', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
@@ -238,21 +240,8 @@ describe('FOOD-SPEED-BE: no search waits longer than about four seconds for Open
     for (; answer === undefined && ms < 30_000; ms += 50) await jest.advanceTimersByTimeAsync(50);
     return { answer, ms };
   }
-
-  // Asked on 2026-12-30: rows after 2.6 to 9.4 s, every second request refused at first.
-  it.each([
-    ['another food of the brand', 'silk oat milk', [usdaRow('OAT DRINK', 'Silk')], 9000, false],
-    ['the same, refused at first', 'silk oat milk', [usdaRow('OAT DRINK', 'Silk')], 3700, true],
-    ['no row at all', 'siggis skyr', [], 9000, false],
-    ['a misspelled word', 'cottage chese', [usdaRow('Cheese, cottage')], 9000, false],
-    ['the same, refused at first', 'cottage chese', [usdaRow('Cheese, cottage')], 3700, true],
-    ['the same, its rows in time', 'cottage chese', [usdaRow('Cheese, cottage')], 3000, false],
-  ])('%s: "%s"', async (_what, typed, usda, late, refusedFirst) => {
-    const s = setup(usda, [offRow('Skyr', 'Siggis')], late, refusedFirst);
-    const first = await timed(s.search(typed));
-    expect(first.answer?.names.slice(0, usda.length)).toEqual(usda.map((row) => row.description));
-    expect(first.ms).toBeLessThanOrEqual(4100);
-    // The full answer is there for the next search, and nothing was asked twice for it.
+  /** The full answer is there for the next search, and nothing was asked twice for it. */
+  async function isKept(s: ReturnType<typeof setup>, typed: string) {
     await jest.advanceTimersByTimeAsync(20_000);
     const [requests, questions] = [s.asked.usda.length + s.asked.off.length, s.asked.database];
     const next = await timed(s.search(typed));
@@ -260,11 +249,59 @@ describe('FOOD-SPEED-BE: no search waits longer than about four seconds for Open
     expect(next.ms).toBeLessThanOrEqual(100);
     expect(s.asked.usda.length + s.asked.off.length).toBe(requests);
     expect(new Set(s.asked.usda).size).toBe(s.asked.usda.length);
-    expect([s.asked.database - questions, questions]).toEqual([1, expect.any(Number)]);
+    expect(s.asked.database - questions).toBe(1);
+  }
+
+  // Asked on 2026-12-30: rows after 2.6 to 9.4 s, every second request refused at first.
+  const creamer = usdaRow('OAT MILK CREAMER', 'Silk');
+  const cheese = usdaRow('Cheese, cottage');
+  it.each([
+    ['another food of the brand', 'silk oat milk', creamer, 9000, false],
+    ['a misspelled word', 'cottage chese', cheese, 9000, false],
+    ['the same, refused at first', 'cottage chese', cheese, 3700, true],
+    ['the same, its first rows in time', 'cottage chese', cheese, 3000, false],
+  ])(
+    'four seconds when a row holds every typed word: %s, "%s"',
+    async (_what, typed, row, late, refusedFirst) => {
+      const s = setup([row], [offRow('Skyr', 'Siggis')], late, refusedFirst);
+      const { answer, ms } = await timed(s.search(typed));
+      expect(answer?.names[0]).toBe(row.description);
+      expect(ms).toBeLessThanOrEqual(4100);
+      await isKept(s, typed);
+    },
+  );
+
+  const drink = usdaRow('OAT DRINK', 'Silk');
+  it.each([
+    ['its rows in between', 'silk oat milk', [drink], 5000, false, ['OAT DRINK', 'Skyr'], 5000],
+    ['refused at first', 'silk oat milk', [drink], 3700, true, ['OAT DRINK', 'Skyr'], 4200],
+    ['later than that', 'silk oat milk', [drink], 9000, false, ['OAT DRINK'], 6000],
+    ['no row at all', 'siggis skyr', [], 9000, false, [], 6000],
+  ])(
+    'six seconds when none does: %s, "%s"',
+    async (_what, typed, usda, late, refusedFirst, names, after) => {
+      const s = setup(usda, [offRow('Skyr', 'Siggis')], late, refusedFirst);
+      const { answer, ms } = await timed(s.search(typed));
+      expect([...(answer?.names ?? ['none'])].sort()).toEqual(names);
+      expect([ms >= after - 50, ms <= after + 100]).toEqual([true, true]);
+      await isKept(s, typed);
+    },
+  );
+
+  it.each([
+    ['their own food', 'oat latte', ['Oat latte'], ['Oat latte'], 4100],
+    ['nothing', 'oat latte', [], [], 6100],
+    ['nothing, for a misspelled word', 'cottage chese', [], [], 6100],
+  ])('USDA is late as well: %s after that time', async (_what, typed, own, names, longest) => {
+    const s = setup([cheese], [offRow('Skyr', 'Siggis')], 9000, false, own, 9000);
+    const { answer, ms } = await timed(s.search(typed));
+    expect(answer?.names).toEqual(names);
+    expect(ms).toBeLessThanOrEqual(longest);
+    await isKept(s, typed);
   });
 
   it('a misspelled word is corrected in the early answer too', async () => {
-    const s = setup([usdaRow('Cheese, cottage')], [], 9000);
+    const s = setup([cheese], [], 9000);
     const { answer } = await timed(s.search('cottage chese'));
     expect([answer?.answer.did_you_mean, answer?.answer.corrected_query]).toEqual([
       true,
@@ -273,9 +310,7 @@ describe('FOOD-SPEED-BE: no search waits longer than about four seconds for Open
   });
 
   it("the client's own food typed by its name is there at once, and first", async () => {
-    const s = setup([usdaRow('OAT DRINK', 'Silk')], [offRow('Skyr', 'Siggis')], 9000, false, [
-      'Oat latte',
-    ]);
+    const s = setup([drink], [offRow('Skyr', 'Siggis')], 9000, false, ['Oat latte']);
     const { answer, ms } = await timed(s.search('oat latte'));
     expect(answer?.names).toEqual(['Oat latte', 'OAT DRINK']);
     expect(ms).toBeLessThanOrEqual(700);
