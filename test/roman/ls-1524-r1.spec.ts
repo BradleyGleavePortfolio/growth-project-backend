@@ -16,7 +16,7 @@ describe('LS-1524-r1: a sign keeps the 911 reply that main gives', () => {
     'how do i know if this is serious theres pressure on my chest',
     // A word that explains nothing.
     'im lying on the couch and theres pressure on my chest',
-    'my dad is lying on the floor with pressure on his chest',
+    'my dad is lying on the floor with pressure on their chest',
     'theres been pressure on my chest this week',
     'half my face is numb and im tired',
     'my speech is slurred so i have to text you',
