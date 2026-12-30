@@ -1,0 +1,5 @@
+test/rls/chain-foods-rls.spec.ts
+test/rls/food-score.spec.ts
+test/rls/food-saved-rls.spec.ts
+test/rls/brand-foods-search-rls.spec.ts
+test/rls/food-bar.spec.ts
