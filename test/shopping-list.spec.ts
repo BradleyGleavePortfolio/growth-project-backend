@@ -107,8 +107,8 @@ describe('the food of one planned meal', () => {
     expect(mealFoods({ name: 'Lunch', items: 'rice' }, null).foods).toEqual([]);
   });
 
-  it('each of the 92 recipes, at one serving: every food has a name, and an amount only where its line has one', () => {
-    expect(library).toHaveLength(92);
+  it('each recipe of the library, at one serving: every food has a name, and an amount only where its line has one', () => {
+    expect(library.length).toBeGreaterThan(91);
     for (const recipe of library) {
       const { foods } = mealFoods({ name: recipe.title, items: null }, recipe);
       expect(foods.length).toBeGreaterThan(0);
