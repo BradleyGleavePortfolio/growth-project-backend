@@ -1,0 +1,18 @@
+name: image-try
+on:
+  push:
+    branches: ['ci/alm-IMAGE-TRY-**']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - name: Build the image as the release does, without secrets
+        run: |
+          set -euo pipefail
+          rm -f .github/workflows/image-try.yml
+          docker build --progress=plain --build-arg RELEASE_VERSION="$GITHUB_SHA" --build-arg GIT_SHA="$GITHUB_SHA" -t image-try . 2>&1 | grep -E '^#[0-9]+ (DONE|ERROR|\[)|artifact check|ERROR|error|sentry' | cut -c1-200
+          docker image inspect image-try --format 'size {{.Size}}'
