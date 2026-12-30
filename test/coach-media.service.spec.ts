@@ -19,7 +19,10 @@ import {
   STATUS_READY,
   STATUS_UPLOADING,
 } from '../src/coach-media/coach-media.service';
+import { CoachMediaController } from '../src/coach-media/coach-media.controller';
 import type { StorageProvider } from '../src/coach-media/storage-provider';
+
+const REQ = { user: { id: 'coach-1' } } as never;
 
 // ── stub builders ────────────────────────────────────────────────────────
 
@@ -1103,5 +1106,25 @@ describe('CoachMediaService.signLessonVideo (LEARN-BE2 course lesson video)', ()
   it('answers null for a missing asset', async () => {
     const { svc } = makeService();
     expect(await svc.signLessonVideo('nope', 'coach-1')).toBeNull();
+  });
+});
+
+describe('CoachMediaController: a file with its size', () => {
+  it.each([
+    ['list', (c: CoachMediaController) => c.list(REQ)],
+    ['one', (c: CoachMediaController) => c.getOne(REQ, 'asset-1')],
+    ['confirm', (c: CoachMediaController) => c.confirmPdfUpload(REQ, 'asset-1', {})],
+    ['patch', (c: CoachMediaController) => c.patch(REQ, 'asset-1', { title: 'Doc' })],
+  ])('%s: the size is a number', async (_route, ask) => {
+    const row = defaultRow({ byte_size: BigInt(1024) });
+    const media = {
+      resolveEffectiveCoachId: async (id: string) => id,
+      list: async () => [row],
+      getOne: async () => row,
+      confirmPdfUpload: async () => row,
+      patch: async () => row,
+    };
+    const answer = JSON.stringify(await ask(new CoachMediaController(media as never)));
+    expect(JSON.parse(answer).media?.[0] ?? JSON.parse(answer)).toMatchObject({ byte_size: 1024 });
   });
 });
