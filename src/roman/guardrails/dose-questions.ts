@@ -1,7 +1,7 @@
 /**
  * ROMAN-EMERGENCY-WORDS-BE: a question about a missed, moved, doubled or
  * stepped-up dose of a medicine. Roman never answers it in its own words: the
- * client gets ROMAN_DOSE_REPLY (roman-post-check.ts) before any model is asked,
+ * client gets romanDoseReply (roman-post-check.ts) before any model is asked,
  * and `isDoseAdvice` holds back a model answer that tells a dose all the same.
  */
 
@@ -73,10 +73,11 @@ const DOSE_ADVICE: readonly RegExp[] = [
   ),
   /\btake it as soon as you (?:remember|can)\b|\bpick (?:it )?back up on your (?:usual|regular|normal) (?:day|schedule)\b/i,
 ];
+/** "Ask your prescriber before you take the missed dose": the client is sent on. It ends where another thought begins. */
 const SENT_ON =
-  /\b(?:ask|check with|call|contact|talk to|message|speak (?:to|with))\b[^.!?]{0,40}\b(?:doctor|prescriber|physician|pharmacist)\b/i;
-/** True when a sentence of the answer tells a dose. A sentence that only sends the client to the prescriber does not. */
+  /\b(?:ask|check with|call|contact|talk to|message|speak (?:to|with))\b[^.!?;]{0,40}\b(?:doctor|prescriber|physician|pharmacist)\b(?:(?!,? (?:but|though|although|however)\b|, (?:and|then|otherwise|in the|until|usually|you|most|if)\b)[^.!?;]){0,300}/gi;
+/** True when a sentence of the answer tells a dose. What only sends the client to the prescriber does not. */
 export const isDoseAdvice = (reply: string): boolean =>
   reply
     .split(/(?<=[.!?])\s+/)
-    .some((sentence) => !SENT_ON.test(sentence) && DOSE_ADVICE.some((rx) => rx.test(sentence)));
+    .some((sentence) => DOSE_ADVICE.some((rx) => rx.test(sentence.replace(SENT_ON, 'ask'))));
