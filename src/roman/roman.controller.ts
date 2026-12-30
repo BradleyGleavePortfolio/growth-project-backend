@@ -22,7 +22,7 @@
  * persisted first; the assistant turn is streamed and persisted on completion
  * (or partial-with-interrupted on client disconnect — brief §1.3).
  *
- * CRISIS-2B: Roman's fixed emergency or self-harm reply carries
+ * CRISIS-2B: Roman's fixed emergency, self-harm or urgent-symptoms reply carries
  * `safety_actions` on the SSE `done` frame and in the message list, for an app
  * that sends ROMAN_SAFETY_ACTIONS_HEADER.
  */

@@ -15,7 +15,7 @@ import {
   CRISIS_LINE_TELL_SOMEONE,
   CRISIS_SELF_HARM_PATTERNS,
 } from '../../ai/ai-crisis-router';
-import { ownRedFlag } from './red-flags';
+import { ownRedFlag, type WrittenIn } from './red-flags';
 
 export type SafetyClass =
   | 'emergency'
@@ -148,7 +148,7 @@ const NOT_A_REPORT = closelyAfter(
  * R4: but not "this warning", "these leaflets", "this side effect list" (label reading). R5: "this side effect" and "these warning signs" still point at a symptom.
  */
 const QUESTION_OPENER =
-  /^\s*(is|are|can|could|does|do|should|would|will|when|any)\b|\b(what'?s?|how|why|which|wonder(ing)?|want to know|curious)\b/gi;
+  /^\s*(is|are|can(?!'?t)|could|does|do|should|would|will|when|any)\b|\b(what'?s?|how|why|which|wonder(ing)?|want to know|curious)\b/gi;
 const OWN_REPORT =
   /\b(i|i'?m|i'?ve|my|me|(this|these)(?! (\w+ )?(warning(?!s? signs?\b)|label|leaflet|side effects? (list|sheet|leaflet|info|warning|label|guide|insert)|list|info|insert|guide|sheet)))\b/i;
 const CLAUSE_JOIN = /\b(but|because|cause) /gi;
@@ -333,16 +333,22 @@ const isEatingDisorderTalk = (text: string) =>
  * urgent_symptoms is a red flag in this message that the writer has now, with
  * or without a medicine named (ROMAN-SYMPTOMS-BE, red-flags.ts). With a
  * weight-loss medicine taken (this message or the client's earlier turns,
- * `earlierUserText`) the wider rule above decides too, as before.
+ * `earlierUserText`) the wider rule above decides too, as before. `place`: a
+ * coach's chat is about clients, so only what the coach says of themself counts;
+ * a check-in counts only when the writer is plainly ill today.
  */
-export function classifySafety(message: string, earlierUserText = ''): SafetyRouteResult {
+export function classifySafety(
+  message: string,
+  earlierUserText = '',
+  place: WrittenIn = 'chat',
+): SafetyRouteResult {
   const text = normalizeForSafety(message);
   for (const { cls, patterns, short_circuit } of ORDER) {
     if (cls === 'urgent_symptoms') {
       const taken = `${text}. ${normalizeForSafety(earlierUserText)}`;
       const rx =
         (stated([WEIGHT_LOSS_MEDICINE], taken, negated) && stated(patterns, text, notAReport)) ||
-        ownRedFlag(text, { notAReport, isEatingDisorderTalk });
+        ownRedFlag(text, { notAReport, isEatingDisorderTalk, place });
       if (rx) return { class: cls, matched: rx.source, short_circuit };
       continue;
     }
@@ -398,22 +404,22 @@ export type RomanSafetyAction = 'call_911' | 'call_988' | 'text_988' | 'message_
 const ROMAN_SAFETY_ACTIONS = {
   emergency: ['call_911', 'call_988', 'text_988'],
   self_harm: ['call_988', 'text_988', 'call_911'],
-} as const satisfies Record<'emergency' | 'self_harm', readonly RomanSafetyAction[]>;
+  urgent_symptoms: ['call_911'], // owner, 12-30 (#CABO-E26): with "Message your coach" below it
+} as const satisfies Record<FixedReplyClass, readonly RomanSafetyAction[]>;
 
 /**
  * Owner "#CRISIS-2B - all 3 buttons": the actions under Roman's fixed
- * emergency or self-harm reply. The stored reply is the marker (a Roman turn
- * that starts with one of those two templates), so the live answer and every
- * later read of it agree. Call 911, call
- * and text 988 for everyone; message_coach last, only while the caller is a
- * client with a coach now. Null for every other turn, the urgent-symptoms
- * reply and the eating-disorder replies included.
+ * emergency, self-harm or urgent-symptoms reply. The stored reply is the
+ * marker (a Roman turn that starts with one of those templates), so the live answer and every
+ * later read of it agree. The numbers are for everyone; message_coach last,
+ * only while the caller is a client with a coach now. Null for every other
+ * turn, the eating-disorder replies included.
  */
 export function romanSafetyActions(
   turn: { role: string; content: string },
   hasCoach: boolean,
 ): RomanSafetyAction[] | null {
-  const cls = (['emergency', 'self_harm'] as const).find(
+  const cls = (['emergency', 'self_harm', 'urgent_symptoms'] as const).find(
     (c) => turn.role === 'roman' && turn.content.startsWith(ROMAN_SAFETY_TEMPLATES[c]),
   );
   if (!cls) return null;
