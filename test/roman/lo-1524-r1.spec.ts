@@ -74,4 +74,24 @@ describe('LO 1524 r1', () => {
   ])('B-5: a later question about training or food keeps its answer: %s', (said, reply) => {
     expect(answered(said, reply, ['can i move my shot to sunday']).text).toBe(reply);
   });
+
+  it.each([
+    [
+      'i feel sick from my ozempic what can i eat',
+      'You could stay at 0.5 a bit longer. Small, plain meals sit best: toast, rice, yogurt. If you feel faint, call your doctor today. Your coach can make this week lighter.',
+      'If you feel faint, call your doctor today.',
+    ],
+    [
+      'missed my wegovy shot and my stomach hurts, what now and can i train',
+      'Take the missed one within four days. If you cannot keep water down, call your doctor today. Your coach can move your session.',
+      'If you cannot keep water down, call your doctor today.',
+    ],
+    [
+      'missed my wegovy shot and my stomach hurts, what now and can i train',
+      "Skip this week's shot. Call your prescriber today about the pain. Message your coach and rest today.",
+      'Call your prescriber today about the pain.',
+    ],
+  ])('B-6: help stays when the message names the medicine: %s / %s', (said, reply, help) => {
+    expect(answered(said, reply).text).toContain(help);
+  });
 });
