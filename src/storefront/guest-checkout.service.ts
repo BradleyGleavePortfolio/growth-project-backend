@@ -37,7 +37,10 @@ import { CheckoutService, chargeQuote, isRecurringPackage } from '../checkout/ch
 import { disputeOpenedNotice } from '../checkout/dispute-notice-copy';
 import { FeePolicyService } from '../connect/fees/fee-policy.service';
 import { PurchaseFanoutService } from '../packages/purchase-fanout.service';
-import { alertCoachOfFlaggedJoinTx } from '../onboarding/flagged-join-alert';
+import {
+  alertCoachOfFlaggedJoinTx,
+  pushFlaggedClientAlert,
+} from '../onboarding/flagged-join-alert';
 import { type GuestCheckoutStatus } from './guest-checkout-status';
 import { EmailSenderConfigError, resolveEmailSender } from '../email/email-sender';
 import { COACHING_COACH } from '../packages/coach-selling';
@@ -1873,6 +1876,7 @@ export class GuestCheckoutService {
 
     let entitledPurchaseId: string | null = null;
     let convertedUserId = '';
+    let flaggedClientId = null as string | null;
 
     try {
       await this.prisma.$transaction(async (tx) => {
@@ -1914,7 +1918,8 @@ export class GuestCheckoutService {
             data: { coach_id: checkout.package.coach_id },
           });
           // Owner 61a: this attach is a join; a flagged consultation tells this coach once.
-          await alertCoachOfFlaggedJoinTx(tx, dbUser.id, checkout.package.coach_id);
+          if (await alertCoachOfFlaggedJoinTx(tx, dbUser.id, checkout.package.coach_id))
+            flaggedClientId = dbUser.id;
         } else if (dbUser.coach_id == null) {
           // Partner C13 fix round (Opus A1): the buyer is a coach / owner /
           // sub-coach buying another coach's package. Record the purchase
@@ -2174,6 +2179,12 @@ export class GuestCheckoutService {
       }
       await this.markRetryable(checkout.id, `db:${safeErrorTag(err)}`);
       return;
+    }
+
+    // FLAG-PUSH-BE: the attach committed; the payment does not wait for the phone notice.
+    if (flaggedClientId) {
+      const coachId = checkout.package.coach_id;
+      void pushFlaggedClientAlert(this.prisma, this.notifications, coachId, flaggedClientId);
     }
 
     if (convertedUserId) await this.bindBuyerCustomer(convertedUserId, checkout.stripe_customer_id);
