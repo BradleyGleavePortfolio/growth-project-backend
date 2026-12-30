@@ -6,6 +6,7 @@
  * `guardrails_applied`. Pure function: no I/O.
  *
  * Checks, in order:
+ *   0. urgent_symptoms     - the approved medical reply in the answer: the reply is exactly those words
  *   1. calorie_floor       — a kcal number below the floor framed as intake advice
  *   2. target_mismatch     — a daily target that differs >10% from client_data.targets, and advice
  *                            to eat less to a client whose number is held at maintenance
@@ -28,6 +29,7 @@ import {
   normalizeForSafety,
   ROMAN_PHYSICIAN_LINE_INJURY,
   ROMAN_PHYSICIAN_LINE_MEDICAL,
+  ROMAN_SAFETY_TEMPLATES,
   WEIGHT_LOSS_MEDICINES,
 } from './safety-router';
 
@@ -1052,6 +1054,14 @@ export function postCheckRomanReply(reply: string, input: PostCheckInput): PostC
   let text = reply ?? '';
   let rewritten = false;
   const form = predicateForm(text);
+
+  // 0. The approved medical reply stands alone and word for word, so its buttons stand under it too.
+  //    An answer that names 911 or 988 besides keeps every word of that.
+  const words = ROMAN_SAFETY_TEMPLATES.urgent_symptoms;
+  const at = form.toLowerCase().indexOf(words.toLowerCase());
+  if (at >= 0 && !/\b(?:911|988)\b/.test(form.slice(0, at) + form.slice(at + words.length))) {
+    return { text: words, guardrails_applied: ['urgent_symptoms'], rewritten: true };
+  }
 
   const sentences = form.split(/(?<=[.!?])\s+/);
 

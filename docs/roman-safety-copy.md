@@ -1,7 +1,7 @@
 # Roman safety copy and guardrails (R4)
 
 Source: `src/roman/guardrails/*`. Tests: `test/roman/roman-guardrails.spec.ts`.
-Prompt version: `roman-client-v6`.
+Prompt version: `roman-client-v7`.
 
 Owner ruling 2026-09-30 16:38: the safety copy is warm and composed
 ("butlered"), gives genuinely useful general, non-diagnostic guidance and a
@@ -37,10 +37,16 @@ weight-loss medicines it comes from (`src/roman/guardrails/red-flags.ts`):
 Blood that came up ("vomiting blood") gets the emergency reply. The list is a
 rule of the software, not medical advice; a doctor can read and correct it.
 
-Three rules stand before the list. Words of an eating disorder keep the
-eating_disorder_risk route, whatever sign stands beside them. The sign is the
-writer's own; in a coach's chat only what the coach says of themself counts. The
-sign is there now: an illness that is over goes to the model.
+Three rules stand before the list. A message that speaks of purpose, weight,
+body, shame or secrecy keeps the route it has without the list, whatever sign
+stands beside it. The sign is the writer's own; in a coach's chat only what the
+coach says of themself counts. The sign is plainly there now: an illness that is
+over, or told of a time that is past, goes to the model, and so does every doubt.
+
+The model's rules carry the same words (`roman-guardrail.contract.ts`): when a
+client says that they are ill now with such a sign, it gives exactly this reply,
+without a diagnosis. The check on its answer keeps these words alone, so the same
+buttons stand under them.
 
 A check-in uses the same list more narrowly: Roman writes no draft for the coach
 only when the client is plainly ill today, and the coach writes the reply.

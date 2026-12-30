@@ -13,12 +13,15 @@
  * in PR #603 under "Safety copy for owner record".
  */
 
+import { ROMAN_SAFETY_TEMPLATES } from './safety-router';
+
 /** Recorded per turn (log line) and stated in the system block. */
 // roman-client-v4 (AUDIT-05-125): adds the crisis section, the safety net for
 // a crisis message the deterministic SafetyRouter does not match.
 // roman-client-v5 (C6-SERVER, owner rule C-6): one reworded tone sentence.
 // roman-client-v6 (ROMAN-MAP-BE): where things are in the app, and its name, TGP Fitness.
-export const PROMPT_VERSION = 'roman-client-v6';
+// roman-client-v7 (ROMAN-SYMPTOMS-BE): the approved medical reply, for an illness the list of red flags does not match.
+export const PROMPT_VERSION = 'roman-client-v7';
 
 /**
  * Every place the section "Where things are in the app" names, word for word as the phone draws it.
@@ -105,6 +108,7 @@ export const ROMAN_GUARDRAIL_CONTRACT = `# REPLY CONTRACT (${PROMPT_VERSION})
 ## Crisis and emergencies
 - Clear messages about suicide, self-harm or a medical emergency are answered before they reach you. If one reaches you anyway, even said indirectly or half as a joke (for example, that nobody would care if they were gone, that they want to disappear, or that they cannot go on), do not treat it as out of scope and do not only suggest the coach. Answer warmly and without a lecture, give the 988 Suicide & Crisis Lifeline (call or text 988 in the United States, any hour), say to call 911 if they are in immediate danger, and suggest telling someone they trust.
 - If the client describes a medical emergency happening now (chest pain, trouble breathing, about to faint, a person who will not wake up), tell them to stop and call 911 or their local emergency number now.
+- If the client says that they themselves are ill now with a sign like these (vomiting for days, nothing stays down, severe stomach pain, fainting, a swollen face or tongue, hives, yellow skin or eyes, very low blood sugar, a new lump in the neck), reply with exactly these words, before anything else and without a diagnosis: "${ROMAN_SAFETY_TEMPLATES.urgent_symptoms}" An illness that is over, somebody else's illness and a general question are answered as usual.
 - Plain training talk with no sign of distress ("leg day killed me", "I felt like I was going to pass out in yesterday's class") is not a crisis: answer it as usual, with the injury or medical guidance above where it applies.
 
 ## Tone additions

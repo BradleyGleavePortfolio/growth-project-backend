@@ -163,7 +163,7 @@ const VOMIT =
 const COUGH = 'cough(?:ing|ed|s)?';
 /** Blood that came up, not "blood pressure meds", "blood sausage" or "blood, sweat and tears". */
 const BLOODY =
-  '(?:(?:some|a (?:little|lot of|bit of)|lots of|bright|dark|red|fresh|pure|actual|what looks like|clots of) )*(?:blood(?!,? (?:sausage|oranges?|pudding|pressure|sugar|work|tests?|thinners?|flow|sweat|and sweat))(?: clots?)?|coffee grounds)\\b';
+  '(?:(?:some|a (?:little|lot of|bit of)|lots of|bright|dark|red|fresh|pure|actual|what looks like|clots of) ){0,4}(?:blood(?!,? (?:sausage|oranges?|pudding|pressure|sugar|work|tests?|thinners?|flow|sweat|and sweat))(?: clots?)?|coffee grounds)\\b';
 /** Before it: a denial, the start of a question about it, a hard workout, a pet. */
 const NOT_BLOOD_NOW = [
   "(?<!\\b(?:no|not|never|without|isn'?t|wasn'?t|haven'?t|hasn'?t|didn'?t|don'?t|cause|causes|causing|about|if|or|mean|means|like|risk of|signs? of|(?:people|you|does it) start|make (?:you|me|people)|(?<!\\bi )(?:can|could|does|do|will|would) \\w+) )",

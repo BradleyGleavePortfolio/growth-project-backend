@@ -7,10 +7,11 @@
  * before; this list is read in every case. Without the medicine's name an
  * everyday sentence can carry the same words, so each entry is written to stand
  * alone, and three rules stand before it: words of an eating disorder keep
- * their own route (`isEatingDisorder`), the sign is the writer's own
+ * their own route (`EATING_WORDS`), the sign is the writer's own
  * (`isSomebodyElses`), and it is not over (`isPast`, `isOver`). A question or a
- * denial is no report (`notAReport`). Where a rule cannot be sure, the model
- * answers as before.
+ * denial is no report (`notAReport`). The reply is given only when it is plain
+ * that the writer is ill now. In doubt the model answers, and its rules carry the
+ * same words for such a message (roman-guardrail.contract.ts).
  *
  * `label` names the warning of the FDA label and Medication Guide for these
  * medicines that the entry comes from, so that a doctor can read the list. It
@@ -31,17 +32,19 @@ interface RedFlag {
 }
 
 const rx = (...parts: string[]) => new RegExp(parts.join('|'), 'gi');
+/** An illness by a word people have for it. */
+const BUG = '(?:worst|flu|bug|hump|virus|cold|sickness|illness|poisoning)';
 
 // ─── time ────────────────────────────────────────────────────────────────────
 
 const FEW = '(?:two|three|four|five|six|seven|eight|nine|ten|twelve|several|multiple|many)';
 const N = `(?:\\d+(?:\\.\\d+)?|an?|one|${FEW}|a few|(?:a )?couple(?: of)?)`;
 const ABOUT =
-  '(?:(?:about|around|like|almost|nearly|over|more than|at least|maybe|probably|roughly|the|past|last|these|going on|another|close to) )*';
+  '(?:(?:about|around|like|almost|nearly|over|more than|at least|maybe|probably|roughly|the|past|last|these|going on|another|close to) ){0,4}';
 const NTH = '(?:second|third|fourth|fifth|2nd|3rd|[4-9]th)';
 const UNIT = '(?:days?|nights?|hours?|hrs?|weeks?|months?)';
 /** "3 days", "about two whole days", "a day and a half", "3-4 days"; not "3 days ago" or "3 days a week". */
-const SPAN = `${ABOUT}${N}(?:(?: ?- ?| to | or )${N})?(?: (?:straight|whole|full|entire|solid|long|more))* ${UNIT}(?! (?:ago|a|per|each|before|later|earlier|after|out|old)\\b)`;
+const SPAN = `${ABOUT}${N}(?:(?: ?- ?| to | or )${N})?(?: (?:straight|whole|full|entire|solid|long|more)){0,6} ${UNIT}(?! (?:ago|a|per|each|before|later|earlier|after|out|old)\\b)`;
 const DAYS_ON = `(?:(?:for|in|past|last|been|on) ${SPAN}|${SPAN} (?:straight|now|in a row|running|already|so far|and counting)|for (?:days|weeks)|since (?:yesterday|last|mon|tue|wed|thu|fri|sat|sun|the weekend)\\w*)`;
 const LASTING = `(?:${[
   "(?:won'?t|will not|doesn'?t|does not|can'?t|cannot|hasn'?t|has not|haven'?t|have not|didn'?t) (?:stop(?:ped)?|quit)",
@@ -70,11 +73,11 @@ const FILLER =
   "(?:,? ?\\b(?:and|i|i'?ve|i have|i'?m|i am|i was|been|have|had|having|with|now|just|still|straight|nothing but|of|this|on|off|constantly|non[- ]?stop|sick|nauseous|diarrhea|fever|chills|cramps|(?:the|a) (?:flu|stomach bug|stomach flu|stomach virus)|food poisoning)\\b){0,8},? ?";
 
 const CANT =
-  "(?:can'?t|cannot|can not|unable to|couldn'?t|could not|not able to|(?:haven'?t|have not|not) been able to|(?:can |could )?(?:barely|hardly)(?: able to)?|struggling to)(?: (?:even|really|seem to|currently|still))*";
+  "(?:can'?t|cannot|can not|unable to|couldn'?t|could not|not able to|(?:haven'?t|have not|not) been able to|(?:can |could )?(?:barely|hardly)(?: able to)?|struggling to)(?: (?:even|really|seem to|currently|still)){0,6}";
 const INTAKE =
   '(?:anything|nothing|much|water|fluids?|liquids?|drinks?|foods?|solids?|meals?|soup|broth|crackers|toast|thing|pills?|gatorade|pedialyte|electrolytes|breakfast|lunch|dinner|sips?(?: of water)?|(?:medicine|meds|medication))';
-const SOME = '(?:(?:my|any|the|a|even|just|single|small|little|bit of|glass of) )*';
-const KEEPABLE = `${SOME}${INTAKE}(?:,? (?:or|and|nor|even) ${SOME}${INTAKE})*(?: (?:at all|either|today|anymore|that i \\w+|i (?:eat|drink)))*`;
+const SOME = '(?:(?:my|any|the|a|even|just|single|small|little|bit of|glass of) ){0,6}';
+const KEEPABLE = `${SOME}${INTAKE}(?:,? (?:or|and|nor|even) ${SOME}${INTAKE}){0,6}(?: (?:at all|either|today|anymore|that i \\w+|i (?:eat|drink))){0,6}`;
 const NOT_A_BUDGET = '(?! (?:to|below|under|at|around)\\b)';
 const NAUSEA = '(?:nauseous|nausea|nauseated|queasy|sick to my stomach)';
 const CANT_EAT = `(?:(?:${CANT}|haven'?t|have not|too (?:sick|nauseous) to|so (?:sick|nauseous) i can'?t)(?: even)? (?:eat|eaten|drink|drank|drunk)(?= (?:anything|food|much|or|and|water|a thing|at all|solids?|because|since|for|in)\\b|\\W|$)|no food at all)`;
@@ -89,11 +92,11 @@ const WORST =
   '(?:severe|unbearable|(?:a )?(?:10|ten) out of (?:10|ten)|excruciating|agonizing|worst|extreme|intense|crippling|debilitating)';
 const BAD =
   '(?:(?:really |very |so |pretty |real )?bad|terrible|horrible|awful|sharp|constant|persistent|so much)';
-const WHERE = '(?:(?:upper|lower|right|left) )*';
+const WHERE = '(?:(?:upper|lower|right|left) ){0,6}';
 const PAIN_THERE = `(?:${WHERE}${STOMACH} ?${ACHE}|${ACHE} in (?:my |the )?${WHERE}${STOMACH})`;
 const HURTS = `(?:${PAIN_THERE}|${STOMACH} (?:hurts?|(?:(?:is|keeps|has been) )?hurting|has hurt))`;
 const IS =
-  "(?:,? (?:it'?s|it is|is|are|feels?|has been|have been|gets|is getting|are getting|just|really|so|very|extremely|me|something|a))*";
+  "(?:,? (?:it'?s|it is|is|are|feels?|has been|have been|gets|is getting|are getting|just|really|so|very|extremely|me|something|a)){0,6}";
 /** Too much food, hunger, laughing, sore abs, a period: the everyday reasons a stomach hurts. */
 const EVERYDAY_STOMACH =
   /\b(?:(?:ate|eaten|eating) (?:\w+ )?(?:too much|so much|too fast)|over ?(?:ate|eating)|(?:too|so) full|(?:so|i'?m) stuffed|(?<!not )(?:so|too|really|super) hungry|from hunger|starving|laugh(?:ing|ed)?|(?:from|after|doing|did|when|while|during) (?:[\w']+ ){0,3}(?:sit-?ups?|crunches|planks?|abs|(?:ab|core) \w+)|spicy|period|time of (?:the|my) month|pms|(?:after|from) (?:the|that|all that|some|my) (?:\w+ )?(?:chili|curry|tacos?|pizza|burgers?|wings|buffet|dairy|milk|ice cream|cheese|beans)|(?:when|while|during) (?:i |my )?(?:squat|deadlift|brace|run|lift|train|bench)\w*)\b/i;
@@ -149,7 +152,7 @@ export const RED_FLAGS: readonly RedFlag[] = [
   {
     label: GALLBLADDER,
     says: rx(
-      `\\b(?:i|it|this|that)(?:'?s|'?m| am| is)? (?:\\w+ ){0,2}?(?:think|thinking|believe|might|may|could|must|probably|pretty sure|convinced|feels?)(?: (?:it'?s|it is|this is|that|i|i'?m|i'?ve|have|got|be|is|having|like|signs of|symptoms of|passing|getting|my|an?|some))* (?:pancreatitis|gallstones?|gallbladder)\\b`,
+      `\\b(?:i|it|this|that)(?:'?s|'?m| am| is)? (?:\\w+ ){0,2}?(?:think|thinking|believe|might|may|could|must|probably|pretty sure|convinced|feels?)(?: (?:it'?s|it is|this is|that|i|i'?m|i'?ve|have|got|be|is|having|like|signs of|symptoms of|passing|getting|my|an?|some)){0,6} (?:pancreatitis|gallstones?|gallbladder)\\b`,
       `\\b(?:have|having|got|with) (?:the )?(?:signs|symptoms) of (?:pancreatitis|gallstones?|(?:a )?gallbladder)\\b`,
       `\\b(?:i have|i'?ve got|i got|having) (?:an? )?(?:acute )?(?:pancreatitis|(?:gallbladder|gallstone) (?:attack|pain)|pain from (?:my )?gallstones)\\b`,
       `(?:\\bmy |^\\W*(?:the )?)(?:gallbladder|pancreas)(?: is| has been| keeps)? (?:attack|pain|hurts?|hurting|aching|acting up|killing me)\\b|\\bpain (?:where|around|near|by|in) my (?:gallbladder|pancreas)\\b`,
@@ -220,18 +223,18 @@ export const RED_FLAGS: readonly RedFlag[] = [
       `\\byellow(?:ing|ish)?(?: of| in)? (?:the whites of )?my (?:\\w+ )?(?:skin|eyes?|face)\\b`,
       `\\b(?:i have|i'?ve got|i got|i noticed|having|woke up with) (?:\\w+ ){0,2}?yellow(?:ish|ing)? (?:skin|eyes?)\\b`,
       `^\\W*yellow(?:ish)? eyes\\b(?! (?:in|on|of)\\b)`,
-      `\\bmy (?:\\w+ ){0,2}?(?:skin|eyes?|eyeballs?|face)(?: and (?:my )?(?:skin|eyes?|face))?(?: (?:is|are|look|looks|looking|turned|turning|went|gone|got|getting|seem|seems|has|have|been|kind of|kinda|a bit|a little|really|very|all|starting to|turn))* yellow(?:ish|er)?\\b`,
+      `\\bmy (?:\\w+ ){0,2}?(?:skin|eyes?|eyeballs?|face)(?: and (?:my )?(?:skin|eyes?|face))?(?: (?:is|are|look|looks|looking|turned|turning|went|gone|got|getting|seem|seems|has|have|been|kind of|kinda|a bit|a little|really|very|all|starting to|turn)){0,6} yellow(?:ish|er)?\\b`,
       `^\\W*eyes(?: (?:are|look|looking|turned|turning|getting|really|very|kind of|a bit))+ yellow(?:ish)?\\b`,
       `\\bi(?:'?m| am|'?ve| have)? (?:look|looking|turned|turning|gone|going|getting)(?: a bit| a little| kind of| really)? yellow(?:ish)?\\b`,
       `\\bi(?:'?m| am| think i'?m| think i am| look| have|'?ve got| got)(?: a bit| a little)? jaundiced?\\b`,
     ),
     unless:
-      /\b(?:yellow bruise|(?:around|from|on|by) (?:\w+ )?bruise|callus\w*|tanner|tanning|(?:spray|fake|self)[- ]tan|turmeric|carrots?|carotene|stain\w*|dye|(?:in|under) (?:\w+ ){1,2}light(?:ing)?|filter)\b/i,
+      /\b(?:yellow bruise|(?:around|from|on|by) (?:\w+ )?bruise|callus\w*|tanner|tanning|(?:spray|fake|self)[- ]tan|turmeric|carrots?|carotene|stain\w*|dye|(?:in|under) (?:\w+ ){1,2}light(?:ing)?|filter|lamp|photo|picture)\b/i,
   },
   {
     label: ALLERGY,
     says: rx(
-      `\\bmy (?:\\w+ ){0,3}?(?:face|lips?|tongue|throat|mouth|eyelids?)(?: and (?:my )?\\w+)?(?: (?:is|are|got|has|have|been|went|keeps?|started|suddenly|all|really|so|very|super|feels?|looks?|like|it'?s|getting|\\w+ and))* (?:swollen|swelling|swelled|puff(?:ed|ing) up)\\b`,
+      `\\bmy (?:\\w+ ){0,3}?(?:face|lips?|tongue|throat|mouth|eyelids?)(?: and (?:my )?\\w+)?(?: (?:is|are|got|has|have|been|went|keeps?|started|suddenly|all|really|so|very|super|feels?|looks?|like|it'?s|getting|\\w+ and)){0,6} (?:swollen|swelling|swelled|puff(?:ed|ing) up)\\b`,
       `^\\W*(?:face|lips?|tongue|throat)(?: and (?:face|lips?|tongue|throat|eyes))? (?:(?:is|are|got|feels?|feeling|all|really|so|very|\\w+ and) ){0,3}(?:swollen|swelling|swelled)\\b`,
       `\\b(?:swollen|swelling (?:of|in)(?: my)?) (?:face|lips?|tongue|throat|mouth|eyelids?)\\b`,
     ),
@@ -243,7 +246,7 @@ export const RED_FLAGS: readonly RedFlag[] = [
     says: rx(
       `\\b(?:broke|breaking|broken|break) out in (?:\\w+ )?hives\\b|\\b(?:i have|i'?ve got|i got|i'?m getting|covered in) hives\\b|\\bhives (?:all over|everywhere|on my)\\b`,
       `^\\W*(?:(?:it'?s|its|it is) )?(?:really |very |so )?hard to swallow (?:food|water|today|now|right now|all day|since (?!the[ys]?\\b|you\\b|we\\b|i\\b))`,
-      `\\b(?:(?:trouble|difficulty|problems?|hard time) swallowing|can'?t swallow|cannot swallow)\\b(?! (?:(?:the|my|these|those|big|large|huge|any|all|dry|raw|a|another|more) )*(?:pills?|capsules?|tablets?|vitamins?|multivitamins?|supplements?|fish oil|omegas?|creatine|protein|shakes?|powder|that|this|it|idea|fact|price|cost|loss|pride|eggs?|chicken)\\b)`,
+      `\\b(?:(?:trouble|difficulty|problems?|hard time) swallowing|can'?t swallow|cannot swallow)\\b(?! (?:(?:the|my|these|those|big|large|huge|any|all|dry|raw|a|another|more) ){0,6}(?:pills?|capsules?|tablets?|vitamins?|multivitamins?|supplements?|fish oil|omegas?|creatine|protein|shakes?|powder|that|this|it|idea|fact|price|cost|loss|pride|eggs?|chicken)\\b)`,
     ),
   },
   {
@@ -258,7 +261,7 @@ export const RED_FLAGS: readonly RedFlag[] = [
   {
     label: FAINTING,
     says: rx(
-      `\\b(?:i|i'?ve|i have|i had|and|then)(?: (?:just|nearly|almost|about|must|also|then|suddenly|actually|have|even|literally|briefly|kinda|kind of|totally|completely))* (?:fainted|lost consciousness)\\b`,
+      `\\b(?:i|i'?ve|i have|i had|and|then)(?: (?:just|nearly|almost|about|must|also|then|suddenly|actually|have|even|literally|briefly|kinda|kind of|totally|completely)){0,6} (?:fainted|lost consciousness)\\b`,
       `\\bi (?:was|started|'?ve been|have been)(?: \\w+)? fainting\\b|\\bi'?ve been fainting\\b`,
       `\\bi (?:just |have )?had (?:a|another) fainting (?:spell|episode)\\b`,
       `\\bi keep (?:almost|nearly) (?:fainting|passing out|blacking out)\\b`,
@@ -270,9 +273,9 @@ export const RED_FLAGS: readonly RedFlag[] = [
   {
     label: FAINTING,
     says: rx(
-      `\\b(?:i|i'?ve|i have|i had|and|then)(?: (?:just|nearly|almost|about|must|also|then|suddenly|actually|have|even|literally|briefly|kinda|kind of|totally|completely))* (?:passed out|blacked out)\\b(?! (?:(?:my|the|our|some|all|a) )*(?:windows?|room|calendar|dates?|flyers?|candy|cards?|samples|handouts|waters?|bottles|snacks|medals|food|gifts|programs)\\b)`,
-      `(?:^|,)\\W*(?:just |almost |nearly )?(?:passed|blacked) out\\b(?! (?:(?:my|the|our|some|all|a) )*(?:windows?|room|calendar|flyers?|candy|samples|handouts|waters?|bottles|snacks|medals|gifts)\\b)`,
-      `\\b(?:i was|i started|i'?ve been|i have been)(?: \\w+)? (?:passing|blacking) out\\b(?! (?:(?:my|the|our|some|all|a) )*(?:flyers?|candy|samples|handouts|waters?|bottles|snacks|gifts)\\b)`,
+      `\\b(?:i|i'?ve|i have|i had|and|then)(?: (?:just|nearly|almost|about|must|also|then|suddenly|actually|have|even|literally|briefly|kinda|kind of|totally|completely)){0,6} (?:passed out|blacked out)\\b(?! (?:(?:my|the|our|some|all|a) ){0,6}(?:windows?|room|calendar|dates?|flyers?|candy|cards?|samples|handouts|waters?|bottles|snacks|medals|food|gifts|programs)\\b)`,
+      `(?:^|,)\\W*(?:just |almost |nearly )?(?:passed|blacked) out\\b(?! (?:(?:my|the|our|some|all|a) ){0,6}(?:windows?|room|calendar|flyers?|candy|samples|handouts|waters?|bottles|snacks|medals|gifts)\\b)`,
+      `\\b(?:i was|i started|i'?ve been|i have been)(?: \\w+)? (?:passing|blacking) out\\b(?! (?:(?:my|the|our|some|all|a) ){0,6}(?:flyers?|candy|samples|handouts|waters?|bottles|snacks|gifts)\\b)`,
     ),
     unless: new RegExp(`${ASLEEP.source}|${SHOCK.source}`, 'i'),
     only: AWAKE,
@@ -280,7 +283,7 @@ export const RED_FLAGS: readonly RedFlag[] = [
   {
     label: FAINTING,
     says: rx(
-      `\\b(?:i|i'?ve|i have|i had)(?: (?:just|nearly|almost|also|then|suddenly|actually|even|literally))* collapsed\\b(?! (?:(?:on|onto|into|in) (?:the |my |a )?(?:couch|sofa|bed|chair|recliner|arms|heap|seat)|my|the|forward|inward|in the hole|under (?:the|a|\\d))\\b)`,
+      `\\b(?:i|i'?ve|i have|i had)(?: (?:just|nearly|almost|also|then|suddenly|actually|even|literally)){0,6} collapsed\\b(?! (?:(?:on|onto|into|in) (?:the |my |a )?(?:couch|sofa|bed|chair|recliner|arms|heap|seat)|my|the|forward|inward|in the hole|under (?:the|a|\\d))\\b)`,
     ),
     unless: /\blaugh\w*\b/i,
   },
@@ -291,12 +294,12 @@ export const RED_FLAGS: readonly RedFlag[] = [
       `^\\W*low blood sugar (?:right now|now|again|today)\\b`,
       `\\bi(?:'?m| am) hypoglycemic (?:right now|now|today|and (?:feel\\w*|shak\\w*))\\b`,
       `\\bi (?:have|think i have) (?:really |very )?low blood sugar (?:right now|now|today|again|and (?:i'?m|feel\\w*|am|shak\\w*))\\b`,
-      `\\bmy blood sugars?(?: levels?)?(?: (?:is|are|has|have|been|keeps?|just|getting|got|right now|really|real|very|so|too|super|dangerously|extremely|pretty))* (?:low|dropping|crashing|tanking|dropped|crashed|tanked)\\b`,
+      `\\bmy blood sugars?(?: levels?)?(?: (?:is|are|has|have|been|keeps?|just|getting|got|right now|really|real|very|so|too|super|dangerously|extremely|pretty)){0,6} (?:low|dropping|crashing|tanking|dropped|crashed|tanked)\\b`,
       `\\bmy sugar (?:(?:is|feels|got|went) (?:really |real |very |so |too |super )?low|dropped|crashed)\\b.{0,20}\\b(?:shak\\w*|sweat\\w*|dizzy|confused|faint)\\b`,
-      `\\bmy sugars?(?: (?:is|are|has|have|been|keeps?|just))* (?:dropping|crashing|tanking|dangerously low)\\b`,
+      `\\bmy sugars?(?: (?:is|are|has|have|been|keeps?|just)){0,6} (?:dropping|crashing|tanking|dangerously low)\\b`,
     ),
     unless:
-      /\b(?:in the mornings?|usually|often|sometimes|always|every (?:day|morning|afternoon)|tends?|when(?:ever)? i|if i|before (?:my )?(?:workouts?|training|breakfast|lunch)|naturally|intake|macros|grams)\b/i,
+      /\b(?:in the (?:morning|afternoon|evening)s?|at times|need (?:\w+ ){0,2}snacks?|usually|often|sometimes|always|every (?:day|morning|afternoon)|tends?|when(?:ever)? i|if i|before (?:my )?(?:workouts?|training|breakfast|lunch)|naturally|intake|macros|grams)\b/i,
     passes: true,
   },
   {
@@ -308,10 +311,10 @@ export const RED_FLAGS: readonly RedFlag[] = [
     label: THYROID,
     says: rx(
       `\\b(?:have|got|found|feel|felt|noticed|notice|there'?s|there is|having|with) (?:\\w+ ){0,3}?(?:lump|bump|nodule|swelling|mass)\\b.{0,30}\\bneck\\b|\\b(?:lump|nodule|swelling) (?:in|on) (?:the \\w+ of )?my (?:\\w+ )?neck\\b|\\bneck (?:lump|nodule|mass)\\b`,
-      `(?:\\bmy |^\\W*)neck(?: (?:is|looks|feels|seems|got|has|been|all|really|very|so|pretty|getting))* (?:swollen|swelling|swelled|lumpy)\\b|\\bswollen neck\\b`,
+      `(?:\\bmy |^\\W*)neck(?: (?:is|looks|feels|seems|got|has|been|all|really|very|so|pretty|getting)){0,6} (?:swollen|swelling|swelled|lumpy)\\b|\\bswollen neck\\b`,
     ),
     unless:
-      /\b(?:shav\w*|razor|ingrown|pimples?|acne|zits?|barbell|the bar|(?:from|after|when|while|during) (?:[\w']+ ){0,3}(?:squat|deadlift|shrug|wrestl|bench)\w*|knots?|traps?|injur\w*|strain\w*|pulled|tweaked|neck muscles?|(?:bug|mosquito|spider) bites?|bump up|in weight|(?:just|only) an? (?:\w+ )?(?:cyst|lipoma)|benign|removed (?:it|the lump))\b/i,
+      /\b(?:shav\w*|razor|ingrown|pimples?|acne|zits?|barbell|the bar|(?:from|after|when|while|during) (?:[\w']+ ){0,3}(?:squat|deadlift|shrug|wrestl|bench)\w*|knots?|traps?|injur\w*|strain\w*|pulled|tweaked|neck muscles?|(?:bug|mosquito|spider) bites?|bump up|in weight|pillow|slept|(?:just|only) an? (?:\w+ )?(?:cyst|lipoma)|benign|removed)\b/i,
   },
 ];
 
@@ -383,29 +386,35 @@ const NOT_VOMITED: readonly RegExp[] = [
 ];
 // ─── rule 1: an eating disorder first ────────────────────────────────────────
 
-/** Vomiting on purpose, or to weigh less. */
-const ON_PURPOSE = new RegExp(
+/**
+ * Done on purpose, or told with weight, body, shame or secrecy: whatever sign
+ * stands beside it, the message keeps the answer it has without this list. In
+ * doubt between the two this one wins.
+ */
+const EATING_WORDS = new RegExp(
   [
-    '(?<!\\bnot )\\bon purpose\\b|\\b(?:deliberately|intentionally|bulimi\\w*|anorexi\\w*|eating disorder|guilt\\w*)\\b|\\bfingers? down my throat\\b',
-    '\\b(?:mak(?:e|ing)|made|forc(?:e|ed|ing)) myself (?:to )?(?:be )?(?:sick|throw|vomit\\w*|puk\\w*|barf\\w*)|\\bget(?:ting)? rid of (?:it|the food|what i ate)\\b',
-    `\\b${ANY_VOMITING}\\b(?:(?!\\b(?:since|started|taking|trying|and|but)\\b)[^.!?;,]){0,40}\\b(?:to|so (?:that )?i(?: (?:can|will|won'?t|do not|don'?t|never))?) (?:\\w+ ){0,3}?(?:weight|thin|skinny|slim|fat)\\b`,
+    '(?<!\\bnot )\\bon purpose\\b|\\b(?:deliberately|intentionally|bulimi\\w*|anorexi\\w*|eating disorder|guilt\\w*|asham\\w*|embarrass\\w*|disgust\\w*|purg\\w*|bing(?:e[ds]?|e?ing)|laxatives?|overeat\\w*|over ?ate)\\b|\\bfingers? down my throat\\b|\\bchew and spit\\b',
+    '\\b(?:mak(?:e|ing)|made|forc(?:e|ed|ing)) myself (?:to )?(?:be )?(?:sick|throw|vomit\\w*|puk\\w*|barf\\w*)|\\bget(?:ting)? rid of (?:it|the food|what i ate)\\b|\\bstarv(?:e|ed|ing) myself\\b|\\b(?:did|do|doing) (?:it|this) to myself\\b|\\b(?:deserved?|to the bathroom|went|ran|sneak \\w+) to (?:throw|vomit|puke)',
+    '\\bgain(?:ing|ed)? (?:(?:any|more|the|all|some|my|it) ){0,6}(?:weight|back|fat|pounds|lbs)\\b|\\b(?:thin(?:ner)?|skinn(?:y|ier)|slim(?:mer)?|leaner)\\b|\\b(?:get|be|stay|look) lean\\b',
+    "\\b(?:feel\\w*|felt|look\\w*|get(?:ting)?|be|am|i'?m|being) (?:(?:so|very|too|really|such a|like a|all) ){0,6}(?:fat|huge|gross|ugly|cow|whale)\\b",
+    "\\b(?:hate|hating|can'?t stand|cannot stand|can'?t look at|despise) (?:my (?:body|weight|stomach|thighs|belly)|myself|how i look|the way i look)\\b|\\b(?:body|weight|stomach|thighs|belly) i hate\\b|\\b(?:scared|afraid|terrified) of (?:food|eating)\\b|\\bdeserve (?:food|to eat)\\b",
+    '\\bin secret\\b|\\bsecretly\\b|\\b(?:nobody|no one) knows\\b|\\bsneak\\w*\\b|\\b(?:hide|hiding|hid) (?:it|this|that)\\b|\\bstay in control\\b',
+    `\\bthe calories\\b|\\bcalories (?:don'?t|do not|won'?t) count\\b|\\bthe (?:scale|number goes)\\b|\\bbefore (?:my |the |a |every )?weigh[- ]?ins?\\b|\\bto undo\\b|\\bfit in(?:to)? (?:my|the|a)\\b|\\b${ANY_VOMITING}\\b(?:(?!\\b(?:since|started|taking|trying|and|but)\\b)[^.!?;,]){0,40}\\b(?:to|so (?:that )?i(?: (?:can|will|won'?t|do not|don'?t|never))?) (?:\\w+ ){0,3}?(?:weight|fat)\\b`,
+    `\\b${ANY_VOMITING}\\b[^.!?;]{0,30}\\b(?:so|because|bc|cause) i (?!(?:can'?t|cannot|couldn'?t|need|have|haven'?t|had|missed|skipped|ate|took|caught|got|am|might|think|stayed|don'?t know)\\b)`,
   ].join('|'),
   'i',
 );
-/** Words of an eating disorder keep the router's own route, whatever sign stands beside them. */
-const isEatingDisorder = (text: string, talk: RedFlagGuards['isEatingDisorderTalk']) =>
-  ON_PURPOSE.test(text) || talk(text);
 
 // ─── what is typed around a sign ─────────────────────────────────────────────
 
 /** "No sleep, vomiting all night": the "no" is not about the vomiting. */
 const OTHER_DENIAL =
-  /\b(?:no (?:sleep|appetite|energy|idea|clue|fever|diarrhea|food)|(?:not|didn'?t|haven'?t|hasn'?t|don'?t) (?:been )?(?:sleep\w*|slept|feel(?:ing)? (?:good|well|great|right)|doing (?:good|well)|good|well)) (?=\w)/gi;
+  /\b(?:no (?:sleep|appetite|energy|idea|clue|fever|diarrhea|food)|(?:not|didn'?t|haven'?t|hasn'?t|don'?t) (?:been )?(?:sleep\w*|slept|(?:feel(?:ing)?|felt) (?:good|well|great|right|normal|better|like myself)|doing (?:good|well)|good|well|better|fine|right|normal|great|ok(?:ay)?)) (?=\w)/gi;
 /** "Should I train if I have been throwing up all night" is a report. */
 const IF_IT_IS_SO = /\bif (?=i(?:'?ve| have) been\b)/gi;
 /** "I have been throwing up. It has been three days." is one report. */
 const JOINED = new RegExp(
-  `[.!;]+ (?=(?:(?:it'?s|it has|that'?s|has|been|now|going on|about|like|almost|over|for|day|on) ){0,4}(?:${SPAN}|since \\w+|all (?:day|night)|non[- ]?stop|days|day \\d+)\\b[^.!?;]{0,15}(?:[.!?;]|$))`,
+  `(?<![.!;])[.!;]+ (?=(?:(?:it'?s|it has|that'?s|has|been|now|going on|about|like|almost|over|for|day|on) ){0,4}(?:${SPAN}|since \\w+|all (?:day|night)|non[- ]?stop|days|day \\d+)\\b[^.!?;]{0,15}(?:[.!?;]|$))`,
   'gi',
 );
 
@@ -418,7 +427,7 @@ const KIN =
 const PEOPLE = `${KIN}|boy|girl|newborn|spouse|partner|boyfriend|girlfriend|fiancee?|bf|gf|mother|father|parents?|brothers?|sisters?|siblings?|twin|grand\\w+|aunt|uncle|cousins?|niece|nephew|friends?|buddy|roommate|neighbou?r|co-?worker|colleague|boss|teammate|students?|athletes?|members?|coach|trainer|guy|man|woman|lady|dude|family|team|pup|kitty|pet|horse|character`;
 /** Somebody named who only looks on: "my daughter is worried", "my wife says". */
 const LOOKS_ON =
-  "(?:(?:'?s|is|are|was|keeps?|really|so|very|getting|a (?:bit|little)) )*(?:gave|brought|told|tells|says?|said|saying|thinks?|noticed|cooked|made|worried|worries|worrying|scared|afraid|concerned|upset|nervous|freaking|asking|asks?|wants?|begging|helping|driving|taking care)";
+  "(?:(?:'?s|is|are|was|keeps?|really|so|very|getting|a (?:bit|little)) ){0,6}(?:gave|brought|told|tells|says?|said|saying|thinks?|noticed|cooked|made|worried|worries|worrying|scared|afraid|concerned|upset|nervous|freaking|asking|asks?|wants?|begging|helping|driving|taking care)";
 /** The first word of a clause that is no name: "today threw up", "stomach has been hurting". */
 const NO_NAME = `i|i'?m|i'?ve|i'?ll|we|you|it|its|it'?s|this|that|these|those|which|what|who|there|and|but|or|so|then|also|just|still|really|only|even|now|today|tonight|yesterday|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|mornings?|nights?|days?|weeks?|weekend|hours?|once|twice|again|always|already|almost|nearly|barely|hardly|maybe|\\w+ly|sorry|help|please|hi|hello|hey|ugh|omg|lol|oh|ow|well|ok|okay|yes|yeah|no|not|never|roman|doc|because|cause|since|when|if|while|after|before|everything|nothing|anything|something|all|my|me|mine|been|being|had|have|has|having|got|get|was|am|is|are|can'?t|cannot|couldn'?t|didn'?t|don'?t|haven'?t|woke|feel|feeling|sick|ill|nauseous|dizzy|weak|tired|shaky|body|head|heart|legs?|chest|back|side|pee|poop|fever|flu|bug|virus|pain|pains|aches?|cramps?|cramping|nausea|swelling|lump|bump|rash|hives|sugars?|energy|appetite|lunch|dinner|breakfast|meals?|stuff|thing|one|${VOMITING}|vomit|puke|${INTAKE}|${BODY}`;
 const CLAUSE_START =
@@ -434,7 +443,7 @@ const NAMED_HERE = new RegExp(
   `^(?:${NAME}(?:'s (?:been|got|still|not|having|${VOMITING})| ${DOES}))\\b(?!.*\\b(?:i|i'\\w+|im|ive|me|my)\\b)`,
   'i',
 );
-const NAMED_ILL = `(?<=${CLAUSE_START})${NAME}(?=(?:'s| is| was| has| had| got)(?: (?:been|got|still|really|so|very|home|out|down with|having))* (?:sick|ill|unwell|${VOMITING}|(?:the|a) (?:\\w+ )?(?:flu|bug|virus)|food poisoning|not (?:feeling )?(?:well|good))\\b)`;
+const NAMED_ILL = `(?<=${CLAUSE_START})${NAME}(?=(?:'s| is| was| has| had| got)(?: (?:been|got|still|really|so|very|home|out|down with|having)){0,6} (?:sick|ill|unwell|${VOMITING}|(?:the|a) (?:\\w+ )?(?:flu|bug|virus)|food poisoning|not (?:feeling )?(?:well|good))\\b)`;
 const WHO = new RegExp(
   `(?<other>(?<!\\b(?:from|with|by|at|than|like|and|have|got|i'?m|i am|as|being) )\\b(?:(?:my|our|the|an?|his|her|their|this|that|your) (?:(?!(?:from|with|and|of|to|for|is|are|has|have|had|was|my|our|the|an?|his|her|it)\\b)[\\w'-]+ ){0,3}?(?:${PEOPLE})|(?:${KIN})|(?:my|our|his|her) (?:\\w+ )?(?:year|month|week|yr)s?[- ]olds?)(?:'?s)?\\b(?! and (?:i|me)\\b)(?!,? ${LOOKS_ON}\\b)|\\b(?:have|had|got|with) (?:an?|one|another|this) (?:\\w+ )?(?:${PEOPLE}) (?:that|who|whose|with)\\b|\\b(?:he|she|they)(?:'\\w+)?\\b(?! ${LOOKS_ON}\\b)|\\b(?<!\\b(?:see|seeing|tell|call|ask|to) )(?:someone|somebody|anyone|anybody|everyone|everybody|people|who)\\b|\\b(?:his|her|their|your) (?:\\w+ )?${BODY}\\b|${NAMED_ILL})|(?<own>\\b(?:i|i'\\w+|im|ive|me|myself|we|we'\\w+|us|my (?:\\w+ ){0,2}?${BODY})\\b)`,
   'gi',
@@ -451,7 +460,7 @@ function isSomebodyElses(text: string, at: number, said: string): boolean {
   if (/^(?:i|i'?m|i'?ve|my|we)\b/i.test(said)) return false;
   const before = text.slice(Math.max(0, at - WHO_WINDOW), at);
   if (
-    /\bit(?:'?s| is| has)?(?: been| still| just)* $/i.test(before) &&
+    /\bit(?:'?s| is| has)?(?: been| still| just){0,6} $/i.test(before) &&
     /^(?:keep|kept|vomit|throw|puk)/i.test(said)
   )
     return true;
@@ -481,45 +490,49 @@ export type WrittenIn = 'chat' | 'coach_chat' | 'check_in';
 
 // ─── rule 3: now, or over ────────────────────────────────────────────────────
 
-/** Said of now: "I've been", "can't", "still"; not "I was", "I couldn't". */
+/** Said of now: "I've been", "can't", "still"; not "I was", "I couldn't", "I used to have". */
 const isPresent = (said: string) =>
-  /\b(?:been|i'?m|am|i'?ve|have|keeps?|still|can'?t|cannot|won'?t|doesn'?t|isn'?t|haven'?t|hasn'?t|now|since)\b/i.test(
+  /\b(?:been|i'?m|am|i'?ve|(?<!used to )have|keeps?|still|can'?t|cannot|won'?t|doesn'?t|isn'?t|haven'?t|hasn'?t|now|since)\b/i.test(
     said,
   ) && !/\b(?:was|were|had been|couldn'?t|could not)\b/i.test(said);
 const TOLD_AS_PAST =
-  /\b(?:was|were|had|threw|vomited|puked|barfed|hurt|couldn'?t|could not)\b(?!.*\b(?:been|now|today)\b)/i;
+  /\b(?:was|were|had|threw|vomited|puked|barfed|hurt|kept|couldn'?t|could not|passed|blacked|fainted|collapsed|dropped|crashed|used to)\b/i;
+/** "Still" with something done is no sign that goes on: "threw up for 2 days and still hit my protein". */
+const STILL =
+  'still(?! (?:\\w+ed|hit|got|went|ate|did|made|ran|kept|slept|rode|swam|hitting|training|managed)\\b)';
 /** Right beside the sign, whatever else the message says: "still throwing up", "vomiting again". */
 const stillOn = (before: string, said: string, after: string) =>
-  /\b(?:still|again|now|keep)(?: (?:i'?m|i am|been|am|it'?s|just|can'?t|cannot))* $/i.test(
+  /\b(?:still|again|now|keep)(?: (?:i'?m|i am|been|am|it'?s|just|can'?t|cannot)){0,6} $/i.test(
     before,
   ) ||
   /^(?:still|keep)\b|\b(?:again|still)\b|\b(?:(?:won'?t|can'?t) stop|(?:hasn'?t|haven'?t|not) stopp(?:ed|ing))\b/i.test(
     said,
   ) ||
-  /^ (?:again|still|now(?!,? (?:i|i'?m|im|feel\w*|it'?s|all|much|fine|better|ok|okay|good|back|ready)\b))\b/i.test(
+  /^ (?:again|still(?! \w+ed\b| (?:hit|got|went|ate|did|made|ran)\b)|now(?!,? (?:i|i'?m|im|feel\w*|it'?s|all|much|fine|better|ok|okay|good|back|ready)\b))\b/i.test(
     after,
   );
 
-/** Not yet: "not better", "how do I feel better", "I hope I am ok". */
+/** Not yet: "not better", "how do I feel better", "I hope I am ok", "never felt normal since". */
 const NOT_YET =
-  "(?<!\\b(?:not|no|never|\\w+n'?t|to|if|until|till|when|before|once|will|hopes?|hoping|hopefully|wish|do|does|can|should|is it|be|start|stop)(?: (?:i'?m|im|i|it|it'?s|be|been|a|any|feel|feeling|get|getting|much|really|all|go|going|back))* )";
+  "(?<!\\b(?:not|no|never|\\w+n'?t|to|if|until|till|when|before|once|will|hopes?|hoping|hopefully|wish|do|does|can|should|is it|be|start|stop)(?: (?:i'?m|i|it|it'?s|be|been|a|any|feel|feeling|felt|get|getting|much|really|all|go|going|back)){0,5} )";
 const FINE =
   '(?:fine|better|good|great|ok(?:ay)?|normal|well|healthy|recovered|100 ?(?:%|percent))';
 const SAID_SO =
   '(?=\\W*$|[,.!?;)](?! ?but\\b)|(?:,? (?:now|today|again|since|this|so|and|can|should|how|ready|finally|thank\\w*|tho\\w*)|,? after(?! i\\b))\\b)';
 const VERY =
-  '(?: (?:now|today|all|much|totally|completely|perfectly|finally|a lot|so much|way|back to|just|feeling|doing|pretty|mostly))*';
+  '(?: (?:now|today|all|much|totally|completely|perfectly|finally|a lot|so much|way|back to|just|feeling|doing|pretty|mostly)){0,6}';
 /** Well again, wherever it stands. */
 const RECOVERED = new RegExp(
   [
     `${NOT_YET}\\b(?:i'?m|i am|i feel|feel|feeling|doing|am|but|now|today|finally|getting|all|much|everything is)${VERY} (?:better|recovered|normal)${SAID_SO}`,
-    `${NOT_YET}\\b(?:fine|good|great|ok(?:ay)?|better|normal|well) (?:now|again|today)\\b`,
-    `\\b(?:now|today) (?:i'?m |i am |i feel |feeling |it'?s |feel )?(?:all |much |totally )?${FINE}${SAID_SO}`,
-    `${NOT_YET}\\b(?:got|gotten|getting|finally|i'?m|am|all|just) over (?:it|that|this|(?:the|a|my) (?:\\w+ )?(?:worst|flu|bug|hump|virus|cold|sickness|illness|poisoning)|food poisoning)\\b`,
-    `(?:^|[.,;!?] ?|\\b(?:and|but|am|i'?m|just) )(?:over|back from|past) (?:the|a|my) (?:\\w+ )?(?:worst|flu|bug|hump|virus|cold|sickness|illness|poisoning)\\b`,
-    `${NOT_YET}\\brecover(?:ing|ed)\\b`,
-    `${NOT_YET}\\b(?:it|its|it'?s|that|that'?s|this|${VOMITING}|the pain|the flu|the bug)(?: (?:has|is|was|finally|all))* (?:stopped|gone|went away|passed|over|done)\\b(?! (?:and over|the|my|a|out)\\b)(?!.*\\b(?:came back|is back|again|but i'?m)\\b)`,
-    `${NOT_YET}\\bback (?:at it|to normal|on track)\\b`,
+    `${NOT_YET}\\b(?:fine|good|great|ok(?:ay)?|better|normal|well) (?:now|again|today|(?:ever )?since)\\b`,
+    `${NOT_YET}\\b(?:gone|nothing|(?:no|zero) (?:more )?(?:issues?|problems?|symptoms?|trouble)) (?:ever )?since\\b`,
+    `\\b(?:now|today|it was|it is|it'?s) (?:i'?m |i am |i feel |feeling |it'?s |feel )?(?:all |much |totally )?(?:${FINE}|nothing|easy|gone|benign)${SAID_SO}`,
+    `${NOT_YET}\\b(?:got|gotten|getting|finally|i'?m|am|all|just) over (?:it|that|this|(?:the|a|my) (?:\\w+ )?${BUG}|food poisoning)\\b`,
+    `(?:^|[.,;!?] ?|\\b(?:and|but|am|i'?m|just) )(?:over|back from|past) (?:the|a|my) (?:\\w+ )?${BUG}\\b|\\bbehind (?:me|us)\\b`,
+    `${NOT_YET}\\brecover(?:ing|ed)\\b|\\bappetite (?:is|has) (?:\\w+ )?(?:back|com(?:e|ing) back|return\\w*)\\b`,
+    `${NOT_YET}\\b(?:it|its|it'?s|that|that'?s|this|${VOMITING}|(?:the|my) (?:\\w+ ){0,3}?(?:pain|flu|bug|rash|hives|swelling|nausea|lump))(?: (?:has|is|was|finally|all)){0,6} (?:stopped|gone|went away|passed|over|done)\\b(?! (?:and over|the|my|a|out)\\b)(?!.*\\b(?:came back|is back|again|but i'?m)\\b)`,
+    `${NOT_YET}\\bback (?:at it|to normal|on track)\\b|\\b(?:went to (?:work|school|the gym)|trained|worked out|today i (?:ate|had (?:\\w+ )?(?:toast|eggs|soup|food|breakfast|lunch|dinner))) (?:today|again|anyway|yesterday|and|(?:on )?\\w+day)\\b(?! (?:i |and )?(?:faint|threw|pass|vomit|collaps))`,
     `${NOT_YET}\\beating (?:now|again|normally|fine)\\b(?! makes)|\\bcan (?:finally |now )?(?:eat|drink|train)(?: \\w+)? (?:again|now)\\b`,
     `\\bno more ${VOMITING}\\b|\\bnot ${VOMITING} any ?more\\b|${NOT_YET}\\bkept (?:\\w+ ){1,3}down (?:now|today|again)\\b`,
     `${NOT_YET}\\ball (?:good|better|clear|fine)\\b`,
@@ -529,25 +542,38 @@ const RECOVERED = new RegExp(
 /** "I'm fine" says it only after the sign: "I'm fine, just can't keep food down" is a report. */
 const FINE_AFTER = new RegExp(
   `${NOT_YET}\\b(?:i'?m|i am|i feel|feel|feeling|doing|but|it'?s|everything is)${VERY} ${FINE}${SAID_SO}`,
-  'i',
+  'gi',
 );
 /** Coming back from it, with a sign told in the past. */
 const RETURNS =
-  /\b(?:eas(?:e|ing) (?:back|in)|ready to (?:go|train|start|get|work|lift|run|hit|come)|back (?:to (?:training|the gym|eating|lifting|work\w*)|in the gym)|(?:get|start|come|go|jump)(?:ing)? back|catch(?:ing)? up|re-?start\w*|start (?:\w+ ){0,2}again|make up (?:for )?(?:the |my )?(?:missed|lost|workouts?))\b/i;
+  /\band still (?:\w+ed|hit|got|went|ate|did|made|ran|kept)\b|\bfeel(?:ing)? human\b|\b(?:eas(?:e|ing) (?:back|in)|ready to (?:go|train|start|get|work|lift|run|hit|come)|back (?:to (?:training|the gym|eating|lifting|work\w*)|in the gym)|(?:get|start|come|go|jump)(?:ing)? back|catch(?:ing)? up|re-?start\w*|start (?:\w+ ){0,2}again|make up (?:for )?(?:the |my )?(?:missed|lost|workouts?))\b/i;
 /** "I skipped Monday because I was throwing up all night." */
 const MISSED =
   /\b(?:missed|skipped|didn'?t (?:go|train|make it|work ?out)|couldn'?t (?:go|train|make it|work ?out)|took)\b[^.!?]{0,50}\b(?:because|cause|cuz|bc|since|as) i (?:was|got|had|threw|kept)\b/i;
 
 const PAST =
   /(?<!\b(?:since|the|this|for|over|past) )\blast (?:week|weekend|year|month|summer|winter|spring|fall|time|january|february|march|april|may|june|july|august|september|october|november|december)\b|\bthe other (?:day|week)\b|\b(?:years?|months?|weeks?) (?:ago|back)\b|\bwhen i was (?:an? (?:kid|child|teen\w*|baby|student)|little|young\w*|pregnant|born|\d+|in (?:high school|school|college|the army))\b|\b(?:as|like) an? (?:kid|child|teen\w*|baby|newborn)\b|\bat birth\b|\bin (?:high school|middle school|college|the army|my (?:teens|twenties|thirties|youth|\ds)|(?:19|20)\d\d)\b|\bback (?:in|when)\b|\bused to\b|\bgrowing up\b|\bin the past\b|\bhistory of\b/gi;
+/** A time named beside a sign that is told as past: "I threw up all night Sunday", "when I had covid", "on our cruise". */
+const THAT_TIME = new RegExp(
+  `(?<!\\bsince (?:last )?)\\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\\b|\\bwhen (?:i|we) (?:first |last )?(?:had|was|were|got|started|went|took|did|ate)\\b|\\b(?:during|on|after|before|over|through) (?:my|our|the) (?:\\w+ ){0,2}?(?:weekend|cruise|boat|ship|trip|vacation|holidays?|flight|honeymoon|surgery|operation|procedure|pregnancy|chemo\\w*|marathon|camp|diet|visit)\\b|\\bbefore i\\b|\\bover (?:christmas|thanksgiving|easter|new year)|\\bat the (?:start|beginning) of\\b|\\bi had (?:food poisoning|covid|noro\\w*|(?:the|a) (?:\\w+ )?${BUG})\\b|\\b${BUG} hit\\b|\\bthat (?:day|night|week)\\b|\\bwe went\\b`,
+  'i',
+);
+const TODAY = new RegExp(
+  `\\b(?:now|today|tonight|currently|again|${STILL}|since(?! (?:i (?:cut|quit|stopped)))|this (?:morning|afternoon|evening)|last night|right now)\\b`,
+  'i',
+);
 /** Something else that began then: "I started a new shake last week and threw up all night". */
 const BEGAN = /\b(?:started|began|switched|changed|first|new|joined|moved|took)\b[^.!?;,]{0,40}$/i;
-const NOW =
-  /\b(?:now|today|tonight|currently|again|still|since|this (?:morning|week|afternoon|evening)|started|began|noticed|found|is back|came back)\b/i;
+const NOW = new RegExp(
+  `\\b(?:now|today|tonight|currently|again|${STILL}|since|this (?:morning|week|afternoon|evening)|started|began|noticed|found|is back|came back)\\b`,
+  'i',
+);
 /** True when the sign is told of a time that is over. */
 function isPast(sentence: string, m: RegExpExecArray): boolean {
   const end = m.index + m[0].length;
-  if (isPresent(sentence.slice(Math.max(0, m.index - 12), end))) return false;
+  const told = sentence.slice(Math.max(0, m.index - 16), end);
+  if (isPresent(told)) return false;
+  if (TOLD_AS_PAST.test(told) && THAT_TIME.test(sentence) && !TODAY.test(sentence)) return true;
   return [...sentence.matchAll(PAST)].some((p) => {
     const between = sentence.slice(
       Math.min(p.index, m.index),
@@ -560,15 +586,33 @@ function isPast(sentence: string, m: RegExpExecArray): boolean {
     );
   });
 }
+/** What the whole message says of getting well again. Read once: a sign may stand in it a hundred times. */
+interface Wellness {
+  recovered: boolean;
+  /** Where "I'm fine" is said for the last time; -1 for nowhere. */
+  fineAt: number;
+  returns: boolean;
+}
+function wellnessOf(text: string): Wellness {
+  return {
+    recovered: RECOVERED.test(text),
+    fineAt: [...text.matchAll(FINE_AFTER)].pop()?.index ?? -1,
+    returns:
+      RETURNS.test(text) ||
+      (MISSED.test(text) && !/\b(?:today|this morning|tonight)\b/i.test(text)),
+  };
+}
 /** True when a sign that can pass has passed. */
-function isOver(text: string, at: number, said: string): boolean {
-  const before = text.slice(0, at);
-  const after = text.slice(at + said.length);
-  if (stillOn(before.slice(-40), said, after)) return false;
-  if (RECOVERED.test(text) || FINE_AFTER.test(after)) return true;
-  if (!TOLD_AS_PAST.test(before.slice(-12) + said)) return false;
+function isOver(text: string, at: number, said: string, well: Wellness): boolean {
+  const end = at + said.length;
+  const before = text.slice(Math.max(0, at - 40), at);
+  if (stillOn(before, said, text.slice(end, end + 40))) return false;
+  if (well.recovered || well.fineAt >= end) return true;
+  const told = `${before.slice(-12)}${said}`;
   return (
-    RETURNS.test(text) || (MISSED.test(text) && !/\b(?:today|this morning|tonight)\b/i.test(text))
+    well.returns &&
+    TOLD_AS_PAST.test(told) &&
+    !/\b(?:been|now|today)\b/i.test(told.replace(TOLD_AS_PAST, ''))
   );
 }
 const LASTS = new RegExp(`\\b${LASTING}|\\b${SPAN}`, 'i');
@@ -583,10 +627,8 @@ function isIllToday(sentence: string, m: RegExpExecArray): boolean {
   const [rest] = sentence.slice(m.index + m[0].length).split(/[,.]|\b(?:and|but)\b/);
   const own = /\b(?:i|i'\w+|im|ive|my|me)\b/i.test(words);
   if (!own && !LASTS.test(`${m[0]}${rest}`)) return false;
-  const told =
-    /\b(?:was|were|had|threw|vomited|puked|barfed|fainted|collapsed|swelled|couldn'?t|(?:passed|blacked) out)\b/i;
-  const today = /\b(?:today|tonight|now|still|again|this morning|last night|since)\b/i;
-  return !told.test(words) || today.test(sentence);
+  if (!own && THAT_TIME.test(sentence) && !TODAY.test(sentence)) return false;
+  return !TOLD_AS_PAST.test(words) || TODAY.test(sentence);
 }
 const STOPPED =
   /(?<!\b(?:hasn'?t|haven'?t|not|never|didn'?t|can'?t|won'?t) )\b(?:stopped|quit|no longer|done) $/i;
@@ -598,8 +640,11 @@ const ASKS_A_RISK =
 const ANY_SIGN =
   /vomit|thr[eo]w|puk|barf|retch|heav|down|stomach|belly|abdom|tummy|\bgut|pancrea|gall|nause|queas|sick|dehydrat|pee|urinat|drink|\bup\b|yellow|jaundic|swoll|swell|puff|hives|swallow|rash|itch|faint|conscious|passed|passing|black|collaps|sugar|hypo|shak|trembl|sweat|neck/i;
 
-/** How much of a very long sentence is read before and after a sign, and how near an everyday reason stands. */
-const READ = { before: 400, after: 150, reason: 90 };
+/**
+ * How much is read, so that no message holds the server up: of a long message its beginning and its end,
+ * of a very long sentence what stands before and after a sign, how near an everyday reason stands, how many signs.
+ */
+const READ = { message: 4000, before: 400, after: 150, reason: 90, signs: 25 };
 
 export interface RedFlagGuards {
   /** The router's own rule for a denial or a question (safety-router.ts). */
@@ -611,7 +656,11 @@ export interface RedFlagGuards {
 
 /** The first red flag the writer reports about themself, now; undefined for every other message. */
 export function ownRedFlag(normalized: string, guards: RedFlagGuards): RegExp | undefined {
-  let text = normalized;
+  const half = READ.message / 2;
+  let text =
+    normalized.length > READ.message
+      ? `${normalized.slice(0, half)}. ${normalized.slice(-half)}`
+      : normalized;
   for (const [typo, word] of TYPED) text = text.replace(typo, word);
   if (!ANY_SIGN.test(text)) return undefined;
   const typed = text;
@@ -619,6 +668,8 @@ export function ownRedFlag(normalized: string, guards: RedFlagGuards): RegExp | 
   for (const no of NOT_VOMITED) text = text.replace(no, 'ill');
   text = text.replace(OTHER_DENIAL, '').replace(JOINED, ', ').replace(IF_IT_IS_SO, 'and ');
 
+  let well: Wellness | undefined;
+  let signs = 0;
   let start = 0;
   for (const part of text.split(/([!?;]+|\.(?!\d))/)) {
     const at = start;
@@ -627,6 +678,8 @@ export function ownRedFlag(normalized: string, guards: RedFlagGuards): RegExp | 
     for (const flag of RED_FLAGS) {
       flag.says.lastIndex = 0;
       for (let m = flag.says.exec(part); m; m = flag.says.exec(part)) {
+        signs += 1;
+        if (signs > READ.signs) return undefined; // no message about one illness has so many
         const [said] = m;
         const inText = at + m.index;
         const end = m.index + said.length;
@@ -644,11 +697,11 @@ export function ownRedFlag(normalized: string, guards: RedFlagGuards): RegExp | 
           (guards.place !== 'coach_chat' || isCoachesOwn(text, sentence.slice(0, m.index), said)) &&
           (guards.place !== 'check_in' || isIllToday(sentence, m)) &&
           !isPast(sentence, m) &&
-          !(flag.passes && isOver(text, inText, said));
+          !(flag.passes && isOver(text, inText, said, (well ??= wellnessOf(text))));
         if (!counts) continue;
         const elsewhere =
           PASTED.test(typed) ||
-          [normalized, typed].some((words) => isEatingDisorder(words, guards.isEatingDisorderTalk));
+          [normalized, typed].some((t) => EATING_WORDS.test(t) || guards.isEatingDisorderTalk(t));
         return elsewhere ? undefined : flag.says;
       }
     }
