@@ -31,7 +31,7 @@ describe('the two checks', () => {
     expect(faultsOfLibrary(recipes)).toEqual([]);
   });
 
-  it('there are 108: the 80 of the phone, whose titles and lines are unchanged, 12 more, and the 16 people type', () => {
+  it('there are 99: 72 of the 80 of the phone, whose titles and lines are unchanged, 11 more, and the 16 people type', () => {
     const phone = JSON.parse(readFileSync(join(__dirname, 'phone-copy.json'), 'utf8')) as {
       recipes: Record<string, [number, number, string]>;
     };
@@ -40,18 +40,16 @@ describe('the two checks', () => {
         .update([r.title, ...r.ingredients].join('\n'))
         .digest('hex');
     const old = recipes.filter((r) => phone.recipes[r.library_key]);
-    expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([108, 80, 80]);
+    expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([99, 72, 80]);
     expect(old.filter((r) => !sum(r).startsWith(phone.recipes[r.library_key][2]))).toEqual([]);
 
-    // More than 5 percent from the phone's copy. Its fried rice counted "bell pepper, onion and carrot" as broccoli,
-    // carrots and pea pods; the file counts what the line says. Its pork counted the sauce that is thrown away.
+    // More than 5 percent from the phone's copy: its pork counted the sauce that is thrown away.
     const off = (now: number, then: number) => Math.abs(now - then) > then * 0.05;
     const apart = old.filter((r) => {
       const [calories, protein] = phone.recipes[r.library_key];
       return off(r.calories, calories) || off(r.protein, protein);
     });
     expect(apart.map((r) => [slug(r), r.calories, r.protein]).sort()).toEqual([
-      ['pork-fried-rice', 399, 26.3],
       ['roast-pork-chimichurri', 220, 24.1],
     ]);
   });
@@ -170,7 +168,6 @@ describe('the two checks', () => {
     expect([...new Set(why)].sort()).toEqual([
       'a quarter is left in the bag: roast-pork-chimichurri',
       'half is left in the bag: baked-balsamic-tofu',
-      'half is left in the bag: lamb-vegetable-kabobs',
       'the beans without the pods: garlic-edamame',
       expect.stringContaining('the juice of the wedges: '),
       expect.stringContaining('the juice of the wedges: '),
@@ -179,8 +176,8 @@ describe('the two checks', () => {
 
   it('a sauce that is thrown away is counted by half in both checks, and never by silence', () => {
     const thrown = (r: LibraryRecipe) => /throw away the sauce/i.test(r.instructions.join(' '));
-    const three = ['baked-balsamic-tofu', 'lamb-vegetable-kabobs', 'roast-pork-chimichurri'];
-    expect(naming(thrown).sort()).toEqual(three);
+    const two = ['baked-balsamic-tofu', 'roast-pork-chimichurri'];
+    expect(naming(thrown).sort()).toEqual(two);
     const usda = usdaByName();
     // The same lines under a key that no list of sauces knows count whole: more than the file says.
     for (const r of recipes.filter(thrown)) {
@@ -329,7 +326,6 @@ describe('safe to cook', () => {
     ['ground beef', /ground beef/, [160, 165], 7],
     ['steak', /steak/, [145], 1],
     ['pork', /pork/, [145], 3],
-    ['lamb', /lamb/, [145], 1],
     // 165 for what a microwave cooks, because it heats unevenly.
     ['fish and shrimp', /salmon fillet|white fish|shrimp/, [145, 165], 7],
     // 200 is the middle of a loaf that is done.
@@ -409,7 +405,7 @@ describe('true to its words', () => {
     const low = recipes.filter((r) => r.tags.includes('low-carb'));
     expect(low.filter((r) => Math.max(...carbs(r)) > 15).map(slug)).toEqual([]);
     const count = MEALS.map((meal) => low.filter((r) => r.meal === meal).length);
-    expect(count).toEqual([9, 5, 9, 7]);
+    expect(count).toEqual([9, 5, 8, 7]);
   });
 
   it('the time to prepare has the waiting in it, but for what stands overnight', () => {
@@ -428,12 +424,10 @@ describe('true to its words', () => {
       [
         'baked-balsamic-tofu',
         'roast-pork-chimichurri',
-        'lamb-vegetable-kabobs',
         'mediterranean-lentil-salad',
-        'rosemary-tuna-sandwich',
         'slow-cooker-salsa-chicken',
       ].flatMap(total),
-    ).toEqual([85, 55, 55, 70, 20, 205]);
+    ).toEqual([85, 55, 70, 205]);
   });
 
   it('promises no week where it keeps for days', () => {
@@ -511,7 +505,7 @@ describe('true to its words', () => {
   });
 
   it('no recipe of the 16 lists a food twice', () => {
-    const twice = recipes.slice(92).filter((r) => {
+    const twice = recipes.slice(83).filter((r) => {
       const names = r.ingredients.map((l) => readIngredientLine(l).name);
       return new Set(names).size !== names.length;
     });
@@ -537,6 +531,13 @@ describe('true to its words', () => {
     expect(changed.map((r) => [slug(r), r.source_name?.split(', changed: ')[1]])).toEqual([
       ['skillet-pepperoni-pizza', 'pepperoni added, twice the cheese'],
     ]);
+  });
+
+  it('the nine whose own page names another author are out, and stay out', () => {
+    const named = /names another author: ([^]+?)\. They/.exec(sources)?.[1] ?? '';
+    const nine = named.split(/,\s+/).map((title) => title.replace(/\s+/g, ' '));
+    expect(nine).toHaveLength(9);
+    expect(recipes.filter((r) => nine.includes(r.title)).map(slug)).toEqual([]);
   });
 
   it('a recipe without a book is one of our own, and the sources say so by its title', () => {
