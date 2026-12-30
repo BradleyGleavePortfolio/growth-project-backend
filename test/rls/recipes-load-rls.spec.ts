@@ -447,12 +447,14 @@ type Answer = Record<string, unknown> & {
       expect(status).toBe(200);
       const read = body.flatMap((r) => (keys.includes(r.library_key ?? '') ? [r.library_key] : []));
       expect(read.sort()).toEqual(safe.map((r) => r.library_key).sort());
-      expect(safe.length).toBeLessThan(99);
       expect(safe.length).toBeGreaterThan(0);
 
       const hidden = file.find((r) => !safe.includes(r));
+      // The one dish with shrimp left the library: of shellfish there is nothing to hide.
+      expect([code, hidden === undefined]).toEqual([code, code === 'shellfish']);
+      if (!hidden) return;
       const row = await db.recipe.findUniqueOrThrow({
-        where: { library_key: hidden?.library_key },
+        where: { library_key: hidden.library_key },
       });
       const one = await get<{ code?: string }>(code, `/recipes/${row.id}`);
       expect([one.status, JSON.stringify(one.body)]).toEqual([
