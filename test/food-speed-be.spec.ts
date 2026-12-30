@@ -1,7 +1,8 @@
 /**
  * FOOD-SPEED-BE: a search whose first row is the typed food waits for Open Food Facts for a moment only, and one that
  * holds every typed word in some row does not wait for its second try. What comes late is kept for the next search. A
- * search without such a row waits longer: four seconds when a row holds every typed word, six when none does.
+ * search without the typed food at hand waits four seconds when a row holds every typed word; without such a row it waits
+ * until the two services are through.
  *
  * The vocabulary is the release catalog (prisma/data). Every answer of the two services is a TEST ROW in the service's own
  * answer shape. No live call, no real key.
@@ -240,7 +241,7 @@ describe('FOOD-SPEED-BE: without the typed food at hand the search waits as befo
   });
 });
 
-describe('FOOD-SPEED-BE: the longest waits for the outside services, by a clock of its own', () => {
+describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock of its own', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
@@ -283,14 +284,42 @@ describe('FOOD-SPEED-BE: the longest waits for the outside services, by a clock 
     },
   );
 
+  // Found by an audit: "cliff bar" and "chirp chips" are only at Open Food Facts, and the page said that nothing was found;
+  // "great value honey" began with a ham. A word that may be a mistake is asked as typed, then corrected, as before.
   const drink = usdaRow('OAT DRINK', 'Silk');
   it.each([
-    ['its rows in between', 'silk oat milk', [drink], 5000, false, ['OAT DRINK', 'Skyr'], 5000],
-    ['refused at first', 'silk oat milk', [drink], 3700, true, ['OAT DRINK', 'Skyr'], 4200],
-    ['later than that', 'silk oat milk', [drink], 9000, false, ['OAT DRINK'], 6000],
-    ['no row at all', 'siggis skyr', [], 9000, false, [], 6000],
+    [
+      'another food of the brand',
+      'silk oat milk',
+      [drink],
+      5000,
+      false,
+      ['OAT DRINK', 'Skyr'],
+      5000,
+    ],
+    [
+      'the same, refused at first',
+      'silk oat milk',
+      [drink],
+      3700,
+      true,
+      ['OAT DRINK', 'Skyr'],
+      4200,
+    ],
+    ['the same, much later', 'silk oat milk', [drink], 9000, false, ['OAT DRINK', 'Skyr'], 9000],
+    ['no row at all', 'siggis skyr', [], 9000, false, ['Skyr'], 9000],
+    ['no row at all, refused at first', 'siggis skyr', [], 8000, true, ['Skyr'], 8500],
+    [
+      'no row at all for a word that may be a mistake',
+      'cliff skyr',
+      [],
+      5700,
+      false,
+      ['Skyr'],
+      11400,
+    ],
   ])(
-    'six seconds when none does: %s, "%s"',
+    'no row holds every typed word: the search waits until its food is there: %s, "%s"',
     async (_what, typed, usda, late, refusedFirst, names, after) => {
       const s = setup(usda, [offRow('Skyr', 'Siggis')], late, refusedFirst);
       const { answer, ms } = await timed(s.search(typed));
@@ -300,15 +329,20 @@ describe('FOOD-SPEED-BE: the longest waits for the outside services, by a clock 
     },
   );
 
+  it('nothing to show and the services give up: only then is the answer empty', async () => {
+    const s = setup([], new Error('socket hang up'), 9000);
+    const { answer, ms } = await timed(s.search('siggis skyr'));
+    expect([answer?.names, ms >= 8950]).toEqual([[], true]);
+  });
+
   it.each([
-    ['their own food', 'oat latte', ['Oat latte'], ['Oat latte'], 4100],
-    ['nothing', 'oat latte', [], [], 6100],
-    ['nothing, for a misspelled word', 'cottage chese', [], [], 6100],
-  ])('USDA is late as well: %s after that time', async (_what, typed, own, names, longest) => {
+    ['their own food after four seconds', 'oat latte', ['Oat latte'], ['Oat latte'], 4000],
+    ['nothing until they answer', 'oat latte', [], ['Cheese, cottage', 'Skyr'], 9000],
+  ])('USDA is late as well: %s', async (_what, typed, own, names, after) => {
     const s = setup([cheese], [offRow('Skyr', 'Siggis')], 9000, false, own, 9000);
     const { answer, ms } = await timed(s.search(typed));
-    expect(answer?.names).toEqual(names);
-    expect(ms).toBeLessThanOrEqual(longest);
+    expect([...(answer?.names ?? ['none'])].sort()).toEqual(names);
+    expect([ms >= after - 50, ms <= after + 100]).toEqual([true, true]);
     await isKept(s, typed);
   });
 
