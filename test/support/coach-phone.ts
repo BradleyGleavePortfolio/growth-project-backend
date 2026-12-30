@@ -63,7 +63,10 @@ export function coachPhone(o: {
   }
   const send = jest.fn(o.provider ?? ok);
   const prisma = fakeOf<PrismaService>(db);
-  const delivery = new Clocked(prisma, { send, getReceipts: jest.fn(async () => ({})) });
+  const delivery: PushDeliveryService = new Clocked(prisma, {
+    send,
+    getReceipts: jest.fn(async () => ({})),
+  });
   delivery.autoDrain = false;
   const notifications = new NotificationsService(prisma, undefined, undefined, delivery);
   return {
