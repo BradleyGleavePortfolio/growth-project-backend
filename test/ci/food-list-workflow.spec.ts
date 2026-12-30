@@ -1,0 +1,378 @@
+// LIST-LOAD-BE: the workflow the owner starts by hand to look at the big food list, load it or take it out, and the proof
+// that nothing else runs it. No GitHub, Fly or database here: a stand-in answers for flyctl.
+
+import { spawnSync } from 'child_process';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { load as parseYaml } from 'js-yaml';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { gzipSync } from 'zlib';
+import { fitOf, main } from '../../scripts/brand-foods/button';
+
+const ROOT = join(__dirname, '..', '..');
+const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
+const FILE = '.github/workflows/food-list.yml';
+const BUTTON = '/app/dist/food-seed/scripts/brand-foods/button.js';
+const COPY = '/tmp/food-list-7-1.jsonl.gz';
+const SUM = 'a'.repeat(64);
+const SECRET = 'postgresql://app:hunter2@db.example.test/postgres';
+
+type Step = {
+  name?: string;
+  run?: string;
+  uses?: string;
+  if?: string;
+  env?: Record<string, string>;
+  with?: Record<string, unknown>;
+};
+type Job = { if?: string; environment?: string; permissions?: unknown; steps: Step[] };
+type Workflow = {
+  'run-name'?: string;
+  on: { workflow_dispatch: { inputs: Record<string, Record<string, unknown>> } };
+  jobs: Record<string, Job>;
+};
+const workflow = parseYaml(read(FILE)) as Workflow;
+const { list, 'food-list': bound } = workflow.jobs;
+const all = [...list.steps, ...bound.steps];
+
+/** Runs one step; `fly` is the body of a stand-in flyctl, and what it is asked is kept. */
+function runStep(
+  name: string,
+  env: Record<string, string>,
+  fly = '',
+  files: Record<string, string | Buffer> = {},
+) {
+  const dir = mkdtempSync(join(tmpdir(), 'food-list-'));
+  try {
+    for (const f of ['calls', 'summary', 'output', 'env']) writeFileSync(join(dir, f), '');
+    for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
+    writeFileSync(
+      join(dir, 'flyctl'),
+      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${dir}/calls"\necho '${SECRET}' >&2\n${fly}\n`,
+    );
+    chmodSync(join(dir, 'flyctl'), 0o755);
+    const r = spawnSync('bash', ['-c', all.find((s) => s.name === name)?.run ?? 'exit 99'], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {
+        PATH: `${dir}:${process.env.PATH ?? ''}`,
+        GITHUB_STEP_SUMMARY: join(dir, 'summary'),
+        GITHUB_OUTPUT: join(dir, 'output'),
+        GITHUB_ENV: join(dir, 'env'),
+        GITHUB_RUN_ID: '7',
+        APP: 'app',
+        BUTTON,
+        COPY,
+        ...env,
+      },
+    });
+    const kept = (f: string) => readFileSync(join(dir, f), 'utf8');
+    return {
+      status: r.status,
+      log: `${r.stdout}${r.stderr}`,
+      calls: kept('calls').trim().split('\n'),
+      summary: kept('summary'),
+      output: kept('output'),
+      env: kept('env'),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe('food-list.yml: the owner starts it by hand and approves it', () => {
+  it('starts by hand only, looks unless told otherwise, and says in its title what is approved', () => {
+    expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
+    expect(workflow.on.workflow_dispatch.inputs).toEqual({
+      do: expect.objectContaining({ default: 'look', options: ['look', 'load', 'take-back'] }),
+      list: expect.objectContaining({ default: '', type: 'string' }),
+    });
+    expect(workflow['run-name']).toBe('Food list: ${{ inputs.do }} ${{ inputs.list }}');
+  });
+
+  it('the live server is reached from main only, after the approval, with the Fly token alone', () => {
+    expect(list.if).toBe("github.ref == 'refs/heads/main'");
+    expect(list.environment).toBeUndefined();
+    expect(bound.environment).toBe('production-secrets');
+    expect([...new Set(read(FILE).match(/secrets\.[A-Z_]+/g))]).toEqual(['secrets.FLY_API_TOKEN']);
+    expect(JSON.stringify(list)).not.toMatch(/secrets\.|flyctl/);
+    for (const s of all) {
+      expect(s.run ?? '').not.toMatch(/\$\{\{|DATABASE_URL|DIRECT_URL|printenv/);
+      if (s.uses) expect(s.uses).toMatch(/@[0-9a-f]{40}$/);
+    }
+  });
+
+  it.each([
+    ['look', '', 0],
+    ['look', `12:${SUM}`, 0],
+    ['load', `12:${SUM}`, 0],
+    ['take-back', '', 0],
+    ['load', '', 1],
+    ['take-back', `12:${SUM}`, 1],
+    ['load', `12:${SUM.slice(1)}`, 1],
+    ['load', `12:${SUM}; ls`, 1],
+    ['', '', 1],
+    ['load; ls', '', 1],
+  ])('checks what was asked: "%s" "%s"', (DO, LIST, status) => {
+    const r = runStep('Validate inputs', { DO, LIST });
+    expect(r.status).toBe(status);
+    expect(r.output).toBe(status === 0 && LIST ? `run=12\nsum=${SUM}\n` : '');
+    if (status) expect(r.summary).toMatch(/ Nothing ran\.\n$/);
+  });
+});
+
+describe('food-list.yml: the list is built from the two public files, and kept only when its page says so', () => {
+  const report = {
+    next: 'Next: step 3. The steps are at the top.',
+    rows_found: { 'usda-branded': 414509, off: 496837 },
+    rows_expected: { 'usda-branded': 414509, off: 488556 },
+    rows: { 'usda-branded': 414509, off: 463645 },
+    foods_with_a: {
+      'USDA pack name': 396310,
+      'USDA maker': 409656,
+      'Open Food Facts brand': 351466,
+    },
+    servings: { 'usda-branded': { kept: 409243 }, off: { kept: 221951 } },
+    read_as_no_brand: [['N/A', 348, 'USDA pack name']],
+  };
+  const foods = (alone: number, signature: number) =>
+    gzipSync(
+      [
+        '{"about":"x"}',
+        ...Array(alone).fill('{"source_key":"usda-branded:1","brand":"KIRKLAND, Costco"}'),
+        ...Array(signature).fill('{"source_key":"usda-branded:2","brand":"KIRKLAND SIGNATURE"}'),
+      ].join('\n'),
+    );
+  const check = (over: object, file = foods(13, 97)) =>
+    runStep('Check the list as its page says', {}, '', {
+      'report.json': JSON.stringify({ ...report, ...over }),
+      'brand-foods.jsonl.gz': file,
+    });
+
+  it('downloads the files the page of the builder names', () => {
+    const named = (text: string) => [...new Set(text.match(/https:\/\/\S+?\.(?:zip|csv\.gz)/g))];
+    const page = read('scripts/brand-foods/build.py').split('Run:')[0];
+    expect(named(all.find((s) => s.run?.includes('curl'))?.run ?? '')).toEqual(named(page));
+  });
+
+  it('keeps the list of 2026-12-30', () => {
+    expect(check({})).toMatchObject({ status: 0, summary: '' });
+  });
+
+  it.each<[string, object, ReturnType<typeof foods>?]>([
+    ['the builder says STOP', { next: 'STOP: off has 3 foods' }],
+    ['USDA has another number', { rows_found: { 'usda-branded': 414508, off: 496837 } }],
+    [
+      'a place for the brand is empty',
+      { foods_with_a: { ...report.foods_with_a, 'USDA pack name': 0 } },
+    ],
+    [
+      'most foods of USDA have no maker',
+      { foods_with_a: { ...report.foods_with_a, 'USDA maker': 9 } },
+    ],
+    [
+      'most foods have no brand',
+      { foods_with_a: { ...report.foods_with_a, 'Open Food Facts brand': 9 } },
+    ],
+    ['too few portions', { servings: { 'usda-branded': { kept: 409243 }, off: { kept: 45000 } } }],
+    ['a brand is not text', { read_as_no_brand: [['NOT TEXT, such as 7', 1, 'USDA maker']] }],
+    ['too many of KIRKLAND alone', {}, foods(20, 97)],
+  ])('does not keep it when %s', (...[, over, file]) => {
+    const r = check(over, file);
+    expect(r.status).toBe(1);
+    expect(r.summary).toMatch(/ The list is not kept\.\n$/);
+  });
+
+  it('names it by its run and its checksum', () => {
+    const files = { 'brand-foods.jsonl.gz': 'x', 'report.json': JSON.stringify(report) };
+    const r = runStep('Name the list', {}, '', files);
+    expect(r.output).toMatch(/^run=7\nsum=[0-9a-f]{64}\n$/);
+  });
+});
+
+describe('food-list.yml: inside the live server', () => {
+  const FIND = 'Find a machine of the live server, and copy the list into it';
+  const RUN = 'Run it inside the live server';
+  const machines =
+    '[{"id":"stopped00001","state":"stopped"},{"id":"started00001","state":"started"}]';
+  /** A flyctl that lists `found`, and answers the checksum of the button and of the copy. */
+  const fly = (found: string, button: string, copy = `${SUM}  ${COPY}`) => `case "$*" in
+    'machines list'*) echo '${found}' ;;
+    *'sha256sum ${BUTTON}') echo '${button}' ;;
+    *'sha256sum ${COPY}') printf '%s\\r\\n' '${copy}' ;;
+  esac`;
+  const there = `${SUM}  ${BUTTON}`;
+
+  it('copies the list into one started machine and checks the copy', () => {
+    const r = runStep(FIND, { DO: 'load', SUM }, fly(machines, there));
+    expect([r.status, r.log, r.env]).toEqual([
+      0,
+      'The live server is ready.\n',
+      'MACHINE=started00001\n',
+    ]);
+    const at = '-a app --machine started00001';
+    expect(r.calls).toEqual([
+      'machines list -a app --json',
+      `ssh console ${at} -C sha256sum ${BUTTON}`,
+      `ssh sftp put ${at} brand-foods.jsonl.gz ${COPY}`,
+      `ssh console ${at} -C sha256sum ${COPY}`,
+    ]);
+  });
+
+  it('taking back copies nothing', () => {
+    const r = runStep(FIND, { DO: 'take-back', SUM: '' }, fly(machines, there));
+    expect([r.status, r.calls.length]).toEqual([0, 2]);
+  });
+
+  it.each([
+    [
+      'no machine answers',
+      fly('', ''),
+      'The live server did not answer. Wait five minutes and start again.',
+    ],
+    [
+      'no machine is started',
+      fly('[]', ''),
+      'The live server did not answer. Wait five minutes and start again.',
+    ],
+    [
+      'the machine is silent',
+      fly(machines, ''),
+      'The live server did not answer. Wait five minutes and start again.',
+    ],
+    [
+      'the server is older than the button',
+      fly(machines, `sha256sum: ${BUTTON}: No such file or directory`),
+      'The live server does not have this button yet: release the server from main first.',
+    ],
+    [
+      'the copy is cut',
+      fly(machines, there, `${'b'.repeat(64)}  ${COPY}`),
+      'The copy on the live server is not whole. Start again.',
+    ],
+    [
+      'the copy fails',
+      `[ "$2" != sftp ] || exit 1\n${fly(machines, there)}`,
+      'The list could not be copied to the live server. Start again.',
+    ],
+  ])('stops when %s, and shows nothing of what the server said', (_when, body, why) => {
+    const r = runStep(FIND, { DO: 'look', SUM }, body);
+    expect([r.status, r.log]).toEqual([1, `::error::${why} Nothing was written.\n`]);
+    expect(r.summary).toBe(`${why} Nothing was written.\n`);
+  });
+
+  const say = (lines: string[], code = 0) =>
+    `printf '%s\\r\\n' ${lines.map((l) => `'${l}'`).join(' ')}\nexit ${code}`;
+  const asked = { MACHINE: 'started00001', LIST: `7:${SUM}` };
+  it.each([
+    ['look', `look ${COPY}`, '[food list] looked, nothing written'],
+    ['load', `load ${COPY}`, '[food list] loaded: 5 new, 0 changed, 0 the same'],
+    ['take-back', 'take-back', '[food list] taken back: 5 foods are out, 0 are left'],
+  ])('%s runs the button once, and shows its lines and no other', (DO, args, last) => {
+    const r = runStep(
+      RUN,
+      { ...asked, DO },
+      say(['Connecting', SECRET, '[food list] it fits', last]),
+    );
+    expect([r.status, r.log]).toEqual([0, `[food list] it fits\n${last}\n`]);
+    expect(r.calls).toEqual([
+      `ssh console -a app --machine started00001 -C node --max-old-space-size=256 ${BUTTON} ${args}`,
+    ]);
+    // The long number that a load needs stands under a look, and nowhere else.
+    expect(r.summary.includes(`7:${SUM}`)).toBe(DO === 'look');
+  });
+
+  it.each<[string, string, string[], number]>([
+    ['it fails', 'load', ['[food list] loaded: 5 new'], 1],
+    ['it breaks off', 'load', ['[food list] 100,000 of 878,154 so far'], 0],
+    ['it did another thing', 'load', ['[food list] looked, nothing written'], 0],
+    ['it does not fit', 'look', ['[food list] stopped, nothing written: IT DOES NOT FIT'], 1],
+    ['nothing is said', 'take-back', [''], 0],
+  ])('is red when %s', (_when, DO, lines, code) => {
+    const r = runStep(RUN, { ...asked, DO }, say(lines, code));
+    expect(r.status).toBe(1);
+    expect(r.log).toContain('::error::It did not finish');
+    expect(r.summary).toContain(lines[0] || 'The live server said nothing.');
+    expect(r.summary).not.toContain(SUM);
+  });
+
+  it('the copy is deleted, whatever happened before', () => {
+    const step = bound.steps.find((s) => s.name === 'Delete the copy');
+    expect(step?.if).toContain('always()');
+    expect(runStep('Delete the copy', { MACHINE: 'started00001' }).calls).toEqual([
+      `ssh console -a app --machine started00001 -C rm -f ${COPY}`,
+    ]);
+  });
+});
+
+describe('the button itself', () => {
+  it('says in one line whether the list fits: up to nine tenths of what the plan holds', () => {
+    expect(fitOf(190e6, 330e6)).toEqual({
+      fits: true,
+      line: 'it fits and costs nothing more: the database has 190 MB now and 520 MB with the list, for a short time up to 1,510 MB; the plan holds 8,000 MB',
+    });
+    expect(fitOf(7200e6 - 4 * 330e6, 330e6).fits).toBe(true);
+    const over = fitOf(7201e6 - 4 * 330e6, 330e6);
+    expect([over.fits, over.line.slice(0, 16)]).toEqual([false, 'IT DOES NOT FIT:']);
+  });
+
+  it.each([
+    [[]],
+    [['look']],
+    [['load']],
+    [['take-back', 'x']],
+    [['look', 'a', 'b']],
+    [['--confirm']],
+  ])('makes no connection for anything else: %j', async (args: string[]) => {
+    const said: string[] = [];
+    const connect = () => {
+      throw new Error('connected');
+    };
+    expect(
+      await main(args, { log: (l) => void said.push(l), connect, env: { DIRECT_URL: SECRET } }),
+    ).toBe(2);
+    expect(said).toEqual(['[food list] usage: look <file>, load <file> or take-back']);
+  });
+
+  it('never prints the address of the database, nor what the database said', async () => {
+    const said: string[] = [];
+    const connect = () => {
+      throw Object.assign(new Error(SECRET), { code: 'P1001' });
+    };
+    expect(
+      await main(['take-back'], {
+        log: (l) => void said.push(l),
+        connect,
+        env: { DIRECT_URL: SECRET },
+      }),
+    ).toBe(1);
+    expect(said.join()).toContain('stopped, nothing written');
+    expect(said.join()).not.toContain('hunter2');
+  });
+
+  it('a merge, Fly Deploy, a migration and the server never run it, and the image has it', () => {
+    const walk = (dir: string): string[] =>
+      readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`],
+      );
+    const files = ['.github/workflows', 'src', 'scripts', 'prisma/migrations'].flatMap(walk);
+    const naming = [...files, 'package.json', 'fly.toml', 'lefthook.yml'].filter((f) =>
+      /brand-foods\/button|\.\/button'/.test(read(f)),
+    );
+    // Beside the workflow, one comment that names it.
+    expect(naming.sort()).toEqual([FILE, 'scripts/load-brand-foods.ts']);
+    expect(read('Dockerfile')).toContain(`test -f ${BUTTON.replace('/app/', '')}`);
+    expect(read('Dockerfile')).not.toMatch(/node [^\n]*button/);
+    expect(read('tsconfig.food-seed.json')).toContain('"scripts/brand-foods/button.ts"');
+  });
+
+  it('the pages name it: the guide with every step, and the list of what reaches production', () => {
+    const guide = read('docs/food-list.md').replace(/\s+/g, ' ');
+    for (const word of ['Food List (operator)', 'Run workflow', 'Review deployments', 'take-back'])
+      expect(guide).toContain(word);
+    expect(read(FILE)).toMatch(/^name: Food List \(operator\)$/m);
+    expect(read('docs/delivery-controls.md').replace(/\s+/g, ' ')).toMatch(
+      /Food List \(`food-list\.yml`\)[^#]*reads `FLY_API_TOKEN` alone/,
+    );
+  });
+});
