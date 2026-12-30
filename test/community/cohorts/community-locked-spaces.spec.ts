@@ -388,7 +388,7 @@ describe('LOCKED-SECTIONS-BE: GET /community/cohorts wiring', () => {
   };
   const repo = {
     findCohortsForUser: jest.fn().mockResolvedValue([]),
-    isDefaultCohort: jest.fn().mockResolvedValue(false),
+    spaceFacts: jest.fn().mockResolvedValue(() => ({ is_default: false, member_count: 0 })),
   };
   const service = new CommunityService(
     prisma as unknown as PrismaService,
