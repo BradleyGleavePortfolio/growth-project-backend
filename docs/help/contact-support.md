@@ -44,17 +44,17 @@ them.
 For operators or vendors building a contact form against this
 inbox, the canonical intake fields are:
 
-| Field            | Type     | Required | Notes                                                    |
-| ---------------- | -------- | -------- | -------------------------------------------------------- |
-| `account_email`  | email    | yes      | Coach account email or Apple relay address.              |
-| `category`       | enum     | yes      | One of: `outage`, `billing`, `client_signup`, `data`, `security`, `account_merge`, `other`. |
-| `subject`        | string   | yes      | Free-form, ≤ 120 chars.                                  |
-| `body`           | string   | yes      | Free-form. Plain text is fine; markdown is rendered.    |
-| `client_email`   | email    | no       | Set only when the issue is about a specific client.      |
-| `attachments`    | file[]   | no       | Up to 5 files, ≤ 10 MB each. Images, PDFs, plain text only. |
-| `console_url`    | string   | no       | The URL the coach was on when the issue happened.        |
-| `user_agent`     | string   | no       | Auto-filled by the form, useful for browser-specific issues. |
-| `ts_iso`         | datetime | yes      | ISO-8601 client timestamp, auto-filled.                  |
+| Field           | Type     | Required | Notes                                                                                       |
+| --------------- | -------- | -------- | ------------------------------------------------------------------------------------------- |
+| `account_email` | email    | yes      | Coach account email or Apple relay address.                                                 |
+| `category`      | enum     | yes      | One of: `outage`, `billing`, `client_signup`, `data`, `security`, `account_merge`, `other`. |
+| `subject`       | string   | yes      | Free-form, ≤ 120 chars.                                                                     |
+| `body`          | string   | yes      | Free-form. Plain text is fine; markdown is rendered.                                        |
+| `client_email`  | email    | no       | Set only when the issue is about a specific client.                                         |
+| `attachments`   | file[]   | no       | Up to 5 files, ≤ 10 MB each. Images, PDFs, plain text only.                                 |
+| `console_url`   | string   | no       | The URL the coach was on when the issue happened.                                           |
+| `user_agent`    | string   | no       | Auto-filled by the form, useful for browser-specific issues.                                |
+| `ts_iso`        | datetime | yes      | ISO-8601 client timestamp, auto-filled.                                                     |
 
 The form posts to whatever address the operator has configured for
 `${SUPPORT_EMAIL}`. There is no separate API endpoint for it; email
@@ -71,7 +71,6 @@ is the canonical transport.
 
 ## Response expectations
 
-See the SLAs in [What support covers](./support-boundaries.md). If
-you have not heard back within the stated window, reply to your
-own thread — do not open a second one. Replies bump priority; new
-threads start from the back.
+We answer on business days, usually within two. If you have not
+heard back by then, reply to your own email instead of sending a
+new one.

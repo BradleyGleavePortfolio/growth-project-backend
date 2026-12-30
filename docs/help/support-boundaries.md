@@ -7,25 +7,20 @@ order: 50
 
 # What support covers
 
-This page is the contract between you and our support team. It is
-written flatly so there is no ambiguity at the moment a coach is
-deciding whether to write in.
+This page says what support covers and how fast we answer.
 
 ## In scope
 
 We respond to, and own, the following:
 
-- The platform is down or returning errors. Confirm at
-  `${STATUS_URL}` first; if the status page is green and you are
-  still seeing failures, write in.
+- The platform is down or returning errors.
 - A client cannot complete sign-up after tapping a valid invite
   link.
 - A billing charge failed and Stripe is showing a state that does
   not match what your console shows.
 - Data we hold is wrong (a client appears in the wrong roster, a
   message is missing, a profile field will not save).
-- A security or privacy concern of any kind. These get same-day
-  attention.
+- A security or privacy concern of any kind.
 - Account merge requests (you signed up with the wrong provider) and
   questions about a pending account deletion. A deletion can be
   cancelled in the app during its 14-day grace period; once it is
@@ -52,19 +47,14 @@ will redirect rather than try to help:
 
 ## How fast we respond
 
-- Same business day for security, privacy, billing-blocked, and
-  platform-down reports.
-- Within two business days for everything else in scope.
+We answer on business days, usually within two. The app is not for
+emergencies: call 911.
 
-We do not run a 24/7 desk. There is no on-call line. The status
-page at `${STATUS_URL}` is updated by an on-call engineer when an
-incident is open.
+We do not run a 24/7 desk. There is no on-call line.
 
-## When to use the status page instead of writing in
+## When something is down
 
-Before you write in for anything that smells like an outage —
-errors on every action, blank screens, slow loads across the board
-— check `${STATUS_URL}`. If an incident is posted there, we are
-already aware. Writing in adds noise without speeding the fix.
-Writing in *is* the right move when the status page is green and
-you are still seeing the problem; that gap is information we want.
+Write to us about errors on every action, blank screens or slow
+loads across the board. You do not need to check `${STATUS_URL}`
+first: that page is written by hand and does not change during an
+outage.
