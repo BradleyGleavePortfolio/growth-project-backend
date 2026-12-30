@@ -191,6 +191,18 @@ describe('FOOD-SPEED-BE: Open Food Facts refuses for the moment', () => {
     const { names, ms } = await s.search('siggis skyr');
     expect([names[0], ms >= LATE_MS]).toEqual(['Skyr', true]);
   });
+
+  it('a word that may be a mistake: a row that holds it as typed is enough', async () => {
+    const s = setup([usdaRow('COTTAGE CHESE', 'Dairy Farm')], [], LATE_MS, true);
+    const { names, early, answer } = await s.search('cottage chese');
+    expect([names, early, answer.corrected_query]).toEqual([['COTTAGE CHESE'], true, undefined]);
+  });
+
+  it('a word that may be a mistake: a row that holds it corrected is not', async () => {
+    const s = setup([usdaRow('Cheese, cottage')], [], LATE_MS, true);
+    const { ms, answer } = await s.search('cottage chese');
+    expect([answer.corrected_query, ms >= LATE_MS]).toEqual(['cottage cheese', true]);
+  });
 });
 
 describe('FOOD-SPEED-BE: without the typed food at hand the search waits as before', () => {
