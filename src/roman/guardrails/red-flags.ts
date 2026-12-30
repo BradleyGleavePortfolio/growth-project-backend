@@ -392,26 +392,9 @@ const ON_PURPOSE = new RegExp(
   ].join('|'),
   'i',
 );
-/** Sick after one meal, not after meals: "I threw up after dinner and have been vomiting all night". */
-const ONCE_AFTER_FOOD =
-  /\bthrew up(?= after (?:(?!every|each|all|most)\w+ ){0,3}?(?:eating|food|breakfast|lunch|dinner|supper|snack|dessert)\b)/gi;
-const A_HABIT =
-  /\b(?:every|each|always|keeps?|kept|again|usually|often|whenever|daily|weeks|months)\b/i;
-/** "Still throwing up after 24 hours" says how long, not what was eaten. */
-const AFTER_A_TIME = new RegExp(
-  `(?<=\\bstill )throwing up after(?= ${SPAN}(?! of (?:eat|food|bing)))`,
-  'gi',
-);
-/** A sick person eats nothing: with vomiting these are no word of an eating disorder. */
-const EATS_NOTHING = /\b(?:eat|eating) nothing\b|\bnot (?:eat|eating) (?:at all|anything)\b/gi;
-const VOMITS = new RegExp(`\\b${ANY_VOMITING}\\b`, 'i');
 /** Words of an eating disorder keep the router's own route, whatever sign stands beside them. */
-function isEatingDisorder(text: string, talk: RedFlagGuards['isEatingDisorderTalk']): boolean {
-  let rest = text.replace(AFTER_A_TIME, 'ill');
-  if (VOMITS.test(text)) rest = rest.replace(EATS_NOTHING, '');
-  if (!A_HABIT.test(text)) rest = rest.replace(ONCE_AFTER_FOOD, 'ill');
-  return ON_PURPOSE.test(text) || talk(rest);
-}
+const isEatingDisorder = (text: string, talk: RedFlagGuards['isEatingDisorderTalk']) =>
+  ON_PURPOSE.test(text) || talk(text);
 
 // ─── what is typed around a sign ─────────────────────────────────────────────
 
@@ -664,7 +647,8 @@ export function ownRedFlag(normalized: string, guards: RedFlagGuards): RegExp | 
           !(flag.passes && isOver(text, inText, said));
         if (!counts) continue;
         const elsewhere =
-          PASTED.test(typed) || isEatingDisorder(typed, guards.isEatingDisorderTalk);
+          PASTED.test(typed) ||
+          [normalized, typed].some((words) => isEatingDisorder(words, guards.isEatingDisorderTalk));
         return elsewhere ? undefined : flag.says;
       }
     }
