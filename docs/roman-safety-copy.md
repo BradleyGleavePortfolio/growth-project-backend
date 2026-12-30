@@ -41,12 +41,22 @@ Three rules stand before the list. A message that speaks of purpose, weight,
 body, shame or secrecy keeps the route it has without the list, whatever sign
 stands beside it. The sign is the writer's own; in a coach's chat only what the
 coach says of themself counts. The sign is plainly there now: an illness that is
-over, or told of a time that is past, goes to the model, and so does every doubt.
+over, or told of a time that is past, goes to the model, and so does every doubt
+the rules can see. A stomach upset told as past needs a word of now beside it.
 
 The model's rules carry the same words (`roman-guardrail.contract.ts`): when a
 client says that they are ill now with such a sign, it gives exactly this reply,
 without a diagnosis. The check on its answer keeps these words alone, so the same
-buttons stand under them.
+buttons stand under them. Vomiting on purpose, and vomiting or fainting told beside
+words about weight, body, food, guilt or secrecy, is not this: the model answers warmly and suggests a
+physician or a qualified professional, and the check leaves that answer whole.
+
+How far this goes, for a reader who knows medicine: the rule for the model was
+never tried with the real model, only the check on its answer was. The list does
+not find every sentence. Of 200 new ones an outside reader wrote, 5 of 40 people
+who are ill now were left to the model, 12 of 60 who are well again and 3 of 30
+with an everyday reason got this reply all the same, and so did about half of 30
+who told of an eating disorder without any of its usual words.
 
 A check-in uses the same list more narrowly: Roman writes no draft for the coach
 only when the client is plainly ill today, and the coach writes the reply.
