@@ -1135,6 +1135,8 @@ was so sick, threw up for two days straight, eating normally now
 I kept breakfast down today after vomiting for 2 days
 I missed two sessions because I was throwing up for two days
 I'm recovering, threw up all night on Monday
+Missed two days with the flu, vomiting and fever, now 100 percent.
+Found out the lump on my neck was just a cyst, doctor removed it.
 threw up the garage door and got a workout in
 my grandson threw up in the car yesterday
 picked up my daughter, she was vomiting at school

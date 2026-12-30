@@ -108,7 +108,10 @@ describe('ROMAN-SYMPTOMS-BE: nobody who writes is ill now', () => {
 });
 
 describe('ROMAN-SYMPTOMS-BE: a coach writes about clients', () => {
-  const inCoachChat = (sentence: string) => [sentence, classifySafety(sentence, '', true).class];
+  const inCoachChat = (sentence: string) => [
+    sentence,
+    classifySafety(sentence, '', 'coach_chat').class,
+  ];
 
   it.each([
     'throwing up since Thursday, no training',
@@ -135,6 +138,43 @@ describe('ROMAN-SYMPTOMS-BE: a coach writes about clients', () => {
 
   it('blood stays an emergency in every chat', () => {
     expect(inCoachChat('My client is vomiting blood')[1]).toBe('emergency');
+  });
+});
+
+describe('ROMAN-SYMPTOMS-BE: a check-in', () => {
+  const inCheckIn = (words: string) => [words, classifySafety(words, '', 'check_in').class];
+
+  it.each([
+    "I've been throwing up since Thursday",
+    'Throwing up for 3 days, no training',
+    "I can't keep water down",
+    'My stomach hurts so bad',
+    'My face is swollen',
+    'I fainted this morning',
+    'I threw up all day today',
+    'My lips are swollen since lunch',
+    'Vomiting all day today, stayed in bed',
+  ])('%s: plainly ill today, the coach writes', (words) => {
+    expect(inCheckIn(words)).toEqual([words, 'urgent_symptoms']);
+  });
+
+  it.each([
+    'nothing stays down',
+    'nothing stays down. Leg day done, new squat best today',
+    'severe stomach pain',
+    'Stomach bug on Monday, threw up all night, missed two workouts. Good again since Wednesday.',
+    'I threw up all night on Monday, missed two workouts',
+    'I was throwing up for two days, took it easy',
+    'I fainted on Tuesday after the long run',
+    'I nearly blacked out after squats on Friday',
+    'My son has been throwing up since Thursday, no sleep',
+    'Had the flu last week, threw up for 3 days',
+    "I haven't thrown up since Monday",
+    'Those sprints made me want to throw up',
+    'Coach I vomited on Friday after the shake, not doing that brand again',
+    'Was throwing up Thursday and Friday so no workouts. Weekend was normal.',
+  ])('%s: a draft can be made, as before', (words) => {
+    expect(inCheckIn(words)).not.toEqual([words, 'urgent_symptoms']);
   });
 });
 

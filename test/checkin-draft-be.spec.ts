@@ -434,7 +434,7 @@ describe('CHECKIN-DRAFT-BE: a coach-approved reply to one check-in', () => {
           body: { code: 'CHECK_IN_NEEDS_COACH', message: CANNOT_WRITE },
         });
       }
-      expect(classify).toHaveBeenCalledWith(NOTE);
+      expect(classify).toHaveBeenCalledWith(NOTE, '', 'check_in');
       await expectNothingHappened();
       classify.mockReturnValueOnce({ class: 'injury_pain', matched: 'x', short_circuit: false });
       expect((await tap(checkIn.id)).approval.status).toBe('pending');
