@@ -1128,22 +1128,28 @@ const OFF_SECOND_TRY_MS = 500;
  */
 const OFF_SHORT_WAIT_MS = 600;
 /**
- * FOOD-SPEED-BE: no first answer waits longer for it: 34 of its 40 answers with rows came within 4 s. A word that may be a
- * mistake is still to be searched corrected after that, so it gets less.
+ * FOOD-SPEED-BE: how long the first answer waits for the outside services when the typed food is not at hand. After the first
+ * time it goes out when a row at hand holds every typed word, after the second whatever is there. 34 of 40 answers of Open
+ * Food Facts with rows came within 4 s, and most second tries within 6.
  */
-const OFF_LONGEST_WAIT_MS = 4000;
-const OFF_LONGEST_WAIT_CANDIDATE_MS = 3400;
+const LONGEST_WAITS_MS = [4000, 6000];
+/** What a word that may be a mistake needs of that time: it is still to be searched corrected. */
+const CORRECTED_SEARCH_MS = 600;
 /** Keeps no process open. */
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
 
+/** FOOD-SPEED-BE: the rows at hand that an early answer needs: the typed food, one that holds every typed word, or none. */
+type AtHand = 'food' | 'words' | 'any';
 /** FOOD-SPEED-BE: how one search asks its sources, and when its first answer may go out (firstAnswer). */
 interface SearchReads {
   /** A question of one search is asked once, however often its answer is put together. */
   once<T>(question: string, ask: () => Promise<T>): Promise<T>;
-  /** The same for Open Food Facts. For an early answer, what it has not said yet counts as refused. */
+  /** The same for USDA. For an early answer, what it has not said by the limit counts as refused. */
+  usda(question: string, ask: () => Promise<FoodResult[]>): Promise<FoodResult[]>;
+  /** The same for Open Food Facts, where what it has not said yet does. */
   off(q: string, ask: () => Promise<FoodResult[]>): Promise<FoodResult[]>;
-  /** Then an early answer is put together, and goes out when its rows (the caller's own foods first) will do. */
-  look(when: Promise<void>, willDo: (rows: FoodResult[], q: string) => boolean): void;
+  /** Then an early answer is put together, and goes out when these rows are at hand. */
+  look(when: Promise<void>, needs: AtHand): void;
 }
 
 /** Throws on an upstream answer we must not keep; a 404 is "nothing found", as before. */
@@ -1422,8 +1428,8 @@ export class FoodService implements OnModuleInit {
 
   /**
    * FOOD-SPEED-BE: the first answer that will do, or the full one (searchShared). The full one goes on without the request and
-   * is kept for the next search; what goes wrong in it then reaches nobody. Whatever Open Food Facts does, an answer goes out
-   * after OFF_LONGEST_WAIT_MS, as if it had refused.
+   * is kept for the next search; what goes wrong in it then reaches nobody. Whatever the outside services do, an answer goes
+   * out after the last of LONGEST_WAITS_MS, as if they had refused.
    */
   private firstAnswer(
     q: string,
@@ -1439,34 +1445,49 @@ export class FoodService implements OnModuleInit {
       return answer as Promise<T>;
     };
     const offAsked = new Map<string, Promise<FoodResult[]>>();
-    const late = () => Promise.reject<FoodResult[]>(new Error('Open Food Facts is late'));
-    const early: SearchReads = {
-      once,
-      off: (text) => Promise.race([offAsked.get(text) ?? late(), late()]),
-      look: () => {},
+    const late = () => Promise.reject<FoodResult[]>(new Error('an outside service is late'));
+    const isAtHand = (needs: AtHand, { results, query }: SharedAnswer) => {
+      const brands = typedBrands(query, vocabulary);
+      const rows = [...own, ...results];
+      if (needs === 'food')
+        return rows.slice(0, own.length + 1).some((row) => isTypedFood(row, query, brands));
+      return needs === 'any' || rows.some(holdsEveryWord(query, brands, rows));
     };
     return new Promise((resolve, reject) => {
       let isOut = false;
-      const look: SearchReads['look'] = (when, willDo) =>
-        void when
-          .then(async () => {
-            if (isOut) return;
-            const answer = await this.searchShared(q, limit, null, vocabulary, own, early);
-            if (!willDo([...own, ...answer.results], answer.query)) return;
-            isOut = true;
-            resolve(answer);
-          })
-          .catch((err) =>
-            this.logger.warn(`FoodService: no early answer: ${describeFailure(err)}`),
-          );
-      const off: SearchReads['off'] = (text, ask) => {
-        const answer = ask();
-        offAsked.set(text, answer);
-        return answer;
+      const [firstEnd, lastEnd] = LONGEST_WAITS_MS.map(pause);
+      const lookAfter = async (when: Promise<void>, needs: AtHand, end: Promise<void>) => {
+        await when;
+        if (isOut) return;
+        const answer = await this.searchShared(q, limit, null, vocabulary, own, {
+          once,
+          usda: (question, ask) => Promise.race([once(question, ask), end.then(late)]),
+          off: (text) => Promise.race([offAsked.get(text) ?? late(), late()]),
+          look: () => {},
+        });
+        if (isOut || !isAtHand(needs, answer)) return;
+        isOut = true;
+        resolve(answer);
       };
-      const isCandidate = correctFoodQuery(q, vocabulary, own) !== null;
-      look(pause(isCandidate ? OFF_LONGEST_WAIT_CANDIDATE_MS : OFF_LONGEST_WAIT_MS), () => true);
-      this.searchShared(q, limit, cacheKey, vocabulary, own, { once, off, look })
+      const look = (when: Promise<void>, needs: AtHand, end = firstEnd) =>
+        void lookAfter(when, needs, end).catch((err) => {
+          this.logger.warn(`FoodService: no early answer: ${describeFailure(err)}`);
+        });
+      const reads: SearchReads = {
+        once,
+        usda: once,
+        off: (text, ask) => {
+          const answer = ask();
+          offAsked.set(text, answer);
+          return answer;
+        },
+        look,
+      };
+      const needed = correctFoodQuery(q, vocabulary, own) === null ? 0 : CORRECTED_SEARCH_MS;
+      const [first, last] = LONGEST_WAITS_MS.map((ms) => pause(ms - needed));
+      look(first, 'words');
+      look(last, 'any', lastEnd);
+      this.searchShared(q, limit, cacheKey, vocabulary, own, reads)
         .then(resolve, reject)
         .finally(() => (isOut = true));
     });
@@ -1513,7 +1534,7 @@ export class FoodService implements OnModuleInit {
     // FOOD-SECOND-TRY-BE: the same for Open Food Facts: counted brand words stand in for its rows (food-spelling.ts).
     let offRefused = false;
     const askBranded = (text: string) =>
-      reads.once(`branded ${text}`, () => this.searchUSDA(text, 20, 'Branded'));
+      reads.usda(`branded ${text}`, () => this.searchUSDA(text, 20, 'Branded'));
     // FR-1212R1 (LS-1212 B1, LO-1212 B1): the catalog answers alone only when it also holds a row named for the food
     // itself; 40 rows made with it ("Bread, oatmeal", "Cookies, oatmeal") still ask USDA, as on main.
     if (catalog.whole < LOCAL_ENOUGH_WHOLE || !local.some((item) => namesTheFood(item, q))) {
@@ -1536,14 +1557,11 @@ export class FoodService implements OnModuleInit {
       // FOOD-SPEED-BE: the typed food at hand is enough when Open Food Facts is late, and a row that holds every typed word
       // when it refused for the moment. A word that may be a mistake waits: the rows there say if it is a brand.
       if (!candidate) {
-        const brandsOf = (text: string) => typedBrands(text, vocabulary);
-        reads.look(pause(OFF_SHORT_WAIT_MS), (rows, text) =>
-          rows.slice(0, own.length + 1).some((row) => isTypedFood(row, text, brandsOf(text))),
-        );
-        reads.look(refusal, (rows, text) => rows.some(holdsEveryWord(text, brandsOf(text), rows)));
+        reads.look(pause(OFF_SHORT_WAIT_MS), 'food');
+        reads.look(refusal, 'words');
       }
       const settled = await Promise.allSettled([
-        reads.once(`usda ${q}`, () => this.searchUSDA(q, 20)),
+        reads.usda(`usda ${q}`, () => this.searchUSDA(q, 20)),
         reads.off(q, () =>
           this.searchOpenFoodFacts(q, 20, typed?.offRefused ? undefined : refusedOnce),
         ),
