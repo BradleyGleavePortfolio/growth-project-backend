@@ -641,7 +641,9 @@ function rankFoodResults(
         plainest,
       })
     : scored;
-  const inOrder = zeroTyped(typed) ? ranked : zeroBehind(ranked, own, !plainest);
+  const inOrder = zeroTyped(typed)
+    ? ranked
+    : zeroBehind(ranked, { typed, own, brandAlone: !plainest });
   return inOrder.slice(0, limit).map((s) => s.item);
 }
 
@@ -656,31 +658,52 @@ const byPortion = (a: Scored, b: Scored) => Number(hasPortion(b.item)) - Number(
 const isZero = (item: FoodResult) => Number(item.calories) === 0;
 /** So many calories in 100 g are as good as none: a public row of Dasani water has 5. */
 const NO_KCAL = 5;
+/** Words by which a food's name or brand says that it is the one without calories. */
+const WITHOUT_CALORIES =
+  /\b(?:diet|zero|light|lite|max|(?:sugar|calorie)[- ]free|(?:no|low)[- ]calories?)\b/i;
 /**
- * FOOD-RANK-BE: a packaged food of 0 kcal stands behind every row that holds all that is typed and has calories ("coke": a
- * Coke before Coke Zero). Not when a typed word says that it can be 0 (zeroTyped); the member's own foods are theirs. A
- * food of the typed brand gives way to that brand's foods only, and when the brand is all that is typed (`brandAlone`) its
- * plain food stays ("bubly" before "Bubly burst"). None gives way to a packaged row that names no brand: "dasani" has a
- * public one of 200 kcal.
+ * FOOD-RANK-BE: a packaged food of 0 kcal gives way to rows that hold all that is typed and have calories, in two cases:
+ *  - it says that it is the one without calories, and what is typed does not ("coke": a Coke before Coke Zero);
+ *  - the other row is the same food, with no word it lacks: beside a typed brand no word at all ("mio": a water enhancer
+ *    is no "Mio & Rio Vanilla Curd Dessert"), else no word that names a food ("ice mountain": no ice cream).
+ * So a food that has none for real (a pickle, a water, a seasoning) stays. Not when a typed word says that it can be 0
+ * (zeroTyped); the member's own foods are theirs. A food of the typed brand gives way to that brand's foods only, and when
+ * the brand is all that is typed (`brandAlone`) its plain food stays ("bubly" before "Bubly burst"). None gives way to a
+ * packaged row that names no brand: "dasani" has a public one of 200 kcal. The rows it gives way to are lifted before it,
+ * so no other row passes it.
  */
-function zeroBehind(ranked: Scored[], own: ReadonlySet<string>, brandAlone: boolean): Scored[] {
-  const place = ranked.map((zero, i) => {
+function zeroBehind(
+  ranked: Scored[],
+  o: { typed: string; own: ReadonlySet<string>; brandAlone: boolean },
+): Scored[] {
+  const textOf = ({ item }: Scored) => `${item.name} ${item.brand_or_restaurant ?? ''}`;
+  const typedSo = WITHOUT_CALORIES.test(o.typed);
+  const placed = new Set<Scored>();
+  for (const zero of ranked) {
     const stays =
       zero.tier > 0 ||
       !isZero(zero.item) ||
-      own.has(zero.item.id) ||
-      (brandAlone && zero.inBrand > 0 && zero.extra === 0);
-    if (stays) return [i, 0, i];
-    const ahead = (s: Scored) =>
-      s.holdsAll &&
-      Number(s.item.calories) > NO_KCAL &&
-      s.inBrand >= zero.inBrand &&
-      (s.tier > 0 || !!s.item.brand_or_restaurant);
-    return [ranked.reduce((at, s, n) => (n > at && ahead(s) ? n : at), i), 1, i];
-  });
-  return place
-    .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])
-    .map(([, , i]) => ranked[i]);
+      o.own.has(zero.item.id) ||
+      (o.brandAlone && zero.inBrand > 0 && zero.extra === 0);
+    if (!stays) {
+      const saysSo = !typedSo && WITHOUT_CALORIES.test(textOf(zero));
+      const held = new Set(words(textOf(zero)));
+      const sameFood = (s: Scored) =>
+        (zero.inBrand > 0 ? s.untyped : s.untypedFood).every((w) => held.has(w));
+      ranked
+        .filter(
+          (s) =>
+            s.holdsAll &&
+            Number(s.item.calories) > NO_KCAL &&
+            s.inBrand >= zero.inBrand &&
+            (s.tier > 0 || !!s.item.brand_or_restaurant) &&
+            (saysSo || sameFood(s)),
+        )
+        .forEach((s) => placed.add(s));
+    }
+    placed.add(zero);
+  }
+  return [...placed];
 }
 
 /** The text about a pack: "6 Pack", "6-16.9 Fl Oz", "1 L BOTTLE". */
@@ -725,8 +748,9 @@ function untypedWords(asked: readonly string[], brands: TypedBrands) {
     const [left] = namesOf(item)
       .map((name) => [...new Set(words(name))].filter((w) => !isTyped(w) && !brand.has(w)))
       .sort((a, b) => a.length - b.length);
-    const names = brands.foodWords.size ? left.filter((w) => !brands.foodWords.has(w)).length : 0;
-    return { extra: left.length, names };
+    const untypedFood = left.filter((w) => brands.foodWords.has(w));
+    const names = brands.foodWords.size ? left.length - untypedFood.length : 0;
+    return { extra: left.length, names, untyped: left, untypedFood };
   };
   return { silent, untyped };
 }
@@ -745,9 +769,11 @@ interface Scored {
   namesOther: number;
   /** Its name and brand hold every typed word (holdsEveryWord). */
   holdsAll: number;
-  /** The words of its name nobody typed, and those of them that name no food (untypedWords). */
+  /** How many words of its name nobody typed, and how many of them name no food (untypedWords); the words themselves. */
   extra: number;
   names: number;
+  untyped: string[];
+  untypedFood: string[];
 }
 
 /** The small words Postgres' English word search drops from what is typed (its own list, english.stop). */

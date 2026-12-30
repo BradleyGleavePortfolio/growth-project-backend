@@ -480,13 +480,7 @@ describe('FOOD-RANK-BE: a food that has 0 kcal for real is no version without ca
       'tabasco',
       [
         real('0011210001473', 'Tabasco Sauce', 'Tabasco', 0),
-        real(
-          '0895557001651',
-          'Tabasco, spicy chocolate, spicy',
-          'Tabasco, The Chocolate Traveler Inc.',
-          538,
-          '13 g',
-        ),
+        real('2651633', 'SWEET & SPICY SAUCE', 'TABASCO, McIlhenny Company', 300, '1 tsp (5 ml)'),
       ],
     ],
     [
@@ -512,7 +506,7 @@ describe('FOOD-RANK-BE: a food that has 0 kcal for real is no version without ca
     [
       'topo chico',
       [
-        real('0021136010350', 'Topo Chico', null, 0),
+        real('420402', 'TOPO CHICO, MINERAL WATER', 'Cia. Topo Chico, S.A.', 0, '8 OZA (240 ml)'),
         real(
           '0021136011579',
           'Topo Chico, Carbonated Beverage, Apple',
