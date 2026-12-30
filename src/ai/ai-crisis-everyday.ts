@@ -53,6 +53,10 @@ export const EVERYDAY_EMERGENCY: readonly RegExp[] = [
     CHEST_AS_A_MUSCLE,
   ),
   sign(
+    "something(?:'?s)?(?: \\w+){0,2} (?:pressing|pushing|crushing)\\b[^.!?;]{0,15}\\bon my chest\\b|squeezing around my heart\\b",
+    'bench\\w*|bar|barbell|dumbbells?|bra|vest|strap|monitor',
+  ),
+  sign(
     `chest ${VERY}(?:squeez(?:ed|ing)|crush(?:ed|ing))\\b|chest ${VERY}like (?:there|some\\w*|it'?s|its|a|an)\\b[^.!?;]{0,25}\\b(?:heavy|sitting|squeez\\w*|crush\\w*|weight|brick|elephant)\\b|chest ${VERY}(?:real|really|so|very|super|too) (?:tight|heavy)\\b`,
     CHEST_AS_A_MUSCLE,
   ),
