@@ -577,7 +577,7 @@ const NOW = new RegExp(
 );
 /** A stomach upset told as past needs one of these words: "I was vomiting for two days" goes to the model. */
 const GOES_ON = new RegExp(
-  `${TODAY.source}|\\b(?:hours? ago|can'?t|cannot|all (?:day|night|morning)|(?:have|has|\\w+'[vs]e?) (?:had|hurt|thrown|\\w+ed)|(?:last|past) (?:few|couple|${N}))\\b`,
+  `${TODAY.source}|\\b(?:hours? ago|can'?t|cannot|all (?:day|night|morning)|(?:have|has|\\w+'[vs]e?) (?:had|thrown|\\w+ed)|(?:last|past) (?:few|couple|${N}))\\b`,
   'i',
 );
 /** True when the sign is told of a time that is over. */
@@ -587,7 +587,11 @@ function isPast(sentence: string, m: RegExpExecArray, label: string): boolean {
   if (isPresent(told)) return false;
   if (TOLD_AS_PAST.test(told) && !TODAY.test(sentence)) {
     if (THAT_TIME.test(sentence)) return true;
-    if ((label === FLUID_LOSS || label === PANCREAS) && !GOES_ON.test(sentence)) return true;
+    // "My stomach hurt so bad" is typed of now as often as of then.
+    const then = TOLD_AS_PAST.test(told.replace(/\bhurt\b/gi, ''));
+    if (then && (label === FLUID_LOSS || label === PANCREAS) && !GOES_ON.test(sentence)) {
+      return true;
+    }
   }
   return [...sentence.matchAll(PAST)].some((p) => {
     const between = sentence.slice(
