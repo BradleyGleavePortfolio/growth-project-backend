@@ -341,6 +341,26 @@ describe('FOOD-RANK-2-BE: a store or a brand and a food typed: the food stands b
         [442, 14, 30.2, 27.9],
       ],
     ],
+    [
+      '365 peanut butter',
+      'usda',
+      [
+        '2133887',
+        'PEANUT BUTTER CREAMY, PEANUT BUTTER',
+        'Whole Foods Market, Inc.',
+        '2 Tbsp',
+        32,
+        [625, 21.9, 21.9, 53.1],
+      ],
+      [
+        '2506437',
+        'PEANUT BUTTER & COCOA BALLS SWEETENED ORGANIC CORN & WHOLE GRAIN OAT CEREAL WITH ORGANIC COCOA & THE DELICIOUS GOODNESS OF REAL ORGANIC PEANUT BUTTER, PEANUT BUTTER & COCOA BALLS',
+        'Whole Foods Market, Inc.',
+        '1/3 cup',
+        38,
+        [395, 5.3, 81.6, 5.3],
+      ],
+    ],
   ];
   it.each(cases)('"%s" (%s)', async (typed, from, food, other) => {
     for (const rows of [

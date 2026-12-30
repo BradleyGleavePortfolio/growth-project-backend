@@ -819,12 +819,12 @@ function zeroBehind(
 }
 
 /**
- * FOOD-RANK-2-BE: whether a part of a name says of these words only what its food comes with or in: "Original Hummus with
- * Pretzels" is no pretzel, "Tuna in Olive Oil" no oil.
+ * FOOD-RANK-2-BE: whether a part of a name that ends with these words says by them only what its food comes with or in:
+ * "Original Hummus with Pretzels" is no pretzel, "Tuna in Olive Oil" no oil, "Chicken Fried Rice with Chicken" no chicken.
  */
-function comesWith(part: readonly string[], food: readonly string[]): boolean {
+function comesWith(part: string[], food: string[]): boolean {
   const at = part.findIndex((w) => (w === 'with' || w === 'in') && !food.includes(w));
-  return at > 0 && !food.some((w) => part.slice(0, at).includes(w));
+  return at > 0 && !sameWords(part.slice(Math.max(0, at - food.length), at), food);
 }
 
 /** The text about a pack: "6 Pack", "6-16.9 Fl Oz", "1 L BOTTLE". */
