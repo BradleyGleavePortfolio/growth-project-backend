@@ -180,6 +180,7 @@ export class RecipeLibraryDb {
           return !!author && both(v.role.in).includes(author.role) && author.deleted_at === null;
         }
         case 'allergens':
+        case 'allergens_may_contain':
         case 'tags':
           if (only(v, 'has')) return both(r[k]).includes(v.has);
           return only(v, 'hasSome')

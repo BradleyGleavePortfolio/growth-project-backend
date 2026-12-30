@@ -652,13 +652,14 @@ describe('I. together with High alert, and the switch', () => {
 // ─── J. Speed ────────────────────────────────────────────────────────────────────────────
 
 describe('J. speed', () => {
+  // Read as the community reads it, as a post. The lists of Roman's own chat have their limit in roman-red-flags-speed.spec.ts.
   it('classifySafety on a 20,000-character ordinary body stays under the 100 ms planning number', () => {
     const body = `${ORDINARY}. `.repeat(Math.ceil(20_000 / (ORDINARY.length + 2))).slice(0, 20_000);
     const runs = 5;
     let worst = 0;
     for (let i = 0; i < runs; i += 1) {
       const t0 = process.hrtime.bigint();
-      expect(classifySafety(body).class).toBe('normal');
+      expect(classifySafety(body, '', 'post').class).toBe('normal');
       const ms = Number(process.hrtime.bigint() - t0) / 1e6;
       worst = Math.max(worst, ms);
     }

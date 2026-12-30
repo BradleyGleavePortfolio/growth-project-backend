@@ -18,6 +18,7 @@ import {
 import { SWITCH_V1_MESSAGE, buyerVerdict } from '../src/storefront/buyer-check';
 import { CheckoutIpRateLimiterService } from '../src/storefront/checkout-rate-limiter.service';
 import { StorefrontPublicController } from '../src/storefront/storefront-public.controller';
+import { NY_NIGHT, coachPhone, expectFlagNotice, settle } from './support/coach-phone';
 
 // GUEST-ELIGIBILITY (agent 170; audit LS-1140 item 2; owner #170-2, #169-8,
 // #SWITCH-V1). Every buyer case through the code routes' service, the real
@@ -464,7 +465,9 @@ function matches(row: Row, where: Row | undefined): boolean {
   });
 }
 
-function settlementWorld() {
+function settlementWorld(
+  notifications: Row = { createNotification: jest.fn(async () => undefined) },
+) {
   const tables: Record<string, Row[]> = {
     stripeProcessedEvent: [],
     guestCheckout: [],
@@ -569,7 +572,6 @@ function settlementWorld() {
     retrieveCharge: async (id: string) => ({ id, receipt_url: null }),
     retrieveSubscription: async (id: string) => ({ id, status: 'active' }),
   };
-  const notifications = { createNotification: jest.fn(async () => undefined) };
   // The fan-out keeps today's rule: it refuses another coach's client.
   const fanout = {
     onPurchaseEntitled: jest.fn(async (_p: Row, ctx: Row) => {
@@ -711,5 +713,94 @@ describe('GUEST-ELIGIBILITY — settlement keeps the one-coach boundary (signed-
     // The named refund path: Stripe refund -> charge.refunded -> 'refunded'.
     await s.guest.handleChargeRefunded('pi_ot', 29700, 29700);
     expect(row.status).toBe('refunded');
+  });
+});
+
+// FLAG-PUSH-BE (#CABO-E20): a client who said yes to a health question before they had a coach, and whose
+// account joins this coach by a purchase on the web page.
+describe('a web purchase that joins a flagged client also reaches the coach’s phone', () => {
+  const EMAIL = 'nocoach@example.com';
+  const CLIENT = `user-${EMAIL}`;
+
+  function world(o: Partial<Parameters<typeof coachPhone>[0]> = {}, flagged = true) {
+    const phone = coachPhone({ coachId: COACH, clients: [CLIENT], ...o });
+    const s = settlementWorld(phone.notifications);
+    s.account(EMAIL, null);
+    const at = new Date('2026-10-01T10:00:00.000Z');
+    s.tables.clientOnboardingIntake.push({
+      client_id: CLIENT,
+      completed_at: at,
+      screening_flagged_at: flagged ? at : null,
+    });
+    const row = s.seed('pi_nc', EMAIL);
+    return { ...s, phone, row };
+  }
+
+  it('the note and one phone notice; the same payment again sends no second', async () => {
+    const w = world();
+    await w.paid('pi_nc');
+    expect(w.row.status).toBe('converted');
+    expect(w.tables.notification).toHaveLength(1);
+    expectFlagNotice(await w.phone.messages(), CLIENT);
+    await w.paid('pi_nc');
+    await w.reconciler.run();
+    expect(w.tables.notification).toHaveLength(1);
+    expect(await w.phone.messages()).toHaveLength(1);
+  });
+
+  it('not flagged: no note and no phone notice', async () => {
+    const w = world({}, false);
+    await w.paid('pi_nc');
+    expect(w.row.status).toBe('converted');
+    expect(w.tables.notification).toEqual([]);
+    expect(await w.phone.messages()).toEqual([]);
+  });
+
+  it('Mute all and quiet hours do not stop it', async () => {
+    const w = world({ prefs: { muted: true }, at: NY_NIGHT });
+    await w.paid('pi_nc');
+    expectFlagNotice(await w.phone.messages(), CLIENT);
+  });
+
+  it('a conversion that is rolled back sends nothing; the one that goes through sends one', async () => {
+    const w = world();
+    const create = Reflect.get(w.guest, 'prisma').clientPurchase;
+    const real = create.create;
+    create.create = async () => {
+      throw new Error('boom');
+    };
+    await w.paid('pi_nc');
+    await settle();
+    expect(w.row.status).toBe('conversion_failed_retryable');
+    expect(w.tables.notification).toEqual([]);
+    expect(w.phone.outbox).toEqual([]);
+    create.create = real;
+    w.row.last_retry_at = null;
+    await w.reconciler.run();
+    expect(w.row.status).toBe('converted');
+    expect(await w.phone.messages()).toHaveLength(1);
+  });
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('push stack down'))],
+    ['never answers', () => new Promise<never>(() => undefined)],
+  ])('the push stack %s: the payment goes through and the note stays', async (_how, sendPush) => {
+    const w = world();
+    const spy = jest.spyOn(w.phone.notifications, 'sendPush').mockImplementation(sendPush);
+    await w.paid('pi_nc');
+    await settle();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(w.row.status).toBe('converted');
+    expect(w.welcome).toHaveLength(1);
+    expect(w.tables.notification).toHaveLength(1);
+  });
+
+  it('a coach without a device: the payment goes through and the note stays', async () => {
+    const w = world({ token: null });
+    await w.paid('pi_nc');
+    expect(await w.phone.messages()).toEqual([]);
+    expect(w.row.status).toBe('converted');
+    expect(w.tables.notification).toHaveLength(1);
+    expect(w.phone.outbox).toMatchObject([{ status: 'dropped', result_code: 'no-token' }]);
   });
 });
