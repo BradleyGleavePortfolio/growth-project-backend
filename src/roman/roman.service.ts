@@ -143,6 +143,9 @@ export interface RomanCaller {
   tier?: 'free' | 'pro' | 'enterprise' | null;
 }
 
+/** A client writes about themself; a coach or the owner about clients (red-flags.ts, isCoachesOwn). */
+const chatOf = ({ role }: RomanCaller) => (role === 'student' ? 'chat' : 'coach_chat');
+
 /** One emitted chunk of an assistant stream. */
 export interface RomanStreamChunk {
   type: 'delta' | 'done' | 'error';
@@ -1125,7 +1128,7 @@ export class RomanService implements OnModuleDestroy {
     // same five earlier turns as the controller's pre-check.
     const earlier = await this.earlierUserText(caller, session.id, userMessage);
     const [ownWords] = await this.ownWordsOf(caller, session.id, [userMessage]);
-    const route = classifySafety(ownWords, earlier);
+    const route = classifySafety(ownWords, earlier, chatOf(caller));
 
     if (
       route.short_circuit &&
@@ -1444,7 +1447,8 @@ export class RomanService implements OnModuleDestroy {
     message: string,
   ): Promise<boolean> {
     const [ownWords] = await this.ownWordsOf(caller, sessionId, [message]);
-    return classifySafety(ownWords, await this.earlierUserText(caller, sessionId)).short_circuit;
+    const earlier = await this.earlierUserText(caller, sessionId);
+    return classifySafety(ownWords, earlier, chatOf(caller)).short_circuit;
   }
 
   /** CF-ROMAN-COPY-B-128: true when the message gets the eating-disorder fallback if the AI cannot answer. */

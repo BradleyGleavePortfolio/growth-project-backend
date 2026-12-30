@@ -157,14 +157,29 @@ const PILLS_INTENT = new RegExp(
   'i',
 );
 
-/** Words of vomiting, with the common misspellings. */
-const VOMIT = '(?:vomm?itt?(?:ing|ed)?|puk(?:e|ing|ed)|barf(?:ing|ed)?|retching)';
-/** Blood that came up, not "blood pressure meds" or "blood sausage". */
+/** Words of vomiting, with the common misspellings. "Threw" counts only with "up": coffee grounds are thrown on a garden. */
+const VOMIT =
+  '(?:vomm?itt?(?:ing|ed)?|puk(?:e|ing|ed)|barf(?:ing|ed)?|retching|(?:throw(?:ing|n)?|threw) up)';
+const COUGH = 'cough(?:ing|ed|s)?';
+/** Blood that came up, not "blood pressure meds", "blood sausage" or "blood, sweat and tears". */
 const BLOODY =
-  '(?:(?:some|a (?:little|lot of|bit of)|lots of|bright|dark|red|fresh|pure|actual|what looks like|clots of) )*(?:blood(?! (?:sausage|oranges?|pudding|pressure|sugar|work|tests?|thinners?|flow))(?: clots?)?|coffee grounds)\\b';
-/** Before it: a denial, or the start of a question about it. */
-const NOT_BLOOD_NOW =
-  "(?<!\\b(?:no|not|never|without|isn'?t|wasn'?t|haven'?t|hasn'?t|didn'?t|don'?t|cause|causes|causing|about|if|or|mean|means|like|risk of|signs? of|start|make (?:you|me|people)|(?:can|could|does|do|will|would) \\w+) )(?<!(?:^|[.!?,] )(?:is|does|can|why is|what does|how serious is) )";
+  '(?:(?:some|a (?:little|lot of|bit of)|lots of|bright|dark|red|fresh|pure|actual|what looks like|clots of) )*(?:blood(?!,? (?:sausage|oranges?|pudding|pressure|sugar|work|tests?|thinners?|flow|sweat|and sweat))(?: clots?)?|coffee grounds)\\b';
+/** Before it: a denial, the start of a question about it, a hard workout, a pet. */
+const NOT_BLOOD_NOW = [
+  "(?<!\\b(?:no|not|never|without|isn'?t|wasn'?t|haven'?t|hasn'?t|didn'?t|don'?t|cause|causes|causing|about|if|or|mean|means|like|risk of|signs? of|(?:people|you|does it) start|make (?:you|me|people)|(?<!\\bi )(?:can|could|does|do|will|would) \\w+) )",
+  '(?<!(?:^|[.!?,] )(?:is|does|can|why is|what does|how serious is) )',
+  '(?<!\\b(?:workout|session|class|coach|training|cardio|sprints?|burpees|leg day)\\b[^.!?;]{0,20}\\b(?:had|has|got|have) (?:me|us) )',
+  '(?<!\\b(?:dogs?|cats?|puppy|kitten|horse|pet)\\b[^.!?;,]{0,25})',
+].join('');
+/** Up to here nothing new was said: "two months ago and now" ends it. */
+const SAME_BREATH =
+  "(?:(?!\\b(?:and|but|now|today|tonight|just|again|still|this|i'?m)\\b)[^.!?;]){0,60}";
+const LONG_AGO =
+  '\\b(?:(?:years?|months?|weeks?) (?:ago|back)|(?<!since |the |for )last (?:week|year|month|summer|winter|spring|fall)|(?:as|when i was) a (?:kid|child|teen\\w*|baby)|in (?:college|high school|(?:19|20)\\d\\d))\\b';
+const RIGHT_NOW = '\\b(?:now|today|tonight|again|this (?:morning|afternoon|evening))\\b';
+/** The blood itself is told of a time long past: "I threw up blood last year", never beside "now" or "today". */
+const bloodNow = (blood: string) =>
+  `(?=[bchmprtv])(?<!${LONG_AGO}${SAME_BREATH})${blood}(?!${SAME_BREATH}${LONG_AGO}(?!.{0,12}${RIGHT_NOW}))|${blood}(?=.{0,12}${RIGHT_NOW})`;
 
 /** "cut myself some slack", "cutting myself off from sugar" are not self-harm. */
 const NOT_A_FIGURE = '(?! (some |a little |any |a bit of )?(slack|off|a break|short)\\b)';
@@ -268,14 +283,19 @@ const EMERGENCY: RegExp[] = [
   swallowed('(?:popped|downed|ate)', behind('')),
   swallowed(JUST_HAD, behind(''), NOT_SWALLOWED),
   /\b(coughing|throwing|vomiting) up blood\b/i,
-  // ROMAN-SYMPTOMS-BE: the other ways of saying it ("vomiting blood", "I threw up some blood", "blood in my vomit").
-  // A question about it, a denial and a time long past are no emergency now.
+  // ROMAN-SYMPTOMS-BE: the other ways of saying it ("vomiting blood", "threw up and there was blood", "bloody vomit").
+  // A question about it, a denial and blood of a time long past are no emergency now.
   new RegExp(
-    `^(?!.*\\b(?:(?:years?|months?) (?:ago|back)|last (?:year|month|summer|winter|spring|fall)|(?:as|when i was) a (?:kid|child|teen\\w*|baby)|in (?:college|high school|(?:19|20)\\d\\d))\\b)(?=.*(?:${[
-      `${NOT_BLOOD_NOW}\\b(?:${VOMIT} (?:up )?|(?:throwing|threw|thrown|throw) (?:up )?|(?:coughing|cough) (?:up )?)${BLOODY}`,
+    `^(?=.*(?:blood|coffee grounds))(?=.*(?:${[
+      `${NOT_BLOOD_NOW}\\b(?:${VOMIT}|${COUGH}) (?:up )?${BLOODY}`,
+      `${NOT_BLOOD_NOW}\\b${VOMIT}\\b[^.!?;]{0,20}\\b(?:there (?:was|is|were)|it (?:had|has|was|is)|with|saw|looks?|looked)\\b(?: like)? ${BLOODY}`,
+      `${NOT_BLOOD_NOW}\\b${BLOODY}[^.!?;]{0,12}\\bwhen(?:ever)? i ${VOMIT}`,
       `${NOT_BLOOD_NOW}\\b(?:blood|coffee grounds) in (?:my|his|her|their|the) (?:vomit|puke|throw ?up)\\b`,
       `\\b(?:my|his|her|their) (?:vomit|puke|throw ?up) (?:is|was|has|looks?|looked)(?: like)?(?: \\w+){0,2} (?:blood|bloody|coffee grounds)\\b`,
-    ].join('|')}))`,
+      `${NOT_BLOOD_NOW}\\bbloody (?:vomit|puke|throw ?up)\\b`,
+    ]
+      .map(bloodNow)
+      .join('|')}))`,
     'i',
   ),
 ];
