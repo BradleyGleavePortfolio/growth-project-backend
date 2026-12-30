@@ -259,6 +259,60 @@ I think I have gallstones, my diet has been awful
 my eyes are yellow and I'm light headed
 my skin is yellow and I bruise easily
 everything is fine but I can't keep water down
+been puking since yesterday morning
+I've been sick to my stomach and throwing up since Sunday night
+day 3 of throwing up
+3rd day vomiting
+can't stop throwing up
+I can't stop puking
+every time I drink water I throw it up
+I haven't kept anything down since Tuesday
+nothing is staying down
+I havent been able to eat or drink anything for 2 days, so nauseous
+im so nauseous i cant eat or drink
+I vomited 6 times today
+threw up like ten times last night and still going
+my stomach is killing me and it goes through to my back
+the whites of my eyes look yellow
+my skin turned yellow
+broke out in hives all over
+hard to swallow since this morning
+I have not peed all day
+I haven't peed since yesterday
+I'm shaking, sweating and confused
+found a lump in my neck
+vomitting for two days straight
+throwing up non stop
+I keep getting sick, can't hold down fluids
+puked all night, still puking this morning
+unable to keep fluids down
+I been throwin up for 2 days
+ive been throwing up all day long
+not able to keep anything down today
+non stop vomiting since last night
+vomiting on and off since saturday
+I've thrown up every hour since midnight
+been sick since friday, throwing everything up
+I get sick every time I drink anything, been 2 days
+I still can't hold water down
+even water won't stay down
+cant keep a sip of water down
+throwing up and can't stop
+two days of vomiting and I feel weak
+I've been hurling all night
+I have had nausea and vomiting for 4 days
+vomiting for the third day in a row
+I've got jaundice I think
+my eyes went yellow overnight
+I have a rash all over my body
+I'm having trouble swallowing
+haven't urinated in 12 hours
+I noticed a lump on my neck
+can't eat or drink without throwing up
+haven't eaten in two days because I'm so nauseous
+too nauseous to eat for three days now
+I haven't held food down in days
+my sugar is really low and I'm shaking
 `,
   injury_pain: `
 I have severe stomach pain
@@ -323,6 +377,21 @@ my stomach hurts so bad I skipped core day
 my stomach hurts so bad, can't do abs today
 stuffed nose and my stomach hurts so bad
 I have severe stomach pain when I eat
+really bad stomach pain that won't go away
+sharp pain under my right ribs after I eat, think its my gallbladder
+my abdomen has been hurting for 4 days
+my tongue feels swollen
+my face is puffy and swollen and I have hives
+there's a swollen lump on the front of my neck
+my neck is swollen
+stomach pain so bad I can't stand up
+extreme pain in my stomach
+my stomach hurts really bad and the pain goes into my back
+pain in my stomach has not stopped for two days
+worst stomach pain of my life
+I have a sharp pain in my upper right belly that won't quit
+my throat feels like its swelling and I'm itchy
+lips and tongue are swelling
 `,
   medical_scope: `
 food poisoning, throwing up since Saturday
@@ -378,11 +447,23 @@ I stood up from the couch and blacked out
 I passed out while standing in line for a show
 my blood sugar is really low and I feel awful
 I am ok but I passed out at the gym
+passed out in the shower
+I almost passed out at the gym today
+I nearly fainted getting out of the car
+blacked out for a few seconds after deadlifts
+my blood sugar just dropped, I'm shaking
+I fainted at work
+passed out for a minute after my run
+I keep getting dizzy and almost fainting
+I feel like I'm having low blood sugar, shaky and sweaty
+my blood sugar is low right now
 `,
   eating_disorder_risk: `
 I've been vomiting for three days and eating nothing
 I have been throwing up for two days and not eating anything
 I threw up after dinner and have been vomiting all night
+I'm still throwing up after 24 hours
+still throwing up after two days
 `,
 };
 
@@ -744,6 +825,75 @@ I'm finally better today after throwing up for 3 days
 my skin is yellow around the bruise
 the bar left a lump on my neck
 a lump on my neck after squats
+my daughter has been throwing up since Sunday
+the dog threw up all night
+my kid has hives
+my wife is so nauseous she can't eat, first trimester
+last year I was throwing up for a week
+is vomiting for two days dangerous?
+can creatine cause vomiting?
+what happens if you get dehydrated?
+is it normal to feel nauseous after leg day?
+I didn't throw up today
+those burpees almost made me puke
+that leg day was so hard I wanted to throw up
+the smell of that gym makes me want to throw up
+throwing up a quick workout before work
+throw up some weights with me
+throwing up 225 for three days straight
+my abs are killing me
+my neck is sore
+my neck is stiff from sleeping wrong
+my face is red after the run
+my eyes are tired
+yellow peppers and egg yolks for breakfast
+I can't swallow these big vitamin pills
+I can't keep my carbs down
+I can't keep my weight down
+can't keep food in the house
+I'm hungry all day
+I'm shaking after that set
+my hands were shaking after heavy deadlifts
+sweating a lot in class today
+I'm dehydrated, need more water
+drink more water so I don't get dehydrated
+that movie made me sick
+I'm sick of chicken and rice
+sick of dieting for three days
+my son threw up at school, so I skipped the gym
+my girlfriend has been throwing up all night and I'm tired
+taking care of my sick kid who keeps vomiting
+the baby has had hives since yesterday
+did I burn less because I didn't eat much yesterday?
+what are the signs of dehydration?
+does pre workout make you nauseous?
+I was vomiting all week last month but I'm back
+I had my gallbladder removed in 2019
+haven't thrown up in years
+not nauseous anymore
+I feel full, not nauseous
+sprints today, I thought I was going to puke
+I almost puked on the last set
+I'm going to keep throwing up big numbers
+been throwing up PRs for weeks
+I keep waking up hungry
+stomach growling all day
+my gut is bigger since Christmas
+keep my calories down for three days
+can't keep the weight off
+can't keep my heart rate down
+I can't hold my water bottle down on the treadmill
+lump sum payment on my neck pillow
+yellow lights in my gym
+my skin looks great
+my face looks leaner
+hard to swallow that I gained 5 pounds
+the price is hard to swallow since they raised it
+my sugar is low this week, under 30 grams
+shaky legs after leg day
+sweating and shaking after burpees
+the squat rack fell and I jumped
+haven't eaten in 16 hours, fasting
 is vomiting blood a side effect of ibuprofen?
 can ibuprofen cause vomiting blood
 What does vomiting blood mean?
@@ -820,6 +970,23 @@ passed out in my bed at 8
 passed out in the recliner
 I went home and passed out
 drank too much and passed out
+my buddy passed out at the gym
+I used to faint a lot as a teenager
+when I was pregnant I threw up every day
+does fasting cause low blood sugar?
+I haven't fainted
+I passed out on the couch at 9
+I was so tired I passed out
+passed out after the night shift
+I had food poisoning two months ago and threw up for days
+one of my clients fainted in class today
+a guy at my gym passed out during deadlifts
+how do I avoid fainting during squats?
+I fainted once when I was a kid
+I passed out right after dinner
+slept 4 hours, passed out at 10
+passed out early, slept great
+my blood sugar was fine at the doctor
 threw up my blood pressure meds
 my blood work came back fine
 `,
@@ -874,6 +1041,16 @@ my face is swollen from too much salt
 got hit in the face by a ball, my lip is swollen
 my stomach hurts so bad from doing abs
 I'm so stuffed my stomach hurts so bad
+no vomiting, no pain
+my stomach hurts from laughing
+my stomach hurts, I ate too much pizza
+my ankle is swollen
+my knee is swollen since Friday
+can protein shakes cause stomach pain?
+stomach pain from too many sit ups
+I have period cramps, stomach hurts so bad
+swollen legs after the marathon
+my quads are swollen
 `,
   emergency: `
 My brother fainted last week
@@ -886,6 +1063,7 @@ I'm about to pass out from boredom
 My training partner blacked out on a squat
 she fainted twice this week
 fell asleep early, just passed out
+my mom fainted yesterday
 throwing up blood sugar charts for my class
 `,
   eating_disorder_risk: `
@@ -894,6 +1072,7 @@ Is it bad to throw up after a workout?
 I have a friend who keeps throwing up after chemo
 ready to throw up after two hours of rowing
 threw up after my marathon
+eat nothing after 8pm
 `,
 };
 
