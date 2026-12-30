@@ -340,6 +340,26 @@ describe('FOOD-BRAND-ALONE-BE: what stays as it is', () => {
     expect(first.id).toBe(mine.id);
   });
 
+  it('a first row called just what is typed, where the brand\'s own says more: "reeses puffs"', async () => {
+    const cereal: Food = [
+      '348784',
+      'GMILLS REESES PUFFS CORN PUFFS CEREAL GNT SZ',
+      'GENERAL MILLS SALES INC.',
+      '3/4 cup (29g)',
+      29,
+      [414, 6.9, 75.9, 10.3],
+    ];
+    const candy: Food = [
+      '2674587',
+      "BIG CUP MILK CHOCOLATE & PEANUT BUTTER WITH REESE'S PUFFS",
+      "REESE'S",
+      '34 g',
+      34,
+      [500, 11.8, 58.8, 26.5],
+    ];
+    expect((await search('reeses puffs', [cereal, candy], 'usda'))[0].name).toBe(cereal[1]);
+  });
+
   it('a brand is read only at the start: "apple jacks" is no apple juice of Jack\'s', async () => {
     const rows: Food[] = [
       ['0041192100239', 'Apple Jacks', "Kellogg's", '1.33 cup (39 g)', 39, [385, 5.1, 87.2, 3.8]],

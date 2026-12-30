@@ -751,10 +751,11 @@ const spoken = (text: string) =>
  * with the fewest words that nobody typed first:
  *  - the brand alone is typed ("old bay"; one word only if it ends in 's): those whose name starts with it;
  *  - a food is typed beside it ("frenchs mustard"): those that hold every typed word. A row of our own list does not pass
- *    a first row of a live source here, and one that says more than was typed does not pass one named just as typed.
- * None when the first row is the member's own, or is of that brand or its company ("Heinz USA"), or is named for it by its owner or by nobody else
- * ("Smucker's Strawberry Jam" of The J.M. Smucker Company); beside a brand without 's, also when it says no maker or starts
- * with the brand.
+ *    a first row of a live source here. A first row whose name holds all that is typed as it is typed ("Reese's Puffs
+ *    Cereal") gives way only to one that says no more beside it.
+ * None when the first row is the member's own, or is of that brand or its company ("Heinz USA"), or is named for it by its
+ * owner or by nobody else ("Smucker's Strawberry Jam" of The J.M. Smucker Company); beside a brand without 's, also when it
+ * says no maker or starts with the brand.
  */
 function brandFirst(
   ranked: Scored[],
@@ -790,14 +791,15 @@ function brandFirst(
   if (own.has(top.item.id) || isIts(top) || startsWithWords(owners, plainRun)) return [];
   if (isNamedForIt && isOwners) return [];
   const isAlone = run.length === typed.length;
-  const isNamedAsTyped = sameWords(name, typed);
   const isPlain = !isPossessive(run) && (isNamedForIt || !owners.length);
-  if (isAlone ? isNamedAsTyped : isPlain) return [];
+  if (isAlone ? sameWords(name, typed) : isPlain) return [];
   // "green giant green beans": the second "green" is to be in the name, not in the brand.
   const twice = typed.slice(run.length).filter((w) => run.includes(w));
   // A label says 0 for a spoon of mustard: that is no better number than the calories of the same food.
   const hasLess = (s: Scored, called: string[]) =>
     isZero(s.item) && !isZero(top.item) && !isNamedForIt && name.every((w) => called.includes(w));
+  const beside = (text: string[]) => text.filter((w) => !typed.includes(w)).length;
+  const isCalledSo = containsRun(name, typed);
   const passes = (s: Scored) => {
     const called = spoken(s.item.name);
     if (isAlone) return startsWithWords(called, run);
@@ -806,7 +808,7 @@ function brandFirst(
       twice.every((w) => called.includes(w)) &&
       !hasLess(s, called) &&
       (!fromList.has(s.item.id) || fromList.has(top.item.id)) &&
-      (!isNamedAsTyped || called.every((w) => typed.includes(w)))
+      (!isCalledSo || beside(called) <= beside(name))
     );
   };
   return ranked.filter((s) => isIts(s) && passes(s)).sort((a, b) => a.extra - b.extra);
