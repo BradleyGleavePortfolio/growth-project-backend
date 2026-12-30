@@ -124,7 +124,12 @@ const DAY = '2026-12-30';
   it("changes nothing for shared rows that are no chain's: tags NULL are found, 2,100 kcal nobody weighed are not", async () => {
     const [plain, heavy] = [randomUUID(), randomUUID()];
     const row = { category: 'generic' as const, nutrient_basis: 'PER_SERVING' as const };
-    const one = { ...row, serving_description: '1 plate', serving_size_grams: 0 };
+    const one = {
+      ...row,
+      serving_description: '1 plate',
+      serving_size_grams: 0,
+      search_aliases: [],
+    };
     await prisma.foodItem.createMany({
       data: [
         {
