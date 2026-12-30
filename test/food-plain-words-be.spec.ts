@@ -217,6 +217,7 @@ describe('a number and a size', () => {
     ['2 oz pasta', 'Pasta, dry', undefined, 2, 'oz'],
     ['56 g spaghetti', 'Pasta, dry', undefined, 56, 'g'],
     ['2 oz egg noodles', 'Noodles, egg, dry', undefined, 2, 'oz'],
+    ['40 g oatmeal', 'Oats, rolled, dry', undefined, 40, 'g'],
     ['1 cup pasta', 'Pasta, cooked', undefined, 1, 'cup'],
     ['8 oz chicken breast', 'Chicken breast, raw', undefined, 8, 'oz'],
     ['8 oz grilled chicken breast', 'Chicken breast, cooked', undefined, 8, 'oz'],

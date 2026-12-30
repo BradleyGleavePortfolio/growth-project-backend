@@ -4,12 +4,15 @@
  *
  * The row is a food of the lists that ship here: the number is USDA's (prisma/data/usda-foods.jsonl.gz), a name is a
  * built-in food (prisma/data/seed-foods.json). The weights are USDA's own household measures of that food in grams
- * (food_portion.csv of SR Legacy, 2018-04): one piece, a small, a medium and a large one, a slice, and `bare`, what the
+ * (food_portion.csv of SR Legacy, 2018-04): one piece or a whole one, a small, a medium and a large one, a slice, and `bare`, what the
  * word alone means where the row's own portion is far from it (a croissant is listed by the ounce, a kiwi by the cup). No
  * number here is ours. A word that is not sure is not in the list. Singular and plural are one word.
  */
 import type { ParsedFoodQuery } from './food-query-parser';
 import { foldedWords } from './food-spelling';
+
+/** A food of the lists: USDA's number, or the name of a built-in food. */
+type Row = number | string;
 
 interface Weights {
   one?: number;
@@ -17,7 +20,17 @@ interface Weights {
   medium?: number;
   large?: number;
   slice?: number;
+  /** A typed "piece" of a food that is eaten in parts: `one` is then the whole one ("1 pizza"). */
+  piece?: number;
   bare?: number;
+  /** More than so many are not meant as a count: "14 pizza" are inches, "97 ham" is 97% fat free. */
+  most?: number;
+  /** A number in front names the kind and counts nothing: "96 ground beef", "2 milk", "4 cheese pizza". */
+  kinds?: true;
+  /** The raw or dry row: ounces and grams are weighed before cooking, as the label on the package counts them. */
+  weighed?: Row;
+  /** The row that is counted, where the word alone is a dish of many ("2 hash browns"). */
+  counted?: Row;
 }
 
 const piece = (one: number, rest: Weights = {}): Weights => ({ one, ...rest });
@@ -29,32 +42,34 @@ const sizes = (small: number, medium: number, large: number, rest: Weights = {})
   ...rest,
 });
 
-export const PLAIN_FOODS: readonly (readonly [string, number | string, Weights?])[] = [
+export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   // Grains
   ['rice, white rice, cooked rice, steamed rice', 'Rice, white, long-grain, cooked'],
   ['brown rice', 'Rice, brown, long-grain, cooked'],
   ['fried rice', 167668],
-  ['oatmeal, porridge', 171675],
+  ['oatmeal, porridge', 171675, { weighed: 'Oats, rolled, dry' }],
   ['oats, rolled oats', 'Oats, rolled, dry'],
   ['quinoa', 'Quinoa, cooked'],
-  ['couscous', 169700],
+  ['couscous', 169700, { weighed: 169699 }],
   ['grits', 171655],
   [
-    'pasta, cooked pasta, spaghetti, macaroni, penne, linguine, fettuccine, rigatoni, ziti',
+    'pasta, spaghetti, macaroni, penne, linguine, fettuccine, rigatoni, ziti',
     'Pasta, cooked, plain',
+    { weighed: 'Pasta, dry' },
   ],
-  ['noodles, egg noodles', 169732],
-  ['rice noodles', 168914],
+  ['cooked pasta', 'Pasta, cooked, plain'],
+  ['noodles, egg noodles', 169732, { weighed: 169731 }],
+  ['rice noodles', 168914, { weighed: 169742 }],
   // Breads and breakfast
-  ['bread, white bread', 'Bread, white'],
-  ['whole wheat bread', 'Bread, whole wheat'],
-  ['wheat bread', 172686],
-  ['rye bread', 172684, piece(32, { slice: 32 })],
+  ['bread, white bread', 'Bread, white', piece(28, { most: 4 })],
+  ['whole wheat bread', 'Bread, whole wheat', piece(28, { most: 4 })],
+  ['wheat bread', 172686, piece(29, { most: 4 })],
+  ['rye bread', 172684, piece(32, { slice: 32, most: 4 })],
   ['toast, white toast', 174925, piece(27, { slice: 27 })],
   ['bagel, plain bagel', 174899, sizes(69, 105, 131, { one: 99 })],
   ['english muffin', 175063, piece(57, { bare: 57 })],
   ['croissant, butter croissant', 174987, sizes(42, 57, 67, { bare: 57 })],
-  ['tortilla, flour tortilla', 167535, piece(49)],
+  ['tortilla, flour tortilla', 167535, piece(49, { most: 5 })],
   ['corn tortilla', 175036, piece(24)],
   ['hamburger bun, burger bun, hot dog bun', 172796, piece(44)],
   ['dinner roll', 172793, piece(28)],
@@ -72,57 +87,68 @@ export const PLAIN_FOODS: readonly (readonly [string, number | string, Weights?]
   ['poached egg', 172186, piece(50)],
   // Meat
   [
-    'chicken, chicken breast, cooked chicken, grilled chicken, grilled chicken breast',
+    'chicken, chicken breast',
     'Chicken breast, cooked, roasted',
+    piece(113, { weighed: 'Chicken breast, raw, skinless' }),
   ],
-  ['raw chicken breast', 'Chicken breast, raw, skinless'],
+  [
+    'cooked chicken, grilled chicken, grilled chicken breast',
+    'Chicken breast, cooked, roasted',
+    piece(113),
+  ],
+  ['raw chicken breast', 'Chicken breast, raw, skinless', piece(113)],
   ['chicken thigh', 'Chicken thigh, cooked, roasted', piece(116)],
-  ['chicken wing, wing', 171523, piece(53)],
-  ['chicken drumstick, drumstick', 173612, piece(105)],
-  ['ground chicken', 171117],
-  ['fried chicken', 170756],
+  ['chicken wing, wing', 171523, piece(53, { weighed: 2727568 })],
+  ['chicken drumstick, drumstick', 173612, piece(105, { weighed: 2727566 })],
+  ['ground chicken', 171117, { kinds: true, weighed: 171116 }],
+  ['fried chicken', 170756, piece(203)],
   ['chicken nugget, nugget', 172112, piece(20)],
   ['chicken tender, chicken strip', 173321, piece(30)],
-  ['orange chicken', 167679, piece(21)],
-  ['turkey, roast turkey', 171479],
-  ['ground turkey', 171506],
+  ['orange chicken', 167679, piece(648, { piece: 21 })],
+  ['turkey', 171479, { kinds: true, weighed: 171505 }],
+  ['roast turkey', 171479],
+  ['ground turkey', 171506, { kinds: true, weighed: 171505 }],
   ['turkey bacon', 171639, piece(8.1)],
-  ['ground beef, hamburger meat', 171799],
-  ['steak, beef steak, sirloin, sirloin steak', 168727],
-  ['ribeye, ribeye steak, rib eye steak', 173392],
+  ['ground beef, hamburger meat', 171799, { kinds: true, weighed: 'Ground beef, 80/20, raw' }],
+  ['steak, beef steak, sirloin, sirloin steak', 168727, piece(85, { weighed: 168726 })],
+  ['ribeye, ribeye steak, rib eye steak', 173392, piece(291, { weighed: 2646172 })],
   ['meatball', 171638, piece(56 / 3)],
   ['beef jerky, jerky', 167536],
-  ['ham', 173864, piece(28, { slice: 28 })],
+  ['ham', 173864, piece(28, { slice: 28, most: 10 })],
   ['bacon', 'Bacon, pan-fried', piece(8)],
-  ['sausage, breakfast sausage, sausage patty', 174578, piece(27)],
-  ['sausage link', 174578, piece(23)],
-  ['italian sausage', 174586, piece(87)],
+  ['sausage, breakfast sausage, sausage patty', 174578, piece(27, { weighed: 172934 })],
+  ['sausage link', 174578, piece(23, { weighed: 172934 })],
+  ['italian sausage', 174586, piece(87, { weighed: 171631 })],
   ['hot dog, hotdog, frankfurter', 172968, piece(52)],
   ['pepperoni', 174575, piece(2, { slice: 2, bare: 28 })],
-  ['pork chop', 167827, piece(157)],
+  ['pork chop', 167827, piece(157, { weighed: 2727575 })],
   ['pork tenderloin', 'Pork tenderloin, cooked'],
   // Fish and tofu
   ['salmon, cooked salmon, grilled salmon, baked salmon', 'Salmon, Atlantic, cooked'],
   ['tuna, canned tuna', 'Tuna, canned in water, drained'],
   ['shrimp', 'Shrimp, cooked', piece(5.5)],
-  ['cod', 171956],
-  ['tilapia', 175177, piece(87)],
-  ['crab', 174205],
-  ['lobster', 174209],
+  ['cod', 171956, piece(180, { weighed: 2747654 })],
+  ['tilapia', 175177, piece(87, { weighed: 175176 })],
+  ['crab', 174205, { weighed: 174204 }],
+  ['lobster', 174209, { weighed: 2747657 }],
   ['oyster', 171978, piece(14)],
   ['sardine', 175139, piece(12, { bare: 92 })],
   ['tofu', 'Tofu, firm'],
   // Dairy
-  ['milk, whole milk', 'Milk, whole, 3.25% fat'],
+  ['milk, whole milk', 'Milk, whole, 3.25% fat', { kinds: true }],
   ['2% milk, reduced fat milk', 'Milk, 2% fat'],
   ['1% milk, low fat milk, lowfat milk', 170872],
   ['skim milk, nonfat milk, fat free milk', 'Milk, skim, nonfat'],
   ['almond milk, unsweetened almond milk', 'Almond milk, unsweetened'],
   ['soy milk, soymilk', 172446],
-  ['chocolate milk', 170879],
-  ['yogurt, plain yogurt', 'Yogurt, plain, whole milk'],
-  ['greek yogurt, plain greek yogurt, nonfat greek yogurt', 'Greek yogurt, plain, nonfat'],
-  ['cheese, cheddar, cheddar cheese', 'Cheddar cheese', piece(28)],
+  ['chocolate milk', 170879, { kinds: true }],
+  ['yogurt, plain yogurt', 'Yogurt, plain, whole milk', { kinds: true }],
+  [
+    'greek yogurt, plain greek yogurt, nonfat greek yogurt',
+    'Greek yogurt, plain, nonfat',
+    { kinds: true },
+  ],
+  ['cheese, cheddar, cheddar cheese', 'Cheddar cheese', { kinds: true, piece: 28 }],
   ['american cheese', 170853, piece(21, { slice: 21 })],
   ['swiss cheese', 171251, piece(28, { slice: 28, bare: 28 })],
   ['mozzarella, mozzarella cheese', 'Mozzarella cheese, part-skim'],
@@ -130,9 +156,9 @@ export const PLAIN_FOODS: readonly (readonly [string, number | string, Weights?]
   ['parmesan, parmesan cheese', 173431],
   ['feta, feta cheese', 173420, { bare: 28.35 }],
   ['cream cheese', 173418],
-  ['cottage cheese', 'Cottage cheese, lowfat 2%'],
+  ['cottage cheese', 'Cottage cheese, lowfat 2%', { kinds: true }],
   ['sour cream', 171257],
-  ['half and half', 171255],
+  ['half and half', 171255, { kinds: true }],
   ['butter', 'Butter, salted'],
   // Fruit
   ['banana', 'Banana, raw', sizes(101, 118, 136)],
@@ -155,16 +181,16 @@ export const PLAIN_FOODS: readonly (readonly [string, number | string, Weights?]
   ['grapefruit', 173033, sizes(200, 256, 332)],
   ['lemon', 167746, piece(58, { bare: 58 })],
   ['lime', 168155, piece(67)],
-  ['watermelon', 167765],
-  ['cantaloupe', 169092],
+  ['watermelon', 167765, piece(4518, { slice: 286, piece: 286 })],
+  ['cantaloupe', 169092, sizes(441, 552, 814, { slice: 69, piece: 69 })],
   ['honeydew', 169911],
-  ['pineapple', 169124],
+  ['pineapple', 169124, piece(905, { slice: 84, piece: 84 })],
   ['mango', 169910, piece(336)],
   ['avocado', 'Avocado, raw', piece(150)],
   ['date, medjool date', 168191, piece(24)],
   ['raisin', 168165, piece(0.52, { bare: 28.35 })],
   // Vegetables
-  ['potato', 'Potato, white, raw', sizes(138, 173, 299)],
+  ['potato', 170093, sizes(138, 173, 299, { weighed: 'Potato, white, raw' })],
   ['baked potato', 170093, sizes(138, 173, 299)],
   ['mashed potato', 168555],
   ['sweet potato', 'Sweet potato, raw', piece(130)],
@@ -213,8 +239,9 @@ export const PLAIN_FOODS: readonly (readonly [string, number | string, Weights?]
   ['almond butter', 168588],
   ['chia seed', 170554],
   // Dishes
-  ['pizza, cheese pizza', 173292, piece(107)],
-  ['pepperoni pizza', 173295, piece(111)],
+  ['pizza', 173292, piece(853, { piece: 107, most: 4 })],
+  ['cheese pizza', 173292, { kinds: true, piece: 107 }],
+  ['pepperoni pizza', 173295, piece(895, { piece: 111, most: 4 })],
   ['burger, hamburger', 170694, piece(97)],
   ['cheeseburger', 170691, piece(127)],
   ['taco, beef taco', 170689, piece(69)],
@@ -228,7 +255,7 @@ export const PLAIN_FOODS: readonly (readonly [string, number | string, Weights?]
   ['egg roll', 172103, piece(85)],
   ['dumpling, gyoza, potsticker, pot sticker', 169773, piece(29)],
   ['mozzarella stick', 169015, piece(31)],
-  ['hash brown', 170036],
+  ['hash brown', 170036, piece(53, { counted: 173298 })],
   ['salad, side salad', 172074, piece(87)],
   ['potato salad', 169269],
   ['coleslaw', 170300],
@@ -237,8 +264,8 @@ export const PLAIN_FOODS: readonly (readonly [string, number | string, Weights?]
   ['cookie, chocolate chip cookie', 172716, piece(12.9)],
   ['brownie', 172713, piece(56, { bare: 56 })],
   ['donut, doughnut, glazed donut', 172758, sizes(31, 64, 75, { bare: 64 })],
-  ['cheesecake', 172711, piece(125, { slice: 125, bare: 125 })],
-  ['apple pie', 175011, piece(125, { slice: 125, bare: 125 })],
+  ['cheesecake', 172711, piece(480, { slice: 125, piece: 125, bare: 125 })],
+  ['apple pie', 175011, piece(1000, { slice: 125, piece: 125, bare: 125 })],
   ['ice cream, vanilla ice cream', 167575],
   ['chocolate, milk chocolate', 167587, { bare: 44 }],
   ['dark chocolate', 'Dark chocolate, 70-85% cacao'],
@@ -253,13 +280,13 @@ export const PLAIN_FOODS: readonly (readonly [string, number | string, Weights?]
   ['granola', 171646],
   ['granola bar', 167542, piece(21)],
   // Drinks
-  ['coffee, black coffee', 171881],
-  ['tea, black tea, hot tea', 173227, { bare: 237 }],
-  ['green tea', 171917],
-  ['orange juice', 169098],
-  ['apple juice', 173933],
-  ['lemonade', 173217, { bare: 247 }],
-  ['hot chocolate, hot cocoa', 171277],
+  ['coffee, black coffee', 171881, piece(248)],
+  ['tea, black tea, hot tea', 173227, piece(237, { bare: 237 })],
+  ['green tea', 171917, piece(245)],
+  ['orange juice', 169098, piece(248)],
+  ['apple juice', 173933, piece(248)],
+  ['lemonade', 173217, piece(247, { bare: 247 })],
+  ['hot chocolate, hot cocoa', 171277, piece(250)],
   ['cola', 174852, piece(370, { bare: 370 })],
   ['beer', 168746, piece(356, { bare: 356 })],
   // Fats, sweeteners and sauces
@@ -284,7 +311,7 @@ export interface PlainFood {
   /** The typed words without the number and the size. */
   word: string;
   /** The row that comes first: USDA's number, or the name of a built-in food. */
-  row: number | string;
+  row: Row;
   /** How much of it the text means, in grams; absent when the row's own portion is as good. */
   grams?: number;
   /** Whether a number or a size was typed. */
@@ -301,13 +328,16 @@ const byWord = new Map(
   ),
 );
 
+/** So much of one food is no portion. */
+const MOST_GRAMS = 5000;
+
 /** 1=a number ("2", "1.5", "1/2"), 2=a size, 3=the food. "of" is what "2 cups of rice" leaves in front of the food. */
 const ASKED_RE =
   /^(?:of\s+)?(?:(\d{1,2}(?:\.\d+)?|1\/[2-4]|[23]\/[34])\s+)?(?:(small|medium|large)\s+)?(\S.*)$/i;
 
 /**
  * The everyday food a text names, when the whole text is one: a number, a size and the word, no brand and no word more.
- * Null for any other text, and for a size this food has no weight for ("large rice"). `asked` is the amount the search
+ * Null for any other text, for a size this food has no weight for ("large rice"), and for a number that counts nothing. `asked` is the amount the search
  * read off the text before ("6 pieces", "2 slices").
  */
 export function plainFood(text: string, asked: Partial<ParsedFoodQuery> = {}): PlainFood | null {
@@ -315,14 +345,28 @@ export function plainFood(text: string, asked: Partial<ParsedFoodQuery> = {}): P
   const found = word ? byWord.get(foldedWords(word).join(' ')) : undefined;
   if (!found) return null;
   const { row, weights } = found;
+  const { unit, quantity = 1 } = asked;
   const each = size
     ? weights[size.toLowerCase() as 'small' | 'medium' | 'large']
-    : asked.unit === 'slice'
+    : unit === 'slice'
       ? weights.slice
-      : weights.one;
-  if (size && !each) return null;
-  if (!size && !number && !asked.unit) return { word, row, grams: weights.bare, counted: false };
+      : unit === 'piece'
+        ? (weights.piece ?? weights.one)
+        : unit
+          ? undefined
+          : weights.one;
+  if ((size && !each) || (number && !size && weights.kinds)) return null;
+  if (!size && !number && !unit) return { word, row, grams: weights.bare, counted: false };
   const [top, under = '1'] = (number ?? '1').split('/');
-  const count = (Number(top) / Number(under)) * (asked.quantity ?? 1);
-  return count > 0 ? { word, row, grams: each && each * count, counted: true } : null;
+  const count = (Number(top) / Number(under)) * quantity;
+  const grams = each && each * count;
+  const isCount = !size && !unit;
+  // Nobody means 80 hamburgers: the number says something else ("80 hamburger" is 80% lean).
+  if (!(count > 0) || (isCount && count > (weights.most ?? count)) || (grams ?? 0) > MOST_GRAMS)
+    return null;
+  const other =
+    unit === 'g' || unit === 'oz'
+      ? weights.weighed
+      : (isCount || unit === 'piece') && weights.counted;
+  return { word, row: other || row, grams, counted: true };
 }
