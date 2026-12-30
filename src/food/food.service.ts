@@ -17,6 +17,7 @@ import {
   brandFoodKey,
   LIST_TAG,
   brandListUnread,
+  isUnpackedDish,
   listTags,
   notYetListed,
   readBrandFood,
@@ -659,7 +660,65 @@ function rankFoodResults(
   const inOrder = zeroTyped(typed)
     ? ranked
     : zeroBehind(ranked, { typed, own, brandAlone: !plainest });
-  return inOrder.slice(0, limit).map((s) => s.item);
+  return oddBehind(inOrder, own, words(typed))
+    .slice(0, limit)
+    .map((s) => s.item);
+}
+
+/** Two rows whose calories in 100 g are this near say the same of a food: a fifth, or the 5 a label rounds to. */
+const SAME_KCAL_SHARE = 0.2;
+const LABEL_STEP = 5;
+/** A serving of fewer calories than this can be printed as 5, and one of fewer than 5 as 0 (21 CFR 101.9(c)(1)). */
+const LABEL_FIVE = 7.5;
+/** The grams of a big spoon: a food of 0 kcal in it has too few to print. */
+const SPOON = 30;
+/** So many times more or less is no other kind of the food but a wrong number: on a label, and typed in by the public. */
+const WRONG_TIMES = { label: 5, public: 1.5 };
+/**
+ * ODD-NUMBER-BE: a first packaged row whose calories few others say gives way. Of the packaged rows of the same food, by
+ * every word beside the typed ones, each counts those that say the same. The first of those with the most, three or more,
+ * goes before a first row that has at most half as many and is WRONG_TIMES away: "Silk oat milk" 160, where the others say
+ * 45; an apple cider vinegar of 222, where the others have 0 in a spoon. Public rows hold the numbers of a bottle, or of a
+ * spoon, as those of 100 g; a label's are its own, and rice of 192 beside one of 378 is cooked. No row is left out.
+ */
+function oddBehind(ranked: Scored[], own: ReadonlySet<string>, typed: string[]): Scored[] {
+  const [first] = ranked;
+  const kcal = (s: Scored) => Number(s.item.calories);
+  const grams = (s: Scored) => Number(s.item.serving_size_grams);
+  const says = (s: Scored) => kcal(s) > NO_KCAL;
+  const saysNone = (s: Scored) => isZero(s.item) && grams(s) > 0 && grams(s) <= SPOON;
+  // The member's own foods are theirs: none gives way, and none says anything of a public one.
+  const packaged = (s: Scored) =>
+    s.tier === 0 && !s.item.basic_food && s.holdsAll > 0 && !own.has(s.item.id);
+  if (!first || !packaged(first) || !says(first)) return ranked;
+  const agree = (a: Scored, b: Scored): boolean => {
+    if (isZero(a.item)) return isZero(b.item) || agree(b, a);
+    if (isZero(b.item)) return (kcal(a) * grams(b)) / 100 < LABEL_FIVE;
+    const most = Math.max(kcal(a), kcal(b));
+    return Math.abs(kcal(a) - kcal(b)) <= Math.max(LABEL_STEP, SAME_KCAL_SHARE * most);
+  };
+  // Also a word its brand holds ("Cola" of Pepsi-Cola) or that only starts as typed ("Rotelle" is no "Rotel").
+  const beside = (s: Scored) => words(s.item.name).filter((w) => !typed.includes(w));
+  const foodOf = (s: Scored) =>
+    `${s.namesOther} ${[...new Set([...s.untyped, ...beside(s)])].sort().join(' ')}`;
+  const same = ranked.filter(
+    (s) =>
+      packaged(s) &&
+      (says(s) || saysNone(s)) &&
+      s.inBrand >= first.inBrand &&
+      foodOf(s) === foodOf(first),
+  );
+  // The public's rows are each typed in by somebody; a maker's label is one, however many packs carry it.
+  const isPublic = (s: Scored) => sourceOf(s.item, own) === 'off';
+  const voice = (s: Scored) =>
+    isPublic(s) ? s.item.id : `${s.item.brand_or_restaurant} ${kcal(s)}`;
+  const sayers = (a: Scored) => new Set(same.filter((b) => agree(a, b)).map(voice)).size;
+  const most = Math.max(...same.map(sayers));
+  const next = same.find((s) => sayers(s) === most) ?? first;
+  if (most < 3 || agree(first, next) || sayers(first) > most / 2) return ranked;
+  const [less, more] = [kcal(first), kcal(next)].sort((a, b) => a - b);
+  if (more <= (isPublic(first) ? WRONG_TIMES.public : WRONG_TIMES.label) * less) return ranked;
+  return [next, ...ranked.filter((s) => s !== next)];
 }
 
 /**
@@ -1051,6 +1110,9 @@ const SHARED_ANSWER_ROWS = 50;
 // R2's label "100 g", with a no-break space so the number and unit stay on one line.
 export const HUNDRED_GRAMS = '100\u00a0g';
 
+/** FOOD-SECOND-TRY-BE: how long after a refusal Open Food Facts is asked once more. */
+const OFF_SECOND_TRY_MS = 500;
+
 /** Throws on an upstream answer we must not keep; a 404 is "nothing found", as before. */
 function upstreamFailed(response: Response, source: string): void {
   if (!response.ok && response.status !== 404)
@@ -1334,7 +1396,7 @@ export class FoodService implements OnModuleInit {
     corrected?: string,
     // FIX-1292-4 (LO-1292-4 B1): in the corrected phase, the USDA and Open Food Facts rows the typed words found.
     // BRAND-FOODS-BE: and the brand list's.
-    typed?: { usda: FoodResult[]; off: FoodResult[]; list: BrandFood[] },
+    typed?: { usda: FoodResult[]; off: FoodResult[]; list: BrandFood[]; offRefused: boolean },
   ): Promise<SharedAnswer> {
     // FIX-1292-1 (F1): a search the vocabulary would correct asks for the typed words first (below).
     const candidate = corrected === undefined && correctFoodQuery(q, vocabulary, own) !== null;
@@ -1356,7 +1418,7 @@ export class FoodService implements OnModuleInit {
     let brandWords: string | null = null;
     // FIX-1292-2-R (F1): USDA refused or timed out the typed words (an answer, even an empty one, is not a refusal).
     let usdaRefused = false;
-    // FIX-1292-3 (F2): the same for Open Food Facts: only a swap is corrected then (food-spelling.ts correctFoodQuery).
+    // FOOD-SECOND-TRY-BE: the same for Open Food Facts: counted brand words stand in for its rows (food-spelling.ts).
     let offRefused = false;
     // FR-1212R1 (LS-1212 B1, LO-1212 B1): the catalog answers alone only when it also holds a row named for the food
     // itself; 40 rows made with it ("Bread, oatmeal", "Cookies, oatmeal") still ask USDA, as on main.
@@ -1376,7 +1438,7 @@ export class FoodService implements OnModuleInit {
       });
       const settled = await Promise.allSettled([
         this.searchUSDA(q, 20),
-        this.searchOpenFoodFacts(q, 20),
+        this.searchOpenFoodFacts(q, 20, !typed?.offRefused),
         ...(brandWords && !candidate ? [this.searchUSDA(brandWords, 20, 'Branded')] : []),
       ]);
       [usda, off, branded = []] = settled.map((r) => (r.status === 'fulfilled' ? r.value : []));
@@ -1429,6 +1491,7 @@ export class FoodService implements OnModuleInit {
           usda,
           off,
           list,
+          offRefused,
         });
       if (brandWords && !usdaRefused)
         branded = await this.searchUSDA(brandWords, 20, 'Branded').catch(() => {
@@ -1747,8 +1810,15 @@ export class FoodService implements OnModuleInit {
 
   /**
    * Search OpenFoodFacts API and map results to FoodResult shape.
+   *
+   * FOOD-SECOND-TRY-BE: it refuses many searches with a 503 and answers most of them half a second later (23 of 60 refused,
+   * 15 of those 23 then answered; 2026-12-30). So a refusal is asked once more, never a third time, within the same 10 s.
    */
-  private async searchOpenFoodFacts(query: string, limit: number = 20): Promise<FoodResult[]> {
+  private async searchOpenFoodFacts(
+    query: string,
+    limit: number = 20,
+    onceMore = true,
+  ): Promise<FoodResult[]> {
     const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=${Math.min(limit, 40)}`;
 
     const controller = new AbortController();
@@ -1756,10 +1826,16 @@ export class FoodService implements OnModuleInit {
 
     // A failure or timeout throws (R4): searchShared then skips the cache.
     try {
-      const response = await fetch(url, {
-        signal: controller.signal,
-        headers: { 'User-Agent': 'TheGrowthProject/1.0' },
-      });
+      const ask = () =>
+        fetch(url, {
+          signal: controller.signal,
+          headers: { 'User-Agent': 'TheGrowthProject/1.0' },
+        });
+      let response = await ask();
+      if (response.status === 503 && onceMore) {
+        await new Promise((resolve) => setTimeout(resolve, OFF_SECOND_TRY_MS));
+        response = await ask();
+      }
       upstreamFailed(response, 'OpenFoodFacts');
       if (!response.ok) return [];
 
@@ -1777,6 +1853,15 @@ export class FoodService implements OnModuleInit {
           .filter(({ product, mapped }) => offNumbersUsable(product, mapped))
           // OFF-PHOTO-BE: a product with neither a code nor an _id has no id a log can import, so it is not listed.
           .filter(({ product }) => product.code || product._id)
+          // ODD-NUMBER-BE: nor a restaurant dish without a pack's number, whose numbers are often of another size.
+          .filter(
+            ({ product, mapped }) =>
+              !isUnpackedDish(
+                String(product.code || product._id),
+                mapped.name,
+                mapped.brand_or_restaurant,
+              ),
+          )
           .slice(0, limit)
           .map(({ mapped }) => mapped)
       );
