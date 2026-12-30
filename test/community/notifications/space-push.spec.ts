@@ -397,7 +397,7 @@ describe('SC-PUSH service', () => {
       expect(JSON.stringify(calls)).not.toContain('Rivers');
     });
 
-    it('in a space open to all of the coach\'s clients: the coach by full name, a client by first name until a yes; "Someone" when no name is stored', async () => {
+    it('in a space open to all of the coach\'s clients: the coach by full name, a client by first name until a yes; "Someone" when no name is stored, or an address', async () => {
       // The viewer and the sender are in the all-clients space; the sender is its coach, or one of the clients.
       for (const [coach_id, yes, from] of [
         [S, [], 'Sam Rivers'],
@@ -420,22 +420,24 @@ describe('SC-PUSH service', () => {
         expect(sendPush.mock.calls[0][0].context.spacePush.from).toBe(from);
       }
 
-      sendPush.mockClear();
-      replyTo('a');
-      prisma.user.findUnique.mockResolvedValue({ name: '  ' });
-      prisma.$queryRaw
-        .mockReset()
-        .mockResolvedValueOnce([{ id: S }, { id: 'a' }])
-        .mockResolvedValue([{ c: 'c1', n: 1 }]);
-      await svc.messageStored('m2');
-      expect(sendPush.mock.calls[0][0].context.spacePush).toEqual({
-        kind: 'reply',
-        unread: 1,
-        space: 'Team',
-        cohortId: 'c1',
-        messageId: 'm2',
-        senderId: S,
-      });
+      for (const name of ['  ', 'sam@example.test']) {
+        sendPush.mockClear();
+        replyTo('a');
+        prisma.user.findUnique.mockResolvedValue({ name });
+        prisma.$queryRaw
+          .mockReset()
+          .mockResolvedValueOnce([{ id: S }, { id: 'a' }])
+          .mockResolvedValue([{ c: 'c1', n: 1 }]);
+        await svc.messageStored('m2');
+        expect(sendPush.mock.calls[0][0].context.spacePush).toEqual({
+          kind: 'reply',
+          unread: 1,
+          space: 'Team',
+          cohortId: 'c1',
+          messageId: 'm2',
+          senderId: S,
+        });
+      }
     });
 
     it('mute modes: Mute low still gets the reply, Mute all (or a running silence) gets nothing', async () => {

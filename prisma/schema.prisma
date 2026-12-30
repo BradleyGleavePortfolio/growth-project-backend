@@ -382,7 +382,7 @@ model User {
   leaderboard_name_kept    Boolean @default(false)
 
   // NAMES-OPT-IN: a client's answer to "Show my full name" and the coach whose other clients it is about. It counts
-  // only with that coach (fullNamesFor); with another one it is off and asked again.
+  // only with that coach (fullNamesFor) and ends with every change of coach (the trigger of 20270502015850).
   full_name_shown    Boolean @default(false)
   full_name_coach_id String?
 

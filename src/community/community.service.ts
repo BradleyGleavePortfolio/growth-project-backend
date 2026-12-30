@@ -13,7 +13,12 @@ import { CommunitySafetyService, crisisField } from './safety/community-safety.s
 import { CommunityAccessService } from './community-access.service';
 import { formerClientArm } from './dms/community-dms.service';
 import { CommunityDmsRepository } from './dms/community-dms.repository';
-import { type FullNameChoice, fullNameChoice, setFullNameChoice } from './full-name-choice';
+import {
+  type FullNameChoice,
+  type SetFullNameDto,
+  fullNameChoice,
+  setFullNameChoice,
+} from './full-name-choice';
 import { memberName } from './member-display-name';
 import { fullNamesFor, mayCoach, membersNow, placeOf } from './community-space-access';
 import { isBannedFromWorkspace } from './community-ban';
@@ -239,8 +244,8 @@ export class CommunityService {
   }
 
   /** PUT /community/me/full-name (full-name-choice.ts). */
-  setFullName(userId: string, show: boolean): Promise<FullNameChoice> {
-    return setFullNameChoice(this.prisma, userId, show);
+  setFullName(userId: string, answer: SetFullNameDto): Promise<FullNameChoice> {
+    return setFullNameChoice(this.prisma, userId, answer);
   }
 
   /** COMMUNITY-DM-FORMER-REACH-BE: a community where the caller keeps a DM thread with its coach as a former client, by
