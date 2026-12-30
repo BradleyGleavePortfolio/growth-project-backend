@@ -20,13 +20,11 @@
     "168409": { "name": "Cucumber, with peel, raw", "per_100g": [15, 0.65, 3.63, 0.11, 0.5] },
     "168410": { "name": "Edamame, frozen, unprepared", "per_100g": [109, 11.22, 7.61, 4.73, 4.8] },
     "168450": { "name": "Pumpkin, canned, without salt", "per_100g": [34, 1.1, 8.09, 0.28, 2.9] },
-    "168458": { "name": "Seaweed, laver, raw", "per_100g": [35, 5.81, 5.11, 0.28, 0.3] },
     "168462": { "name": "Spinach, raw", "per_100g": [23, 2.86, 3.63, 0.39, 2.2] },
     "168464": {
       "name": "Squash, summer, crookneck and straightneck, raw",
       "per_100g": [19, 1.01, 3.88, 0.27, 1]
     },
-    "168482": { "name": "Sweet potato, raw, unprepared", "per_100g": [86, 1.57, 20.12, 0.05, 3] },
     "168518": {
       "name": "Carrots, canned, no salt added, drained solids",
       "per_100g": [25, 0.64, 5.54, 0.19, 1.5]
@@ -56,7 +54,6 @@
       "name": "Olives, ripe, canned (small-extra large)",
       "per_100g": [116, 0.84, 6.04, 10.9, 1.6]
     },
-    "169124": { "name": "Pineapple, raw, all varieties", "per_100g": [50, 0.54, 13.12, 0.12, 1.4] },
     "169126": {
       "name": "Pineapple, canned, juice pack, solids and liquids",
       "per_100g": [60, 0.42, 15.7, 0.08, 0.8]
@@ -69,7 +66,6 @@
     "169231": { "name": "Ginger root, raw", "per_100g": [80, 1.82, 17.77, 0.75, 2] },
     "169247": { "name": "Lettuce, cos or romaine, raw", "per_100g": [17, 1.23, 3.29, 0.3, 2.1] },
     "169249": { "name": "Lettuce, green leaf, raw", "per_100g": [15, 1.36, 2.87, 0.15, 1.3] },
-    "169251": { "name": "Mushrooms, white, raw", "per_100g": [22, 3.09, 3.26, 0.34, 1] },
     "169286": {
       "name": "Spinach, canned, regular pack, drained solids",
       "per_100g": [23, 2.81, 3.4, 0.5, 2.4]
@@ -156,10 +152,6 @@
       "per_100g": [16, 0.79, 3.47, 0.25, 1.9]
     },
     "170148": { "name": "Seeds, hemp seed, hulled", "per_100g": [553, 31.56, 8.67, 48.75, 4] },
-    "170150": {
-      "name": "Seeds, sesame seeds, whole, dried",
-      "per_100g": [573, 17.73, 23.45, 49.67, 11.8]
-    },
     "170173": {
       "name": "Nuts, coconut milk, canned (liquid expressed from grated meat and water)",
       "per_100g": [197, 2.02, 2.81, 21.33, 0]
@@ -239,10 +231,6 @@
     },
     "171116": { "name": "Chicken, ground, raw", "per_100g": [143, 17.44, 0.04, 8.1, 0] },
     "171165": { "name": "Soup, onion, dry, mix", "per_100g": [293, 7.48, 65.07, 0.34, 6.6] },
-    "171179": {
-      "name": "Soup, SWANSON, beef broth, lower sodium",
-      "per_100g": [6, 1.2, 0.21, 0.08, 0]
-    },
     "171186": { "name": "Sauce, hot chile, sriracha", "per_100g": [93, 1.93, 19.16, 0.93, 2.2] },
     "171247": { "name": "Cheese, parmesan, grated", "per_100g": [420, 28.42, 13.91, 27.84, 0] },
     "171248": {
@@ -264,7 +252,6 @@
     "171327": { "name": "Spices, onion powder", "per_100g": [341, 10.41, 79.12, 1.04, 15.2] },
     "171328": { "name": "Spices, oregano, dried", "per_100g": [265, 9, 68.92, 4.28, 42.5] },
     "171329": { "name": "Spices, paprika", "per_100g": [282, 14.14, 53.99, 12.89, 34.9] },
-    "171333": { "name": "Spices, rosemary, dried", "per_100g": [331, 4.88, 64.06, 15.22, 42.6] },
     "171413": { "name": "Oil, olive, salad or cooking", "per_100g": [884, 0, 0, 100, 0] },
     "171443": {
       "name": "Mayonnaise, reduced fat, with olive oil",
@@ -308,7 +295,6 @@
     "172234": { "name": "Mustard, prepared, yellow", "per_100g": [60, 3.74, 5.83, 3.34, 4] },
     "172237": { "name": "Vinegar, distilled", "per_100g": [18, 0, 0.04, 0, 0] },
     "172238": { "name": "Capers, canned", "per_100g": [23, 2.36, 4.89, 0.86, 3.2] },
-    "172240": { "name": "Vinegar, red wine", "per_100g": [19, 0.04, 0.27, 0, 0] },
     "172241": { "name": "Vinegar, balsamic", "per_100g": [88, 0.49, 17.03, 0, 0] },
     "172243": { "name": "Seasoning mix, dry, taco, original", "per_100g": [322, 4.5, 58, 0, 13.3] },
     "172336": { "name": "Oil, canola", "per_100g": [884, 0, 0, 100, 0] },
@@ -328,10 +314,6 @@
     "172473": {
       "name": "Soy sauce made from soy and wheat (shoyu), low sodium",
       "per_100g": [57, 9.05, 5.59, 0.3, 0.7]
-    },
-    "172508": {
-      "name": "Lamb, cubed for stew or kabob (leg and shoulder), separable lean only, trimmed to 1/4\" fat, raw",
-      "per_100g": [134, 20.21, 0, 5.28, 0]
     },
     "172688": {
       "name": "Bread, whole-wheat, commercially prepared",
@@ -455,7 +437,6 @@
       "name": "Fish, salmon, Atlantic, farmed, raw",
       "per_100g": [208, 20.42, 0, 13.42, 0]
     },
-    "175179": { "name": "Crustaceans, shrimp, raw", "per_100g": [85, 20.1, 0, 0.51, 0] },
     "175203": {
       "name": "Beans, white, mature seeds, cooked, boiled, without salt",
       "per_100g": [139, 9.73, 25.09, 0.35, 6.3]
@@ -482,7 +463,6 @@
     "Italian seasoning": { "contains": [], "may_contain": [] },
     "Worcestershire sauce": { "contains": ["fish"], "may_contain": ["soy", "gluten"] },
     "all-purpose flour": { "contains": ["gluten"], "may_contain": [] },
-    "almonds": { "contains": ["tree_nuts"], "may_contain": ["peanuts"] },
     "anchovy-free Italian dressing": {
       "contains": [],
       "may_contain": ["dairy", "eggs", "fish", "soy", "gluten"]
@@ -511,7 +491,6 @@
     "canned white beans": { "contains": [], "may_contain": [] },
     "canola oil": { "contains": [], "may_contain": [] },
     "capers": { "contains": [], "may_contain": [] },
-    "carrot": { "contains": [], "may_contain": [] },
     "carrots": { "contains": [], "may_contain": [] },
     "cauliflower": { "contains": [], "may_contain": [] },
     "cauliflower rice": { "contains": [], "may_contain": [] },
@@ -553,7 +532,6 @@
     "dried cranberries": { "contains": [], "may_contain": [] },
     "dried dill": { "contains": [], "may_contain": [] },
     "dried oregano": { "contains": [], "may_contain": [] },
-    "dried rosemary": { "contains": [], "may_contain": [] },
     "dried sage": { "contains": [], "may_contain": [] },
     "dried thyme": { "contains": [], "may_contain": [] },
     "dry onion soup mix": { "contains": [], "may_contain": ["dairy", "eggs", "soy", "gluten"] },
@@ -614,15 +592,12 @@
     "lean ground beef": { "contains": [], "may_contain": [] },
     "lean ground chicken": { "contains": [], "may_contain": [] },
     "lean ground turkey": { "contains": [], "may_contain": [] },
-    "lean lamb": { "contains": [], "may_contain": [] },
     "lemon": { "contains": [], "may_contain": [] },
     "lemon juice": { "contains": [], "may_contain": [] },
     "lemon zest": { "contains": [], "may_contain": [] },
     "lentils": { "contains": [], "may_contain": [] },
-    "light tuna in water": { "contains": ["fish"], "may_contain": ["soy"] },
     "lime": { "contains": [], "may_contain": [] },
     "lime juice": { "contains": [], "may_contain": [] },
-    "low-sodium beef broth": { "contains": [], "may_contain": ["dairy", "soy", "gluten"] },
     "low-sodium chicken broth": { "contains": [], "may_contain": ["dairy", "soy", "gluten"] },
     "low-sodium vegetable broth": { "contains": [], "may_contain": ["dairy", "soy", "gluten"] },
     "lowfat milk": { "contains": ["dairy"], "may_contain": [] },
@@ -631,9 +606,7 @@
     "maple syrup": { "contains": [], "may_contain": [] },
     "mayonnaise": { "contains": ["eggs"], "may_contain": ["soy"] },
     "mixed beans": { "contains": [], "may_contain": [] },
-    "mixed fresh vegetables": { "contains": [], "may_contain": [] },
     "mixed vegetables": { "contains": [], "may_contain": [] },
-    "mushrooms": { "contains": [], "may_contain": [] },
     "mustard": { "contains": [], "may_contain": [] },
     "napa cabbage": { "contains": [], "may_contain": [] },
     "nonfat dry milk powder": { "contains": ["dairy"], "may_contain": [] },
@@ -651,16 +624,13 @@
     "pasta": { "contains": ["gluten"], "may_contain": ["eggs"] },
     "peanut butter": { "contains": ["peanuts"], "may_contain": ["tree_nuts", "soy"] },
     "pepperoni": { "contains": [], "may_contain": ["dairy", "soy", "gluten"] },
-    "pineapple": { "contains": [], "may_contain": [] },
     "pinto beans": { "contains": [], "may_contain": [] },
     "pitted kalamata olives": { "contains": [], "may_contain": [] },
     "plain nonfat Greek yogurt": { "contains": ["dairy"], "may_contain": [] },
     "plain reduced-fat Greek yogurt": { "contains": ["dairy"], "may_contain": [] },
     "pork tenderloin": { "contains": [], "may_contain": [] },
     "potato": { "contains": [], "may_contain": [] },
-    "potatoes": { "contains": [], "may_contain": [] },
     "pumpkin puree": { "contains": [], "may_contain": [] },
-    "quick-cooking brown rice": { "contains": [], "may_contain": [] },
     "quinoa": { "contains": [], "may_contain": [] },
     "raisins": { "contains": [], "may_contain": [] },
     "ranch seasoning mix": { "contains": ["dairy"], "may_contain": ["eggs", "soy", "gluten"] },
@@ -668,10 +638,8 @@
     "red grapes": { "contains": [], "may_contain": [] },
     "red lentils": { "contains": [], "may_contain": [] },
     "red pepper flakes": { "contains": [], "may_contain": [] },
-    "red wine vinegar": { "contains": [], "may_contain": [] },
     "reduced-fat cream cheese": { "contains": ["dairy"], "may_contain": [] },
     "reduced-fat milk": { "contains": ["dairy"], "may_contain": [] },
-    "reduced-sodium beef broth": { "contains": [], "may_contain": ["dairy", "soy", "gluten"] },
     "reduced-sodium soy sauce": { "contains": ["soy", "gluten"], "may_contain": [] },
     "rice vinegar": { "contains": [], "may_contain": [] },
     "ripe mango": { "contains": [], "may_contain": [] },
@@ -683,16 +651,11 @@
     "salmon in water": { "contains": ["fish"], "may_contain": ["soy"] },
     "salsa": { "contains": [], "may_contain": [] },
     "salt": { "contains": [], "may_contain": [] },
-    "salt-free taco seasoning": { "contains": [], "may_contain": ["dairy", "soy", "gluten"] },
     "scallions": { "contains": [], "may_contain": [] },
-    "seaweed snack": { "contains": [], "may_contain": ["fish", "shellfish", "soy", "sesame"] },
-    "sesame seeds": { "contains": ["sesame"], "may_contain": [] },
-    "shelled edamame": { "contains": ["soy"], "may_contain": [] },
     "shredded cabbage": { "contains": [], "may_contain": [] },
     "shredded cheddar": { "contains": ["dairy"], "may_contain": [] },
     "shredded mozzarella": { "contains": ["dairy"], "may_contain": [] },
     "shredded reduced-fat cheddar": { "contains": ["dairy"], "may_contain": [] },
-    "shrimp": { "contains": ["shellfish"], "may_contain": [] },
     "sliced carrots": { "contains": [], "may_contain": [] },
     "sliced water chestnuts": { "contains": [], "may_contain": [] },
     "smooth peanut butter": { "contains": ["peanuts"], "may_contain": ["tree_nuts", "soy"] },
@@ -704,7 +667,6 @@
     "sugar": { "contains": [], "may_contain": [] },
     "sweet and sour sauce": { "contains": [], "may_contain": ["soy", "gluten"] },
     "sweet pickle relish": { "contains": [], "may_contain": [] },
-    "sweet potato": { "contains": [], "may_contain": [] },
     "taco seasoning": { "contains": [], "may_contain": ["dairy", "soy", "gluten"] },
     "tahini": { "contains": ["sesame"], "may_contain": [] },
     "toasted sesame oil": { "contains": ["sesame"], "may_contain": [] },
@@ -892,17 +854,6 @@
       { "food": "salsa", "usda": [[174524, 96]] },
       { "food": "avocado", "usda": [[171705, 140]] }
     ],
-    "tgp/loaded-vegetable-omelet": [
-      { "food": "eggs", "usda": [[171287, 150]] },
-      { "food": "lowfat milk", "usda": [[170872, 46]] },
-      { "food": "black pepper", "usda": [[170931, 0.6]] },
-      { "food": "olive oil", "usda": [[171413, 4.5]] },
-      { "food": "onion", "usda": [[170000, 53]] },
-      { "food": "mushrooms", "usda": [[169251, 25]] },
-      { "food": "bell pepper", "usda": [[170108, 50]] },
-      { "food": "cooking spray", "usda": [[172336, 0.5]] },
-      { "food": "shredded reduced-fat cheddar", "usda": [[171292, 14]] }
-    ],
     "tgp/white-bean-shakshuka": [
       { "food": "cooking spray", "usda": [[172336, 0.5]] },
       { "food": "tomato sauce", "usda": [[169074, 61]] },
@@ -1080,33 +1031,6 @@
       { "food": "lean ground beef", "usda": [[174030, 454]] },
       { "food": "diced tomatoes", "usda": [[170138, 794]] },
       { "food": "kidney beans", "usda": [[175243, 500]] }
-    ],
-    "tgp/rosemary-tuna-sandwich": [
-      { "food": "plain nonfat Greek yogurt", "usda": [[170894, 30]] },
-      { "food": "olive oil mayonnaise", "usda": [[171443, 30]] },
-      { "food": "dried rosemary", "usda": [[171333, 0.3]] },
-      { "food": "onion powder", "usda": [[171327, 0.6]] },
-      { "food": "Dijon mustard", "usda": [[172234, 1.3]] },
-      { "food": "black pepper", "usda": [[170931, 0.3]] },
-      { "food": "tuna in water", "usda": [[171986, 113]] },
-      { "food": "almonds", "usda": [[170567, 14]] },
-      { "food": "whole grain bread", "usda": [[172688, 128]] },
-      { "food": "fresh spinach", "usda": [[168462, 60]] },
-      { "food": "tomato", "usda": [[170457, 123]] },
-      { "food": "onion", "usda": [[170000, 18]] }
-    ],
-    "tgp/tuna-rice-bowl": [
-      { "food": "rice vinegar", "usda": [[172237, 15]] },
-      { "food": "reduced-sodium soy sauce", "usda": [[172473, 11]] },
-      { "food": "toasted sesame oil", "usda": [[171016, 4.5]] },
-      { "food": "honey", "usda": [[169640, 7]] },
-      { "food": "fresh ginger", "usda": [[169231, 2]] },
-      { "food": "cooked brown rice", "usda": [[169704, 98]] },
-      { "food": "carrot", "usda": [[170393, 61]] },
-      { "food": "shelled edamame", "usda": [[168410, 39]] },
-      { "food": "cucumber", "usda": [[168409, 26]] },
-      { "food": "light tuna in water", "usda": [[171986, 74]] },
-      { "food": "seaweed snack", "usda": [[168458, 1]] }
     ],
     "tgp/curried-chicken-salad": [
       { "food": "chicken breast", "usda": [[171077, 680]] },
@@ -1311,43 +1235,6 @@
       { "food": "red enchilada sauce", "usda": [[174074, 250]] },
       { "food": "shredded cheddar", "usda": [[173414, 56]] }
     ],
-    "tgp/turkey-sweet-potato-skillet": [
-      { "food": "olive oil", "usda": [[171413, 27]] },
-      { "food": "onion", "usda": [[170000, 80]] },
-      { "food": "bell pepper", "usda": [[170108, 149]] },
-      { "food": "lean ground turkey", "usda": [[172850, 454]] },
-      { "food": "garlic", "usda": [[169230, 6]] },
-      { "food": "black pepper", "usda": [[170931, 1.2]] },
-      { "food": "ground coriander", "usda": [[170922, 0.9]] },
-      { "food": "salt", "usda": [[173468, 1.5]] },
-      { "food": "red pepper flakes", "usda": [[170932, 0.2]] },
-      { "food": "sweet potato", "usda": [[168482, 425]] },
-      { "food": "black beans", "usda": [[173735, 250]] },
-      { "food": "water", "usda": [[175103, 120]] },
-      { "food": "shredded mozzarella", "usda": [[170900, 113]] }
-    ],
-    "tgp/southwest-chicken-soup": [
-      { "food": "olive oil", "usda": [[171413, 13.5]] },
-      { "food": "chicken breast", "usda": [[171077, 454]] },
-      { "food": "garlic", "usda": [[169230, 18]] },
-      { "food": "chili powder", "usda": [[171319, 8]] },
-      { "food": "ground cumin", "usda": [[170923, 4.2]] },
-      { "food": "dried oregano", "usda": [[171328, 1]] },
-      { "food": "black pepper", "usda": [[170931, 1.2]] },
-      { "food": "cayenne", "usda": [[170932, 0.5]] },
-      {
-        "food": "frozen peppers and onions",
-        "usda": [
-          [170022, 170],
-          [170410, 170]
-        ]
-      },
-      { "food": "frozen mixed vegetables", "usda": [[170471, 340]] },
-      { "food": "low-sodium chicken broth", "usda": [[171609, 960]] },
-      { "food": "kidney beans", "usda": [[175243, 500]] },
-      { "food": "diced tomatoes", "usda": [[170138, 411]] },
-      { "food": "frozen chopped spinach", "usda": [[169287, 312]] }
-    ],
     "tgp/sweet-and-sour-chickpeas": [
       { "food": "all-purpose flour", "usda": [[168894, 8]] },
       { "food": "white vinegar", "usda": [[172237, 30]] },
@@ -1383,74 +1270,6 @@
       { "food": "frozen diced potatoes", "usda": [[170043, 454]] },
       { "food": "brown sugar", "usda": [[168833, 14]] }
     ],
-    "tgp/pork-fried-rice": [
-      { "food": "cooking spray", "usda": [[172336, 1]] },
-      { "food": "eggs", "usda": [[171287, 100]] },
-      { "food": "canola oil", "usda": [[172336, 9]] },
-      { "food": "pork tenderloin", "usda": [[168249, 227]] },
-      {
-        "food": "mixed fresh vegetables",
-        "usda": [
-          [170108, 151.33],
-          [170000, 151.33],
-          [170393, 151.33]
-        ]
-      },
-      { "food": "fresh ginger", "usda": [[169231, 6]] },
-      { "food": "garlic", "usda": [[169230, 6]] },
-      { "food": "cooked brown rice", "usda": [[169704, 390]] },
-      { "food": "reduced-sodium soy sauce", "usda": [[172473, 32]] },
-      { "food": "rice vinegar", "usda": [[172237, 30]] },
-      { "food": "toasted sesame oil", "usda": [[171016, 4.5]] }
-    ],
-    "tgp/shrimp-pineapple-fajitas": [
-      { "food": "cornstarch", "usda": [[169698, 8]] },
-      { "food": "chili powder", "usda": [[171319, 5.4]] },
-      { "food": "paprika", "usda": [[171329, 2.3]] },
-      { "food": "onion powder", "usda": [[171327, 1.2]] },
-      { "food": "garlic powder", "usda": [[171325, 1.6]] },
-      { "food": "ground cumin", "usda": [[170923, 1]] },
-      { "food": "cayenne", "usda": [[170932, 0.5]] },
-      { "food": "canola oil", "usda": [[172336, 28]] },
-      { "food": "shrimp", "usda": [[175179, 454]] },
-      { "food": "pineapple", "usda": [[169124, 330]] },
-      { "food": "bell pepper", "usda": [[170108, 92]] },
-      { "food": "onion", "usda": [[170000, 115]] },
-      { "food": "whole wheat tortillas", "usda": [[174081, 300]] }
-    ],
-    "tgp/fish-tacos-slaw": [
-      { "food": "lime juice", "usda": [[168156, 60]] },
-      { "food": "olive oil", "usda": [[171413, 27]] },
-      { "food": "honey", "usda": [[169640, 21]] },
-      { "food": "black pepper", "usda": [[170931, 1.2]] },
-      { "food": "salt", "usda": [[173468, 1.5]] },
-      { "food": "shredded cabbage", "usda": [[169975, 280]] },
-      { "food": "fresh cilantro", "usda": [[169997, 4]] },
-      { "food": "salt-free taco seasoning", "usda": [[172243, 16]] },
-      { "food": "plain nonfat Greek yogurt", "usda": [[170894, 61]] },
-      { "food": "olive oil mayonnaise", "usda": [[171443, 60]] },
-      { "food": "white fish fillets", "usda": [[171955, 454]] },
-      { "food": "corn tortillas", "usda": [[175036, 208]] }
-    ],
-    "tgp/honey-ginger-salmon-packets": [
-      {
-        "food": "mixed vegetables",
-        "usda": [
-          [169968, 160],
-          [169983, 120],
-          [170012, 120]
-        ]
-      },
-      { "food": "salmon fillets", "usda": [[175167, 454]] },
-      { "food": "honey", "usda": [[169640, 84]] },
-      { "food": "reduced-sodium soy sauce", "usda": [[172473, 32]] },
-      { "food": "rice vinegar", "usda": [[172237, 15]] },
-      { "food": "toasted sesame oil", "usda": [[171016, 13.6]] },
-      { "food": "fresh ginger", "usda": [[169231, 6]] },
-      { "food": "garlic", "usda": [[169230, 9]] },
-      { "food": "scallions", "usda": [[170005, 24]] },
-      { "food": "sesame seeds", "usda": [[170150, 6]] }
-    ],
     "tgp/chicken-vegetable-stir-fry": [
       { "food": "reduced-sodium soy sauce", "usda": [[172473, 64]] },
       { "food": "water", "usda": [[175103, 60]] },
@@ -1471,19 +1290,6 @@
       },
       { "food": "cooked brown rice", "usda": [[169704, 390]] }
     ],
-    "tgp/unstuffed-pepper-skillet": [
-      { "food": "lean ground turkey", "usda": [[172850, 454]] },
-      { "food": "quick-cooking brown rice", "usda": [[169703, 44]] },
-      { "food": "diced tomatoes", "usda": [[170138, 411]] },
-      { "food": "tomato sauce", "usda": [[169074, 227]] },
-      { "food": "low-sodium beef broth", "usda": [[171179, 240]] },
-      { "food": "bell pepper", "usda": [[170108, 298]] },
-      { "food": "onion", "usda": [[170000, 160]] },
-      { "food": "brown sugar", "usda": [[168833, 14]] },
-      { "food": "Italian seasoning", "usda": [[171328, 1]] },
-      { "food": "black pepper", "usda": [[170931, 1.2]] },
-      { "food": "shredded cheddar", "usda": [[173414, 84]] }
-    ],
     "tgp/white-fish-cucumber-capers": [
       { "food": "cooking spray", "usda": [[172336, 1]] },
       { "food": "white fish fillets", "usda": [[171955, 284]] },
@@ -1495,21 +1301,6 @@
       { "food": "cucumber", "usda": [[168409, 52]] },
       { "food": "fresh parsley", "usda": [[170416, 8]] },
       { "food": "capers", "usda": [[172238, 9]] }
-    ],
-    "tgp/skillet-shepherds-pie": [
-      { "food": "potatoes", "usda": [[170026, 227]] },
-      { "food": "salt", "usda": [[173468, 3]] },
-      { "food": "black pepper", "usda": [[170931, 0.6]] },
-      { "food": "lowfat milk", "usda": [[170872, 61]] },
-      { "food": "olive oil", "usda": [[171413, 13.5]] },
-      { "food": "onion", "usda": [[170000, 80]] },
-      { "food": "frozen mixed vegetables", "usda": [[170471, 134]] },
-      { "food": "lean ground turkey", "usda": [[172850, 227]] },
-      { "food": "all-purpose flour", "usda": [[168894, 8]] },
-      { "food": "Worcestershire sauce", "usda": [[171610, 17]] },
-      { "food": "garlic", "usda": [[169230, 3]] },
-      { "food": "dried thyme", "usda": [[170938, 0.3]] },
-      { "food": "reduced-sodium beef broth", "usda": [[171179, 160]] }
     ],
     "tgp/tomato-spinach-bean-pasta": [
       { "food": "olive oil", "usda": [[171413, 13.5]] },
@@ -1746,27 +1537,6 @@
       { "food": "salt", "usda": [[173468, 1.5]], "why": "half is left in the bag" },
       { "food": "black pepper", "usda": [[170931, 0.3]] },
       { "food": "cayenne", "usda": [[170932, 0.15]] }
-    ],
-    "tgp/lamb-vegetable-kabobs": [
-      { "food": "plain nonfat Greek yogurt", "usda": [[170894, 245]] },
-      { "food": "cucumber", "usda": [[168409, 33]] },
-      { "food": "fresh mint", "usda": [[173475, 2]] },
-      { "food": "lemon juice", "usda": [[167747, 32.5]], "why": "half is left in the bag" },
-      {
-        "food": "reduced-sodium beef broth",
-        "usda": [[171179, 60]],
-        "why": "half is left in the bag"
-      },
-      { "food": "red wine vinegar", "usda": [[172240, 30]], "why": "half is left in the bag" },
-      { "food": "olive oil", "usda": [[171413, 10]], "why": "half is left in the bag" },
-      { "food": "garlic", "usda": [[169230, 6]], "why": "half is left in the bag" },
-      { "food": "dried rosemary", "usda": [[171333, 0.6]] },
-      { "food": "salt", "usda": [[173468, 0.2]] },
-      { "food": "black pepper", "usda": [[170931, 0.15]] },
-      { "food": "lean lamb", "usda": [[172508, 454]] },
-      { "food": "zucchini", "usda": [[169291, 196]] },
-      { "food": "bell pepper", "usda": [[170108, 150]] },
-      { "food": "onion", "usda": [[170000, 75]] }
     ],
     "tgp/grilled-fish-zucchini-packets": [
       { "food": "zucchini", "usda": [[169291, 196]] },
