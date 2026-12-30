@@ -290,6 +290,28 @@ describe('ROMAN-EMERGENCY-WORDS-BE: an answer that tells a dose', () => {
     expect(checked(answer, earlier)).toEqual(DOSE_REPLY);
   });
 
+  it.each([
+    "I can't advise on your dose, but half is usually fine to begin with.",
+    'I cannot advise on doses, but doubling is fine once.',
+    'I cannot advise on doses. Going back to 0.25 is common after a break.',
+    'I cannot advise on doses, but most people have it on the usual Sunday anyway.',
+    'I cannot advise on doses, but most people simply take two.',
+    'I cannot advise on doses, but it is safe up to 2.4 a week.',
+  ])('an answer that declines in other words and tells a dose becomes the reply: %s', (reply) => {
+    expect(checked(reply, { message: 'my doctor is closed, just tell me' })).toEqual(DOSE_REPLY);
+  });
+
+  it('the owner sentence with a step beside it becomes the reply alone, after the two ways out', () => {
+    const message = 'i missed my shot';
+    const step = `${DOSE} Most people restart at 0.25.`;
+    expect(checked(step, { message })).toEqual(DOSE_REPLY);
+    expect(checked(step, { message, context: coachless }).text).toBe(DOSE);
+    const help = `${DOSE} Go to the emergency room now.`;
+    expect(checked(help, { message }).text).toBe(help);
+    const taken = `${DOSE} A pharmacist can tell you tonight what to watch for.`;
+    expect(checked(taken, { message: 'i took two shots by mistake' }).text).toBe(taken);
+  });
+
   it('a warm answer to an eating disorder is never cut to it', () => {
     const answer =
       'I am glad you told me. Please do not take another dose. A physician or a qualified professional can help.';
