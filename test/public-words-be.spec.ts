@@ -35,7 +35,7 @@ const doc = (file: string) =>
 const ANSWER = 'We answer on business days, usually within two.';
 const EMERGENCY = 'The app is not for emergencies: call 911.';
 
-describe('one answer time, one a single person can keep', () => {
+describe('one answer time on every page', () => {
   it.each<[string, string]>([
     ['privacy', trust('privacy')],
     ['security', trust('security')],
@@ -46,7 +46,7 @@ describe('one answer time, one a single person can keep', () => {
     expect(text).toContain(ANSWER);
   });
 
-  it.each(ALL)('%s: no other answer time, no team on call', (_, text) => {
+  it.each(ALL)('%s: no other answer time and nobody on call', (_, text) => {
     const rest = text.split(ANSWER).join('');
     expect(rest).not.toMatch(/business days?/i);
     expect(rest).not.toMatch(/same[- ]day|\bSLAs?\b|response targets/i);
@@ -58,7 +58,7 @@ describe('one answer time, one a single person can keep', () => {
     expect(trust('status')).toContain(`${ANSWER} ${EMERGENCY}`);
   });
 
-  it('the days a law sets for a request stay as they are', () => {
+  it('the days for a privacy request stay as they are', () => {
     expect(trust('privacy')).toContain('we respond within 30 days');
     expect(trust('consumer-health')).toContain('within 45 days of receiving your request');
     expect(help('delete-account')).toContain('we reply within 30 days of receiving your request');
@@ -84,7 +84,7 @@ describe('the status page is written by hand', () => {
   });
 });
 
-describe('companies: nothing about contracts nobody has seen', () => {
+describe('companies: only what holds for every one of them', () => {
   it('/privacy says of the whole list only what holds for every company on it', () => {
     expect(trust('privacy')).toContain(
       'Each receives only what it needs for its job. We do not sell data to them, and we do not give them your data for advertising.',

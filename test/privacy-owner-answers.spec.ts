@@ -12,7 +12,13 @@ import { renderHelpPage } from '../src/public-pages/help-pages.html';
 function visibleText(html: string): string {
   const bodyStart = html.indexOf('<body>');
   const body = bodyStart >= 0 ? html.slice(bodyStart) : html;
-  const map: Record<string, string> = { '&quot;': '"', '&#39;': "'", '&lt;': '<', '&gt;': '>', '&amp;': '&' };
+  const map: Record<string, string> = {
+    '&quot;': '"',
+    '&#39;': "'",
+    '&lt;': '<',
+    '&gt;': '>',
+    '&amp;': '&',
+  };
   return body
     .split(/<[^>]*>/)
     .join(' ')
@@ -23,15 +29,19 @@ function visibleText(html: string): string {
 const privacy = visibleText(renderTrustPage('privacy'));
 const health = visibleText(renderTrustPage('consumer-health'));
 const deleteHelp = visibleText(renderHelpPage('delete-account'));
-const DOC = readFileSync(join(__dirname, '..', 'docs', 'privacy', 'vendor-deletion-and-backups.md'), 'utf8');
+const DOC = readFileSync(
+  join(__dirname, '..', 'docs', 'privacy', 'vendor-deletion-and-backups.md'),
+  'utf8',
+);
 
 const ANTHROPIC =
   'Anthropic deletes what it receives within 30 days, except where its usage policy or the law requires it to keep it longer.';
-const BACKUPS = 'database backups and copies are never kept more than six months after a confirmed deletion request';
+const BACKUPS =
+  'database backups and copies are never kept more than six months after a confirmed deletion request';
 const DUMPS =
   'Copies of the database made before an update to the service are deleted 30 days after the update is verified, and never kept beyond 90 days.';
 const DEIDENTIFIED =
-  'After an account is deleted, de-identified, aggregated information that cannot identify the person may be kept. TGP takes reasonable measures so it cannot be linked to anyone, commits publicly to keep and use it only in de-identified form and never to try to re-identify it, and requires by contract anyone it shares it with to do the same.';
+  'After an account is deleted, de-identified, aggregated information that cannot identify the person may be kept. TGP takes reasonable measures so it cannot be linked to anyone, and commits publicly to keep and use it only in de-identified form and never to try to re-identify it. If TGP ever shares it, TGP first requires by contract that whoever receives it does the same.';
 const HEALTH_USE =
   'Health and fitness data is never used for advertising or for data mining other than to improve health management, and is used for health research only with your permission.';
 
@@ -72,8 +82,12 @@ describe('#611 owner answers O-611-1..6', () => {
   it('O-611-4: backups are plan-agnostic on every page; no rolling-schedule or plan claim', () => {
     for (const text of [privacy, health, deleteHelp]) {
       expect(text.toLowerCase()).toContain(BACKUPS);
-      expect(text).toMatch(/deleted 30 days after the update is verified,? and never kept beyond 90 days/);
-      expect(text).not.toMatch(/rolling schedule|overwritten|7-day|seven days|Supabase.{0,40}backup/i);
+      expect(text).toMatch(
+        /deleted 30 days after the update is verified,? and never kept beyond 90 days/,
+      );
+      expect(text).not.toMatch(
+        /rolling schedule|overwritten|7-day|seven days|Supabase.{0,40}backup/i,
+      );
     }
     expect(DOC).toMatch(/production is on the Supabase \*\*Free\*\* plan/);
     expect(DOC).toMatch(/Procedure \(ADOPTED by the owner 2026-10-03/);
@@ -87,7 +101,9 @@ describe('#611 owner answers O-611-1..6', () => {
     expect(privacy).toContain('Error reports in Sentry — 90 days.');
     expect(privacy).toContain('Email logs in Resend — 30 days.');
     expect(privacy).toContain('PostHog — product analytics. Session recording is off.');
-    expect(privacy).toContain('a deleted person is removed from PostHog within 30 days of the deletion.');
+    expect(privacy).toContain(
+      'a deleted person is removed from PostHog within 30 days of the deletion.',
+    );
   });
 
   it('decision 24: provider retry references follow the sign-in provider retention sentence', () => {

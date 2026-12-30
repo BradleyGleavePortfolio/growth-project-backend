@@ -15,9 +15,8 @@
 //  - No AI fingerprints. Copy is human-written and concrete; no "as an
 //    AI" disclaimers, no boilerplate hedging.
 //  - Honest status reporting. /status describes the public surface area
-//    that exists today and points at the operator email for incidents.
-//    When a real monitoring integration is added, /status can be upgraded
-//    to render live data without changing its URL contract.
+//    that exists today, says that it is written by hand, and points at
+//    the operator email for incidents.
 //
 // Mounted outside the /api prefix in main.ts so they resolve as bare
 // paths under app.trygrowthproject.com.
@@ -31,6 +30,11 @@ import { ROMAN_HEALTH_NOTES_SENTENCE } from '../roman/roman.feature';
 // always has a real human to email. test/support-email.guard.spec.ts fails
 // if any other address is published as a support contact.
 export const SUPPORT_EMAIL = 'support@thegrowthproject.site';
+
+// The one answer time, word for word on every public page that names one. The days for a
+// privacy request (30 and 45) are separate and stay where they are.
+export const SUPPORT_ANSWER_TEXT = 'We answer on business days, usually within two.';
+export const NOT_FOR_EMERGENCIES_TEXT = 'The app is not for emergencies: call 911.';
 
 // Last-reviewed date for the policy text: the UTC day the changed text goes
 // live. If the release slips, move it first. A page carries no note about how
@@ -117,7 +121,7 @@ export const DELETE_ACCOUNT_HELP_PATH = '/help/delete-account';
 // C-611-15). Published on /privacy, /consumer-health-privacy and the
 // "What we keep" list of /help/delete-account.
 export const DEIDENTIFIED_TEXT =
-  'After an account is deleted, de-identified, aggregated information that cannot identify the person may be kept. TGP takes reasonable measures so it cannot be linked to anyone, commits publicly to keep and use it only in de-identified form and never to try to re-identify it, and requires by contract anyone it shares it with to do the same.';
+  'After an account is deleted, de-identified, aggregated information that cannot identify the person may be kept. TGP takes reasonable measures so it cannot be linked to anyone, and commits publicly to keep and use it only in de-identified form and never to try to re-identify it. If TGP ever shares it, TGP first requires by contract that whoever receives it does the same.';
 
 // O-611-2 (owner 2026-10-03): no zero-retention agreement with Anthropic.
 // Published on /privacy (retention list), the consumer health "Deletion"
@@ -344,7 +348,7 @@ function privacyContent(): TrustPageContent {
       {
         heading: 'Service providers',
         paragraphs: [
-          'We use these providers to run the service. Each receives only what it needs for its job and processes it on our behalf. We do not sell data to them, and we do not let them use your data for their own advertising.',
+          'We use these providers to run the service. Each receives only what it needs for its job. We do not sell data to them, and we do not give them your data for advertising.',
         ],
         bullets: [
           'Supabase — sign-in, database and file storage (for example voice notes).',
@@ -466,7 +470,7 @@ function privacyContent(): TrustPageContent {
       {
         heading: 'Contact',
         paragraphs: [
-          `For privacy questions or requests, email ${SUPPORT_EMAIL}. We aim to reply within five business days.`,
+          `For privacy questions or requests, email ${SUPPORT_EMAIL}. ${SUPPORT_ANSWER_TEXT}`,
         ],
       },
     ],
@@ -537,7 +541,7 @@ function consumerHealthContent(): TrustPageContent {
           COMMUNITY_DELETE_TEXT,
           COMMUNITY_REPORT_TEXT,
           LEADERBOARD_VISIBILITY_TEXT,
-          'Service providers that process data on our behalf: Supabase (database, sign-in and file storage) and Fly.io (hosting) receive all categories; Anthropic receives the categories listed in your AI agreement to generate Roman’s replies, his short notes on your Health pages and your coach’s AI drafts and AI notes; if you keep Roman’s memory on and the feature is on, your coach’s messages to you, their private session notes about you, the guidelines and meal plans written for you and figures from your plan combined with those of at least two other clients, with names and contact details removed, so Roman can learn your coach’s methods; and, if turned on, up to 240 characters of each community post or message your coach has not yet answered, with your name, the cohort name and its age, so it can sort and summarise them for your coach (only if you allowed Roman and AI to use your information); Sentry (error monitoring) and PostHog (product analytics) may receive health details that appear in an error report or app event; Resend (email) and Expo (push notifications) receive the content of the emails and notifications we send you; Mux (video hosting and playback) receives the videos coaches upload.',
+          'Service providers that process data on our behalf: Supabase (database, sign-in and file storage) and Fly.io (hosting) receive all categories; Anthropic receives the categories listed in your AI agreement to generate Roman’s replies, his short notes on your Health pages and your coach’s AI drafts and AI notes; if you keep Roman’s memory on and the feature is on, your coach’s messages to you, their private session notes about you, the guidelines and meal plans written for you and figures from your plan combined with those of at least two other clients, with names and contact details removed, so Roman can learn your coach’s methods; and, if turned on, up to 240 characters of each community post or message your coach has not yet answered, with your name, the cohort name and its age, so it can sort and summarise them for your coach (only if you allowed Roman and AI to use your information); Sentry (error monitoring) receives error reports, and the text of an error can hold a health detail; PostHog (product analytics) receives what you do in the app, for example that you logged a meal, finished a workout or reached a milestone, but not what you ate, your body measurements or what you wrote; Resend (email) and Expo (push notifications) receive the content of the emails and notifications we send you; Mux (video hosting and playback) receives the videos coaches upload.',
           // FR-1187 (LS-1187 B2): a caption can be health data ("Health information in your words" above).
           'OpenAI — an automatic safety check of photos posted in Community, before they appear. It receives the photo and its caption, with no name or account details.',
           COMMUNITY_SAFETY_ALERT_TEXT,
@@ -739,19 +743,19 @@ function securityContent(): TrustPageContent {
       {
         heading: 'Authentication',
         paragraphs: [
-          'User accounts are protected by Supabase-managed authentication. Passwords are never stored in plaintext. JWTs are issued with conservative expiry and refresh policies, and sensitive endpoints enforce per-route rate limits.',
+          'User accounts are protected by Supabase-managed authentication. Passwords are never stored in plaintext. Sign-in tokens expire and are renewed, and sensitive endpoints enforce per-route rate limits.',
         ],
       },
       {
         heading: 'Access control',
         paragraphs: [
-          'Production access is limited to the operator. Application code uses least-privilege database roles where the platform allows it. Admin and platform-owner endpoints are gated behind explicit role checks and are tested.',
+          'Production access is limited to the operator. Admin and platform-owner endpoints are gated behind explicit role checks and are tested.',
         ],
       },
       {
         heading: 'Logging and monitoring',
         paragraphs: [
-          'We use Sentry for error monitoring and structured request logs for audit trail. Logs do not contain passwords or full card numbers. Server errors (5xx) are escalated for triage; 4xx responses are deliberately not sent to error monitoring to avoid noise from validation failures.',
+          'We use Sentry for error monitoring and structured request logs for audit trail. Logs do not contain passwords or full card numbers. Server errors (5xx) are sent to Sentry; 4xx responses are deliberately not sent to error monitoring to avoid noise from validation failures.',
         ],
       },
       {
@@ -763,7 +767,7 @@ function securityContent(): TrustPageContent {
       {
         heading: 'Incident response',
         paragraphs: [
-          `If we discover an incident that meaningfully affects customer data, we will notify affected customers within 72 hours of confirmation, in line with common privacy regimes. To report a suspected vulnerability or active incident, email ${SUPPORT_EMAIL} with “SECURITY” in the subject line. We will acknowledge within one business day.`,
+          `If we discover an incident that meaningfully affects customer data, we will tell the people affected as soon as we can, and always within the time the law sets. To report a suspected vulnerability or active incident, email ${SUPPORT_EMAIL} with “SECURITY” in the subject line. ${SUPPORT_ANSWER_TEXT}`,
         ],
       },
       {
@@ -785,8 +789,7 @@ function statusContent(): TrustPageContent {
     intro:
       'This page describes the public surface of The Growth Project and ' +
       'how to reach a human if something is wrong. We do not currently ' +
-      'publish live uptime metrics; when a third-party status feed is ' +
-      'added it will be linked here without changing this URL.',
+      'publish live uptime metrics.',
     sections: [
       {
         heading: 'Public endpoints',
@@ -803,24 +806,22 @@ function statusContent(): TrustPageContent {
       {
         heading: 'Current status',
         paragraphs: [
-          'As of the date above, the service is operating normally. We update this page when an incident affects more than a single customer or persists for more than a few minutes. Single-user issues are handled directly through the support channel below — they do not appear here.',
+          'As of the date above, the service is operating normally. This page is written by hand and does not change during an outage. If something does not work, write to us.',
         ],
       },
       {
         heading: 'Reporting an outage',
         paragraphs: [
-          `If the app is not behaving as expected, email ${SUPPORT_EMAIL} with a brief description of what you tried and what you saw. Include screenshots if you can. We respond within one business day; urgent issues are escalated to the operator on call.`,
+          `If the app is not behaving as expected, email ${SUPPORT_EMAIL} with a brief description of what you tried and what you saw. Include screenshots if you can. ${SUPPORT_ANSWER_TEXT} ${NOT_FOR_EMERGENCIES_TEXT}`,
         ],
       },
       {
         heading: 'Planned maintenance',
         paragraphs: [
-          'We aim to perform any planned maintenance during low-traffic windows and to keep customer-visible downtime under five minutes. When a window is expected to exceed that, we notify coaches by email at least 48 hours in advance.',
+          'We aim to do planned maintenance at quiet times and to keep any break short. If we expect a longer one, we tell coaches by email first.',
         ],
       },
     ],
-    footnote:
-      'A live status feed will replace the static narrative on this page when third-party monitoring is wired in. The URL stays the same.',
   };
 }
 
