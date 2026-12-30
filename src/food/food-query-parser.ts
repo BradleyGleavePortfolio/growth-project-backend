@@ -49,24 +49,68 @@ const UNIT_MAP: Record<string, CanonicalUnit> = {
   piece: 'piece',
 };
 
+// FOOD-WORDS-SMALL-BE: pounds and kilos, read as so many ounces and grams: the units every reader of the answer knows.
+const LARGE_UNITS: Record<string, readonly [CanonicalUnit, number]> = {
+  ...{ lb: ['oz', 16], lbs: ['oz', 16], pound: ['oz', 16], pounds: ['oz', 16] },
+  ...{ kg: ['g', 1000], kgs: ['g', 1000], kilo: ['g', 1000], kilos: ['g', 1000] },
+  ...{ kilogram: ['g', 1000], kilograms: ['g', 1000] },
+};
+
 // Sorted longest-first to anchor regex greedily on multi-letter units.
-const UNIT_ALTERNATION = Object.keys(UNIT_MAP)
+const UNIT_ALTERNATION = [...Object.keys(UNIT_MAP), ...Object.keys(LARGE_UNITS)]
   .sort((a, b) => b.length - a.length)
   .join('|');
 
-// Allow: decimal ("0.5", "1.25"), fraction ("1/2", "3/4"), or integer ("12").
+// Allow: decimal ("0.5", "1.25"), fraction ("1/2", "3/4", "1 1/2"), or integer ("12").
+const NUMBER = '(?:\\d+\\s+)?\\d+\\/\\d+|\\d+(?:\\.\\d+)?';
 // Captures: 1=quantity, 2=unit, 3=remaining food name.
 // `\s*` between quantity and unit so "6oz" and "6 oz" both match.
-const QUERY_RE = new RegExp(
-  `^\\s*(\\d+\\/\\d+|\\d+(?:\\.\\d+)?)\\s*(${UNIT_ALTERNATION})\\b\\s+(.+?)\\s*$`,
-  'i',
-);
+const QUERY_RE = new RegExp(`^\\s*(${NUMBER})\\s*(${UNIT_ALTERNATION})\\b\\.?\\s+(.+?)\\s*$`, 'i');
 
 // FOOD-PORTION-WORDS-BE: "chicken nuggets 6 piece", "tyson 5 piece nuggets": a count of pieces behind the first word.
 // 1=the words before, 2=quantity, 3=the words after.
 const PIECES_RE = /^(.*\S)\s+(\d+)[\s-]*(?:pieces?|pcs?)\b(.*)$/i;
 
+// FOOD-WORDS-SMALL-BE: an amount behind the food ("steak 8oz", "eggs 2"). 1=the food, 2=the amount.
+const BEHIND_RE = new RegExp(
+  `^([^\\d\\s].*?)\\s+((?:${NUMBER})(?:\\s*(?:${UNIT_ALTERNATION})\\.?)?)$`,
+  'i',
+);
+const NUMBER_WORDS = 'one two three four five six seven eight nine ten eleven twelve'.split(' ');
+// "half a banana", "a quarter of a cake", "a banana", "two eggs". 1=a part, 2=a number.
+const SPELLED_RE = new RegExp(
+  `^(?:(?:an?\\s+)?(half|quarter)(?:\\s+of)?(?:\\s+an?)?|(an?|${NUMBER_WORDS.join('|')}))\\s+(?=\\S)`,
+  'i',
+);
+
+/** The text with its amount in front and in figures, or null when there is no amount behind the food or in words. */
+export function amountInFront(q: string): string | null {
+  const text = q.trim();
+  const inFigures = text.replace(SPELLED_RE, (_, part?: string, word = '') => {
+    if (part) return /half/i.test(part) ? '1/2 ' : '1/4 ';
+    return `${NUMBER_WORDS.indexOf(word.toLowerCase()) + 1 || 1} `;
+  });
+  const front = inFigures === text ? text.replace(BEHIND_RE, '$2 $1') : inFigures;
+  return front === text ? null : front;
+}
+
+// "2 slices (16g)", "1 PAN FRIED SLICE", "4 PCS", and not "1 cup slices" or "1 inch slice".
+const COUNTED_RE =
+  /^\s*(\d+(?:\.\d+)?)\s*(?:(?!(?:cup|tbsp|tsp|oz|fl|m?l|k?g|lb|in|inch|serving|portion|pack|package|box|bag|container)s?\b)[a-z]+[\s.-]+){0,3}?(slice|piece|pc)s?\b/i;
+
+/**
+ * How many servings a typed count of slices or pieces is of a food whose serving words count them: 4 slices of "2 slices
+ * (16g)" are 2. Undefined for other serving words ("56 g"). The phone's rule for a typed unit (typedServings).
+ */
+export function servingsCounted(count: number, unit: string, serving: string): number | undefined {
+  const [, each, what = ''] = COUNTED_RE.exec(serving) ?? [];
+  const isUnit = what.toLowerCase().replace('pc', 'piece') === unit;
+  return isUnit && Number(each) > 0 ? Math.round((count / Number(each)) * 100) / 100 : undefined;
+}
+
 function parseNumeric(raw: string): number | null {
+  const [whole, part] = raw.trim().split(/\s+/);
+  if (part) return Number(whole) + (parseNumeric(part) ?? NaN);
   if (raw.includes('/')) {
     const [num, denom] = raw.split('/').map((s) => parseFloat(s));
     if (!Number.isFinite(num) || !Number.isFinite(denom) || denom === 0) return null;
@@ -96,14 +140,15 @@ export function parseFoodQuery(q: string, readsPieces = true): ParsedFoodQuery {
   if (!match) return { foodName: trimmed };
 
   const [, qtyRaw, unitRaw, foodName] = match;
-  const quantity = parseNumeric(qtyRaw);
-  const unit = UNIT_MAP[unitRaw.toLowerCase()];
-  if (quantity == null || !unit || !foodName.trim()) {
+  const [unit, times] = LARGE_UNITS[unitRaw.toLowerCase()] ?? [UNIT_MAP[unitRaw.toLowerCase()], 1];
+  const typed = parseNumeric(qtyRaw);
+  if (typed == null || !unit || !foodName.trim()) {
     return { foodName: trimmed };
   }
 
   return {
-    quantity,
+    // Rounded: 1.1 kg are 1100 g, and not 1100.0000000000002.
+    quantity: times === 1 ? typed : Math.round(typed * times * 100) / 100,
     unit,
     foodName: foodName.trim(),
   };

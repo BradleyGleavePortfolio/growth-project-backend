@@ -1,4 +1,37 @@
-import { parseFoodQuery } from '../src/food/food-query-parser';
+import { amountInFront, parseFoodQuery, servingsCounted } from '../src/food/food-query-parser';
+
+describe('amountInFront and servingsCounted', () => {
+  it.each([
+    ['steak 8oz', '8oz steak'],
+    ['ground beef 1 1/2 lb.', '1 1/2 lb. ground beef'],
+    ['Eggs 2', '2 Eggs'],
+    ['Half of an avocado', '1/2 avocado'],
+    ['a quarter of a cheesecake', '1/4 cheesecake'],
+    ['twelve grapes', '12 grapes'],
+    ['steak', null],
+    ['2 eggs', null],
+    ['v8', null],
+    ['milk 2%', null],
+    ['anchovies', null],
+    ['', null],
+  ])('"%s" with its amount in front is %s', (typed, front) => {
+    expect(amountInFront(typed)).toBe(front);
+  });
+
+  it.each([
+    [2, 'slice', '1 slice', 2],
+    [4, 'slice', '2 slices (16g)', 2],
+    [2, 'slice', '1 PAN FRIED SLICE', 2],
+    [6, 'piece', '3 PCS', 2],
+    [2, 'slice', '1 medium slice', 2],
+    [6, 'piece', '4 pieces', 1.5],
+    [2, 'slice', '1 cup slices', undefined],
+    [2, 'slice', '1 piece', undefined],
+    [2, 'slice', '56 g', undefined],
+  ])('%s x %s of "%s" is %s servings', (count, unit, serving, servings) => {
+    expect(servingsCounted(count, unit, serving)).toBe(servings);
+  });
+});
 
 describe('parseFoodQuery', () => {
   it('parses "6oz chicken breast"', () => {

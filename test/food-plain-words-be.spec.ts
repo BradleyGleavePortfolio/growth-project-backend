@@ -323,10 +323,10 @@ describe('a number and a size', () => {
   });
 
   it('a count of slices holds for each food that is counted by the slice', async () => {
-    const { results } = await search('2 slices of ham');
+    const { results } = await search('5 slices of toast');
     const slices = results.filter((r) => /^1 slice/i.test(r.serving_description));
     expect(slices.length).toBeGreaterThan(0);
-    expect(slices.map((r) => r.typed_servings)).toEqual(slices.map(() => 2));
+    expect(slices.map((r) => r.typed_servings)).toEqual(slices.map(() => 5));
   });
 
   it('a text that finds nothing is read once more with its amount in front', async () => {
