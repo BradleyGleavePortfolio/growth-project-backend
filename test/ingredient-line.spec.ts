@@ -238,6 +238,33 @@ const SIZES: Row[] = [
   ['1 potato (255 g), medium, 9 oz', 'potato', '1', 'medium, 9 oz', 255, 1, ''],
   ['2 potatoes, 2 large', 'potatoes', '2', '2 large', null, 2, ''],
   ['1 can corn, drained', 'corn', '1 can', 'drained', null, 1, 'can'],
+  // As a coach writes it (SHOP-V1-BE-1): the weight of one pack in brackets, or the size behind another word.
+  ['1 can tomatoes (400 g)', 'tomatoes', '1 can', null, 400, 1, 'can', '400 g'],
+  ['1 can tomatoes (400 g), chopped', 'tomatoes', '1 can', 'chopped', 400, 1, 'can', '400 g'],
+  ['1 can beans, drained, 15 oz', 'beans', '1 can', 'drained, 15 oz', null, 1, 'can', '15 oz'],
+  [
+    '2 cans beans, drained, 15 oz each',
+    'beans',
+    '2 cans',
+    'drained, 15 oz each',
+    null,
+    2,
+    'can',
+    '15 oz',
+  ],
+  // The weight of two may be of both or of each: nobody says, so there is no size. A food that is weighed or counted
+  // is no pack, and a word with a number in it is no size.
+  ['2 cans tomatoes (800 g)', 'tomatoes', '2 cans', null, 800, 2, 'can'],
+  ['1 zucchini (196 g)', 'zucchini', '1', null, 196, 1, ''],
+  [
+    '1 block tofu, drained, 1 inch cubes',
+    'tofu',
+    '1 block',
+    'drained, 1 inch cubes',
+    null,
+    1,
+    'block',
+  ],
   ['1 cup rice, 5 oz', 'rice', '1 cup', '5 oz', null, 1, 'cup'],
   ['2 cloves garlic, 5 g', 'garlic', '2 cloves', '5 g', null, 2, 'clove'],
   ['cooking spray, 5 oz', 'cooking spray', null, '5 oz', null, null, ''],
