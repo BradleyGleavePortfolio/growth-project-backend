@@ -664,10 +664,14 @@ function rankFoodResults(
         plainest,
       })
     : scored;
-  const inOrder = zeroTyped(typed)
-    ? ranked
-    : zeroBehind(ranked, { typed, own, brandAlone: !plainest });
-  return oddBehind(inOrder, own, words(typed))
+  const withoutCaloriesBehind = (rows: Scored[]) =>
+    zeroTyped(typed) ? rows : zeroBehind(rows, { typed, own, brandAlone: !plainest });
+  const inOrder = withoutCaloriesBehind(ranked);
+  // FOOD-BRAND-ALONE-BE: only where neither a known food nor a brand word says what is typed.
+  const isRead = knownFood || brands.words.size > 0 || brands.stores.length > 0;
+  const ofBrand = isRead ? [] : withoutCaloriesBehind(brandFirst(inOrder, q, own, fromList));
+  const placed = [...ofBrand, ...inOrder.filter((s) => !ofBrand.includes(s))];
+  return oddBehind(placed, own, words(typed))
     .slice(0, limit)
     .map((s) => s.item);
 }
@@ -732,6 +736,92 @@ const NO_KCAL = 5;
 /** Words by which a food's name or brand says that it is the one without calories. */
 const WITHOUT_CALORIES =
   /\b(?:diet|zero|light|lite|max|(?:sugar|calorie)[- ]free|(?:no|low)[- ]calories?)\b/i;
+/** The words as they are typed, without the apostrophe: "French's" and "frenchs" are one, "french" is another. */
+const spoken = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/['\u2019]/g, '')
+    .replace(/&/g, ' and ')
+    .split(/[^\p{L}\p{N}%]+/u)
+    .filter(Boolean);
+/**
+ * FOOD-BRAND-ALONE-BE: a brand whose words are food words too ("old bay", "french's") is not read as a brand by the
+ * vocabulary, so another maker's product flavored with it can come first ("Old Bay Tuna", a pretzel named "French's
+ * Mustard", "Buffalo Hummus and Tostitos Tortilla Chips"). When what is typed starts with the whole name of a brand of two
+ * listed rows or more, or of one that ends in 's, these are the brand's own rows that go before such a first row, those
+ * with the fewest words that nobody typed first:
+ *  - the brand alone is typed ("old bay"; one word only if it ends in 's): those whose name starts with it;
+ *  - a food is typed beside it ("frenchs mustard"): those that hold every typed word. A row of our own list does not pass
+ *    a first row of a live source here. A first row whose name holds all that is typed as it is typed ("Reese's Puffs
+ *    Cereal") gives way only to one that says no more beside it.
+ * None when the first row is the member's own, or is of that brand or its company ("Heinz USA"), or is named for it by its
+ * owner or by nobody else ("Smucker's Strawberry Jam" of The J.M. Smucker Company); beside a brand without 's, also when it
+ * says no maker or starts with the brand.
+ */
+function brandFirst(
+  ranked: Scored[],
+  q: string,
+  own: ReadonlySet<string>,
+  fromList: ReadonlySet<string>,
+): Scored[] {
+  const typed = spoken(q);
+  const makerOf = ({ item }: Scored) => (item.brand_or_restaurant ?? '').split(',')[0].trim();
+  const isPossessive = (run: string[]) =>
+    ranked.some((s) => /['\u2019]s$/i.test(makerOf(s)) && sameWords(spoken(makerOf(s)), run));
+  const run = ranked
+    .map((s) => spoken(makerOf(s)))
+    .filter((maker) => maker.length > 0 && startsWithWords(typed, maker))
+    .sort((a, b) => b.length - a.length)
+    .find((maker, _, makers) => {
+      const isMany = makers.filter((other) => sameWords(other, maker)).length > 1;
+      if (maker.length < typed.length) return isMany || isPossessive(maker);
+      return isMany && (typed.length > 1 || isPossessive(maker));
+    });
+  if (!run) return [];
+  // USDA writes the brand as the first part of the name, too: "OLD BAY, SEASONING".
+  const isIts = (s: Scored) => {
+    const [start, ...rest] = s.item.name.split(',');
+    return [makerOf(s), rest.length ? start : ''].some((text) => sameWords(spoken(text), run));
+  };
+  const [top] = ranked;
+  const name = spoken(top.item.name);
+  const owners = words(makerOf(top).replace(/^the /i, ''));
+  const plainRun = words(run.join(' '));
+  const isNamedForIt = startsWithWords(name, run);
+  const isOwners = !owners.length || plainRun.some((w) => owners.includes(w));
+  if (own.has(top.item.id) || isIts(top) || startsWithWords(owners, plainRun)) return [];
+  if (isNamedForIt && isOwners) return [];
+  const isAlone = run.length === typed.length;
+  const isPlain = !isPossessive(run) && (isNamedForIt || !owners.length);
+  if (isAlone ? sameWords(name, typed) : isPlain) return [];
+  // "green giant green beans": the second "green" is to be in the name, not in the brand.
+  const twice = typed.slice(run.length).filter((w) => run.includes(w));
+  // A label says 0 for a spoon of mustard: that is no better number than the calories of the same food.
+  const hasLess = (s: Scored, called: string[]) =>
+    isZero(s.item) && !isZero(top.item) && !isNamedForIt && name.every((w) => called.includes(w));
+  // "Cream Soda" of A&W without calories, where another of that name has them: an empty row, or the diet one.
+  const isOtherZero = (s: Scored, called: string[]) =>
+    isZero(s.item) &&
+    !zeroTyped(q) &&
+    (WITHOUT_CALORIES.test(s.item.name) ||
+      ranked.some((o) => !isZero(o.item) && sameWords(spoken(o.item.name), called)));
+  const beside = (text: string[]) => text.filter((w) => !typed.includes(w)).length;
+  const isCalledSo = containsRun(name, typed);
+  const passes = (s: Scored) => {
+    const called = spoken(s.item.name);
+    if (isAlone) return startsWithWords(called, run);
+    return (
+      s.holdsAll > 0 &&
+      twice.every((w) => called.includes(w)) &&
+      !hasLess(s, called) &&
+      !isOtherZero(s, called) &&
+      (!fromList.has(s.item.id) || fromList.has(top.item.id)) &&
+      (!isCalledSo || beside(called) <= beside(name))
+    );
+  };
+  return ranked.filter((s) => isIts(s) && passes(s)).sort((a, b) => a.extra - b.extra);
+}
+
 /**
  * FOOD-RANK-BE: a packaged food of 0 kcal gives way to rows that hold all that is typed and have calories, in two cases:
  *  - it says that it is the one without calories, and what is typed does not ("coke": a Coke before Coke Zero);
