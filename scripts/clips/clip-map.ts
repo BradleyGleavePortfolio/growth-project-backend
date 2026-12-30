@@ -101,7 +101,7 @@ function namesOf(label: string, brand: ReadonlySet<string>): string[] {
   const words = wordsOf(fileOf(label)).filter((word) => !brand.has(word));
   const names: string[] = [];
   for (const some of [words, /^\d+$/.test(words[0] ?? '') ? words.slice(1) : []]) {
-    for (let name = some.join(''), before = ''; name && name !== before;) {
+    for (let name = some.join(''), before = ''; name && name !== before; ) {
       names.push(name);
       before = name;
       name = name.replace(SAVED_AS, '');

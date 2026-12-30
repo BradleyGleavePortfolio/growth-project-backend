@@ -114,9 +114,11 @@ function makeTxBundle(state: MockTxState) {
 
 function makeNotifications() {
   return {
-    createNotification: jest.fn(async (_input: unknown): Promise<unknown> => ({
-      id: 'notif_1',
-    })),
+    createNotification: jest.fn(
+      async (_input: unknown): Promise<unknown> => ({
+        id: 'notif_1',
+      }),
+    ),
     sendPush: jest.fn(async () => undefined),
   };
 }
