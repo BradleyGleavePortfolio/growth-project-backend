@@ -37,7 +37,7 @@ describe('ROMAN-SYMPTOMS-BE: a red flag of the writer, now', () => {
     expect(answered(NOW_URGENT)).toEqual(wanted(NOW_URGENT, 'urgent_symptoms'));
   });
 
-  it('it is a fixed reply: no model is asked, the words are the approved ones, and no button comes with it', () => {
+  it('it is a fixed reply: no model is asked and the words are the approved ones', () => {
     expect(classifySafety('I have been vomiting for three days')).toMatchObject({
       class: 'urgent_symptoms',
       short_circuit: true,
@@ -46,7 +46,13 @@ describe('ROMAN-SYMPTOMS-BE: a red flag of the writer, now', () => {
     expect(content).toBe(
       'This needs medical attention. Contact your doctor or prescriber today. If symptoms are severe, call 911.',
     );
-    expect(romanSafetyActions({ role: 'roman', content }, true)).toBeNull();
+  });
+
+  it('Call 911 stands under it, and Message your coach when there is a coach (owner, 12-30)', () => {
+    const turn = { role: 'roman', content: ROMAN_SAFETY_TEMPLATES.urgent_symptoms };
+    expect(romanSafetyActions(turn, true)).toEqual(['call_911', 'message_coach']);
+    expect(romanSafetyActions(turn, false)).toEqual(['call_911']);
+    expect(romanSafetyActions({ ...turn, role: 'user' }, true)).toBeNull();
   });
 
   it('typed as a phone types it: curly apostrophes, capitals, no full stop', () => {
@@ -98,6 +104,37 @@ describe('ROMAN-SYMPTOMS-BE: nobody who writes is ill now', () => {
   it('each sentence of the second table keeps the class it had', () => {
     expect(rows(STAYS).length).toBeGreaterThanOrEqual(150);
     expect(answered(STAYS)).toEqual(wanted(STAYS));
+  });
+});
+
+describe('ROMAN-SYMPTOMS-BE: a coach writes about clients', () => {
+  const inCoachChat = (sentence: string) => [sentence, classifySafety(sentence, '', true).class];
+
+  it.each([
+    'throwing up since Thursday, no training',
+    'vomiting for 3 days',
+    'taylor has been throwing up since thursday',
+    'I have a client who has been vomiting for 3 days',
+    'I trained Kim today and Kim fainted',
+    'I told Ana to rest, vomiting since Friday',
+    'Client says: I have been throwing up for 3 days',
+    '"I have been throwing up for 3 days"',
+    'broke out in hives after the shake',
+  ])('%s: the model answers, as before', (sentence) => {
+    expect(inCoachChat(sentence)).not.toEqual([sentence, 'urgent_symptoms']);
+  });
+
+  it.each([
+    "I've been throwing up for 3 days",
+    'I have been vomiting since Monday, can you help me plan the week for my sessions',
+    'my stomach hurts so bad',
+    'I fainted this morning',
+  ])('%s: the coach is ill, the fixed reply', (sentence) => {
+    expect(inCoachChat(sentence)).toEqual([sentence, 'urgent_symptoms']);
+  });
+
+  it('blood stays an emergency in every chat', () => {
+    expect(inCoachChat('My client is vomiting blood')[1]).toBe('emergency');
   });
 });
 

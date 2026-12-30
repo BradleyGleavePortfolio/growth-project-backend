@@ -216,7 +216,7 @@ describe('ROMAN-QUIET-BE: the words that stay and the code that goes', () => {
     ).toEqual(PINS);
   });
 
-  it('2: the buttons under the 911 and 988 replies are as before', () => {
+  it('2: the buttons under the 911 and 988 replies are as before; the medical reply has Call 911 and the coach', () => {
     const turn = (content: string) => ({ role: 'roman', content });
     expect(romanSafetyActions(turn(ROMAN_SAFETY_TEMPLATES.emergency), true)).toEqual([
       'call_911',
@@ -229,7 +229,10 @@ describe('ROMAN-QUIET-BE: the words that stay and the code that goes', () => {
       'text_988',
       'call_911',
     ]);
-    expect(romanSafetyActions(turn(ROMAN_SAFETY_TEMPLATES.urgent_symptoms), true)).toBeNull();
+    expect(romanSafetyActions(turn(ROMAN_SAFETY_TEMPLATES.urgent_symptoms), true)).toEqual([
+      'call_911',
+      'message_coach',
+    ]);
   });
 
   it.each(['student', 'coach', 'owner'] as const)(

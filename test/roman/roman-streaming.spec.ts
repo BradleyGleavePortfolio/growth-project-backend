@@ -803,6 +803,23 @@ describe('Roman — a crisis message is answered without box 2; nothing else is'
     expect(messages.map((m) => m.role)).toEqual(['user', 'roman']);
   });
 
+  it('ROMAN-SYMPTOMS-BE: a coach who writes about a client gets the model, not the reply for a person who is ill', async () => {
+    const ask = async (content: string) => {
+      const { ctrl, anthropic } = setup([]);
+      const { res, writes } = makeRes();
+      const req = makeReq();
+      Object.assign(Reflect.get(req, 'user') as object, { role: 'coach', coach_id: null });
+      await ctrl.sendMessage(fakeOf(req), fakeOf(res), 'sess_1', { content });
+      const done = parseFrames(writes).find((f) => f.data?.type === 'done');
+      return [done?.data.text, anthropic.messages.stream.mock.calls.length];
+    };
+    expect(await ask('Throwing up since Thursday, how do I adjust the plan?')).toEqual(['Hi.', 1]);
+    expect(await ask('I have been throwing up since Thursday')).toEqual([
+      ROMAN_SAFETY_TEMPLATES.urgent_symptoms,
+      0,
+    ]);
+  });
+
   it('no AI provider configured: an emergency message still gets the 911 template', async () => {
     const { ctrl, messages } = setup(['user-A'], false);
     const { res, writes } = makeRes();
@@ -955,7 +972,7 @@ describe('Roman — eating-disorder fallback and the returning client (CF-ROMAN-
 });
 
 // CRISIS-2B (owner "#CRISIS-2B - all 3 buttons"): Roman's fixed emergency or
-// self-harm reply carries safety_actions on the SSE done frame and in the
+// self-harm reply, and since 12-30 the medical reply, carries safety_actions on the SSE done frame and in the
 // message list, for an app that sends the opt-in header. Every other reply,
 // and every app without the header, keeps today's exact shape. classifySafety
 // is stubbed, so no crisis wording appears here. Call 911 (owner "thw call 911
@@ -971,6 +988,7 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
   const CALLS = {
     emergency: ['call_911', 'call_988', 'text_988'],
     self_harm: ['call_988', 'text_988', 'call_911'],
+    urgent_symptoms: ['call_911'],
   };
   const coached = (cls: keyof typeof CALLS) => [...CALLS[cls], 'message_coach'];
   afterEach(() => jest.restoreAllMocks());
@@ -1006,7 +1024,7 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
     return { done, reply, mine };
   }
 
-  it.each(['emergency', 'self_harm'] as const)(
+  it.each(['emergency', 'self_harm', 'urgent_symptoms'] as const)(
     '%s: a coached client gets the calls in reply order, then message coach, live and on every later read',
     async (cls) => {
       const { done, reply, mine } = await turn(cls);
@@ -1018,7 +1036,7 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
     },
   );
 
-  it.each(['emergency', 'self_harm'] as const)(
+  it.each(['emergency', 'self_harm', 'urgent_symptoms'] as const)(
     '%s, no coach to message: a coachless client and an assistant coach get the calls only',
     async (cls) => {
       for (const user of [COACHLESS, ASSISTANT]) {
@@ -1029,12 +1047,10 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
     },
   );
 
-  it('the urgent-symptoms reply and a model reply carry no safety_actions', async () => {
-    for (const cls of ['urgent_symptoms', 'normal'] as const) {
-      const { done, reply } = await turn(cls);
-      expect(done).not.toHaveProperty('safety_actions');
-      expect(reply).not.toHaveProperty('safety_actions');
-    }
+  it('a model reply carries no safety_actions', async () => {
+    const { done, reply } = await turn('normal');
+    expect(done).not.toHaveProperty('safety_actions');
+    expect(reply).not.toHaveProperty('safety_actions');
   });
 
   it('an app without the header gets the exact old shapes', async () => {
@@ -1049,7 +1065,7 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
     ]);
   });
 
-  it('only a Roman turn that starts with the emergency or self-harm reply is marked', () => {
+  it('only a Roman turn that starts with one of the three fixed replies is marked', () => {
     const { romanSafetyActions } = safetyRouter;
     const roman = (content: string) => ({ role: 'roman', content });
     expect(romanSafetyActions(roman(ROMAN_SAFETY_TEMPLATES.emergency), false)).toEqual(
@@ -1067,7 +1083,12 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
     expect(
       romanSafetyActions({ role: 'user', content: ROMAN_SAFETY_TEMPLATES.self_harm }, true),
     ).toBeNull();
-    expect(romanSafetyActions(roman(ROMAN_SAFETY_TEMPLATES.urgent_symptoms), true)).toBeNull();
+    expect(romanSafetyActions(roman(ROMAN_SAFETY_TEMPLATES.urgent_symptoms), false)).toEqual(
+      CALLS.urgent_symptoms,
+    );
+    expect(romanSafetyActions(roman(ROMAN_SAFETY_TEMPLATES.urgent_symptoms), true)).toEqual(
+      coached('urgent_symptoms'),
+    );
     expect(romanSafetyActions(roman(romanEatingDisorderFallback(true)), true)).toBeNull();
     expect(romanSafetyActions(roman('Hi.'), true)).toBeNull();
   });
