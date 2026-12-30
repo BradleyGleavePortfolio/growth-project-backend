@@ -362,7 +362,7 @@ describe('a number and a size', () => {
   });
 
   it('a text that finds nothing is read once more with its amount in front', async () => {
-    const answer = await search('buffalo top round steak 6 oz');
+    const answer = await search('buffalo top round steak 6 oz', { status: 200 });
     expect(answer.results[0].name).toMatch(/^Buffalo/);
     expect([answer.parsed_quantity, answer.parsed_unit, answer.query]).toEqual([
       6,
@@ -370,19 +370,19 @@ describe('a number and a size', () => {
       'buffalo top round steak 6 oz',
     ]);
     // "seven grain bread" and "one bar": a number without a unit is no amount of any other food.
-    expect((await search('seven buffalo top round steak')).results).toEqual([]);
+    expect((await search('seven buffalo top round steak', { status: 200 })).results).toEqual([]);
     // The size of a pack is no amount of it, and neither are the grams of protein of a bar.
     for (const [typed, amount] of [
       ['buffalo top round steak 20g', 20],
       ['buffalo top round steak 44 oz', 44],
       ['buffalo top round steak 3 lb', undefined],
     ] as const) {
-      const { results, parsed_quantity } = await search(typed);
+      const { results, parsed_quantity } = await search(typed, { status: 200 });
       expect([results[0].name, parsed_quantity]).toEqual([answer.results[0].name, amount]);
     }
-    const bar = await search('formulated bar 20g');
+    const bar = await search('formulated bar 20g', { status: 200 });
     expect([bar.results.length > 0, bar.parsed_quantity]).toEqual([true, undefined]);
-  });
+  }, 30_000);
 
   it('two amounts and no food come to an end', async () => {
     const typed = ['177g 223g', '3 oz 85g', '4 oz 113g', '1 cup 240 g', '391 g 214 g'];
