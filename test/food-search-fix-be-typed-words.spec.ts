@@ -211,9 +211,6 @@ describe('FIX-1292-1 F1: a word a row holds is searched as typed (the kept table
     'costco protein bar',
     'kirkland peanut butter',
     'kirkland croissant',
-    'big mac',
-    'mcdonalds small fries',
-    'mcdonalds 4 piece nuggets',
   ])('bar row "%s" is searched as typed', async (typed) => {
     const s = setup();
     const a = await s.search(typed);
@@ -225,7 +222,7 @@ describe('FIX-1292-1 F1: a word a row holds is searched as typed (the kept table
   });
 
   // CHAIN-FOODS-BE: the bar's Chick-fil-A and Subway rows are not corrected either, and the chain's own menu answers them,
-  // so no source is asked.
+  // so no source is asked. FOOD-PORTION-WORDS-BE: nor are the three of McDonald's.
   it.each([
     'chick fil a sandwich',
     'chick fil a nuggets',
@@ -245,6 +242,9 @@ describe('FIX-1292-1 F1: a word a row holds is searched as typed (the kept table
     'subway steak philly',
     'subway grilled chicken sub',
     'subway roast beef sub',
+    'big mac',
+    'mcdonalds small fries',
+    'mcdonalds 4 piece nuggets',
   ])('bar row "%s" is read as typed and answered from the menu', async (typed) => {
     const s = setup();
     const a = await s.search(typed);

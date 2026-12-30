@@ -1,5 +1,6 @@
 /**
- * CHAIN-FOODS-BE: the menus of Chick-fil-A, Subway and Chipotle, as each chain publishes its numbers. They lie in
+ * CHAIN-FOODS-BE: the menus of Chick-fil-A, Subway and Chipotle, as each chain publishes its numbers, and
+ * (FOOD-PORTION-WORDS-BE) of McDonald's, with the numbers of USDA's own rows for its foods. They lie in
  * prisma/data/chain-foods.jsonl, which comes with the release: a search that names a chain is answered from that file and
  * asks no outside service, and a food is stored as a FoodItem only when somebody logs or saves it.
  */
@@ -54,6 +55,8 @@ interface ChainLine {
   alone?: string[];
   /** For a chain whose name is a flavour too: only a whole dish, or one of these words, means the restaurant. */
   dishes?: string[];
+  /** Dishes that name the chain without its name: "big mac". */
+  signature?: string[];
 }
 
 /** The words of a name as written and as they are compared. */
@@ -70,6 +73,8 @@ interface MenuRow {
   /** What the food is without, as `leftOut` marks it. */
   without: Words;
   asks?: Words;
+  /** The food's own name, with and without what follows the last comma, as `nameKey` writes it. */
+  own: string[];
   /** The dish first, then its other names. */
   names: Words[];
 }
@@ -77,6 +82,8 @@ interface MenuRow {
 interface Menu extends Omit<ChainLine, 'dishes'> {
   joined: string[];
   dishes?: Words;
+  /** The dishes of `signature`, by their letters. */
+  signs: Map<string, string>;
   rows: MenuRow[];
   /** Every word of the menu, folded, with one spelling of it. */
   words: Map<string, string>;
@@ -122,7 +129,7 @@ const split = (text: string): string[] =>
     .replace(/(\d)\s*["”]/g, '$1 inch ')
     .replace(/\bf(?:oo)?t[\s-]?long\b/g, 'footlong')
     .replace(/\bsix[\s-]inch/g, '6 inch')
-    .replace(/\bw\/o\b/g, 'without')
+    .replace(/\bw\/o(?:ut)?\b/g, 'without')
     .replace(/\bfl(?:uid)?\.?\s*(?=oz|ounce)/g, '')
     .match(/\d+(?:\.\d+)?|\p{L}+/gu) ?? [];
 
@@ -210,7 +217,8 @@ function readLine(row: Partial<ChainLine & ChainFood>, menus: Menu[], foods: Cha
     const joined = chain.names.map((n) => split(n).join(''));
     const read = readerOf(chain.same);
     const dishes = chain.dishes && { raw: chain.dishes, read: chain.dishes.map(read) };
-    menus.push({ ...chain, joined, dishes, rows: [], words: new Map() });
+    const signs = new Map(chain.signature?.map((n) => [foldWord(split(n).join('')), n]));
+    menus.push({ ...chain, joined, dishes, signs, rows: [], words: new Map() });
   } else if (row.name) {
     const menu = menus.find((m) => row.name?.startsWith(m.chain));
     if (!menu) throw new Error(`${row.key} names no chain`);
@@ -223,6 +231,14 @@ function readLine(row: Partial<ChainLine & ChainFood>, menus: Menu[], foods: Cha
 
 /** A food's own size, found with what it counts and without. */
 const sizeOf = ({ size = '' }: ChainFood) => new Set([...sizesIn(split(size)), ...split(size)]);
+
+/** The words of a name in one order, so that two names of the same words are the same text. */
+const nameKey = (list: string[], read: (w: string) => string) =>
+  list
+    .filter((w) => !SMALL.has(w))
+    .map(read)
+    .sort()
+    .join(' ');
 
 function menuRow(food: ChainFood, menu: Menu): MenuRow {
   const read = readerOf(menu.same);
@@ -243,7 +259,8 @@ function menuRow(food: ChainFood, menu: Menu): MenuRow {
     folded.forEach((w, i) => menu.words.has(w) || menu.words.set(w, raw[i]));
   const without = words(name.filter(isLeftOut));
   const asks = food.asks && words(food.asks);
-  return { food, order: menu.rows.length, size: sizeOf(food), full, without, asks, names };
+  const own = [food.name, food.name.replace(/,[^,]*$/, '')].map((n) => nameKey(wordsOf(n), read));
+  return { food, order: menu.rows.length, size: sizeOf(food), full, without, asks, own, names };
 }
 
 /** Two places compared figure by figure. */
@@ -265,6 +282,20 @@ function namedChain(typed: string[], menus: Menu[]) {
   return null;
 }
 
+/** Where the typed words hold a dish that names its chain ("big mac", "4 mcnuggets"), or are one with one letter wrong. */
+function namedDish(typed: string[], menus: Menu[]) {
+  const joined = foldWord(typed.join(''));
+  for (const menu of menus)
+    for (const [sign, meant] of menu.signs) {
+      const isTyped = typed.some((_, i) =>
+        [1, 2, 3].some((many) => sign === foldWord(typed.slice(i, i + many).join(''))),
+      );
+      if (isTyped) return { menu, at: 0, many: 0, near: false };
+      if (oneEditApart(joined, sign)) return { meant };
+    }
+  return null;
+}
+
 export interface ChainAnswer {
   foods: ChainFood[];
   /** The typed words with a misspelled one put right; absent when none was. */
@@ -278,21 +309,28 @@ export interface ChainAnswer {
  * word, and then the search goes on as for any other text. The sizes of a dish stand together: the typed size first,
  * else the one the chain sells as normal. A food "without cheese" answers only a text that says so.
  */
-export function chainAnswer(
-  text: string,
-  { menus }: ChainMenus = chainMenus(),
-): ChainAnswer | null {
+export function chainAnswer(text: string, file: ChainMenus = chainMenus()): ChainAnswer | null {
+  const { menus } = file;
   const typed = split(text);
-  const found = namedChain(typed, menus);
+  const found = namedChain(typed, menus) ?? namedDish(typed, menus);
   if (!found) return null;
+  if ('meant' in found) {
+    const answer = chainAnswer(found.meant, file);
+    return answer && { ...answer, corrected: found.meant };
+  }
   const { menu, at, many } = found;
   const read = readerOf(menu.same);
   const before = typed.slice(0, at);
-  const after = typed.slice(at + many);
+  // "Subway Subway Club Wrap": the name of the chain, and once more as a word of the dish.
+  const twice =
+    typed.slice(at, at + many).join(' ') === typed.slice(at + many, at + 2 * many).join(' ');
+  const after = typed.slice(at + (twice ? 2 : 1) * many);
   // Chipotle is a flavour too: "honey chipotle wings" names no restaurant.
   const more = (list: string[]) =>
     list.some((w) => !SMALL.has(w) && !isNumber(w) && !SIZES[w] && !UNITS[w]);
-  if (menu.dishes && more(before) && more(after)) return null;
+  // "black beans with chipotle" neither.
+  const isFlavour = (more(before) && more(after)) || /^(?:with|in|of)$/.test(typed[at - 1] ?? '');
+  if (menu.dishes && isFlavour) return null;
 
   const rest = leftOut(joinLetters([...before, ...after]));
   const wanted = sizesIn(rest);
@@ -330,6 +368,7 @@ export function chainAnswer(
     );
   });
   const sized = (row: MenuRow) => [...wanted].some((w) => row.size.has(w));
+  const own = nameKey(rest, read);
   if (words.list.length) {
     // A number is part of a name ("5 Meat Italian") or a size.
     for (const n of wanted)
@@ -337,7 +376,7 @@ export function chainAnswer(
         rows = rows.filter((r) => r.full.raw.includes(n));
     // Chipotle is a flavour too: "smoked chipotle" and "chipotle salsa" are no order at the restaurant.
     const nouns = menu.dishes;
-    if (nouns && !some(nouns) && !rows.some(exact)) return null;
+    if (nouns && !some(nouns) && !rows.some((r) => exact(r) || r.own.includes(own))) return null;
   } else if (wanted.size && !rows.some(sized)) return null; // "combo 1" is on no menu
   if (!rows.length) return null;
 
@@ -364,7 +403,12 @@ export function chainAnswer(
       if (inOrder(mine, dish.best) < 0) dish.best = mine;
     }
   }
-  const ofDish = (row: MenuRow) => [Number(!sized(row)), Number(!row.food.normal), row.order];
+  const ofDish = (row: MenuRow) => [
+    (row.own.indexOf(own) + 3) % 3, // its whole name typed, then its name to the comma, then the others
+    Number(!sized(row)),
+    Number(!row.food.normal),
+    row.order,
+  ];
   const best = [...dishes.values()]
     .sort((a, b) => inOrder(a.best, b.best))
     .flatMap((dish) => dish.rows.sort((a, b) => inOrder(ofDish(a), ofDish(b))));
