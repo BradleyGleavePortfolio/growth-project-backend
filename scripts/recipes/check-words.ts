@@ -60,7 +60,6 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/hemp/, 'Seeds, hemp seed, hulled'],
   [/flaxseed/, 'Seeds, flaxseed'],
   [/sesame seeds/, 'Seeds, sesame seeds, whole, dried'],
-  [/hummus/, 'Hummus, home prepared'],
   [/tahini/, 'Seeds, sesame butter, tahini, from roasted and toasted kernels (most common type)'],
   [/sesame oil/, 'Oil, sesame, salad or cooking'],
   [/olive oil mayonnaise/, 'Mayonnaise, reduced fat, with olive oil'],
@@ -264,7 +263,6 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/carrot/, 'Carrots, raw'],
   [/celery/, 'Celery, raw'],
   [/bamboo shoots/, 'Bamboo shoots, canned, drained solids'],
-  [/brussels sprouts/, 'Brussels sprouts, raw'],
   [/butternut squash/, 'Squash, winter, butternut, raw'],
   [/eggplant/, 'Eggplant, raw'],
   [/kale/, 'Kale, raw'],
@@ -354,11 +352,11 @@ const MAY_HOLD: Record<AllergenCode, RegExp> = {
 /** Words that hold no allergen: how a food is cut, kept, sold or used. Look a food up before its word goes in here. */
 const PLAIN = new Set(
   (
-    'about added all anchovy any arugula as beaten bite boneless bowl breading broken canned cherry chipotle ' +
+    'about added all anchovy any arugula as beaten bite boneless bowl breading canned cherry chipotle ' +
     'chunks cold cored counter crumbled crunchy crushed cubed cut dijon dish dishes dried drums each english ' +
     'fillet fillets finely flats florets for grated greek half halved hearts higher if in inch instant into ' +
     'kalamata kept kind large lb lean liquid long low mashed medium melted minced mug no of optional or ' +
-    'other oz pan peeled pickle pieces pitted plain puree purpose quartered quick removed rinsed ripe ' +
+    'other oz pan peeled pickle pieces pitted plain puree purpose quick removed rinsed ripe ' +
     'roasted rolled seed seeded seeds sharp shelled short shredded size skinless slices small smooth sodium ' +
     'some stalk stems strips such syrup the thick thin thinly tin toasted torn trimmed unsalted unseasoned ' +
     'unsweetened warm warmed wedges with'

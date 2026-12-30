@@ -1,8 +1,8 @@
 # Where the recipes of the app come from
 
-`library-recipes.json` holds 193 recipes. 165 come from six cookbooks of the US Department of Veterans Affairs (VA),
+`library-recipes.json` holds 185 recipes. 151 come from six cookbooks of the US Department of Veterans Affairs (VA),
 Nutrition and Food Services, and one from a book of the National Heart, Lung, and Blood Institute (NHLBI). They are works
-of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30. The other 27 are our own.
+of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30. The other 33 are our own.
 
 ## Why we may use them
 
@@ -19,13 +19,9 @@ text, not legal advice. The single pages of the VA say more, see the next part.
 ## What the single pages of the VA say
 
 www.nutrition.va.gov also has many recipes as a file of one page. Some of those files carry a mark that the book leaves
-out. On 2026-12-30 the text of about 400 of them was searched for "adapted from", "submitted by" and "inspired by", and
-the marked ones were compared with every recipe here, by title and by foods. A dish under quite another name could be
-missed. The 79 that came in last were chosen after that: twenty marked ones were left out of them from the start.
-
-Nine recipes were taken out for it, because the source's own page names another author: Turkey Sweet Potato Skillet,
-Southwest Chicken Soup, Pork Fried Rice, Honey Ginger Salmon Packets, Rosemary Tuna Sandwich, Shrimp Pineapple Fajitas,
-Skillet Shepherd's Pie, Tuna Rice Bowl, Lamb and Vegetable Kabobs. They are not to come back from these books.
+out. On 2026-12-30 about 400 of them were searched for "adapted from", "submitted by" and "inspired by", and the marked
+ones compared with every recipe here. Then two reviewers compared every recipe here, amount for amount, with 469 of the
+files. A file that nobody could open could still carry a mark.
 
 Six stay. Their pages name a dietitian who sent the recipe in, four of them with a hospital of the VA, and no other
 author:
@@ -34,15 +30,52 @@ author:
 - "Inspired by a recipe submitted by": Chicken Enchilada Skillet; Tomato, Spinach and Bean Pasta; Three-Bean Chili;
   Sweet and Sour Chickpeas
 
+## Recipes that are out
+
+Another author may have written them. The first twelve were here and left before the first load. The other eleven never
+came in, and neither did twenty more with a mark on their single page. None of them is to come back from these books,
+under this title or another. A dish of our own may carry the everyday name.
+
+| Recipe                                 | Book                                    | Page | Why                                                   |
+| -------------------------------------- | --------------------------------------- | ---- | ----------------------------------------------------- |
+| Southwest Chicken Soup                 | One-Pot Meals, November 2022            | 33   | the single page names another author                  |
+| Turkey Sweet Potato Skillet            | One-Pot Meals, November 2022            | 41   | the single page names another author                  |
+| Pork Fried Rice                        | One-Pot Meals, November 2022            | 61   | the single page names another author                  |
+| Shrimp Pineapple Fajitas               | One-Pot Meals, November 2022            | 66   | the single page names another author                  |
+| Fish Tacos with Lime Slaw              | One-Pot Meals, November 2022            | 69   | the same dish is in Healthy Cooking at Home           |
+| Rosemary Tuna Sandwich                 | One-Pot Meals, November 2022            | 70   | the single page names another author                  |
+| Tuna Rice Bowl                         | One-Pot Meals, November 2022            | 72   | the single page names another author                  |
+| Honey Ginger Salmon Packets            | One-Pot Meals, November 2022            | 73   | the single page names another author                  |
+| Unstuffed Pepper Skillet               | Garden to Table, 2021                   | 78   | the same dish is in Healthy Cooking at Home           |
+| Loaded Vegetable Omelet                | Garden to Table, 2021                   | 79   | the same dish is in Healthy Cooking at Home           |
+| Skillet Shepherd's Pie                 | Cooking Around the World, 2022          | 66   | the single page names another author                  |
+| Lamb and Vegetable Kabobs              | Cooking Around the World, 2022          | 73   | the single page names another author                  |
+| Rustic Beef Lasagna Soup               | One-Pot Meals, November 2022            | 50   | the same dish is in Healthy Cooking at Home           |
+| Island-Style Pork and Vegetable Kebabs | One-Pot Meals, November 2022            | 62   | the single page of the same dish names another author |
+| Tuscan Tuna Salad Wrap                 | One-Pot Meals, November 2022            | 75   | the same dish is in Healthy Cooking at Home           |
+| Lemon-Parmesan Broccoli                | Garden to Table, 2021                   | 28   | the same dish is in Healthy Cooking at Home           |
+| Apple Coleslaw                         | Garden to Table, 2021                   | 34   | the same dish is in Healthy Cooking at Home           |
+| Roasted Brussels Sprouts and Carrots   | Garden to Table, 2021                   | 39   | the same dish is in Healthy Cooking at Home           |
+| Mashed Potatoes and Cauliflower        | Garden to Table, 2021                   | 44   | the same dish is in Healthy Cooking at Home           |
+| Roasted Vegetables                     | Garden to Table, 2021                   | 45   | the same dish is in Healthy Cooking at Home           |
+| Creamy Roasted Cauliflower Soup        | Garden to Table, 2021                   | 46   | the same dish is in Healthy Cooking at Home           |
+| Hummus and Veggie Wrap-Up              | Garden to Table, 2021                   | 67   | the same dish is in Healthy Cooking at Home           |
+| Ginger Blueberry Crisp                 | Practical Plant-Based Cooking, May 2023 | 92   | the same dish is in Healthy Cooking at Home           |
+
+Healthy Cooking at Home (March 2021) is a cookbook of the VA. It says on page 6 that its recipes "have been inspired by
+and adapted from a variety of online resources", and names none of them. So nothing is used from it, nor a dish of
+another book that has the same foods in the same amounts. Every recipe here was compared with every recipe of that book,
+line by line, on 2026-12-30.
+
 ## The books
 
 | Book                                                             | Recipes | File on www.nutrition.va.gov, the last one on www.nhlbi.nih.gov       |
 | ---------------------------------------------------------------- | ------- | --------------------------------------------------------------------- |
 | Cooking with Ease, January 2023                                  | 39      | NUTRITION/docs/Cookbooks/CookingWithEaseCookbookJAN2023.pdf           |
 | Cost-Friendly Cooking, 2026                                      | 36      | NUTRITION/docs/Cookbooks/CostFriendlyCooking2026.pdf                  |
-| One-Pot Meals, November 2022                                     | 19      | NUTRITION/docs/Cookbooks/OnePotMealsCookbookNOV2022.pdf               |
-| Practical Plant-Based Cooking, May 2023                          | 30      | NUTRITION/docs/Cookbooks/PracticalPlantBasedCookingMAY2023.pdf        |
-| Garden to Table, 2021                                            | 20      | NUTRITION/docs/UpdatedPatientEd/2021GardentoTableCookbook.pdf         |
+| One-Pot Meals, November 2022                                     | 15      | NUTRITION/docs/Cookbooks/OnePotMealsCookbookNOV2022.pdf               |
+| Practical Plant-Based Cooking, May 2023                          | 29      | NUTRITION/docs/Cookbooks/PracticalPlantBasedCookingMAY2023.pdf        |
+| Garden to Table, 2021                                            | 11      | NUTRITION/docs/UpdatedPatientEd/2021GardentoTableCookbook.pdf         |
 | Cooking Around the World, 2022                                   | 21      | NUTRITION/docs/UpdatedPatientEd/2022CookingAroundtheWorldCookbook.pdf |
 | Heart-Healthy Home Cooking African American Style, February 2021 | 1       | sites/default/files/publications/WEHL-RecipeBook_508.pdf              |
 
@@ -65,8 +98,8 @@ author:
 - Added: a safe temperature where the book had none, how long it keeps, what a store brand may hold, and the mark for
   pork on sausage, whose casing is often pork, and on a bought pie crust, which is often made with lard.
 
-Two more books of the VA are not used: Healthy Cooking at Home (March 2021) says it was adapted from online resources,
-and the oncology cookbook marks many recipes as adapted from blogs, magazines and newspapers.
+Two more books of the VA are not used: Healthy Cooking at Home, see above, and the oncology cookbook, which marks many
+recipes as adapted from blogs, magazines and newspapers.
 
 ## What a store brand may hold
 
@@ -79,7 +112,7 @@ One rule for foods that are made alike, in `library-recipes.foods.json` and agai
 - Cocoa: peanuts, tree nuts, dairy, eggs, soy, gluten. Chocolate chips hold soy and may hold the rest but eggs.
 - Broth, deli meat, pepperoni, sausage, kielbasa, taco and fajita seasoning, tortilla chips, tater tots: dairy, soy,
   gluten.
-- Condensed cream soups hold dairy, soy and gluten. Hummus holds sesame and may hold tree nuts and soy.
+- Condensed cream soups hold dairy, soy and gluten.
 - Cheese in blocks, slices or shreds: nothing beside its dairy.
 
 Read on 2026-12-30 at https://world.openfoodfacts.org and in a web search, not on packages. Where that leaves a doubt,
@@ -118,6 +151,12 @@ null, so the app names no source under them.
 - Salmon Foil Packets: salmon, asparagus, tomatoes, lemon, butter
 - Chicken Kabobs: chicken, bell peppers, onion, lemon, garlic
 - Chicken Tortilla Soup: chicken, tomatoes, black beans, corn, tortilla strips
+- Fish Tacos: white fish, cabbage, yogurt, lime, corn tortillas, avocado
+- Stuffed Pepper Skillet: beef, bell peppers, crushed tomatoes, cooked rice, mozzarella
+- Mashed Potatoes: potatoes, milk, butter, yogurt
+- Coleslaw: coleslaw mix, mayonnaise, vinegar, mustard
+- Roasted Vegetables: zucchini, bell peppers, onion, cherry tomatoes, balsamic vinegar
+- Apple Crisp: apples, oats, flour, brown sugar, butter
 
 Looked at and not used: recipes on MedlinePlus that come from FoodHero.org (Oregon State University, a state body with
 rights of its own), and the "Deliciously Healthy" books of the NHLBI, whose recipes an outside chef wrote.
@@ -136,7 +175,7 @@ Some foods stand for another that USDA does not list, all in small amounts or cl
 
 - ranch, fajita and salt-free taco seasoning: taco seasoning; Italian seasoning: oregano; garam masala: curry powder
 - rice vinegar: distilled vinegar; Dijon mustard: yellow mustard; canned diced tomatoes with chiles: canned tomatoes
-- smoked paprika: paprika; chipotle chili powder: chili powder; bought hummus: hummus made at home
+- smoked paprika: paprika; chipotle chili powder: chili powder
 - mixed beans: kidney beans; frozen berries: frozen blueberries; mixed fruit: blueberries or mango
 - Italian chicken sausage: Italian turkey sausage; pouch salmon: canned salmon; coleslaw mix: cabbage
 - instant and quick brown rice, uncooked: brown rice, uncooked
