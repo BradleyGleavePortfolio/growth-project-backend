@@ -12,6 +12,7 @@ import { InviteCodesModule } from '../src/invite-codes/invite-codes.module';
 import { InviteCodesService } from '../src/invite-codes/invite-codes.service';
 import { NotificationsModule } from '../src/notifications/notifications.module';
 import { NotificationsService } from '../src/notifications/notifications.service';
+import type { ExpoPushClient } from '../src/notifications/push/push-delivery.service';
 import { OnboardingModule } from '../src/onboarding/onboarding.module';
 import { OnboardingService } from '../src/onboarding/onboarding.service';
 import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
@@ -220,18 +221,34 @@ describe.each([
     expect(phone.outbox).toMatchObject([{ status: 'dropped', result_code: 'no-token' }]);
   });
 
-  it('the push provider fails: the client has joined and the note stays', async () => {
-    const provider = jest.fn(async () => {
-      throw new Error('provider down');
-    });
-    const phone = phoneOfA({ provider });
-    const w = await build(phone);
-    await w.join();
-    await phone.messages();
-    expect(provider).toHaveBeenCalledTimes(1);
-    expect(coachOf(w.db)).toBe(COACH_A);
-    expect(notes(w.db)).toHaveLength(1);
-  });
+  const providers: Array<[string, ExpoPushClient['send'], string]> = [
+    ['fails', () => Promise.reject(new Error('provider down')), 'transport-error'],
+    [
+      'never answers',
+      (_messages, signal) =>
+        new Promise((_resolve, reject) =>
+          signal.addEventListener('abort', () => reject(new Error('given up'))),
+        ),
+      'transport-timeout',
+    ],
+  ];
+  it.each(providers)(
+    'the push provider %s: the join is answered first, and the note stays',
+    async (_how, provider, result_code) => {
+      const phone = phoneOfA({ provider });
+      phone.delivery.autoDrain = true; // as in the app: the push worker starts by itself
+      phone.delivery.sendDeadlineMs = 40;
+      const w = await build(phone);
+      await w.join();
+      expect(phone.outbox.filter((r) => r.result_code)).toEqual([]); // the provider has not answered yet
+      expect(coachOf(w.db)).toBe(COACH_A);
+      for (let i = 0; i < 100 && !phone.outbox[0]?.result_code; i += 1)
+        await new Promise((r) => setTimeout(r, 10));
+      expect(phone.outbox).toMatchObject([{ status: 'dropped', result_code }]);
+      expect(coachOf(w.db)).toBe(COACH_A);
+      expect(notes(w.db)).toHaveLength(1);
+    },
+  );
 
   it.each([
     ['fails', () => Promise.reject(new Error('push stack down'))],
