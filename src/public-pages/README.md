@@ -196,7 +196,8 @@ public pages until it is built and audited.
   (`test/privacy-coach-be.spec.ts`).
 - Never mention the referral partner (owner C-6). The closing line of "Who can see your data"
   and the first bullet of "Who we do not share with" say, exactly: "Whoever referred
-  you to The Growth Project never sees your account or your data." (owner C-6a).
+  you to The Growth Project does not see your account or your data, unless that person
+  is also your coach." (the owner, 12-30).
 - What a deletion keeps is written once in `trust-pages.html.ts`
   (`CLOSED_ACCOUNT_RECORD_TEXT`, `ONE_WAY_CODE_TEXT`,
   `ANTHROPIC_RETENTION_TEXT`, `DEIDENTIFIED_TEXT`) and used by both

@@ -20,7 +20,7 @@ import {
 } from '../voice/voice-erasure';
 import { keyedWrite } from './message-idempotency';
 import {
-  type MentionAsk,
+  type AskedPlace,
   type MessageMention,
   mentionRows,
   mentionsFor,
@@ -40,7 +40,7 @@ export interface NewCohortMessage {
   // SC-BE1: the thread's first message this reply answers, or none.
   parent?: { id: string; at: Date } | null;
   // COMMUNITY-MENTIONS-BE (R1): the places it asks for; checked and written in the message's transaction.
-  mentions?: MentionAsk;
+  mentions?: readonly AskedPlace[];
   // CHAT-PIN-BE: the coach's title, and whether the message goes on top of its space in the same transaction.
   title?: string | null;
   pin?: boolean;
@@ -201,14 +201,14 @@ export class CommunityMessagesRepository {
     return m;
   }
 
-  /** COMMUNITY-MENTIONS-BE (R1): the rows `ask` keeps on message `m`'s body as stored, written in `tx`. */
+  /** COMMUNITY-MENTIONS-BE (R1): the rows `asked` keeps on message `m`'s body as stored, written in `tx`. */
   private async writeMentions(
     tx: Prisma.TransactionClient,
     m: CommunityMessage,
     cohortId: string,
-    ask: MentionAsk,
+    asked: readonly AskedPlace[],
   ): Promise<void> {
-    const rows = await mentionRows(tx, cohortId, m.sender_id, m.body ?? '', ask);
+    const rows = await mentionRows(tx, cohortId, m.sender_id, m.body ?? '', asked);
     if (rows.length === 0) return;
     await tx.communityMessageMention.createMany({
       data: rows.map((r) => ({
@@ -516,7 +516,7 @@ export class CommunityMessagesRepository {
     message: Pick<CommunityMessage, 'id' | 'created_at' | 'sender_id'>,
     body: string,
     cohortId: string,
-    ask: MentionAsk | null,
+    ask: readonly AskedPlace[] | null,
     title?: string | null,
   ): Promise<CommunityMessage> {
     return this.prisma.$transaction(async (tx) => {

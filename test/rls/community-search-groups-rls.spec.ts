@@ -591,7 +591,7 @@ interface Groups {
       expect((await finds('C', 'leavers')).spaces).toEqual([]);
     }, 60_000);
 
-    it("a space open to all the coach's clients shows C full names there (#C6-NAMES-EVERYWHERE), and only then", async () => {
+    it("a space open to all the coach's clients: C is shown D by first name and finds nobody by a last name; A, their coach, does", async () => {
       expect((await finds('C', 'kale')).people).toEqual([]);
       const hall = randomUUID();
       await sql(
@@ -601,8 +601,11 @@ interface Groups {
         ws,
       );
       try {
-        const g = await groups('C', 'kale');
-        expect(g.people.map((p) => [keyOf(p.id), p.name])).toEqual([['D', 'Dana Kale']]);
+        const people = async (k: Key, q: string) =>
+          (await groups(k, q)).people.map((p) => [keyOf(p.id), p.name]);
+        expect(await people('C', 'dana')).toEqual([['D', 'Dana']]);
+        expect(await people('C', 'kale')).toEqual([]);
+        expect(await people('A', 'kale')).toEqual([['D', 'Dana Kale']]);
       } finally {
         await sql(`DELETE FROM "community_cohorts" WHERE "id" = $1::uuid`, hall);
       }
