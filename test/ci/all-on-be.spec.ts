@@ -8,6 +8,7 @@
  * coach payment actions, plan renewal and the pay page. The other four (#203-E159 D3; OR-1217-7 (c))
  * stay at main's off values, each gate saying why (T9). PHOTOS-ON-BE turned space chat photos on
  * (#ALM-E121, #ALM-E116) and rewrote the photo check key's excluded note (the key is live on Fly).
+ * WATCH-PROMPTS-OFF-BE took the coach prompts from wearable data off again (#CABO-E35).
  */
 
 import { createHash } from 'crypto';
@@ -40,16 +41,9 @@ const CAPS_4 = `${TWO},wearable_insight.client,wearable_insight.coach,draft.coac
 
 /** List A: [name, value at e7bc67f1, value now]. */
 const LIST_A: Array<[string, string, string]> = [
-  ...[
-    'SPACE_PUSH',
-    'ACKS',
-    'PLAN_TAGS',
-    'SEARCH',
-    'WEARABLE_PROMPTS',
-    'CHALLENGES',
-    'EVENTS',
-    'CLASSROOM_POSTS',
-  ].map((s): [string, string, string] => [`FEATURE_COMMUNITY_${s}`, 'unset', 'true']),
+  ...['SPACE_PUSH', 'ACKS', 'PLAN_TAGS', 'SEARCH', 'CHALLENGES', 'EVENTS', 'CLASSROOM_POSTS'].map(
+    (s): [string, string, string] => [`FEATURE_COMMUNITY_${s}`, 'unset', 'true'],
+  ),
   ...['COACH_REVIEWED_AT', 'FIRST_PAYMENT', 'THREE_ARC_COUNTS', 'COPY_V2', 'CRISIS_ALERT'].map(
     (s): [string, string, string] => [`FEATURE_ROMAN_${s}`, 'unset', 'true'],
   ),
@@ -68,6 +62,8 @@ const HELD: Record<string, string> = {
   GOOGLE_MEET_ENABLED: 'unset',
   ZOOM_ENABLED: 'false',
 };
+/** Taken off again by WATCH-PROMPTS-OFF-BE (#CABO-E35; test/ci/watch-prompts-off-be.spec.ts). */
+const OFF_AGAIN: Record<string, string> = { FEATURE_COMMUNITY_WEARABLE_PROMPTS: 'unset' };
 /** Turned on by SWITCH-ON-BE: [name, value at 354e3bb1, value now] (#203-E181, #203-E182, #203-E183, #ALM-E116). */
 const SWITCH_ON: Array<[string, string, string]> = [
   ['FEATURE_COMMUNITY_REALTIME', 'false', 'true'],
@@ -191,10 +187,12 @@ const LIST_B = [
 ];
 /**
  * Registry rows that stay OFF: held by v1.1, #ALM-D84 op 3 and OR-1217-3 (main's rows). The
- * voice notes and pay page rows went ON with SWITCH-ON-BE, the photos row with PHOTOS-ON-BE.
+ * voice notes and pay page rows went ON with SWITCH-ON-BE, the photos row with PHOTOS-ON-BE; the
+ * wearable prompts row went OFF with WATCH-PROMPTS-OFF-BE (#CABO-E35).
  */
 const HELD_OFF_ROWS = [
   'FEATURE_COMMUNITY_AI_TRIAGE',
+  'FEATURE_COMMUNITY_WEARABLE_PROMPTS',
   'FEATURE_EXTENSION_PAIRING',
   'FEATURE_GOOGLE_CALENDAR_SYNC',
   'FEATURE_SCOUT_INGEST',
@@ -243,7 +241,7 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
   });
 
   it('T2 list E, the names already on, the OR-1217-3 holds, the secrets and excluded blocks as at e7bc67f1 (the key note aside); nothing else added', () => {
-    const held = { ...LIST_E, ...ALREADY_ON, ...MAIN_HELD, ...HELD };
+    const held = { ...LIST_E, ...ALREADY_ON, ...MAIN_HELD, ...HELD, ...OFF_AGAIN };
     const moved = Object.entries(held).filter(([n, v]) => flags[n] !== v);
     expect(moved).toEqual([]);
     const known = [
@@ -275,7 +273,7 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
     expect(wrong).toEqual([]);
   });
 
-  it('T4 list B rows ON with auto flip false and an A1.10 description; only the seven held rows stay OFF', () => {
+  it('T4 list B rows ON with auto flip false and an A1.10 description; only the seven held rows and the prompts row are OFF', () => {
     const switched = [
       'FEATURE_COMMUNITY_VOICE_NOTES',
       'GUEST_PAY_PAGE_ENABLED',
@@ -322,11 +320,11 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
     ]);
   });
 
-  it('T7 each FEATURE_* flag is "true", unset where unset means on, or held in list E or by OR-1217-3', () => {
+  it('T7 each FEATURE_* flag is "true", unset where unset means on, held in list E or by OR-1217-3, or taken off again', () => {
     const notOn = Object.entries(flags)
       .filter(([n]) => n.startsWith('FEATURE_'))
       .filter(([n, v]) => v !== 'true' && !(v === 'unset' && rules.get(n)?.unsetIs === 'on'))
-      .filter(([n]) => !(n in LIST_E) && !(n in HELD))
+      .filter(([n]) => !(n in LIST_E) && !(n in HELD) && !(n in OFF_AGAIN))
       .map(([n, v]) => `${n}=${v}`);
     expect(notOn).toEqual([]);
   });
