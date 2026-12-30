@@ -61,6 +61,7 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
     /^chicken (breast|tenders)/,
     'Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw',
   ],
+  [/chicken wings/, 'Chicken, broilers or fryers, wing, meat and skin, raw'],
   [/ground chicken/, 'Chicken, ground, raw'],
   [/chicken sausage/, 'Sausage, Italian, turkey, smoked'],
   [/turkey breakfast sausage/, 'Sausage, turkey, breakfast links, mild, raw'],
@@ -73,6 +74,10 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   ],
   [/deli ham/, 'Ham, sliced, pre-packaged, deli meat (96%fat free, water added)'],
   [/ground beef/, 'Beef, ground, 90% lean meat / 10% fat, raw'],
+  [
+    /boneless pork shoulder/,
+    'Pork, fresh, shoulder, (Boston butt), blade (steaks), separable lean and fat, raw',
+  ],
   [/pork tenderloin/, 'Pork, fresh, loin, tenderloin, separable lean only, raw'],
   [/pork chops/, 'Pork, fresh, loin, top loin (chops), boneless, separable lean only, raw'],
   [
@@ -82,6 +87,7 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/salmon/, 'Fish, salmon, Atlantic, farmed, raw'],
   [/tuna/, 'Fish, tuna, light, canned in water, without salt, drained solids'],
   [/white fish/, 'Fish, cod, Atlantic, raw'],
+  [/shrimp/, 'Crustaceans, shrimp, raw'],
   [/extra-firm tofu/, 'Tofu, extra firm, prepared with nigari'],
   [/soft tofu/, 'Tofu, soft, prepared with calcium sulfate and magnesium chloride (nigari)'],
   [/edamame/, 'Edamame, frozen, unprepared'],
@@ -135,9 +141,11 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/mustard/, 'Mustard, prepared, yellow'],
   [/relish/, 'Pickle relish, sweet'],
   [/dill pickles/, 'Pickles, cucumber, dill or kosher dill'],
+  [/semisweet chocolate chips/, 'Candies, semisweet chocolate'],
   [/cocoa powder/, 'Cocoa, dry powder, unsweetened'],
   [/balsamic/, 'Vinegar, balsamic'],
   [/vinegar/, 'Vinegar, distilled'],
+  [/beef broth/, 'Soup, SWANSON, beef broth, lower sodium'],
   [/chicken broth/, 'Soup, chicken broth, low sodium, canned'],
   [/vegetable broth/, 'Soup, vegetable broth, ready to serve'],
   [/onion soup mix/, 'Soup, onion, dry, mix'],
@@ -209,6 +217,7 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/sliced carrots/, 'Carrots, canned, no salt added, drained solids'],
   [/carrot/, 'Carrots, raw'],
   [/celery/, 'Celery, raw'],
+  [/asparagus/, 'Asparagus, raw'],
   [/broccoli/, 'Broccoli, raw'],
   [/pea pods/, 'Peas, edible-podded, frozen, unprepared'],
   [/peas/, 'Peas, green, frozen, unprepared'],
@@ -257,22 +266,22 @@ const HOLDS: Record<AllergenCode, RegExp> = {
   eggs: /\beggs?\b|mayonnaise|aioli|meringue/,
   fish: /salmon|tuna|\bfish\b|\bcod\b|tilapia|sardine|anchov(?!y-free)|worcestershire|furikake|bonito|dashi/,
   shellfish: /shrimp|prawn|crab|lobster|clam|mussel|oyster|scallop/,
-  soy: /\bsoy\b|tofu|edamame|tempeh|miso|teriyaki|hoisin|tamari/,
+  soy: /\bsoy\b|tofu|edamame|tempeh|miso|chocolate|teriyaki|hoisin|tamari/,
   sesame: /sesame|tahini|furikake|hummus|halva/,
   gluten:
     /(?<!almond |corn |rice )flour|bread|\bbuns?\b|pita|muffin|pasta|spaghetti|macaroni|fettuccine|noodle|couscous|(?<!corn )tortilla|soy sauce|barley|bulgur|cracker|(?<!buck)wheat|panko|orzo|semolina|teriyaki|hoisin|seitan|farro|spelt|\brye\b|malt|whole grain/,
 };
 /** The words of a food that a normal store brand may make with it, or beside it. */
 const MADE =
-  'deli|sausage|pepperoni|cocoa|broth|soup|onion mix|(taco|fajita|ranch) seasoning|dressing';
+  'deli|sausage|pepperoni|cocoa|chocolate|broth|soup|onion mix|(taco|fajita|ranch) seasoning|dressing';
 const BAKED = 'bread|buns|pita|muffin|(?<!corn )tortilla|granola';
 /** A bakery that makes loaves makes them beside egg bread and nut bread. */
 const BAKERY = 'bread(?!crumb)|buns|pita|muffin';
 const PASTA = 'pasta|spaghetti|macaroni|fettuccine|lasagna|couscous';
 const SAUCES = 'barbecue|sweet and sour|worcestershire|enchilada';
 const MAY_HOLD: Record<AllergenCode, RegExp> = {
-  peanuts: /almond|walnut|granola|cocoa/,
-  tree_nuts: new RegExp(`${BAKERY}|peanut butter|coconut|granola|cocoa|flaxseed|chia`),
+  peanuts: /almond|walnut|granola|cocoa|chocolate/,
+  tree_nuts: new RegExp(`${BAKERY}|peanut butter|coconut|granola|cocoa|chocolate|flaxseed|chia`),
   dairy: new RegExp(`${MADE}|${BAKED}|almonds`),
   eggs: new RegExp(`${BAKERY}|${PASTA}|breadcrumb|cocoa|dressing|soup mix|ranch`),
   fish: /dressing|barbecue|seaweed/,
@@ -289,13 +298,13 @@ const MAY_HOLD: Record<AllergenCode, RegExp> = {
 /** Words that hold no allergen: how a food is cut, kept, sold or used. Look a food up before its word goes in here. */
 const PLAIN = new Set(
   (
-    'about added all anchovy any arugula as beaten bite boneless bowl breading canned cherry counter ' +
-    'crumbled crushed cut dijon dish dishes dried each english fillet fillets finely florets for grated greek ' +
-    'half halved hearts higher in inch instant into kalamata kept kind large lean liquid long low mashed ' +
+    'about added all anchovy any arugula as beaten bite boneless bowl breading canned cherry chunks cold counter ' +
+    'crumbled crushed cut dijon dish dishes dried drums each english fillet fillets finely flats florets for grated greek ' +
+    'half halved hearts higher if in inch instant into kalamata kept kind large lean liquid long low mashed ' +
     'medium melted minced mug no optional or other oz pan peeled pickle pieces pitted plain puree purpose ' +
     'removed rinsed ripe rolled seed seeded seeds sharp shredded size skinless slices small smooth sodium some ' +
     'stalk stems strips such syrup the thick thin thinly tin toasted torn trimmed unsalted unseasoned unsweetened ' +
-    'warmed wedges with'
+    'warm warmed wedges with'
   ).split(' '),
 );
 /** "Sauce" and "paste" name no food: they are known only behind the word that makes them one of the lists above. */
@@ -325,9 +334,15 @@ const THROWN_AWAY: Record<string, readonly [RegExp, number]> = {
 /** The grams of a line that prints none. */
 const small = (quantity: number | null, unit: string): number =>
   quantity === null ? 0.5 : quantity * (unit === 'tsp' ? 2 : 0.3);
-/** What is eaten of the printed grams: the beans of a pod are half of it, the juice of a wedge a third. */
+/** What is eaten of the printed grams: the beans of a pod are half, the juice of a wedge a third, a wing without its bone 62 percent. */
 const eaten = (words: string): number =>
-  /in the pod/.test(words) ? 1 / 2 : /cut into wedges/.test(words) ? 1 / 3 : 1;
+  /in the pod/.test(words)
+    ? 1 / 2
+    : /cut into wedges/.test(words)
+      ? 1 / 3
+      : /chicken wings/.test(words)
+        ? 0.62
+        : 1;
 
 /** USDA's figures by the name of the food, as the food search has them. */
 export function usdaByName(): Map<string, number[]> {
