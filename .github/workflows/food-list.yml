@@ -259,16 +259,26 @@ jobs:
             grep -Fq 'No such file' - "${said}" <<< "${out}" || stop "${silent}"
             stop "The live server does not have this button yet: release the server from main first."
           }
+          # An older button loads all in one piece and does not stop when its copy is gone. Only the new one has the word PACE.
+          if [ "${DO}" = load ]; then
+            out=$(flyctl ssh console -a "${APP}" --machine "${id}" -C "grep -c PACE ${BUTTON}" 2>/dev/null | tr -d '\r' || true)
+            [ -n "${out}" ] || stop "${silent}"
+            [[ "${out}" =~ ^[1-9] ]] || stop "The live server does not have this button yet: release the server from main first."
+          fi
           if [ "${DO}" != take-back ]; then
             flyctl ssh sftp put -a "${APP}" --machine "${id}" brand-foods.jsonl.gz "${COPY}" > /dev/null 2>&1 || stop "The list could not be copied to the live server. Start again."
             grep -Fxq "${SUM}  ${COPY}" <<< "$(sum_of "${COPY}")" || stop "The copy on the live server is not whole. Start again."
           fi
           echo "The live server is ready."
 
+      # A load takes about a quarter of an hour: it goes in small parts and rests between them (LIST-LOAD-GENTLE-BE). It goes
+      # on only while its copy of the list lies there, so the last step, which always runs, ends a load that outlives this one.
       - name: Run it inside the live server
+        timeout-minutes: 45
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           DO: ${{ inputs.do }}
+          EVERY: '15'
           LIST: ${{ needs.list.outputs.run }}:${{ needs.list.outputs.sum }}
         run: |
           set -euo pipefail
@@ -281,7 +291,22 @@ jobs:
           esac
           [ "${DO}" = take-back ] || cmd+=" ${COPY}"
           rc=0
-          flyctl ssh console -a "${APP}" --machine "${MACHINE}" -C "${cmd}" 2>/dev/null | sed -u 's/\r$//' | { grep --line-buffered -E '^\[food list\] ' || true; } | tee lines || rc=$?
+          # In the background and in a group of its own (set -m), so that all of it can be ended.
+          set -m
+          { flyctl ssh console -a "${APP}" --machine "${MACHINE}" -C "${cmd}" 2>/dev/null | sed -u 's/\r$//' | { grep --line-buffered -E '^\[food list\] ' || true; } | tee lines; } &
+          run=$!
+          set +m
+          # A load is watched from outside, as a phone reaches the server: two silent answers in a row end it.
+          silent=0
+          for ((s = 1; ; s++)); do
+            sleep 1
+            kill -0 "${run}" 2>/dev/null || break
+            [ "${DO}" = load ] && [ $((s % EVERY)) -eq 0 ] || continue
+            if curl -fsS --max-time 10 "https://${APP}.fly.dev/readyz" > /dev/null 2>&1; then silent=0; else silent=$((silent + 1)); fi
+            [ "${silent}" -lt 2 ] || { kill -- "-${run}"; break; }
+          done
+          wait "${run}" || rc=$?
+          [ "${silent}" -lt 2 ] || echo 'The live server gave no answer twice in a row, so this run ends the load. Whether that worked stands below.' | tee -a lines
           [ -s lines ] || echo 'The live server said nothing.' | tee lines
           {
             printf '### Food list (%s)\n\n' "${DO}"
@@ -289,8 +314,9 @@ jobs:
             cat lines
             echo '```'
           } >> "${GITHUB_STEP_SUMMARY}"
+          touch told
           if [ "${rc}" -ne 0 ] || ! grep -Fq "[food list] ${end}" lines; then
-            echo "::error::It did not finish (exit ${rc}, ${DO}). The last line above says why. A load is written whole or not at all; a new look shows what is there."
+            echo "::error::It did not finish (exit ${rc}, ${DO}). The last line above says why. What a load has put in stays in and does no harm; the same load goes on there."
             exit 1
           fi
           if [ "${DO}" = look ]; then
@@ -302,11 +328,34 @@ jobs:
             } >> "${GITHUB_STEP_SUMMARY}"
           fi
 
+      # A load that outlives its run ends when its copy is gone, so this is tried for up to four minutes (GitHub gives a
+      # cancelled run five).
       - name: Delete the copy
         if: always() && env.MACHINE != '' && inputs.do != 'take-back'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          DO: ${{ inputs.do }}
+          STATUS: ${{ job.status }}
+          EVERY: '10'
+          TRIES: '8'
         run: |
           set -euo pipefail
-          flyctl ssh console -a "${APP}" --machine "${MACHINE}" -C "rm -f ${COPY}" > /dev/null 2>&1 ||
-            echo "The copy could not be deleted. It goes with the next release of the server."
+          say() { echo "$1"; printf '\n%s\n' "$1" >> "${GITHUB_STEP_SUMMARY}"; }
+          gone=no
+          for ((i = 1; i <= TRIES; i++)); do
+            if timeout 20 flyctl ssh console -a "${APP}" --machine "${MACHINE}" -C "rm -f ${COPY}" > /dev/null 2>&1; then gone=yes; break; fi
+            [ "${i}" -eq "${TRIES}" ] || sleep "${EVERY}"
+          done
+          # A run that is cancelled or out of time could not write its lines down.
+          if [ -s lines ] && [ ! -e told ]; then
+            { printf '### Food list (%s)\n\n```text\n' "${DO}"; cat lines; printf '```\n'; } >> "${GITHUB_STEP_SUMMARY}"
+            say "This run was cancelled, or its 45 minutes were over."
+          fi
+          if [ "${DO}" != load ] || [ "${STATUS}" = success ]; then
+            [ "${gone}" = yes ] || echo "The copy could not be deleted. It goes with the next release of the server."
+          elif [ "${gone}" = yes ]; then
+            say "The copy of the list is deleted: a load that still ran on the live server ends by itself within about two minutes. What it has put in stays in."
+          else
+            echo "::error::The load may still be running on the live server."
+            say "THE LOAD MAY STILL BE RUNNING: the live server could not be told to end it. Start again with do = take-back: that ends it and takes the list out."
+          fi

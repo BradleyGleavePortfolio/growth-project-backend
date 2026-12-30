@@ -1,10 +1,13 @@
 /**
  * LIST-LOAD-BE: what the button does inside the live server (scripts/brand-foods/button.ts), on a test database: a look
  * writes nothing, a load puts every food in and a second one changes nothing, a broken file is refused whole, taking back
- * empties the table, and a load that falls asleep holds no other run for long. Gate: TEST_DATABASE_URL (CI=true without it fails).
+ * empties the table, and a load that falls asleep holds no other run for long. LIST-LOAD-GENTLE-BE: a load that is called
+ * off or finds the database slow stops, what is in stays in, and the next one goes on there. Gate: TEST_DATABASE_URL
+ * (CI=true without it fails).
  */
 import { PrismaClient } from '@prisma/client';
-import { main } from '../../scripts/brand-foods/button';
+import { rmSync } from 'fs';
+import { main, PACE } from '../../scripts/brand-foods/button';
 import {
   fixtureLines,
   fixtureRows,
@@ -111,6 +114,76 @@ if (!DB_URL && process.env.CI === 'true')
     expect((await run('take-back')).said).toEqual([
       '[food list] taken back: 0 foods are out, 0 are left',
     ]);
+  });
+
+  describe('LIST-LOAD-GENTLE-BE: a load that stops in the middle', () => {
+    const many = generatedRows(1201);
+    const list = () =>
+      writeGz(
+        'button-parts.jsonl.gz',
+        ['{"about":"test"}', ...many.map((r) => JSON.stringify(r))].join('\n') + '\n',
+      );
+    const quick = { ...PACE, rest: 0, wait: 1 };
+    /** The load's own client; `then` runs after each look-up of a food just written. */
+    const watched = (then: (looks: number) => Promise<void> | void) => {
+      let looks = 0;
+      return (url: string) =>
+        new PrismaClient({ datasourceUrl: url, log: [] }).$extends({
+          query: {
+            async $queryRaw({ args, query }) {
+              const out: unknown = await query(args);
+              if (args.sql.startsWith('SELECT 1 FROM "brand_foods"')) await then((looks += 1));
+              return out;
+            },
+          },
+        }) as unknown as PrismaClient;
+    };
+    beforeEach(() => prisma.$executeRaw`TRUNCATE "brand_foods"`);
+
+    it('its run ended on GitHub, so its file is gone: 500 foods stay in, and the next load goes on there', async () => {
+      const big = list();
+      const connect = watched(() => rmSync(big, { force: true }));
+      const off = await runWith({ connect, pace: quick }, 'load', big);
+      expect([off.code, off.said[off.said.length - 1]]).toEqual([
+        1,
+        '[food list] stopped, 500 of 1,201 foods are in and stay in, and the same load goes on there: this run was called off',
+      ]);
+      const held = await rows();
+      expect(held).toHaveLength(500);
+      const next = await runWith({ pace: quick }, 'load', list());
+      expect([next.code, next.said[next.said.length - 1]]).toEqual([
+        0,
+        expect.stringContaining(
+          'loaded: 701 new, 0 changed, 500 the same; 1,201 foods of the list',
+        ),
+      ]);
+      const keys = new Set(held.map((r) => r.row));
+      expect((await rows()).filter((r) => keys.has(r.row))).toEqual(held);
+    });
+
+    it('the database is slow: it waits, and stops after five waits; a slow moment alone does not stop it', async () => {
+      const asleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+      let looks = 0;
+      const always = watched(async (n) => ((looks = n), asleep(60)));
+      const stopped = await runWith(
+        { connect: always, pace: { ...quick, read: 50 } },
+        'load',
+        list(),
+      );
+      expect([stopped.code, looks, await count()]).toEqual([1, 6, 500]);
+      // One line for each wait, so that the log never stands still without a reason.
+      expect(stopped.said.filter((l) => l.includes('the load waits (')).length).toBe(5);
+      expect(stopped.said[stopped.said.length - 1]).toContain(
+        '500 of 1,201 foods are in and stay in, and the same load goes on there: the database is slow to answer now',
+      );
+      const once = watched((n) => (n === 1 ? asleep(1_100) : undefined));
+      const went = await runWith(
+        { connect: once, pace: { ...quick, read: 1_000 } },
+        'load',
+        list(),
+      );
+      expect([went.code, await count()]).toEqual([0, 1201]);
+    });
   });
 
   describe('while a first load is asleep in the middle', () => {
