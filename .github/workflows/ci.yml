@@ -11,27 +11,49 @@ on:
 # Each merge is proven by a combined test before it goes in, and a release waits for the
 # finished run of its own commit with no merge in between.
 # To test an older commit of main: start this workflow by hand on a branch at that commit.
-concurrency:
-  group: ci-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+#
+# FAST-TESTS-BE: the two long required checks, build-and-test and rls-live-tests, run in
+# parts side by side; the job with the required name collects them. The rule above stands
+# on each job by itself: a block for the whole workflow would keep a new run waiting
+# until the old collecting jobs, which always run, have had a machine.
 
 jobs:
   build-and-test:
+    needs: [checks, tests]
+    # Always: GitHub counts a skipped required check as passed. Without it one
+    # failed, cancelled or skipped part would skip this job.
+    if: ${{ always() }}
     runs-on: ubuntu-latest
-    # Live Redis for the throttler-storage proofs (test/support/live-redis.ts):
-    # the production limiter is the @nest-lab Redis adapter's Lua script behind
-    # withFailOpenStorage, which a mock cannot reproduce. Only the suites that
-    # read THROTTLER_LIVE_REDIS_URL connect to it; REDIS_URL stays unchanged.
-    services:
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
+    timeout-minutes: 10
+    steps:
+      - name: Every part ended with success
+        if: ${{ always() }}
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
+
+      - uses: actions/checkout@v6
+        if: ${{ !cancelled() }}
+
+      - uses: actions/download-artifact@v8
+        if: ${{ !cancelled() }}
+        with:
+          pattern: jest-*
+          path: parts
+          merge-multiple: true
+
+      - name: Every test file ran in exactly one part
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/collect-parts.mjs parts
+
+  checks:
+    name: Part - guards, lint, type check, build
+    concurrency:
+      group: ci-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.run_id }}-checks
+      cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
 
@@ -90,16 +112,6 @@ jobs:
 
       - name: Build
         run: npm run build
-
-      - name: Test
-        # Jest's default worker pool plus this repo's suite count overruns
-        # Node's ~2GB default heap and OOM-aborts (exit 134) even after the
-        # RLS specs are excluded. Raise the heap; the ubuntu-latest runner has
-        # ~16GB, so 4GB is comfortably safe.
-        run: npm test --if-present
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-          THROTTLER_LIVE_REDIS_URL: redis://localhost:6379/0
 
       # Confirm the env-validation rules accept a fully-populated prod env.
       # Catches accidental rule additions that would brick the next deploy
@@ -202,7 +214,83 @@ jobs:
           COACH_AI_VALUE_MULTIPLIER: '3.125'
         run: node -e "require('./dist/common/env-validation').assertEnv()"
 
+      - name: List every test file, for build-and-test
+        if: ${{ !cancelled() }}
+        run: mkdir parts && npx jest --listTests > parts/test-files.txt
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: jest-files
+          path: parts/test-files.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  tests:
+    name: Part - tests ${{ matrix.part }}
+    concurrency:
+      group: ci-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.run_id }}-tests-${{ matrix.part }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+    strategy:
+      # Every part runs to its end, so one push shows every failing test.
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    runs-on: ubuntu-latest
+    # Live Redis for the throttler-storage proofs (test/support/live-redis.ts):
+    # the production limiter is the @nest-lab Redis adapter's Lua script behind
+    # withFailOpenStorage, which a mock cannot reproduce. Only the suites that
+    # read THROTTLER_LIVE_REDIS_URL connect to it; REDIS_URL stays unchanged.
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Test
+        # Jest's default worker pool plus this repo's suite count overruns
+        # Node's ~2GB default heap and OOM-aborts (exit 134) even after the
+        # RLS specs are excluded. Raise the heap; the ubuntu-latest runner has
+        # ~16GB, so 4GB is comfortably safe.
+        # --shard gives each test file to exactly one part; build-and-test checks it.
+        run: npm test --if-present -- --shard=${{ matrix.part }}/${{ strategy.job-total }} --json --outputFile="$RUNNER_TEMP/tests-${{ matrix.part }}.json"
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          THROTTLER_LIVE_REDIS_URL: redis://localhost:6379/0
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: jest-${{ matrix.part }}
+          path: ${{ runner.temp }}/tests-${{ matrix.part }}.json
+          if-no-files-found: error
+          # A part that is run again puts its new result in place of the old one.
+          overwrite: true
+          retention-days: 7
+
   rls-floor-guard:
+    concurrency:
+      group: ci-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.run_id }}-rls-floor-guard
+      cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
     # D5 (DATA-06): the RLS floor, measured on a database CI rebuilds from
     # EMPTY the way a new Supabase project would get it. scripts/ci/
     # replay-migrations.sh applies the Supabase shim (anon/authenticated/
@@ -284,7 +372,47 @@ jobs:
         run: node scripts/ci/rls-floor-selftest.mjs
 
   rls-live-tests:
-    # D5 (REL-01): runs EVERY RLS suite (test/rls/**, test/rls-*.spec.ts and
+    needs: [rls-suites]
+    # Always, and the same first step: as build-and-test above.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Every part ended with success
+        if: ${{ always() }}
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
+
+      - uses: actions/checkout@v6
+        if: ${{ !cancelled() }}
+
+      - uses: actions/download-artifact@v8
+        if: ${{ !cancelled() }}
+        with:
+          pattern: rls-*
+          path: parts
+          merge-multiple: true
+
+      - name: Every RLS suite ran in exactly one part
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p parts
+          node scripts/ci/run-rls-suites.mjs --list > parts/test-files.txt
+          node scripts/ci/collect-parts.mjs parts
+
+  rls-suites:
+    name: Part - live database ${{ matrix.part }}
+    concurrency:
+      group: ci-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.run_id }}-rls-suites-${{ matrix.part }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    # D5 (REL-01): the parts together run EVERY RLS suite (test/rls/**, test/rls-*.spec.ts and
     # the RLS suites elsewhere under test/ that no other job runs), not a
     # hand-picked few. scripts/ci/run-rls-suites.mjs
     # gives each suite a fresh copy of one of three templates built below and
@@ -301,6 +429,7 @@ jobs:
     # commit does not have, so the lists can only shrink. No DATABASE_URL
     # is set here: the suites read only TEST_DATABASE_URL, through
     # test/utils/live-test-db.ts, which refuses any non-local host.
+    # Each part has a Postgres and templates of its own.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -386,10 +515,22 @@ jobs:
           RLS_LISTS_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/ci/rls-lists.mjs suites
 
-      - name: Run every RLS suite (ratcheted by scripts/ci/rls-suites-pending.json)
-        run: node scripts/ci/run-rls-suites.mjs
+      - name: Run this part of every RLS suite (ratcheted by scripts/ci/rls-suites-pending.json)
+        run: node scripts/ci/run-rls-suites.mjs --part=${{ matrix.part }}/${{ strategy.job-total }}
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: rls-${{ matrix.part }}
+          path: /tmp/rls-suites/tests-${{ matrix.part }}.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   community-live-tests:
+    concurrency:
+      group: ci-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.run_id }}-community-live-tests
+      cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
     # C-610-4 (#610 fix round 2, T4 CI gate change): the DB-backed community
     # moderation/safety suites were env-gated on COMMUNITY_TEST_DATABASE_URL
     # and never ran in CI (green-by-skip). Voice notes launch ON, so the
@@ -495,6 +636,9 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
 
   mwb-3-live-tests:
+    concurrency:
+      group: ci-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.run_id }}-mwb-3-live-tests
+      cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
     # MWB-3 R2 (audit P1): the MWB-3 autosave/undo live suite was skip-gated on
     # MWB3_TEST_DATABASE_URL and never ran in CI, so the sub-coach authorization
     # gate, the optimistic lock-token enforcement, the real undo/redo path, the
