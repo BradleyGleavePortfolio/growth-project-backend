@@ -57,6 +57,7 @@ import {
   withinHardCaps,
 } from './food-truth';
 import { wordRoot } from './food-word-root';
+import { plainFood, type PlainFood } from './plain-foods';
 
 export interface FoodSearchResponse {
   results: FoodResult[];
@@ -196,6 +197,11 @@ export interface FoodResult {
    * Absent otherwise.
    */
   label_serving?: boolean;
+  /**
+   * FOOD-PLAIN-WORDS-BE: how many of this row's own portions the typed words mean: 2 for "2 eggs" on "1 large (50g)", and
+   * 2 for "croissant" on "1 oz". Only on the first food of a plain everyday word (plain-foods.ts).
+   */
+  typed_servings?: number;
 }
 
 // Tags on stored rows: the seed importer's and the USDA importer's marks.
@@ -1307,17 +1313,18 @@ export class FoodService implements OnModuleInit {
     //    type "6oz chicken breast" and get usable results.
     // 2) The caller's own custom foods: per request, never cached. FOOD-PORTION-WORDS-BE: a count behind the first word is
     //    read as an amount, unless a food of theirs is found with it ("Wings 10 pcs").
+    // FOOD-PLAIN-WORDS-BE: so are a number and a size in front of a plain everyday food ("2 eggs", "1 medium banana").
     const [typed, counted] = [parseFoodQuery(rawQ, false), parseFoodQuery(rawQ)];
+    // CHAIN-FOODS-BE: a typed restaurant chain is answered from its own menu, and no outside service is asked.
+    const chain = chainAnswer(rawQ);
+    const plain = chain ? null : plainFood(counted.foodName, counted);
+    const food = plain?.word ?? counted.foodName;
     const named =
-      typed.foodName === counted.foodName
-        ? []
-        : await this.searchLocalDB(typed.foodName, 10, viewerId);
-    const parsed = named.length ? typed : counted;
+      typed.foodName === food ? [] : await this.searchLocalDB(typed.foodName, 10, viewerId);
+    const parsed = named.length ? typed : { ...counted, foodName: food };
     const q = parsed.foodName || rawQ;
     const ownPromise = named.length ? named : this.searchLocalDB(q, 10, viewerId);
 
-    // CHAIN-FOODS-BE: a typed restaurant chain is answered from its own menu, and no outside service is asked.
-    const chain = chainAnswer(rawQ);
     if (chain) {
       const menu = chain.foods.map((food) => ({
         ...this.toResult(chainFoodRow(food)),
@@ -1366,13 +1373,45 @@ export class FoodService implements OnModuleInit {
       new Set(shared.list_ids ?? []),
     );
 
+    // FOOD-PLAIN-WORDS-BE: a plain everyday word starts with its own food (plain-foods.ts), behind the member's own.
+    const everyday = plain ?? plainFood(searched);
+    const first = everyday && (await this.plainFoodRow(everyday));
+    let { quantity, unit } = parsed;
+    if (first) {
+      const nameOf = (text: string) => foldedWords(text).join(' ');
+      const ownIds = new Set(own.map((item) => item.id));
+      const at = results.findIndex((item) => !ownIds.has(item.id));
+      const ahead = at < 0 ? results : results.slice(0, at);
+      // Their own food of that very name stands before it, wherever the order above has it.
+      const theirs = own.filter((item) => nameOf(item.name) === nameOf(everyday.word));
+      const lead = [...theirs, ...ahead.filter((item) => !theirs.some((t) => t.id === item.id))];
+      const placed = new Set([...lead.map((item) => item.id), first.id, `usda_${everyday.row}`]);
+      const rest = results.filter((item) => !placed.has(item.id));
+      const { grams = 0, counted: isCounted } = everyday;
+      const portions = grams / Number(first.serving_size_grams);
+      const near = Math.round(portions * 4) / 4;
+      const fits = near > 0 && Math.abs(portions - near) <= near / 100;
+      if (grams && isCounted && /^(piece|slice)?$/.test(unit ?? '')) {
+        // A typed number or size: so many portions of this food, or its weight where they are no whole or quarter ones.
+        if (fits) first.typed_servings = near;
+        if (fits || !named.length) {
+          quantity = fits ? undefined : Math.round(grams * 10) / 10;
+          unit = fits ? undefined : 'g';
+        }
+      } else if (grams && !isCounted && !(await this.hasLogged(viewerId, first.id))) {
+        // The word alone opens with one of it, unless the member logged this food before: then their last portion does.
+        first.typed_servings = fits ? near : Math.round(portions * 100) / 100;
+      }
+      results.splice(0, results.length, ...[...lead, first, ...rest].slice(0, limit));
+    }
+
     return {
       results,
       suggestions: [],
       did_you_mean: corrected !== undefined,
       query: rawQ,
-      parsed_quantity: parsed.quantity,
-      parsed_unit: parsed.unit,
+      parsed_quantity: quantity,
+      parsed_unit: unit,
       ...(corrected !== undefined ? { corrected_query: corrected } : {}),
     };
   }
@@ -1623,6 +1662,32 @@ export class FoodService implements OnModuleInit {
   ): Promise<FoodResult[]> {
     // As before, a query the database refuses finds nothing rather than failing the search.
     return (await this.searchCatalog(query, limit, ownerId).catch(() => ({ rows: [] }))).rows;
+  }
+
+  /** FOOD-PLAIN-WORDS-BE: the catalog's row of a plain everyday food; without one the answer stays as it was. */
+  private async plainFoodRow({ row }: PlainFood): Promise<FoodResult | null> {
+    const key =
+      typeof row === 'number'
+        ? { tags: { has: `usda:${row}` } }
+        : { name: row, tags: { has: SEED_TAG } };
+    try {
+      const where = { created_by_user_id: null, ...key };
+      const found = await this.prisma.foodItem.findFirst({ where });
+      const shows = found && storedRowShows(found) && Number(found.calories) > 0;
+      return shows ? this.toResult(found) : null;
+    } catch {
+      // As searchLocalDB: a query the database refuses finds nothing rather than failing the search.
+      return null;
+    }
+  }
+
+  private async hasLogged(user_id: string, food_item_id: string): Promise<boolean> {
+    try {
+      const where = { user_id, food_item_id };
+      return !!(await this.prisma.loggedFoodEntry.findFirst({ where, select: { id: true } }));
+    } catch {
+      return true;
+    }
   }
 
   /**
