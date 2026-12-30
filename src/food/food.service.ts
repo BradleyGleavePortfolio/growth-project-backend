@@ -672,7 +672,8 @@ const WITHOUT_CALORIES =
  * FOOD-RANK-BE: a packaged food of 0 kcal gives way to rows that hold all that is typed and have calories, in two cases:
  *  - it says that it is the one without calories, and what is typed does not ("coke": a Coke before Coke Zero);
  *  - the other row is the same food, with no word it lacks: beside a typed brand no word at all ("mio": a water enhancer
- *    is no "Mio & Rio Vanilla Curd Dessert"), else no word that names a food ("ice mountain": no ice cream).
+ *    is no "Mio & Rio Vanilla Curd Dessert"), else no word that names a food ("ice mountain": no ice cream), or no word
+ *    of its name when none of them is typed ("pam": the fusilli of a brand PAM is no cooking spray).
  * So a food that has none for real (a pickle, a water, a seasoning) stays. Not when a typed word says that it can be 0
  * (zeroTyped); the member's own foods are theirs. A food of the typed brand gives way to that brand's foods only, and when
  * the brand is all that is typed (`brandAlone`) its plain food stays ("bubly" before "Bubly burst"). None gives way to a
@@ -685,6 +686,7 @@ function zeroBehind(
 ): Scored[] {
   const textOf = ({ item }: Scored) => `${item.name} ${item.brand_or_restaurant ?? ''}`;
   const typedSo = WITHOUT_CALORIES.test(o.typed);
+  const typedWords = words(o.typed);
   const placed = new Set<Scored>();
   for (const zero of ranked) {
     const stays =
@@ -696,7 +698,12 @@ function zeroBehind(
       const saysSo = !typedSo && WITHOUT_CALORIES.test(textOf(zero));
       const held = new Set(words(textOf(zero)));
       const sameFood = (s: Scored) =>
-        (zero.inBrand > 0 ? s.untyped : s.untypedFood).every((w) => held.has(w));
+        (zero.inBrand > 0
+          ? s.untyped
+          : words(s.item.name).some((w) => typedWords.includes(w))
+            ? s.untypedFood
+            : words(s.item.name)
+        ).every((w) => held.has(w));
       ranked
         .filter(
           (s) =>

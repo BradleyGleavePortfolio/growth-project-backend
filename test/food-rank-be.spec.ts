@@ -62,7 +62,7 @@ const NAMES = [
   'Water, sparkling. Tea, green. Market pantry foods. Beverages, soda, cola. Latte, love, powder',
   'Pie, cherry. Cake, rice. Candies, almond joy. Pickles. Sauce, hot. Mustard. Root beer. Day, core',
   'Cereal, almonds. Tuna. Tortilla chips. Apple. Dressing, dip, dill. Cobb salad, turkey. Lobster. Big mac. Sourdough',
-  'Peanut butter',
+  'Peanut butter. Water, bottled, PERRIER. Oil, PAM cooking spray',
 ];
 async function search(typed: string, o: Given): Promise<FoodSearchResponse> {
   const $queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -534,6 +534,22 @@ describe('FOOD-RANK-BE: a food that has 0 kcal for real is no version without ca
       [
         real('0099482516758', 'Whole Dill Pickles', '365 Whole Foods', 0),
         real('0099482540128', 'Pickle Dressing & Dip', '365', 267, '2 tbsp (30 ml)'),
+      ],
+    ],
+    // Words of the plain foods' names, so no typed brand.
+    [
+      'perrier',
+      [
+        real('0074780377416', 'Perrier, sparkling natural mineral water', 'Perrier', 0),
+        real('0074780448444', 'Energize', 'Perrier', 11),
+      ],
+    ],
+    [
+      'pam',
+      [
+        real('0064144048502', 'PAM Olive Oil Cooking Spray', 'PAM', 0),
+        real('8004263925430', 'Fusilli', 'PAM', 348),
+        real('off:pamonha', 'Pamonha Pura', 'Pamonha Pura', 320),
       ],
     ],
   ])('"%s" starts with it', async (typed, off) => {
