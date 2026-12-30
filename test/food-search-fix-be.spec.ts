@@ -393,8 +393,7 @@ describe('FOOD-SEARCH-FIX-BE: W1 to W5 (red at e7bc67f1, green at the fix)', () 
     });
     const a = await search(s, 'fairlife');
     expect(s.requested.sort()).toEqual(
-      // FOOD-SECOND-TRY-BE: Open Food Facts twice, because it refuses.
-      [brandedUrl('fairlife'), usdaUrl('fairlife'), offUrl('fairlife'), offUrl('fairlife')].sort(),
+      [brandedUrl('fairlife'), usdaUrl('fairlife'), offUrl('fairlife')].sort(),
     );
     const top = rows(a).slice(0, 5);
     expect(top.length).toBe(5);
@@ -434,8 +433,7 @@ describe('FOOD-SEARCH-FIX-BE: W1 to W5 (red at e7bc67f1, green at the fix)', () 
       });
       const a = await search(s, typed);
       expect(s.requested).toContain(brandedUrl(brandQuery));
-      // FOOD-SECOND-TRY-BE: 3 and the second try at Open Food Facts, which refuses.
-      expect(s.requested.length).toBe(4);
+      expect(s.requested.length).toBe(3);
       const list = rows(a);
       expect(list.filter(isKirkland).length).toBe(2);
       expect(list.slice(0, 2).every(isKirkland)).toBe(true);
