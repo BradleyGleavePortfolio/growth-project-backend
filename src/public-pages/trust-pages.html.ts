@@ -36,7 +36,7 @@ export const SUPPORT_EMAIL = 'support@thegrowthproject.site';
 // live. If the release slips, move it first. A page carries no note about how
 // its own words were drafted (test/public-pages-legal-note.spec.ts).
 // Format ISO-8601 (UTC) so it sorts and renders consistently.
-export const POLICY_LAST_REVIEWED = '2026-12-30';
+export const POLICY_LAST_REVIEWED = '2026-12-31';
 
 // WEAR-AI (owner 161-1 op 1, wording WEAR-AI-03 / WEAR-AI-04 approved): the
 // Health and Sleep insight notes, in /privacy "Roman and AI" and
@@ -665,7 +665,7 @@ function termsContent(): TrustPageContent {
       {
         heading: 'Subscriptions and billing',
         paragraphs: [
-          'Paid coaching packages and subscriptions are billed through Stripe on the schedule shown at checkout. You can cancel at any time; cancellation takes effect at the end of the current billing period. Refunds are handled on a case-by-case basis — email the address below.',
+          "Paid coaching packages and subscriptions are billed through Stripe on the schedule shown at checkout. You can cancel at any time; cancellation takes effect at the end of the current billing period. If a plan has a refund rule, it stands on the plan's page. All other refunds are handled on a case-by-case basis — email the address below.",
         ],
       },
       {
