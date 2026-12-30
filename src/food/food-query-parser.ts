@@ -10,18 +10,11 @@
 // The regex is intentionally narrow — it only matches a number (decimal or
 // fraction) followed by a known unit followed by at least one more token.
 // Anything else falls through to "no parse, use the whole query as the food
-// name", which is the safe default. We do NOT try to extract brands, adjectives,
+// name", which is the safe default (one exception: a count of pieces, PIECES_RE). We do NOT try to extract brands, adjectives,
 // or compound quantities ("1 cup of oats AND a banana") — those are out of
 // scope for the Trainerize-grade floor (see audit §9 / §10).
 
-export type CanonicalUnit =
-  | 'g'
-  | 'oz'
-  | 'cup'
-  | 'tbsp'
-  | 'tsp'
-  | 'slice'
-  | 'piece';
+export type CanonicalUnit = 'g' | 'oz' | 'cup' | 'tbsp' | 'tsp' | 'slice' | 'piece';
 
 export interface ParsedFoodQuery {
   /** Numeric quantity if one was parsed (e.g. 0.5 for "1/2"). */
@@ -69,6 +62,17 @@ const QUERY_RE = new RegExp(
   'i',
 );
 
+// FOOD-PORTION-WORDS-BE: "chicken nuggets 6 piece", "tyson 5 piece nuggets": a count of pieces behind the first word.
+// 1=the words before, 2=quantity, 3=the words after.
+const PIECES_RE = /^(.*\S)\s+(\d+)[\s-]*(?:pieces?|pcs?)\b(.*)$/i;
+
+/** FOOD-PORTION-WORDS-BE: the text without a typed size ("medium banana": "banana"); null when it holds none, or no more. */
+export function withoutSize(text: string): string | null {
+  const words = text.split(/\s+/).filter(Boolean);
+  const rest = words.filter((w) => !/^(?:small|medium|large)$/i.test(w));
+  return rest.length && rest.length < words.length ? rest.join(' ') : null;
+}
+
 function parseNumeric(raw: string): number | null {
   if (raw.includes('/')) {
     const [num, denom] = raw.split('/').map((s) => parseFloat(s));
@@ -89,6 +93,13 @@ export function parseFoodQuery(q: string): ParsedFoodQuery {
   if (!trimmed) return { foodName: '' };
 
   const match = QUERY_RE.exec(trimmed);
+  const pieces = match ? null : PIECES_RE.exec(trimmed);
+  if (pieces)
+    return {
+      quantity: Number(pieces[2]),
+      unit: 'piece',
+      foodName: `${pieces[1]} ${pieces[3].trim()}`.trim(),
+    };
   if (!match) return { foodName: trimmed };
 
   const [, qtyRaw, unitRaw, foodName] = match;

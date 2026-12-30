@@ -9,14 +9,14 @@
   "floors": {
     "brand": 9,
     "store": 7,
-    "chain": 14,
-    "misspelled": 9
+    "chain": 15,
+    "misspelled": 10
   },
   "floors_with_list": {
     "brand": 10,
     "store": 7,
-    "chain": 14,
-    "misspelled": 9
+    "chain": 15,
+    "misspelled": 11
   },
-  "note": "mark: the owner's bar for food search before launch (#ALM-E94, ledger 7498189078: MyFitnessPal-level food search as the bare minimum); brand 13 of 14, and store, chain and misspelled each their rows minus ceil(rows / 8) (OR-1210-13 point 5); printed beside the score, never fails the spec; below it is not \"done\" without the owner's word. floors: the score of FOOD-JOINED-BE on main 727a8d29 (50 of the 69 searches have a mark), which the spec fails below; raise a floor when search gets better, never lower it. floors_with_list: the same with our own brand list loaded (BRAND-FOODS-BE)."
+  "note": "mark: the owner's bar for food search before launch (#ALM-E94, ledger 7498189078: MyFitnessPal-level food search as the bare minimum); brand 13 of 14, and store, chain and misspelled each their rows minus ceil(rows / 8) (OR-1210-13 point 5); printed beside the score, never fails the spec; below it is not \"done\" without the owner's word. floors: the score of FOOD-PORTION-WORDS-BE on FOOD-JOINED-BE (50 of the 69 searches have a mark), which the spec fails below; raise a floor when search gets better, never lower it. floors_with_list: the same with our own brand list loaded (BRAND-FOODS-BE)."
 }

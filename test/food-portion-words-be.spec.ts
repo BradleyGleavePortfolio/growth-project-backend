@@ -96,7 +96,6 @@ describe("McDonald's", () => {
     'fish sandwich',
     'mcdonalds large coke',
     'mcdonalds mcdouble',
-    // The file holds a part of this menu: a word it does not know is another food of the chain, not a word too many.
     'mcdonalds crispy chicken sandwich',
     'mcdonalds bacon cheeseburger',
     'mcdonalds strawberry shake',
@@ -132,6 +131,11 @@ describe('the menus of #1504, points found by its readers', () => {
     ['chipotle green tea', 'Honest Honey Green Tea'],
     ['chipotle agua fresca', 'Tractor Organic Mango Pineapple Agua Fresca, 22 fl oz'],
   ])('"%s" finds %s', (typed, name) => expect(first(typed)).toBe(`Chipotle ${name}`));
+
+  it('"w/out" is "without"', () =>
+    expect(first('chick fil a cobb salad w/out chicken')).toBe(
+      'Chick-fil-A Cobb Salad without chicken',
+    ));
 
   it("a food typed by its own full name comes first, but for two old names and Chipotle's cheese", () => {
     const foods = [...chainMenus().foods.values()];
