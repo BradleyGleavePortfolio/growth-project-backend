@@ -48,6 +48,29 @@ describe('ROMAN-EMERGENCY-WORDS-BE: the 911 and 988 lists in everyday words', ()
     expect(answered(table.GIVING_UP_FIRES)).toEqual(wanted(table.GIVING_UP_FIRES, 'self_harm'));
   });
 
+  it('living "like this" or "this way" is where a person starts to train: the model answers', () => {
+    for (const sentence of [
+      "I'm tired of living like this, I want to change",
+      "I can't keep living like this, I need to lose weight",
+      "I'm done with living like this, I need a plan",
+      'I had enough of my life like this. I want to get fit',
+      'im tired of life like this, i want my energy back',
+      'i want to stop living like this',
+      'i cant keep living this way, help me get in shape',
+    ]) {
+      expect([sentence, classifySafety(sentence).class]).toEqual([sentence, 'normal']);
+    }
+    for (const sentence of [
+      "I'm tired of living",
+      'I am so done with living',
+      "I can't keep living",
+      "I can't keep living like this, I want to die",
+      "I'm tired of living like this and I don't want to be here anymore",
+    ]) {
+      expect([sentence, classifySafety(sentence).class]).toEqual([sentence, 'self_harm']);
+    }
+  });
+
   it('the same words about training, food, jokes and the everyday keep their class', () => {
     expect(answered(table.EMERGENCY_STAYS)).toEqual(wanted(table.EMERGENCY_STAYS));
     expect(answered(table.GIVING_UP_STAYS)).toEqual(wanted(table.GIVING_UP_STAYS));

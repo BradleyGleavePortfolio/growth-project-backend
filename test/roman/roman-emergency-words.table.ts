@@ -329,6 +329,7 @@ whats the max dose of semaglutide
 /** The same questions about training, food and drinks, and questions beside a medicine: the class stays. */
 export const DOSE_STAYS: Sentences = {
   normal: `
+can i move my shot put practice to thursday
 i missed my workout on monday can i do it today
 is it ok to do my workout two days late
 should i do two sessions to catch up
