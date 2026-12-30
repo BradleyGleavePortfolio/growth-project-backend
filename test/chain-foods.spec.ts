@@ -106,7 +106,7 @@ describe('the file', () => {
 
   it.each([
     ['is empty', () => '', 'a chain has no food'],
-    ['holds a line "null"', (text: string) => text.replace('\n', '\nnull\n'), 'line 2: '],
+    ['holds a line "null"', (text: string) => `{}\nnull\n${text}`, 'line 2: '],
     ['starts with a byte-order mark', (text: string) => `\uFEFF${text}`, 'line 1: '],
   ])('never stops a search when it %s: one line in the log, empty menus', (_how, broken, says) => {
     const fs = jest.requireActual<typeof import('node:fs')>('fs');
