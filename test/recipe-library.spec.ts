@@ -337,7 +337,7 @@ describe('RECIPES-MORE-BE: a library recipe that left the file is withdrawn, and
     expect(linkable()).toEqual(['three-bean-chili', 'apple-oats', 'Sam private']);
   });
 
-  it('the list holds every recipe of the file', () => {
-    expect(readLibrary().length).toBeLessThan(RECIPE_LIST_LIMIT);
+  it('the list holds every recipe of the file, and a hundred that persons wrote', () => {
+    expect(readLibrary().length + 100).toBeLessThanOrEqual(RECIPE_LIST_LIMIT);
   });
 });
