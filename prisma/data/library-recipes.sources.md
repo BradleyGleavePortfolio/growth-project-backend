@@ -85,8 +85,8 @@ line by line, on 2026-12-30.
 
 - Taken: which foods, how much of each, times, servings, safe temperatures. The time to prepare has the minutes a dish
   chills or is pressed in it. Only what stands overnight is left out; those recipes have the tag `overnight`.
-  From the 97th recipe on, where the steps at their longest take more minutes than the book prints, the longer time
-  is printed.
+  Where the steps at their longest, one after the other, take more minutes than the book prints, the longer time is
+  printed.
 - Ours: every step, every line that describes a recipe, most names, the numbers, the allergens, the tags.
 - Not taken: photos, logos, page design, tips. No recipe says or hints that the agency stands behind the app.
 - Changed: Peanut Butter Bites counts two balls as a serving, the book one. Spinach and Pepper Frittata and Grilled
@@ -111,17 +111,23 @@ One rule for foods that are made alike, in `library-recipes.foods.json` and agai
 - Breadcrumbs: dairy, eggs, soy, sesame. Of 100 US breadcrumbs read in Open Food Facts, 21 name egg.
 - Wheat tortillas: dairy, soy, sesame. No label found names egg.
 - Dry pasta and couscous: eggs, soy. Of 100 US dry pastas read there, 30 name egg and 18 soy.
-- Lentils, dried or canned: gluten. Of 68 labels that list lentils alone, 10 name wheat or gluten, 6 soy.
-- Ground flaxseed: tree nuts, soy. Of 16 labels, 4 name both.
+- Egg noodles hold egg and gluten: soy, like dry pasta.
+- Lentils, dried or canned: soy, gluten. Of 69 labels that list lentils alone, 10 name wheat or gluten, 6 soy.
+- Ground flaxseed and chia seeds: tree nuts, soy. Of 18 labels of flaxseed, 4 name both; of 60 of chia seeds, 5 name
+  tree nuts and 5 soy.
+- Almonds: peanuts, dairy, soy, sesame, gluten. Of 240 labels that list almonds alone, 26 name peanuts, 20 soy and 11
+  wheat. A second count of 44 found 10 with peanuts, 9 soy, 7 milk, 7 wheat and 4 sesame, the house brands of the big
+  US chains among them.
 - Cocoa: peanuts, tree nuts, dairy, eggs, soy, gluten. Chocolate chips hold soy and may hold the rest but eggs.
 - Broth, deli meat, pepperoni, sausage, kielbasa, taco and fajita seasoning, tortilla chips, tater tots: dairy, soy,
   gluten.
 - Condensed cream soups hold dairy, soy and gluten.
 - Cheese in blocks, slices or shreds: nothing beside its dairy.
 
-A warning goes in when one label in ten or more names it. Looked at the same way and left as they are: canned beans and
-chickpeas, quinoa, brown rice, chia seeds, hemp hearts, spices one by one, cocoa, broth, and rolled oats, which keep
-their gluten. Just under the line: soy on lentils, tree nuts on rolled oats (3 of 33) and on chia seeds (3 of 39).
+A warning goes in when one label in ten or more names it, and for lentils, seeds and nuts when one in fifteen does: the
+labels there are few, and a warning that nobody typed in is missing in the count. Looked at the same way and left as
+they are: canned beans and chickpeas, quinoa, brown rice, hemp hearts, walnuts (peanuts alone), spices one by one, cocoa,
+broth, and rolled oats, which keep their gluten (of 139 labels, 5 name tree nuts and 5 soy).
 
 A recipe has the tag `gluten-free` or `dairy-free` only when no food in it holds that or may hold it.
 
