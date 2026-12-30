@@ -5,6 +5,14 @@ import { describeFailure } from '../observability/log-pii';
 import { PrismaService } from '../prisma.service';
 import { BRAND_MIN_PREFIX, type BrandFood } from '../brand-foods/brand-foods.read';
 import {
+  CHAIN_ID_PREFIX,
+  CHAIN_TAG,
+  chainAnswer,
+  chainFoodRow,
+  chainMenus,
+  storeChainFood,
+} from './chain-foods';
+import {
   brandFoodId,
   brandFoodKey,
   LIST_TAG,
@@ -34,14 +42,6 @@ import {
   foldedWords,
   typedBrands,
 } from './food-spelling';
-import {
-  CHAIN_ID_PREFIX,
-  CHAIN_TAG,
-  chainAnswer,
-  chainFoodRow,
-  chainMenus,
-  storeChainFood,
-} from './chain-foods';
 import { brandOfTypedStore, storeBrandQuery, storeOwnWords } from './food-stores';
 import {
   SourceEvidence,
