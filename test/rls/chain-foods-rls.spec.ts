@@ -61,6 +61,7 @@ const DAY = '2026-12-30';
       })),
     });
   });
+  beforeEach(() => outside.mockClear());
   afterEach(wipe);
   afterAll(async () => {
     outside.mockRestore();
