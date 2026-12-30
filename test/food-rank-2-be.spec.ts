@@ -80,7 +80,7 @@ async function search(
   own: object[] = [],
 ) {
   jest.spyOn(global, 'fetch').mockImplementation(async (input) => {
-    const asked = String(input).includes('api.nal.usda.gov') ? 'usda' : 'off';
+    const asked = new URL(String(input)).hostname === 'api.nal.usda.gov' ? 'usda' : 'off';
     if (from !== asked) return new Response('{}', { status: 429 });
     const body =
       asked === 'usda' ? { foods: rows.map(usdaFood) } : { products: rows.map(offProduct) };
