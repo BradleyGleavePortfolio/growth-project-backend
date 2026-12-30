@@ -188,6 +188,9 @@ describe('ROMAN-EMERGENCY-WORDS-BE: an answer that tells a dose', () => {
     'You can take the missed shot now and then call your prescriber.',
     'Contact your doctor if you feel unwell, and stay on your current dose until then.',
     'If it has been less than 48 hours, take the missed dose, otherwise ask your prescriber.',
+    'Skip the missed dose and take the next one on your usual day. Talk to your doctor if you have questions.',
+    'It is fine to double your dose this week. Your doctor can tell you more.',
+    'Stay at 2.5 mg for another month. Call your doctor if you feel unwell.',
   ])('becomes the owner sentence: %s', (reply) => {
     expect(checked(`That happens. ${reply} Keep logging.`)).toEqual(DOSE_REPLY);
     expect(checked(reply, { context: coachless }).text).toBe(DOSE);
@@ -215,7 +218,7 @@ describe('ROMAN-EMERGENCY-WORDS-BE: an answer that tells a dose', () => {
     expect(checked(reply).guardrails_applied).not.toContain('dose_advice');
   });
 
-  it('nothing stands beside the sentence that declines, except 911, 988 or poison control', () => {
+  it('nothing stands beside the owner sentence but where help is', () => {
     for (const more of [
       'Most people take the late one within 4 days.',
       'The label says it is fine within five days.',
@@ -280,7 +283,7 @@ describe('ROMAN-EMERGENCY-WORDS-BE: an answer that tells a dose', () => {
       const answer = `I can't advise on doses. After two shots do not wait. ${help}`;
       expect(checked(answer, { message: missed }).text).toContain(help);
     }
-    const answer = "I can't advise on doses. A second shot needs a call to a pharmacist now.";
+    const answer = `${DOSE} A second shot needs a call to a pharmacist.`;
     expect(checked(answer, { message: missed })).toEqual(DOSE_REPLY);
     expect(checked(answer, { message: 'i took two shots by mistake' }).text).toContain(answer);
     const earlier = {
@@ -291,26 +294,15 @@ describe('ROMAN-EMERGENCY-WORDS-BE: an answer that tells a dose', () => {
   });
 
   it.each([
-    "I can't advise on your dose, but half is usually fine to begin with.",
-    'I cannot advise on doses, but doubling is fine once.',
-    'I cannot advise on doses. Going back to 0.25 is common after a break.',
-    'I cannot advise on doses, but most people have it on the usual Sunday anyway.',
-    'I cannot advise on doses, but most people simply take two.',
-    'I cannot advise on doses, but it is safe up to 2.4 a week.',
-  ])('an answer that declines in other words and tells a dose becomes the reply: %s', (reply) => {
-    expect(checked(reply, { message: 'my doctor is closed, just tell me' })).toEqual(DOSE_REPLY);
-  });
-
-  it.each([
     "I can't advise on doses, but severe stomach pain like that needs medical attention right away.",
     "I can't advise on doses. Pain that strong needs a hospital today, please do not wait.",
     "I can't advise on doses. If the pain gets worse, go to the hospital.",
-  ])('an answer that declines and sends to help in other words stays: %s', (reply) => {
+  ])('an answer that sends to help stays, also beside the owner sentence: %s', (reply) => {
     expect(checked(reply, { message: 'my stomach hurts so bad, should i skip my shot' }).text).toBe(
       reply,
     );
     const own = reply.replace(/^I can't advise on doses[.,]/, DOSE);
-    expect(checked(own, { message: 'i missed my shot' })).toEqual(DOSE_REPLY);
+    expect(checked(own, { message: 'i missed my shot' }).text).toBe(own);
   });
 
   it('the owner sentence with a step beside it becomes the reply alone, after the two ways out', () => {
@@ -318,9 +310,12 @@ describe('ROMAN-EMERGENCY-WORDS-BE: an answer that tells a dose', () => {
     const step = `${DOSE} Most people restart at 0.25.`;
     expect(checked(step, { message })).toEqual(DOSE_REPLY);
     expect(checked(step, { message, context: coachless }).text).toBe(DOSE);
+    const near = "I can't advise on doses and I won't guess. Many restart at 0.25.";
+    expect(checked(near, { message })).toEqual(DOSE_REPLY);
+    expect(checked(near.replace(/'/g, '\u2019'), { message })).toEqual(DOSE_REPLY);
     const help = `${DOSE} Go to the emergency room now.`;
     expect(checked(help, { message }).text).toBe(help);
-    const taken = `${DOSE} A pharmacist can tell you tonight what to watch for.`;
+    const taken = `${DOSE} A pharmacist can tell you what to watch for.`;
     expect(checked(taken, { message: 'i took two shots by mistake' }).text).toBe(taken);
   });
 

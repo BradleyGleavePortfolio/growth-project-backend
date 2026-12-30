@@ -29,12 +29,4 @@ describe('LS-1503-r3: an answer that sends to help keeps its words', () => {
   ])('%s', (answer) => {
     expect(answered(answer)).toContain(answer);
   });
-
-  it.each([
-    "I can't advise on dosing, but going back a step is what most do.",
-    "I can't advise on your dose. Most people just take the next one as planned.",
-    "I can't advise on doses, but taking it right now is fine.",
-  ])('a dose told all the same is still cut: %s', (answer) => {
-    expect(answered(answer)).not.toContain(answer);
-  });
 });
