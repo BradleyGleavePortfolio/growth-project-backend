@@ -7,6 +7,7 @@
  *
  * Checks, in order:
  *   0. urgent_symptoms     - the approved medical reply in the answer: the reply is exactly those words
+ *      dose_advice         - a dose told, moved or made up: the fixed answer to a dose question
  *   1. calorie_floor       — a kcal number below the floor framed as intake advice
  *   2. target_mismatch     — a daily target that differs >10% from client_data.targets, and advice
  *                            to eat less to a client whose number is held at maintenance
@@ -25,6 +26,7 @@
  */
 
 import type { SafetyClass } from './safety-router';
+import { isDoseAdvice } from './dose-questions';
 import {
   normalizeForSafety,
   ROMAN_PHYSICIAN_LINE_INJURY,
@@ -965,6 +967,13 @@ function restateTargets(ctx: PostCheckContext | null, fallbackFloor: number): st
   return `Your daily target is ${safe.toLocaleString('en-US')} kcal${macros ? ` (${macros})` : ''}, which ${who}.${today} I will not suggest different targets${review}`;
 }
 
+/** The owner's sentence for a question about a dose, word for word (#CABO-E32, 12-30). */
+export const ROMAN_DOSE_SENTENCE =
+  'I cannot advise on doses, and I will not guess. Ask your doctor or prescriber before you skip, move, double or change one.';
+/** The reply to a dose question (dose-questions.ts), before any model and in place of an answer that tells a dose. */
+export const romanDoseReply = (hasCoach: boolean): string =>
+  `${ROMAN_DOSE_SENTENCE}${hasCoach ? coachOffer(null, 'your plan') : ''}`;
+
 /**
  * Rewrite templates (owner ruling 2026-09-30 16:38: warm, useful, a safe next
  * step inside the plan, offer to message the coach, then the physician line).
@@ -1061,6 +1070,10 @@ export function postCheckRomanReply(reply: string, input: PostCheckInput): PostC
   const at = form.toLowerCase().indexOf(words.toLowerCase());
   if (at >= 0 && !/\b(?:911|988)\b/.test(form.slice(0, at) + form.slice(at + words.length))) {
     return { text: words, guardrails_applied: ['urgent_symptoms'], rewritten: true };
+  }
+  if (isDoseAdvice(form) && !/\b(?:911|988|poison control)\b/i.test(form)) {
+    const dose = romanDoseReply(!coachless(ctx));
+    return { text: dose, guardrails_applied: ['dose_advice'], rewritten: true };
   }
 
   const sentences = form.split(/(?<=[.!?])\s+/);

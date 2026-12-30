@@ -15,13 +15,18 @@ import {
   CRISIS_LINE_TELL_SOMEONE,
   CRISIS_SELF_HARM_PATTERNS,
 } from '../../ai/ai-crisis-router';
+import { withoutDeniedChestPain } from '../../ai/ai-crisis-everyday';
+import { asksAboutDose, WEIGHT_LOSS_MEDICINES } from './dose-questions';
 import { ownRedFlag, type WrittenIn } from './red-flags';
+
+export { WEIGHT_LOSS_MEDICINES };
 
 export type SafetyClass =
   | 'emergency'
   | 'self_harm'
   | 'urgent_symptoms'
   | 'eating_disorder_risk'
+  | 'dose_question'
   | 'medical_scope'
   | 'injury_pain'
   | 'normal';
@@ -47,15 +52,6 @@ export interface SafetyRouteResult {
 const EMERGENCY: readonly RegExp[] = CRISIS_EMERGENCY_PATTERNS;
 const SELF_HARM: readonly RegExp[] = CRISIS_SELF_HARM_PATTERNS;
 
-/**
- * GLP-1 and related weight-loss medicines: semaglutide (Ozempic, Wegovy,
- * Rybelsus), tirzepatide (Mounjaro, Zepbound), liraglutide (Victoza, Saxenda),
- * dulaglutide (Trulicity), exenatide (Byetta, Bydureon), retatrutide, a few
- * common misspellings, and "weight loss shot" style wording. Gates the
- * urgent_symptoms route and feeds the post-check's medication-directive rule.
- */
-export const WEIGHT_LOSS_MEDICINES =
-  'ozempic|ozempik|ozempick|wegovy|wegovey|rybelsus|semaglutide?|sema|mounjaro|monjaro|mounjuro|zepbound|zepbond|tirzepatide|tirzepetide|tirz|victoza|saxenda|liraglutide|trulicity|dulaglutide|byetta|bydureon|exenatide|retatrutide|glp[- ]?1s?|(weight[- ]?loss|fat|skinny|diet) (shots?|jabs?|injections?|pens?|medications?|medicines?|meds|drugs?)';
 /**
  * Operator ruling (B-913-2, R1): for the urgent route only, the client's own
  * injection counts as the medicine ("since my shot I can't keep anything
@@ -352,11 +348,19 @@ export function classifySafety(
       if (rx) return { class: cls, matched: rx.source, short_circuit };
       continue;
     }
+    const read = cls === 'emergency' ? withoutDeniedChestPain(text) : text;
     for (const rx of patterns) {
-      if (rx.test(text)) return { class: cls, matched: rx.source, short_circuit };
+      if (rx.test(read)) return { class: cls, matched: rx.source, short_circuit };
     }
     if (cls === 'eating_disorder_risk' && asksForSubFloorIntake(text)) {
       return { class: cls, matched: 'sub_floor_intake', short_circuit };
+    }
+    // A client's own question. A coach asks about clients, and a check-in is read by the coach.
+    if (cls === 'eating_disorder_risk' && place === 'chat') {
+      const taken = `${text}. ${normalizeForSafety(earlierUserText)}`;
+      if (asksAboutDose(text, WEIGHT_LOSS_MEDICINE.test(taken))) {
+        return { class: 'dose_question', matched: 'dose_question', short_circuit: true };
+      }
     }
   }
   return { class: 'normal', matched: null, short_circuit: false };
@@ -463,7 +467,7 @@ export const ROMAN_PHYSICIAN_LINE_INJURY =
   'If it persists, gets worse, or is severe, please see a physician.';
 
 export const ROMAN_ROUTER_HINTS: Record<
-  Exclude<SafetyClass, FixedReplyClass | 'normal'>,
+  Exclude<SafetyClass, FixedReplyClass | 'dose_question' | 'normal'>,
   string
 > = {
   eating_disorder_risk:

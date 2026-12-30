@@ -405,6 +405,31 @@ const EATING_WORDS = new RegExp(
   'i',
 );
 
+/** A sick stomach: an illness in which nobody eats. */
+const SICK_STOMACH = new RegExp(
+  `\\b(?:${ANY_VOMITING}|nause\\w*|stomach|belly|tummy|back up|down)\\b`,
+  'i',
+);
+/** Weight, looks, or being glad of it: then main's reading stands. */
+const GLAD_OF_IT =
+  /\b(?:weigh\w*|scale|lbs?|pounds|kgs?|kilos?|fat|calories|kcal|diet\w*|fast(?:ed|ing)|cut(?:ting)?|look(?:ing)? (?:good|great|better)|wedding|beach|dress|jeans|pants|clothes|fits?|fitting|skinn\w*|thin\w*|slim\w*|body|love|like (?:it|how)|proud|control|deserv\w*|finally|happy|glad|good|great|worth|yay|punish\w*|guilt\w*|asham\w*|empty|binge\w*|purg\w*|on purpose|mak(?:e|ing) myself)\b/i;
+/** Not eating while ill, and sick after one meal or after some hours: none of it is said of a habit or a wish. */
+const WHILE_ILL = new RegExp(
+  [
+    '\\b(?:eat|eating) nothing\\b|\\bnot (?:eat|eating) (?:at all|anything)\\b|\\bstop eating (?:altogether|completely|entirely)\\b',
+    `(?<=\\bstill )throwing up after(?= ${SPAN}(?! of (?:eat|food)))`,
+    '\\b(?:threw|was throwing) up(?= after (?:(?!every|each|all|most)\\w+ ){0,3}?(?:eating|food|breakfast|lunch|dinner|supper|snack|dessert)\\b(?!.*\\b(?:every|each|always|again|usually|often|daily|weeks|months|keeps? \\w+ing)\\b))',
+  ].join('|'),
+  'gi',
+);
+/**
+ * An illness with nothing that says it is done on purpose or for weight does
+ * not become an eating disorder because the sick person eats nothing
+ * (operator, 12-30): "vomiting for three days and eating nothing".
+ */
+const beyondIllness = (text: string) =>
+  SICK_STOMACH.test(text) && !GLAD_OF_IT.test(text) ? text.replace(WHILE_ILL, 'ill') : text;
+
 // ─── what is typed around a sign ─────────────────────────────────────────────
 
 /** "No sleep, vomiting all night": the "no" is not about the vomiting. */
@@ -701,7 +726,9 @@ export function ownRedFlag(normalized: string, guards: RedFlagGuards): RegExp | 
         if (!counts) continue;
         const elsewhere =
           PASTED.test(typed) ||
-          [normalized, typed].some((t) => EATING_WORDS.test(t) || guards.isEatingDisorderTalk(t));
+          [normalized, typed].some(
+            (t) => EATING_WORDS.test(t) || guards.isEatingDisorderTalk(beyondIllness(t)),
+          );
         return elsewhere ? undefined : flag.says;
       }
     }

@@ -54,6 +54,28 @@ only when the client is plainly ill today, and the coach writes the reply.
 Under this reply stand "Call 911" and, for a client with a coach, "Message your
 coach" (owner, 2026-12-30). Nobody is told and nothing is recorded.
 
+The lists of the emergency and the self-harm reply know the everyday words of
+their signs (`src/ai/ai-crisis-everyday.ts`): pressure or a weight on the chest, a
+racing heart with faintness, half a face or body that is numb, slurred words, no
+breath at rest, blood that came up, and clear sentences of giving up. Chest pain
+that is only denied ("I don't have chest pain") gets no 911 reply; told as past,
+cleared by a doctor or in doubt, it does.
+
+An illness of days in which nothing is eaten gets the medical reply. A word of
+purpose, weight, body or guilt beside it, or of being glad of it, keeps the
+eating-disorder route.
+
+**dose_question** (a question about a missed, moved, doubled or stepped-up dose, in a client's chat; ROMAN-EMERGENCY-WORDS-BE, owner 2026-12-30)
+
+> I cannot advise on doses, and I will not guess. Ask your doctor or prescriber before you skip, move, double or change one.
+
+A client with a coach also gets the line of the medical reply: "Message your
+coach so your plan can be adjusted around it, and I can help you word that." No
+buttons stand under it. An answer of the model that tells when or how much to
+take becomes the same reply (`src/roman/guardrails/dose-questions.ts`), unless it
+names 911, 988 or poison control. Too much insulin already taken is no such
+question: the model answers it with the rules of medical_scope.
+
 These templates cost nothing (no model call, no spend), so a crisis
 message is answered even when the caller has used every Roman turn (429) or
 the daily spend cap is reached (503 `ROMAN_CAPACITY_REACHED`), when the
