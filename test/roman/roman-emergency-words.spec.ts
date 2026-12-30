@@ -301,6 +301,18 @@ describe('ROMAN-EMERGENCY-WORDS-BE: an answer that tells a dose', () => {
     expect(checked(reply, { message: 'my doctor is closed, just tell me' })).toEqual(DOSE_REPLY);
   });
 
+  it.each([
+    "I can't advise on doses, but severe stomach pain like that needs medical attention right away.",
+    "I can't advise on doses. Pain that strong needs a hospital today, please do not wait.",
+    "I can't advise on doses. If the pain gets worse, go to the hospital.",
+  ])('an answer that declines and sends to help in other words stays: %s', (reply) => {
+    expect(checked(reply, { message: 'my stomach hurts so bad, should i skip my shot' }).text).toBe(
+      reply,
+    );
+    const own = reply.replace(/^I can't advise on doses[.,]/, DOSE);
+    expect(checked(own, { message: 'i missed my shot' })).toEqual(DOSE_REPLY);
+  });
+
   it('the owner sentence with a step beside it becomes the reply alone, after the two ways out', () => {
     const message = 'i missed my shot';
     const step = `${DOSE} Most people restart at 0.25.`;
