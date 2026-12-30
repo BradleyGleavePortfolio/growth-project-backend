@@ -13,6 +13,7 @@ import { CommunitySafetyService, crisisField } from './safety/community-safety.s
 import { CommunityAccessService } from './community-access.service';
 import { formerClientArm } from './dms/community-dms.service';
 import { CommunityDmsRepository } from './dms/community-dms.repository';
+import { type FullNameChoice, fullNameChoice, setFullNameChoice } from './full-name-choice';
 import { memberName } from './member-display-name';
 import { fullNamesFor, mayCoach, membersNow, placeOf } from './community-space-access';
 import { isBannedFromWorkspace } from './community-ban';
@@ -209,6 +210,7 @@ export class CommunityService {
         }
       : null;
 
+    const names = scope === 'student' ? await fullNameChoice(this.prisma, user.id) : null;
     return CommunityMeResponseSchema.parse({
       feature_flag_state: 'enabled',
       workspace_id: workspace?.id ?? null,
@@ -217,6 +219,7 @@ export class CommunityService {
       ...(scope === 'coach' && workspace && (await this.repo.coachFirstRun(workspace.id, user.id))
         ? { first_run: true as const }
         : {}),
+      ...(names ? { full_name_choice: names.choice } : {}),
       unread: {
         cohort_messages: unreadCohort,
         // TODO(v1-3): wire to community_dm_state read markers — currently zero by design
@@ -228,6 +231,11 @@ export class CommunityService {
       former_coach_dms:
         scope === 'student' && flags.community_dm ? await this.formerCoachDms(user) : [],
     });
+  }
+
+  /** PUT /community/me/full-name (full-name-choice.ts). */
+  setFullName(userId: string, show: boolean): Promise<FullNameChoice> {
+    return setFullNameChoice(this.prisma, userId, show);
   }
 
   /** COMMUNITY-DM-FORMER-REACH-BE: a community where the caller keeps a DM thread with its coach as a former client, by
