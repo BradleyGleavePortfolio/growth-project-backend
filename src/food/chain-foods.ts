@@ -7,6 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Logger } from '@nestjs/common';
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { describeFailure } from '../observability/log-pii';
 import { sharedFoodId } from './food-brand-list';
 import { foldWord, oneEditApart } from './food-spelling';
 import { CHAIN_TAG } from './food-truth';
@@ -195,7 +196,8 @@ export function readChainFoods(text: string): ChainMenus {
     try {
       readLine(JSON.parse(line) as Partial<ChainLine & ChainFood>, menus, foods);
     } catch (err) {
-      throw new Error(`line ${i + 1}: ${(err as Error).message}`);
+      const line = i + 1;
+      throw Object.assign(new Error(`line ${line}: ${(err as Error).message}`), { line });
     }
   });
   if (!menus.length || menus.some((m) => !m.rows.length)) throw new Error('a chain has no food');
@@ -272,12 +274,9 @@ export interface ChainAnswer {
 }
 
 /**
- * The foods of the chain a text names, best first; null when it names none, or when its menu does not know the next typed
+ * The foods of the chain a text names, best first; null when it names none, or when none of them holds every other typed
  * word, and then the search goes on as for any other text. The sizes of a dish stand together: the typed size first,
  * else the one the chain sells as normal. A food "without cheese" answers only a text that says so.
- * FOOD-SECOND-TRY-BE: when no food holds all of the words, first the foods of the first word, then those of the next:
- * "nuggets and fries" finds both. A word after them that the menu does not know is left out ("turkey sub on wheat"), and
- * the answer says so. Not with "no" or "without", and not at Chipotle, whose name is a flavour.
  */
 export function chainAnswer(
   text: string,
@@ -302,8 +301,7 @@ export function chainAnswer(
       !SMALL.has(w) && !isNumber(w) && !SIZES[w] && !(UNITS[w] && isNumber(rest[i - 1] ?? '')),
   );
   const last = rest[rest.length - 1] ?? '';
-  const strict = Boolean(menu.dishes) || rest.some(isLeftOut);
-  const words = spelled(asked, last, menu, read, strict);
+  const words = spelled(asked, last, menu, read);
   if (!words) return null;
   const alone = menu.alone?.map(read) ?? [];
   if (words.list.length && words.list.every((w) => alone.includes(read(w)))) return null;
@@ -320,31 +318,17 @@ export function chainAnswer(
   /** The text is a name of the dish, and nothing else. */
   const exact = (row: MenuRow) =>
     wholeNames(row).some((name) => words.list.every((w) => has(name, w)));
-  /** The typed words a food holds; none when it is without something, or asks for a word, that is not typed. */
-  const held = new Map(
-    menu.rows.map((row) => {
-      const names = [row.full, ...wholeNames(row)];
+  let rows = menu.rows.filter((row) => {
+    const names = [row.full, ...wholeNames(row)];
+    return (
+      words.list.every((w) => names.some((name) => has(name, w))) &&
       // "no hashbrowns" says "no hash browns".
-      const isMeant =
-        row.without.raw.every(
-          (out, i) => typedIn(row.without, i) || words.list.some((w) => w.startsWith(out)),
-        ) &&
-        (!row.asks || some(row.asks));
-      const holds = (w: string) => isMeant && names.some((name) => has(name, w));
-      return [row, { isMeant, list: words.list.filter(holds) }];
-    }),
-  );
-  const count = (row: MenuRow) => held.get(row)?.list.length ?? 0;
-  let rows = menu.rows.filter((row) => held.get(row)?.isMeant && count(row) === words.list.length);
-  // The place of the first typed word a food holds; 0 when some food holds them all.
-  let from = (_: MenuRow) => 0;
-  if (!rows.length && !strict) {
-    from = (row) => words.list.indexOf(held.get(row)?.list[0] ?? '');
-    const most = new Map<number, number>();
-    for (const row of menu.rows)
-      most.set(from(row), Math.max(most.get(from(row)) ?? 0, count(row)));
-    rows = menu.rows.filter((row) => count(row) && count(row) === most.get(from(row)));
-  }
+      row.without.raw.every(
+        (out, i) => typedIn(row.without, i) || words.list.some((w) => w.startsWith(out)),
+      ) &&
+      (!row.asks || some(row.asks))
+    );
+  });
   const sized = (row: MenuRow) => [...wanted].some((w) => row.size.has(w));
   if (words.list.length) {
     // A number is part of a name ("5 Meat Italian") or a size.
@@ -361,7 +345,6 @@ export function chainAnswer(
     const names = wholeNames(row);
     const whole = (w: string) => [row.full, ...names].some((name) => name.read.includes(read(w)));
     return [
-      from(row),
       Number(!sized(row)),
       Number(!exact(row)),
       row.food.after ?? 0,
@@ -385,10 +368,11 @@ export function chainAnswer(
   const best = [...dishes.values()]
     .sort((a, b) => inOrder(a.best, b.best))
     .flatMap((dish) => dish.rows.sort((a, b) => inOrder(ofDish(a), ofDish(b))));
-  const named = found.near ? [menu.names[0]] : typed.slice(at, at + many);
   const corrected =
     found.near || words.changed
-      ? [...words.readAs(before), ...named, ...words.readAs(after)].join(' ')
+      ? [...before, ...(found.near ? [menu.names[0]] : typed.slice(at, at + many)), ...after]
+          .map((w) => words.fixed.get(w) ?? w)
+          .join(' ')
       : undefined;
   return {
     foods: best.map((row) => row.food),
@@ -398,16 +382,10 @@ export function chainAnswer(
 }
 
 /**
- * The typed words as the menu spells them, without those after them it does not know; null when it knows none, or strict. A
- * misspelled word is put right, but not for a chain whose name is a flavour too: "creamy chipotle" is no sour cream.
+ * The typed words as the menu spells them; null when one is no word of it. A misspelled word is put right, but not for a
+ * chain whose name is a flavour too: "creamy chipotle" is no sour cream.
  */
-function spelled(
-  asked: string[],
-  last: string,
-  menu: Menu,
-  read: (w: string) => string,
-  strict: boolean,
-) {
+function spelled(asked: string[], last: string, menu: Menu, read: (w: string) => string) {
   const fixed = new Map<string, string>();
   const list: string[] = [];
   const known = (w: string) => menu.words.has(read(w));
@@ -427,22 +405,12 @@ function spelled(
       const near = [...menu.words.values()].find(
         (m) => isLeftOut(m) === isLeftOut(w) && oneEditApart(w, m),
       );
-      if (near && !menu.dishes && w.length >= 5) {
-        fixed.set(w.replace(LEFT_OUT, ''), near.replace(LEFT_OUT, ''));
-        list.push(near);
-      } else if (strict || !list.length) return null;
-      else fixed.set(w, '');
+      if (!near || menu.dishes || w.length < 5) return null;
+      fixed.set(w.replace(LEFT_OUT, ''), near.replace(LEFT_OUT, ''));
+      list.push(near);
     }
   }
-  // A word left out takes the small words before it along: "turkey on 9 grain wheat" is "turkey".
-  const readAs = (typed: string[]) =>
-    typed.reduce<string[]>((out, w) => {
-      const word = fixed.get(w) ?? w;
-      if (word) return [...out, word];
-      const last = out.map((o) => !SMALL.has(o) && !isNumber(o)).lastIndexOf(true);
-      return out.slice(0, last + 1);
-    }, []);
-  return { list, readAs, changed: fixed.size > 0 };
+  return { list, fixed, changed: fixed.size > 0 };
 }
 
 /**
@@ -498,8 +466,9 @@ export function chainMenus(): ChainMenus {
     ofRelease = readChainFoods(fs.readFileSync(FILE, 'utf8'));
   } catch (err) {
     ofRelease = { menus: [], foods: new Map() };
+    const at = (err as { line?: number }).line;
     new Logger('ChainFoods').error(
-      `prisma/data/chain-foods.jsonl cannot be read, the restaurant menus are off: ${(err as Error).message}`,
+      `prisma/data/chain-foods.jsonl cannot be read${at ? ` at line ${at}` : ''}, the restaurant menus are off: ${describeFailure(err)}`,
     );
   }
   return ofRelease;

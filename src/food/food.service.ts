@@ -1426,10 +1426,23 @@ export class FoodService implements OnModuleInit {
         failed = true;
         return typed?.list ?? [];
       });
+      const usdaAsked = this.searchUSDA(q, 20);
+      const brandedAsked =
+        brandWords && !candidate ? [this.searchUSDA(brandWords, 20, 'Branded')] : [];
+      // FOOD-SECOND-TRY-BE: whether a row of the other sources holds every typed word.
+      const isFound = async () => {
+        const answers = await Promise.allSettled([usdaAsked, ...brandedAsked]);
+        const rows = [
+          ...catalog.rows,
+          ...answers.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])),
+          ...(await listRead).flatMap((row) => this.mapBrandFood(row) ?? []),
+        ];
+        return rows.some(holdsEveryWord(q, typedBrands(q, vocabulary), rows));
+      };
       const settled = await Promise.allSettled([
-        this.searchUSDA(q, 20),
-        this.searchOpenFoodFacts(q, 20, !typed?.offRefused),
-        ...(brandWords && !candidate ? [this.searchUSDA(brandWords, 20, 'Branded')] : []),
+        usdaAsked,
+        this.searchOpenFoodFacts(q, 20, typed?.offRefused ? undefined : isFound),
+        ...brandedAsked,
       ]);
       [usda, off, branded = []] = settled.map((r) => (r.status === 'fulfilled' ? r.value : []));
       list = await listRead;
@@ -1807,7 +1820,7 @@ export class FoodService implements OnModuleInit {
   private async searchOpenFoodFacts(
     query: string,
     limit: number = 20,
-    onceMore = true,
+    isFound?: () => Promise<boolean>,
   ): Promise<FoodResult[]> {
     const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=${Math.min(limit, 40)}`;
 
@@ -1822,9 +1835,12 @@ export class FoodService implements OnModuleInit {
           headers: { 'User-Agent': 'TheGrowthProject/1.0' },
         });
       let response = await ask();
-      if (response.status === 503 && onceMore) {
-        await new Promise((resolve) => setTimeout(resolve, OFF_SECOND_TRY_MS));
-        response = await ask();
+      if (response.status === 503 && isFound) {
+        const paused = new Promise((resolve) => setTimeout(resolve, OFF_SECOND_TRY_MS));
+        if (!(await isFound())) {
+          await paused;
+          response = await ask();
+        }
       }
       upstreamFailed(response, 'OpenFoodFacts');
       if (!response.ok) return [];
