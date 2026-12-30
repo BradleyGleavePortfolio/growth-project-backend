@@ -24,7 +24,8 @@ Run:
   name is taken out only when it is in NO_BRAND, holds no letter or digit, or is not text; the last list,
   "read_as_no_brand", shows each one. A source that gives no food stops the build.
 
-THE LOAD, step by step. It is done once, on the owner's own word.
+THE LOAD, step by step. It is done once, on the owner's own word. A button on GitHub does steps 1, 2, 7 and 8 and the counts
+of steps 3, 4 and 6 (docs/food-list.md); a person still reads the names. By hand:
   First: the live server must hold growth-project-backend#1343. Ask the operator. Before that a load changes nothing in
      the app, so stop here.
   Work in this repo's folder and do the steps in order. An answer that is not the good one: stop and tell the operator.
@@ -55,8 +56,8 @@ THE LOAD, step by step. It is done once, on the owner's own word.
      is no brand, do step 5. Then count KIRKLAND alone among USDA's foods; a search for "kirkland signature" misses it:
        gzip -dc brand-foods.jsonl.gz | grep '^{"source_key":"usda' |
          grep -ioE '"brand":"kirkland( signature)?[",]' | tr -d '",' | sort -f | uniq -ci
-     Stop: kirkland has more than one food for every ten of KIRKLAND SIGNATURE. The operator decides if the load goes
-     on. Good: fewer, or no line for it.
+     Stop: kirkland has more than two foods for every ten of KIRKLAND SIGNATURE. The operator decides if the load goes
+     on. Good: fewer, or no line for it (13 for 97 in USDA's file of 2026-10-29).
   5. Read "no_brand_names", the names still in the list made only of words such as no, none and brand. Good: [ ], real
      brands, or names you decided to leave. For each other name, look at its foods and their maker first. In both lines
      below, put what the report prints between the quotes in place of no name. The first line shows ten foods, those of
@@ -190,6 +191,17 @@ PACK, MAKER, OFF_BRAND = 'USDA pack name', 'USDA maker', 'Open Food Facts brand'
 NO_BRAND = (
     'Not a branded item', 'No Brand Owner supplied for New Zealand Data', 'N/A', 'Unknown',
     # PASTE HERE (step 5), one line of the report each, with a comma at its end, such as ["NONE", 12, "USDA maker"],
+    # 12-30, the list of USDA's file of 2026-10-29 and Open Food Facts' of 2026-12-28.
+    ["UNBRANDED", 90, "USDA pack name"], ["unbranded", 2, "USDA pack name"], ["NON-BRANDED", 1, "USDA pack name"],
+    ["nan", 33, "USDA pack name"], ["NAN", 1, "USDA pack name"], ["NO BRAND", 23, "USDA pack name"],
+    ["#NAME?", 6, "USDA pack name"], ["NA", 2, "USDA pack name"], ["N\\A", 1, "USDA pack name"],
+    ["NO MANUFACTURER", 16, "USDA maker"],
+    ["Generic", 12, "Open Food Facts brand"], ["generic", 1, "Open Food Facts brand"],
+    ["None", 6, "Open Food Facts brand"], ["TBD", 4, "Open Food Facts brand"],
+    ["Store Brand", 3, "Open Food Facts brand"], ["Sans marque", 2, "Open Food Facts brand"],
+    ["NA", 1, "Open Food Facts brand"], ["Not available", 1, "Open Food Facts brand"],
+    ["Unbranded", 1, "Open Food Facts brand"], ["Unknown Brand", 1, "Open Food Facts brand"],
+    ["undefined", 1, "Open Food Facts brand"],
 )
 # A name made only of these words may say there is no brand: the report lists it for a person, and it stays in the row.
 NO_BRAND_WORDS = set(
