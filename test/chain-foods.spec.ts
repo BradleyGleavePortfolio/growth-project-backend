@@ -8,7 +8,6 @@ import { join } from 'node:path';
 import { Prisma } from '@prisma/client';
 import {
   CHAIN_ID_PREFIX,
-  CHAIN_TAG,
   chainAnswer,
   chainFoodRow,
   chainMenus,
@@ -16,7 +15,7 @@ import {
   storeChainFood,
 } from '../src/food/chain-foods';
 import { FoodService, type FoodSearchResponse } from '../src/food/food.service';
-import { numbersCanBeTrue, storedFoodTruth } from '../src/food/food-truth';
+import { CHAIN_TAG, numbersCanBeTrue, storedFoodTruth } from '../src/food/food-truth';
 import type { PrismaService } from '../src/prisma.service';
 import { stub } from './utils/trial-fakes';
 
@@ -75,13 +74,61 @@ describe('the file', () => {
     }
   });
 
+  it("lets a portion nobody weighed pass 900 kcal only for a chain's food", () => {
+    const burrito = foods.filter((f) => !f.grams && f.kcal > 940)[0];
+    const row = { ...chainFoodRow(burrito), created_by_user_id: null, barcode: null };
+    expect(storedFoodTruth(row, 'data:basic')).toBe('ok');
+    expect(storedFoodTruth({ ...row, tags: [] }, 'data:basic')).toBe('held');
+  });
+
+  // The portion is part of the id of a stored food, so it says from the start what the numbers are for.
+  it.each([
+    ['chipotle-fan-favorite-chicken-bowl', '1 bowl with white rice, black beans, tomato salsa'],
+    [
+      'chipotle-high-protein-taco',
+      '1 taco with chicken, flour tortilla, fajita veggies, tomato salsa, cheese, lettuce',
+    ],
+    ['chipotle-chips-queso-blanco-regular', '8 oz'],
+    ['chipotle-chips-queso-blanco-large', '14 oz'],
+  ])('%s: the portion is "%s"', (key, portion) => {
+    expect(foods.find((f) => f.key === key)?.portion).toBe(portion);
+  });
+
   it('is refused when two rows share a key or a row names no chain', () => {
     const chain = JSON.stringify({ chain: 'Subway', names: ['subway'], same: {} });
     const row = (name: string) => JSON.stringify({ key: 'one', name, dish: 'One' });
     expect(() => readChainFoods([chain, row('Subway One'), row('Subway Two')].join('\n'))).toThrow(
-      'two rows have the key one',
+      'line 3: two rows have the key one',
     );
-    expect(() => readChainFoods([chain, row('One')].join('\n'))).toThrow('names no chain');
+    expect(() => readChainFoods([chain, row('One')].join('\n'))).toThrow('line 2: one names no');
+    expect(() => readChainFoods(chain)).toThrow('a chain has no food');
+  });
+
+  it.each([
+    ['is empty', () => '', 'a chain has no food'],
+    ['holds a line "null"', (text: string) => text.replace('\n', '\nnull\n'), 'line 2: '],
+    ['starts with a byte-order mark', (text: string) => `\uFEFF${text}`, 'line 1: '],
+  ])('never stops a search when it %s: one line in the log, empty menus', (_how, broken, says) => {
+    const fs = jest.requireActual<typeof import('node:fs')>('fs');
+    const read = jest
+      .spyOn(fs, 'readFileSync')
+      .mockReturnValue(broken(lines.map((l) => JSON.stringify(l)).join('\n')));
+    let answers: unknown[] = [];
+    let logged: string[] = [];
+    jest.isolateModules(() => {
+      const { Logger } = jest.requireActual<typeof import('@nestjs/common')>('@nestjs/common');
+      const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      const again =
+        jest.requireActual<typeof import('../src/food/chain-foods')>('../src/food/chain-foods');
+      read.mockClear();
+      answers = ['subway tuna', 'chipotle', 'nuggets'].map((typed) => again.chainAnswer(typed));
+      logged = error.mock.calls.map((c) => String(c[0]));
+    });
+    const reads = read.mock.calls.length;
+    read.mockRestore();
+    expect([answers, reads]).toEqual([[null, null, null], 1]);
+    expect(logged).toEqual([expect.stringContaining('prisma/data/chain-foods.jsonl')]);
+    expect(logged[0]).toContain(says);
   });
 });
 
@@ -106,6 +153,57 @@ describe('the food a typed text means', () => {
     expect([first?.name, first?.kcal]).toEqual([name, kcal]);
     expect(chainAnswer(typed)?.corrected).toBeUndefined();
   });
+
+  // "without X" is one word: a food without it answers only a text that says so, and such a text gets nothing else.
+  it.each([
+    ['chick fil a deluxe without cheese', 'Chick-fil-A Deluxe Sandwich without cheese'],
+    ['chick fil a sandwich without cheese', 'Chick-fil-A Deluxe Sandwich without cheese'],
+    ['chick fil a deluxe no cheese', 'Chick-fil-A Deluxe Sandwich without cheese'],
+    ['chick fil a deluxe w/o cheese', 'Chick-fil-A Deluxe Sandwich without cheese'],
+    ['chick fil a deluxe without che', 'Chick-fil-A Deluxe Sandwich without cheese'],
+    ['chick fil a cobb salad no chicken', 'Chick-fil-A Cobb Salad without chicken'],
+    [
+      'chick fil a breakfast burrito with sausage no hashbrowns',
+      'Chick-fil-A Hash Brown Scramble Burrito with Sausage, no hash browns',
+    ],
+    ['chick fil a biscuit without egg', null],
+    ['chick fil a nuggets no sauce', null],
+    ['subway chicken bacon ranch without bacon', null],
+    ['subway without cheese', null],
+    ['subway wrap without bread', null],
+  ])('"%s" finds %s', (typed, name) => {
+    const found = chainAnswer(typed)?.foods.map((f) => f.name) ?? [];
+    expect(found[0] ?? null).toBe(name);
+    expect(found.filter((n) => !/without|, no /.test(n))).toEqual([]);
+  });
+
+  it('shows no food "without" to a text that does not say so', () => {
+    for (const typed of ['chick fil a deluxe', 'chick fil a cobb salad with chicken', 'cfa salad'])
+      expect([typed, names(typed, 300).filter((n) => /without|, no /.test(n))]).toEqual([
+        typed,
+        [],
+      ]);
+  });
+
+  it.each([
+    ['chick fil a cobb salad with chicken', 'Chick-fil-A Cobb Salad with Nuggets'],
+    ['chick fil a spicy chicken salad', /^Chick-fil-A Spicy Southwest Salad with /],
+    ['subway cheesesteak', 'Subway Steak Philly Sub, 6 inch'],
+    ['subway footlong cheesesteak', 'Subway Steak Philly Sub, footlong'],
+    ['subway ham and cheese', 'Subway Black Forest Ham Sub, 6 inch'],
+    // A word typed whole before one half typed (a milkshake), and the dish typed by its name before any other.
+    ['chick fil a chocolate milk', 'Chick-fil-A 1% Chocolate Milk'],
+    ['subway black forest ham wrap', 'Subway Black Forest Ham Wrap'],
+    ['chipotle steak', 'Chipotle Steak, 4 oz'],
+    ['chipotle serrano steak bowl', 'Chipotle Smoked Serrano Steak Burrito Bowl'],
+    ['chipotle burrito', 'Chipotle Smoked Brisket Burrito'],
+    ['chipotle salad', 'Chipotle Fan Favorite Steak Salad'],
+    ['chipotle quesadilla', 'Chipotle Smoked Brisket Fajita Quesadilla'],
+    ['chipotle guac', 'Chipotle Guacamole, side'],
+    ['chipotle honey chicken', 'Chipotle Honey Chicken, 4 oz'],
+  ])('"%s" finds %s first', (typed, name) =>
+    expect(names(typed)[0]).toEqual(typeof name === 'string' ? name : expect.stringMatching(name)),
+  );
 
   it('keeps the sizes of a dish together, the one the chain sells as normal first', () => {
     expect(names('chick fil a nuggets', 3)).toEqual([
@@ -214,6 +312,20 @@ describe('the food a typed text means', () => {
     'black bean chipotle burger',
     'chipotle chicken burrito',
     'chipotle barbacoa bowl',
+    'chipotle aioli',
+    'chipotle seasoning',
+    'chipotle cheese',
+    'chipotle hummus',
+    'chipotle beef',
+    'chipotle burito',
+    // Not sold on the day the menu was read: only a text that says serrano or smoked means it.
+    'chipotle steak bowl',
+    'chipotle steak burrito',
+    'chipotle steak quesadilla',
+    // The menu has no such food; one with the word in its name is another food.
+    'subway chips',
+    'chick fil a sprite',
+    'chick fil a combo 1',
     'copycat chick fil a nuggets',
     'subway tiles',
     'subway turkey sub no mayo',
@@ -322,7 +434,10 @@ describe('the search', () => {
     await search('zucchini');
     const shared = sql.filter((q) => q.sql.includes('"created_by_user_id" IS NULL'));
     expect(shared.length).toBeGreaterThan(0);
-    for (const q of shared) expect(q.values).toContain(CHAIN_TAG);
+    for (const q of shared) {
+      expect(q.values).toContain(CHAIN_TAG);
+      expect(q.sql).toContain('IS NOT TRUE'); // a row whose tags are NULL stays in
+    }
   });
 });
 

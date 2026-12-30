@@ -24,6 +24,8 @@ export const TRUTH_TAG_PREFIX = 'truth:';
 export const CHECKED_TAG = `${TRUTH_TAG_PREFIX}checked`;
 /** The alcohol the source listed for a stored row, in grams per 100 g: `truth:alcohol_g=10.3`. */
 export const ALCOHOL_TAG = `${TRUTH_TAG_PREFIX}alcohol_g=`;
+/** CHAIN-FOODS-BE: a stored food of a restaurant chain's menu. The search answers from the menu, so it leaves these out. */
+export const CHAIN_TAG = `${TRUTH_TAG_PREFIX}chain-menu`;
 
 type Num = number | string | { toString(): string } | null | undefined;
 
@@ -35,6 +37,7 @@ export interface FoodNumbers {
   fiber_g?: Num;
   serving_size_grams?: Num;
   nutrient_basis?: 'PER_100G' | 'PER_SERVING' | null;
+  tags?: readonly string[] | null;
 }
 
 /**
@@ -76,8 +79,8 @@ function per100g(food: FoodNumbers): number {
 }
 
 /**
- * Every number a real, non-negative number, at most 900 kcal (plus the 40 kcal margin) and 100 g of each macro. A portion
- * nobody weighed (PER_SERVING, 0 g) cannot be read per 100 g, so only the first holds for it.
+ * Every number a real, non-negative number, at most 900 kcal (plus the 40 kcal margin) and 100 g of each macro. A chain's
+ * portion without a weight (PER_SERVING, 0 g) cannot be read per 100 g, so only the first holds for it.
  */
 export function withinHardCaps(food: FoodNumbers): boolean {
   const scale = per100g(food);
@@ -85,7 +88,7 @@ export function withinHardCaps(food: FoodNumbers): boolean {
     (v) => Number(v) * scale,
   );
   if (![kcal, protein, carbs, fat].every((v) => Number.isFinite(v) && v >= 0)) return false;
-  if (food.nutrient_basis === 'PER_SERVING' && !(Number(food.serving_size_grams) > 0)) return true;
+  if (food.tags?.includes(CHAIN_TAG) && !(Number(food.serving_size_grams) > 0)) return true;
   if (kcal > MAX_KCAL_PER_100G + ENERGY_GAP_KCAL) return false;
   return [protein, carbs, fat].every((g) => g <= MAX_MACRO_G_PER_100G);
 }

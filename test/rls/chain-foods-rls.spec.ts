@@ -6,12 +6,12 @@
 import { randomUUID } from 'crypto';
 import {
   CHAIN_ID_PREFIX,
-  CHAIN_TAG,
   chainFoodRow,
   chainMenus,
   storeChainFood,
   type ChainFood,
 } from '../../src/food/chain-foods';
+import { CHAIN_TAG } from '../../src/food/food-truth';
 import { FoodService } from '../../src/food/food.service';
 import type { LogFoodDto } from '../../src/log/log.dto';
 import { LogService } from '../../src/log/log.service';
@@ -119,6 +119,47 @@ const DAY = '2026-12-30';
     expect(chain).not.toContain(food_item_id);
     expect(await ids('nuggets')).not.toContain(food_item_id); // names no chain: the shared catalog answers
     expect(await ids('')).not.toContain(food_item_id); // the first list, before anything is typed
+  });
+
+  it("changes nothing for shared rows that are no chain's: tags NULL are found, 2,100 kcal nobody weighed are not", async () => {
+    const [plain, heavy] = [randomUUID(), randomUUID()];
+    const row = { category: 'generic' as const, nutrient_basis: 'PER_SERVING' as const };
+    const one = {
+      ...row,
+      serving_description: '1 plate',
+      serving_size_grams: 0,
+      search_aliases: [],
+    };
+    await prisma.foodItem.createMany({
+      data: [
+        {
+          ...one,
+          id: plain,
+          name: 'Zorbel stew',
+          calories: 300,
+          protein_g: 20,
+          carbs_g: 30,
+          fat_g: 11,
+        },
+        {
+          ...one,
+          id: heavy,
+          name: 'Zorbel feast',
+          calories: 2100,
+          protein_g: 90,
+          carbs_g: 210,
+          fat_g: 100,
+        },
+      ],
+    });
+    try {
+      await prisma.$executeRaw`UPDATE "FoodItem" SET "tags" = NULL WHERE "id" = ${plain}`;
+      const found = (await food.search('zorbel', 20, ben)).results.map((f) => f.id);
+      expect([found.includes(plain), found.includes(heavy)]).toEqual([true, false]);
+      await expect(logOne(ben, heavy)).rejects.toThrow();
+    } finally {
+      await prisma.foodItem.deleteMany({ where: { id: { in: [plain, heavy] } } });
+    }
   });
 
   it('logs and saves a stored food again by its own id, one without a weight too', async () => {
