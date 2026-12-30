@@ -6,7 +6,6 @@ import { PrismaService } from '../prisma.service';
 import { BRAND_MIN_PREFIX, type BrandFood } from '../brand-foods/brand-foods.read';
 import {
   CHAIN_ID_PREFIX,
-  CHAIN_TAG,
   chainAnswer,
   chainFoodRow,
   chainMenus,
@@ -44,6 +43,7 @@ import {
 } from './food-spelling';
 import { brandOfTypedStore, storeBrandQuery, storeOwnWords } from './food-stores';
 import {
+  CHAIN_TAG,
   SourceEvidence,
   StoredFoodTruth,
   TRUTH_TAG_PREFIX,
@@ -1193,7 +1193,7 @@ export class FoodService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    // CHAIN-FOODS-BE: read now, so a file that cannot be read stops the start of a release and never a member's search.
+    // CHAIN-FOODS-BE: read now, so no search waits for it and a file that cannot be read is in the log of the start.
     chainMenus();
     const redisUrl = this.config?.get<string>('REDIS_URL');
     if (!redisUrl) {
@@ -1587,7 +1587,7 @@ export class FoodService implements OnModuleInit {
     const contains = `%${query}%`;
     const owner =
       ownerId === null
-        ? Prisma.sql`f."created_by_user_id" IS NULL AND NOT (f."tags" @> ARRAY[${CHAIN_TAG}]::text[])`
+        ? Prisma.sql`f."created_by_user_id" IS NULL AND (f."tags" @> ARRAY[${CHAIN_TAG}]::text[]) IS NOT TRUE`
         : Prisma.sql`f."created_by_user_id" = ${ownerId}`;
     const doc = Prisma.sql`to_tsvector('english'::regconfig, f."name" || ' ' || coalesce(f."brand_or_restaurant", '') || ' ' ||
       array_to_string(f."search_aliases", ' '))`;

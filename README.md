@@ -214,7 +214,9 @@ The menus of Chick-fil-A, Subway and Chipotle need no step: the search reads
 of it is stored only when somebody logs it, under an id made of its numbers.
 To change a number, edit its line: the next release shows it, and a meal logged
 before keeps the old one. Never remove a line or change its `key`; the first
-line of the file holds the other rules.
+line of the file holds the other rules. A file that cannot be read never stops
+the server: the error log names the line, and the search goes on without the
+menus.
 
 ### Required env
 
