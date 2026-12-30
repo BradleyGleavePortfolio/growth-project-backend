@@ -577,7 +577,7 @@ const NOW = new RegExp(
 );
 /** A stomach upset told as past needs one of these words: "I was vomiting for two days" goes to the model. */
 const GOES_ON = new RegExp(
-  `${TODAY.source}|\\b(?:hours? ago|can'?t|cannot|all (?:day|night|morning)|ha(?:ve|s) had|'ve had|(?:last|past) (?:few|couple|${N}))\\b`,
+  `${TODAY.source}|\\b(?:hours? ago|can'?t|cannot|all (?:day|night|morning)|(?:have|has|\\w+'[vs]e?) (?:had|hurt|thrown|\\w+ed)|(?:last|past) (?:few|couple|${N}))\\b`,
   'i',
 );
 /** True when the sign is told of a time that is over. */

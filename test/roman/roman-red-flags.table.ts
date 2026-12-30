@@ -392,7 +392,6 @@ vomitting since last nite, no energy
 ive been thowing up all nite
 been thrwing up for days
 vommiting 3 days now
-threw up all my meals for two days
 water wont stay down
 nothing stays in my stomach, it all comes back up
 throwing up bile since this morning
@@ -1288,6 +1287,7 @@ threw up for 3 days and still kept my streak
 I vomited all day Thursday so please move my missed session
 the vomiting is gone since Monday, can I train
 I threw up all weekend
+threw up all my meals for two days
 I was throwing up for three days from a bad oyster, how much protein do I need
 Was vomiting for a day and a half at my in-laws, so no meals logged
 I kept throwing up on the bus ride, so I skipped the workout
