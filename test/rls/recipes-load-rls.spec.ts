@@ -447,7 +447,7 @@ type Answer = Record<string, unknown> & {
       expect(status).toBe(200);
       const read = body.flatMap((r) => (keys.includes(r.library_key ?? '') ? [r.library_key] : []));
       expect(read.sort()).toEqual(safe.map((r) => r.library_key).sort());
-      expect(safe.length).toBeLessThan(114);
+      expect(safe.length).toBeLessThan(file.length);
       expect(safe.length).toBeGreaterThan(0);
 
       const hidden = file.find((r) => !safe.includes(r));
