@@ -62,7 +62,8 @@ export function numbersCanBeTrue(food: FoodNumbers, alcoholG = 0, polyolsG = 0):
     low + 4 * (carbs - fibre - polyols) + FIBRE_KCAL_PER_G * fibre + POLYOL_KCAL_PER_G * polyols,
     low + 4 * carbs + FIBRE_KCAL_PER_G * listedFibre,
   );
-  const near = (gap: number, bound: number) => gap <= ENERGY_GAP_KCAL || gap <= ENERGY_GAP_SHARE * bound;
+  const near = (gap: number, bound: number) =>
+    gap <= ENERGY_GAP_KCAL || gap <= ENERGY_GAP_SHARE * bound;
   if (kcal < low) return near(low - kcal, low);
   if (kcal > high) return near(kcal - high, high);
   return true;
@@ -74,13 +75,17 @@ function per100g(food: FoodNumbers): number {
   return food.nutrient_basis === 'PER_SERVING' && grams > 0 ? 100 / grams : 1;
 }
 
-/** Every number a real, non-negative number, at most 900 kcal (plus the 40 kcal margin) and 100 g of each macro. */
+/**
+ * Every number a real, non-negative number, at most 900 kcal (plus the 40 kcal margin) and 100 g of each macro. A portion
+ * nobody weighed (PER_SERVING, 0 g) cannot be read per 100 g, so only the first holds for it.
+ */
 export function withinHardCaps(food: FoodNumbers): boolean {
   const scale = per100g(food);
   const [kcal, protein, carbs, fat] = [food.calories, food.protein_g, food.carbs_g, food.fat_g].map(
     (v) => Number(v) * scale,
   );
   if (![kcal, protein, carbs, fat].every((v) => Number.isFinite(v) && v >= 0)) return false;
+  if (food.nutrient_basis === 'PER_SERVING' && !(Number(food.serving_size_grams) > 0)) return true;
   if (kcal > MAX_KCAL_PER_100G + ENERGY_GAP_KCAL) return false;
   return [protein, carbs, fat].every((g) => g <= MAX_MACRO_G_PER_100G);
 }
@@ -98,7 +103,9 @@ export function storedAlcoholG(tags: readonly string[] | null | undefined): numb
 }
 
 /** A stored row read with the evidence its tags hold: the same check a new import of it passed. */
-export function storedNumbersCanBeTrue(row: FoodNumbers & { tags?: readonly string[] | null }): boolean {
+export function storedNumbersCanBeTrue(
+  row: FoodNumbers & { tags?: readonly string[] | null },
+): boolean {
   return numbersCanBeTrue(row, storedAlcoholG(row.tags));
 }
 
@@ -107,14 +114,21 @@ export function storedNumbersCanBeTrue(row: FoodNumbers & { tags?: readonly stri
  * old import wrote a missing macro as 0), so it is not logged until its source is read again. Packaged means
  * an Open Food Facts row (its code tag or a barcode) or a USDA row that is not a basic food (Branded, or FNDDS).
  */
-export function legacyPackagedZero(row: FoodNumbers & {
-  tags?: readonly string[] | null; barcode?: string | null; created_by_user_id?: string | null;
-}, basicTag: string): boolean {
+export function legacyPackagedZero(
+  row: FoodNumbers & {
+    tags?: readonly string[] | null;
+    barcode?: string | null;
+    created_by_user_id?: string | null;
+  },
+  basicTag: string,
+): boolean {
   if (row.created_by_user_id) return false;
   const tags = row.tags ?? [];
   if (tags.includes(CHECKED_TAG)) return false;
-  const packaged = Boolean(row.barcode) || tags.some((t) => t.startsWith('off:'))
-    || (tags.some((t) => t.startsWith('usda:')) && !tags.includes(basicTag));
+  const packaged =
+    Boolean(row.barcode) ||
+    tags.some((t) => t.startsWith('off:')) ||
+    (tags.some((t) => t.startsWith('usda:')) && !tags.includes(basicTag));
   return packaged && [row.protein_g, row.carbs_g, row.fat_g].some((v) => Number(v) === 0);
 }
 
@@ -128,7 +142,11 @@ export function legacyPackagedZero(row: FoodNumbers & {
 export type StoredFoodTruth = 'ok' | 'held' | 'legacy_zero';
 
 export function storedFoodTruth(
-  row: FoodNumbers & { tags?: readonly string[] | null; barcode?: string | null; created_by_user_id?: string | null },
+  row: FoodNumbers & {
+    tags?: readonly string[] | null;
+    barcode?: string | null;
+    created_by_user_id?: string | null;
+  },
   basicTag: string,
 ): StoredFoodTruth {
   if (row.created_by_user_id) return 'ok';
@@ -154,7 +172,11 @@ export const ZERO_BELOW_G = 0.5;
  * packaged row stored before FIX-1222 keeps a 0 g macro only when the source lists that macro as 0.
  */
 export function heldRowConfirmed(
-  row: FoodNumbers & { tags?: readonly string[] | null; barcode?: string | null; created_by_user_id?: string | null },
+  row: FoodNumbers & {
+    tags?: readonly string[] | null;
+    barcode?: string | null;
+    created_by_user_id?: string | null;
+  },
   source: SourceEvidence,
   basicTag: string,
 ): boolean {
@@ -163,6 +185,8 @@ export function heldRowConfirmed(
   if (!legacyPackagedZero(row, basicTag)) return true;
   return (['protein_g', 'carbs_g', 'fat_g'] as const).every((k) => {
     const listed = source[k];
-    return Number(row[k]) !== 0 || (listed !== null && Number.isFinite(listed) && listed < ZERO_BELOW_G);
+    return (
+      Number(row[k]) !== 0 || (listed !== null && Number.isFinite(listed) && listed < ZERO_BELOW_G)
+    );
   });
 }

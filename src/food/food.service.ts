@@ -34,6 +34,14 @@ import {
   foldedWords,
   typedBrands,
 } from './food-spelling';
+import {
+  CHAIN_ID_PREFIX,
+  CHAIN_TAG,
+  chainAnswer,
+  chainFoodRow,
+  chainMenus,
+  storeChainFood,
+} from './chain-foods';
 import { brandOfTypedStore, storeBrandQuery, storeOwnWords } from './food-stores';
 import {
   SourceEvidence,
@@ -1185,6 +1193,8 @@ export class FoodService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
+    // CHAIN-FOODS-BE: read now, so a file that cannot be read stops the start of a release and never a member's search.
+    chainMenus();
     const redisUrl = this.config?.get<string>('REDIS_URL');
     if (!redisUrl) {
       this.logger.log(
@@ -1223,7 +1233,7 @@ export class FoodService implements OnModuleInit {
         where: {
           AND: [
             visibleFoodsWhere(viewerId),
-            { NOT: { created_by_user_id: null, tags: { has: BASIC_TAG } } },
+            { NOT: { created_by_user_id: null, tags: { hasSome: [BASIC_TAG, CHAIN_TAG] } } },
           ],
         },
         take: limit,
@@ -1247,6 +1257,24 @@ export class FoodService implements OnModuleInit {
 
     // 2) The caller's own custom foods: per request, never cached.
     const ownPromise = this.searchLocalDB(q, 10, viewerId);
+
+    // CHAIN-FOODS-BE: a typed restaurant chain is answered from its own menu, and no outside service is asked.
+    const chain = chainAnswer(rawQ);
+    if (chain) {
+      const menu = chain.foods.map((food) => ({
+        ...this.toResult(chainFoodRow(food)),
+        id: `${CHAIN_ID_PREFIX}${food.key}`,
+      }));
+      return {
+        results: [...(await ownPromise), ...menu].slice(0, limit),
+        suggestions: [],
+        did_you_mean: chain.corrected !== undefined,
+        query: rawQ,
+        // A typed "8 piece" that is the size of the food found is no amount of it.
+        ...(chain.sized ? {} : { parsed_quantity: parsed.quantity, parsed_unit: parsed.unit }),
+        ...(chain.corrected !== undefined ? { corrected_query: chain.corrected } : {}),
+      };
+    }
 
     // 3) Shared results, cache first — keyed off the *parsed* food name so
     //    "chicken breast" and "6oz chicken breast" share a cache entry.
@@ -1456,7 +1484,7 @@ export class FoodService implements OnModuleInit {
     let rows: VocabularyRow[] = [];
     try {
       const found = await this.prisma.foodItem.findMany({
-        where: { created_by_user_id: null },
+        where: { created_by_user_id: null, NOT: { tags: { has: CHAIN_TAG } } },
         select: { name: true, brand_or_restaurant: true, tags: true },
       });
       // FIX-1343-1: a stored copy of a brand list row teaches the search no word, as the list itself does not.
@@ -1555,7 +1583,7 @@ export class FoodService implements OnModuleInit {
     const contains = `%${query}%`;
     const owner =
       ownerId === null
-        ? Prisma.sql`f."created_by_user_id" IS NULL`
+        ? Prisma.sql`f."created_by_user_id" IS NULL AND NOT (f."tags" @> ARRAY[${CHAIN_TAG}]::text[])`
         : Prisma.sql`f."created_by_user_id" = ${ownerId}`;
     const doc = Prisma.sql`to_tsvector('english'::regconfig, f."name" || ' ' || coalesce(f."brand_or_restaurant", '') || ' ' ||
       array_to_string(f."search_aliases", ' '))`;
@@ -1906,6 +1934,7 @@ export class FoodService implements OnModuleInit {
    *  - a real uuid from our FoodItem table (pass-through after existence check)
    *  - "usda_<fdcId>"  — USDA FDC external id (fetched + upserted)
    *  - "off_<code>"    — OpenFoodFacts barcode (fetched + upserted)
+   *  - "chain_<key>"   — a restaurant chain's food (chain-foods.ts, stored now)
    *
    * Synthetic ids broke LoggedFoodEntry.food_item_id's FK to FoodItem. Upserting
    * into FoodItem first (keyed by barcode for OFF, by a "usda_*" alias for USDA)
@@ -1913,6 +1942,8 @@ export class FoodService implements OnModuleInit {
    */
   async resolveOrImportId(id: string, viewerId: string): Promise<string> {
     if (!id) throw new Error('food_item_id is required');
+
+    if (id.startsWith(CHAIN_ID_PREFIX)) return storeChainFood(this.prisma, id);
 
     if (id.startsWith('usda_')) {
       return this.orFromBrandList(id, null, () => this.upsertFromUSDA(id.slice(5)));

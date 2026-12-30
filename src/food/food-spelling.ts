@@ -103,7 +103,7 @@ const namesNoFood = (w: string, foodWords: ReadonlySet<string>) =>
   w.length >= 2 && /\p{L}/u.test(w) && !foodWords.has(w) && !COMPANY_WORDS.has(w);
 
 /** One edit apart: a letter added, dropped or changed, or two neighbours swapped. */
-function oneEditApart(a: string, b: string): boolean {
+export function oneEditApart(a: string, b: string): boolean {
   if (a === b || Math.abs(a.length - b.length) > 1) return false;
   if (a.length === b.length) {
     const diff = [...a].flatMap((ch, i) => (ch === b[i] ? [] : [i]));
