@@ -17,11 +17,33 @@ An older server answers 404 on `/me/shopping-list`: a phone then shows the two o
 ```json
 {
   "date": "2027-01-28",
-  "meals": [{ "id": "plan.2027-01-28.<part>.<slot>", "day": "2027-01-28", "slot_label": "dinner", "name": "Chili night",
-              "recipe_id": "...", "servings": 1.5, "off": false }],
+  "meals": [
+    {
+      "id": "plan.2027-01-28.<part>.<slot>",
+      "day": "2027-01-28",
+      "slot_label": "dinner",
+      "name": "Chili night",
+      "recipe_id": "...",
+      "servings": 1.5,
+      "off": false
+    }
+  ],
   "recipes": [{ "id": "...", "title": "Beef and Bean Chili", "servings": 4 }],
-  "items": [{ "id": "...", "name": "kidney beans", "quantity": 0.75, "unit": "can", "size": "15 oz", "grams": 187.5,
-              "words": null, "is_checked": false, "meal_id": "plan....", "recipe_id": null, "added_at": null }]
+  "items": [
+    {
+      "id": "...",
+      "name": "kidney beans",
+      "quantity": 0.75,
+      "unit": "can",
+      "size": "15 oz",
+      "grams": 187.5,
+      "words": null,
+      "is_checked": false,
+      "meal_id": "plan....",
+      "recipe_id": null,
+      "added_at": null
+    }
+  ]
 }
 ```
 
