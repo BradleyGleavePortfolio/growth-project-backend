@@ -38,7 +38,7 @@ export function fitOf(now: number, added: number): { fits: boolean; line: string
   const sizes = `the database has ${mb(now)} now and ${mb(now + added)} with the list, for a short time up to ${mb(need)}; the plan holds ${mb(PLAN_BYTES)}`;
   return {
     fits,
-    line: fits ? `it fits and costs nothing more: ${sizes}` : `IT DOES NOT FIT: ${sizes}`,
+    line: fits ? `it fits the 8 GB of the Pro plan: ${sizes}` : `IT DOES NOT FIT: ${sizes}`,
   };
 }
 
@@ -56,9 +56,25 @@ const sizeOf = async (db: Db): Promise<Size> =>
              (SELECT count(*) FROM "brand_foods")::float8 AS "rows",
              pg_total_relation_size('brand_foods')::float8 AS "table"`
   )[0];
+/**
+ * How long, in milliseconds, the database waits inside a load or a take-back. `asleep`: a run that says nothing for so
+ * long, since its machine was put to sleep, is ended by the database, with nothing written. `lock`: a run that waits for
+ * another one gives up after so long. It is the longer of the two, so the run after a sleeping one goes through by itself.
+ */
+export const WAITS = { asleep: 60_000, lock: 90_000 };
 /** scripts/load-brand-foods.ts takes the same lock, so two loads never write at once. */
-const lock = (tx: Db) =>
-  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('brand-table-be:brand-foods'))`;
+async function lock(tx: Db, waits: typeof WAITS): Promise<void> {
+  await tx.$executeRaw`
+    SELECT set_config('idle_in_transaction_session_timeout', ${String(waits.asleep)}, true),
+           set_config('lock_timeout', ${String(waits.lock)}, true)`;
+  try {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('brand-table-be:brand-foods'))`;
+  } catch (err) {
+    // 55P03 is the database's code for a wait that took too long.
+    if (!(err instanceof Error) || !err.message.includes('55P03')) throw err;
+    throw new Stop('another run holds the list. Wait five minutes and look again');
+  }
+}
 
 /** Reads the whole file before anything is written; says what it holds and gives its keys. */
 async function checked(gz: Buffer, say: (line: string) => void): Promise<string[]> {
@@ -94,10 +110,16 @@ async function look(db: Db, keys: string[], say: (line: string) => void): Promis
   say(line);
 }
 
-async function load(db: PrismaClient, gz: Buffer, total: number, say: (line: string) => void) {
+async function load(
+  db: PrismaClient,
+  gz: Buffer,
+  total: number,
+  say: (line: string) => void,
+  waits: typeof WAITS,
+) {
   const done = await db.$transaction(
     async (tx) => {
-      await lock(tx);
+      await lock(tx, waits);
       const n = { inserted: 0, updated: 0, read: 0 };
       for await (const rows of brandListBatches(gz)) {
         const [r] = await tx.$queryRaw<{ inserted: number; updated: number }[]>(
@@ -118,10 +140,10 @@ async function load(db: PrismaClient, gz: Buffer, total: number, say: (line: str
   return done;
 }
 
-async function takeBack(db: PrismaClient): Promise<number> {
+async function takeBack(db: PrismaClient, waits: typeof WAITS): Promise<number> {
   return db.$transaction(
     async (tx) => {
-      await lock(tx);
+      await lock(tx, waits);
       const { rows } = await sizeOf(tx);
       // It waits ten seconds at most for the searches that run, and stands in the way of none for longer.
       await tx.$executeRaw(Prisma.sql`SET LOCAL lock_timeout = '10s'`);
@@ -138,6 +160,7 @@ export async function main(
     log = (line: string): void => void process.stdout.write(`${line}\n`),
     connect = (url: string): PrismaClient => new PrismaClient({ datasourceUrl: url, log: [] }),
     env = process.env,
+    waits = WAITS,
   } = {},
 ): Promise<0 | 1 | 2> {
   const say = (line: string) => log(`[food list] ${line}`);
@@ -156,7 +179,7 @@ export async function main(
   try {
     if (what === 'take-back') {
       db = connect(url);
-      const out = await takeBack(db);
+      const out = await takeBack(db, waits);
       say(`taken back: ${count(out)} foods are out, ${count((await sizeOf(db)).rows)} are left`);
       return 0;
     }
@@ -168,7 +191,7 @@ export async function main(
       say('looked, nothing written');
       return 0;
     }
-    const done = await load(db, gz, keys.length, say);
+    const done = await load(db, gz, keys.length, say, waits);
     const after = await sizeOf(db);
     const same = keys.length - done.inserted - done.updated;
     say(
