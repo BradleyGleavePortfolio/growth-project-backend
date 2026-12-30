@@ -483,6 +483,7 @@ describe('two-way block: member list, leaderboard, wins, Today, search and voice
             findWorkspace: async () => ({ id: WS, coach_id: COACH }),
             canAccessCohort: async () => true,
             isWorkspaceCoach: async () => isCoach,
+            fullNamesFor: async () => () => false,
           }),
           stub<CommunityCohortMembersRepository>({ people: async () => [person] }),
           safetyWithBlocks(blocks),

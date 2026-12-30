@@ -396,18 +396,26 @@ describe('SC-PUSH service', () => {
       expect(JSON.stringify(calls)).not.toContain('Rivers');
     });
 
-    it('full name in a space open to all of the coach\'s clients; "Someone" when no name is stored', async () => {
+    it('in a space open to all of the coach\'s clients: the coach by full name, a client by first name; "Someone" when no name is stored', async () => {
       replyTo('a');
-      prisma.communityCohort.findMany.mockResolvedValue([{ id: 'c1' }]);
-      prisma.$queryRaw
-        .mockReset()
-        .mockResolvedValueOnce([{ id: S }, { id: 'a' }]) // readersNow
-        .mockResolvedValueOnce([{ c: 'c1', n: 1 }]) // a's unread
-        .mockResolvedValueOnce([{ k: 'c1:a' }]) // the viewer is in the all-clients space
-        .mockResolvedValueOnce([{ k: `c1:${S}` }]); // and so is the sender
-      prisma.userBlock.findMany.mockResolvedValue([]);
-      await svc.messageStored('m2');
-      expect(sendPush.mock.calls[0][0].context.spacePush.from).toBe('Sam Rivers');
+      // The viewer and the sender are in the all-clients space; the sender is its coach, or one of the clients.
+      for (const [coach_id, from] of [
+        [S, 'Sam Rivers'],
+        ['another coach', 'Sam'],
+      ]) {
+        sendPush.mockClear();
+        prisma.communityCohort.findMany.mockResolvedValue([{ id: 'c1', workspace: { coach_id } }]);
+        prisma.$queryRaw.mockReset().mockImplementation(async (sql: TemplateStringsArray) => {
+          const text = sql.join('?');
+          if (text.includes('community_space_reads')) return [{ c: 'c1', n: 1 }];
+          return text.includes('AS "k"')
+            ? [{ k: 'c1:a' }, { k: `c1:${S}` }]
+            : [{ id: S }, { id: 'a' }];
+        });
+        prisma.userBlock.findMany.mockResolvedValue([]);
+        await svc.messageStored('m2');
+        expect(sendPush.mock.calls[0][0].context.spacePush.from).toBe(from);
+      }
 
       sendPush.mockClear();
       replyTo('a');

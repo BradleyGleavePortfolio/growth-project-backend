@@ -139,9 +139,10 @@ interface Place {
       return stub<User>({ id: id[k], role: ROLE(k), coach_id: coach ? id[coach] : null });
     };
     const keyOf = (personId: string) => PEOPLE.find((k) => id[k] === personId) ?? personId;
-    // The person's name as space `s` shows it to a sender there (R1 check 4): the full name in the space open to all of
-    // A's clients, else the first name.
-    const label = (k: Key, s: Space) => `@${s === 'open' ? NAME[k] : NAME[k].split(' ')[0]}`;
+    // The person's name as space `s` shows it to sender `by`: in the space open to all of A's clients A picks full
+    // names from the list and is picked by the full name, else the first name.
+    const label = (k: Key, s: Space, by: Key) =>
+      `@${s === 'open' && (by === 'A' || k === 'A') ? NAME[k] : NAME[k].split(' ')[0]}`;
     // The send with its ninth argument, R1's places (Reflect.apply: this file compiles before the argument's type
     // changes). Every body ends with each person's "@name" in that space, so a body is the same whatever ids are
     // listed (an Idempotency-Key replay compares the body); each id listed is placed on its person's "@name", an id
@@ -156,8 +157,8 @@ interface Place {
       const at = new Map<string, Place>();
       for (const p of PEOPLE) {
         body += ' ';
-        at.set(id[p], { start: body.length, length: label(p, s).length });
-        body += label(p, s);
+        at.set(id[p], { start: body.length, length: label(p, s, k).length });
+        body += label(p, s, k);
       }
       const places = mentioned.map((personId) => ({
         user_id: personId,
@@ -357,10 +358,10 @@ interface Place {
         const sent = await send('O', 'mem', [...list, 'no-such-person', randomUUID()]);
         expect(await stored(sent.message.id)).toEqual(['A', 'R']);
         expect(named(sent)).toEqual(['A:Ada', 'R:Rae']);
-        // A space open to all of A's clients: N reads it, X (coach B's client) does not; full names there.
+        // A space open to all of A's clients: N reads it, X (coach B's client) does not; clients by first name.
         const open = await send('O', 'open', [id.N, id.X, id.R]);
         expect(await stored(open.message.id)).toEqual(['N', 'R']);
-        expect(named(open)).toEqual(['N:Nell Hart', 'R:Rae Lund']);
+        expect(named(open)).toEqual(['N:Nell', 'R:Rae']);
       } finally {
         await prisma.userBlock.deleteMany({ where: { blocker_id: { in: [id.O, id.K2] } } });
         await unban('Z');
@@ -664,6 +665,34 @@ interface Place {
       } finally {
         await prisma.user.update({ where: { id: id.V }, data: { name: NAME.V } });
       }
+    });
+
+    it('names in the words: a full name the coach picked from the list is stored as the first name, on a send, a reply and an edit; each reader is given the name they may see', async () => {
+      const reads = async (k: Key, messageId: string) => {
+        const { message } = await one(k, messageId);
+        return [message.body, ...named({ message })];
+      };
+      const nell = { user_id: id.N, start: 0, length: 10 };
+      const root = await sendAs(chat, 'A', 'open', '@Nell Hart and @Rae Lund, well done', [
+        nell,
+        { user_id: id.R, start: 15, length: 9 },
+      ]);
+      expect(await storedPlaces(root.message.id)).toEqual({
+        N: [{ start: 0, length: 5 }],
+        R: [{ start: 10, length: 4 }],
+      });
+      const words = '@Nell and @Rae, well done';
+      expect(await reads('A', root.message.id)).toEqual([words, 'N:Nell Hart', 'R:Rae Lund']);
+      expect(await reads('O', root.message.id)).toEqual([words, 'N:Nell', 'R:Rae']);
+      const reply = await sendAs(chat, 'A', 'open', '@Nell Hart yes', [nell], root.message.id);
+      expect(await reads('O', reply.message.id)).toEqual(['@Nell yes', 'N:Nell']);
+      await editAs(chat, 'A', reply.message.id, '@Nell Hart no', [nell]);
+      expect(await reads('O', reply.message.id)).toEqual(['@Nell no', 'N:Nell']);
+      // A client picks the coach by the full name: the same words, and the coach's full name with them.
+      const up = await sendAs(chat, 'O', 'open', 'hi @Ada Coach', [
+        { user_id: id.A, start: 3, length: 10 },
+      ]);
+      expect(await reads('N', up.message.id)).toEqual(['hi @Ada', 'A:Ada Coach']);
     });
 
     it('R1 (e): places are UTF-16 code units of the body as stored: an emoji before the name counts two, and the route trims the body before the places are read (the phone counts after its own trim)', async () => {
