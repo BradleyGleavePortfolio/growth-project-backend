@@ -69,7 +69,7 @@
       "meal-prep"
     ],
     "contains": ["dairy"],
-    "may_contain": [],
+    "may_contain": ["tree_nuts", "soy"],
     "source_name": "Cooking with Ease, January 2023, US Department of Veterans Affairs",
     "source_page": 26
   },
@@ -499,7 +499,7 @@
       "quick"
     ],
     "contains": ["soy"],
-    "may_contain": [],
+    "may_contain": ["tree_nuts"],
     "source_name": "Practical Plant-Based Cooking, May 2023, US Department of Veterans Affairs",
     "source_page": 37
   },
@@ -1066,9 +1066,9 @@
       "Stir in the lentils, salmon and bell pepper.",
       "Divide the greens between three plates and top with the salad."
     ],
-    "tags": ["lunch", "pescatarian", "dairy-free", "gluten-free", "quick"],
+    "tags": ["lunch", "pescatarian", "dairy-free", "quick"],
     "contains": ["fish"],
-    "may_contain": ["soy"],
+    "may_contain": ["soy", "gluten"],
     "source_name": "Cost-Friendly Cooking, 2026, US Department of Veterans Affairs",
     "source_page": 47
   },
@@ -1349,17 +1349,9 @@
       "Chill for at least 20 minutes.",
       "It keeps 4 days in the fridge."
     ],
-    "tags": [
-      "lunch",
-      "vegetarian",
-      "vegan",
-      "pescatarian",
-      "dairy-free",
-      "gluten-free",
-      "meal-prep"
-    ],
+    "tags": ["lunch", "vegetarian", "vegan", "pescatarian", "dairy-free", "meal-prep"],
     "contains": [],
-    "may_contain": [],
+    "may_contain": ["gluten"],
     "source_name": "Practical Plant-Based Cooking, May 2023, US Department of Veterans Affairs",
     "source_page": 72
   },
@@ -3220,7 +3212,7 @@
     ],
     "tags": ["dinner", "high-protein", "meal-prep", "has-beef"],
     "contains": ["dairy", "gluten"],
-    "may_contain": ["eggs"],
+    "may_contain": ["eggs", "soy"],
     "source_name": null,
     "source_page": null
   },
@@ -3299,7 +3291,7 @@
     ],
     "tags": ["dinner", "high-protein", "meal-prep", "has-beef"],
     "contains": ["dairy", "eggs", "gluten"],
-    "may_contain": [],
+    "may_contain": ["soy"],
     "source_name": null,
     "source_page": null
   },
@@ -3375,7 +3367,7 @@
     ],
     "tags": ["dinner", "high-protein", "meal-prep"],
     "contains": ["dairy", "gluten"],
-    "may_contain": ["eggs"],
+    "may_contain": ["eggs", "soy"],
     "source_name": null,
     "source_page": null
   },
@@ -4220,7 +4212,7 @@
     ],
     "tags": ["dinner", "high-protein", "meal-prep", "has-beef"],
     "contains": ["dairy", "gluten"],
-    "may_contain": ["eggs"],
+    "may_contain": ["eggs", "soy"],
     "source_name": "One-Pot Meals, November 2022, US Department of Veterans Affairs",
     "source_page": 49
   },
@@ -4299,7 +4291,7 @@
     ],
     "tags": ["dinner", "pescatarian", "high-protein"],
     "contains": ["dairy", "shellfish", "gluten"],
-    "may_contain": ["eggs"],
+    "may_contain": ["eggs", "soy"],
     "source_name": "One-Pot Meals, November 2022, US Department of Veterans Affairs",
     "source_page": 68
   },
@@ -6055,7 +6047,7 @@
       "quick"
     ],
     "contains": ["tree_nuts"],
-    "may_contain": ["peanuts"],
+    "may_contain": ["peanuts", "soy"],
     "source_name": "Practical Plant-Based Cooking, May 2023, US Department of Veterans Affairs",
     "source_page": 36
   },

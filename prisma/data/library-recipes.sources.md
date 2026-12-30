@@ -108,12 +108,20 @@ One rule for foods that are made alike, in `library-recipes.foods.json` and agai
 - Bread, buns, English muffins, pita, pie crust, graham crackers: tree nuts, dairy, eggs, soy, sesame.
 - Breadcrumbs: dairy, eggs, soy, sesame. Of 100 US breadcrumbs read in Open Food Facts, 21 name egg.
 - Wheat tortillas: dairy, soy, sesame. No label found names egg.
-- Dry pasta and couscous: eggs.
+- Dry pasta and couscous: eggs, soy. Of 100 US dry pastas read there, 30 name egg and 18 soy.
+- Lentils, dried or canned: gluten. Of 68 labels that list lentils alone, 10 name wheat or gluten, 6 soy.
+- Ground flaxseed: tree nuts, soy. Of 16 labels, 4 name both.
 - Cocoa: peanuts, tree nuts, dairy, eggs, soy, gluten. Chocolate chips hold soy and may hold the rest but eggs.
 - Broth, deli meat, pepperoni, sausage, kielbasa, taco and fajita seasoning, tortilla chips, tater tots: dairy, soy,
   gluten.
 - Condensed cream soups hold dairy, soy and gluten.
 - Cheese in blocks, slices or shreds: nothing beside its dairy.
+
+A warning goes in when one label in ten or more names it. Looked at the same way and left as they are: canned beans and
+chickpeas, quinoa, brown rice, chia seeds, hemp hearts, spices one by one, cocoa, broth, and rolled oats, which keep
+their gluten. Just under the line: soy on lentils, tree nuts on rolled oats (3 of 33) and on chia seeds (3 of 39).
+
+A recipe has the tag `gluten-free` or `dairy-free` only when no food in it holds that or may hold it.
 
 Read on 2026-12-30 at https://world.openfoodfacts.org and in a web search, not on packages. Where that leaves a doubt,
 the warning stands.
