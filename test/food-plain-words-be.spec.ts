@@ -110,6 +110,8 @@ describe('the list', () => {
       return !found || !(found.calories > 0) || found.serving_description === '100 g';
     });
     expect(wrong).toEqual([]);
+    const others = PLAIN_FOODS.flatMap(([, , w]) => [w?.weighed, w?.counted]).filter((r) => r);
+    expect(others.filter((key) => !(Number(rowOf(key!)?.calories) > 0))).toEqual([]);
   });
 
   it('each word finds its row, one of it and more of it, and none is a dish of a restaurant', () => {
@@ -124,7 +126,13 @@ describe('the list', () => {
   it('small is less than medium, and medium is less than large', () => {
     const wrong = PLAIN_FOODS.filter(([, , weights]) => {
       const { small = 0, medium = small, large = medium } = weights ?? {};
-      return small > medium || medium > large || Object.values(weights ?? {}).some((g) => g <= 0);
+      return (
+        small > medium ||
+        medium > large ||
+        [weights?.one, weights?.slice, weights?.piece, weights?.bare].some(
+          (g) => g !== undefined && g <= 0,
+        )
+      );
     });
     expect(wrong).toEqual([]);
   });
@@ -183,12 +191,52 @@ describe('a number and a size', () => {
     ['6 grapes', 'Grapes, raw', undefined, 29.4, 'g'],
     ['2 croissants', 'Croissants, butter', 4, undefined, undefined],
     ['oysters 6 pieces', 'Mollusks, oyster, eastern, wild, raw', 1, undefined, undefined],
+    // A whole one is no slice of it.
+    ['1 pizza', 'Fast Food, Pizza Chain, 14" pizza, cheese', 8, undefined, undefined],
+    ['1/2 pizza', 'Fast Food, Pizza Chain, 14" pizza, cheese', 4, undefined, undefined],
+    ['2 pizzas', 'Fast Food, Pizza Chain, 14" pizza, cheese', 16, undefined, undefined],
+    ['1 pepperoni pizza', 'Fast Food, Pizza Chain, 14" pizza, pepperoni', 8, undefined, undefined],
+    ['pizza 2 pieces', 'Fast Food, Pizza Chain, 14" pizza, cheese', 2, undefined, undefined],
+    ['2 pieces of cheese pizza', 'Fast Food, Pizza Chain, 14" pizza', 2, undefined, undefined],
+    ['2 slices of pizza', 'Fast Food, Pizza Chain, 14" pizza, cheese', undefined, 2, 'slice'],
+    ['1 cheesecake', 'Cake, cheesecake', 17, undefined, undefined],
+    ['1/2 apple pie', 'Pie, apple', 17.5, undefined, undefined],
+    ['1 watermelon', 'Watermelon, raw', 29.25, undefined, undefined],
+    ['1 pineapple', 'Pineapple, raw', 5.5, undefined, undefined],
+    ['1 orange chicken', 'Restaurant, Chinese, orange chicken', 1, undefined, undefined],
+    // A number counts the row's own portion where that is one of it.
+    ['2 chicken breasts', 'Chicken breast, cooked', 2, undefined, undefined],
+    ['2 steaks', 'Beef, top sirloin, steak', 2, undefined, undefined],
+    ['2 coffees', 'Beverages, coffee, brewed', 2, undefined, undefined],
+    ['2 hash browns', "McDONALD'S, Hash Brown", 2, undefined, undefined],
+    ['hash browns', 'Potatoes, hash brown', undefined, undefined, undefined],
+    ['2 potatoes', 'Potatoes, baked, flesh and skin', undefined, 346, 'g'],
+    ['85 dark chocolate', 'Dark chocolate, 70-85% cacao', undefined, undefined, undefined],
+    ['4 flour tortillas', 'Tortillas, ready-to-bake or -fry, flour', 4, undefined, undefined],
+    // Weighed before cooking, as the label counts it.
+    ['2 oz pasta', 'Pasta, dry', undefined, 2, 'oz'],
+    ['56 g spaghetti', 'Pasta, dry', undefined, 56, 'g'],
+    ['2 oz egg noodles', 'Noodles, egg, dry', undefined, 2, 'oz'],
+    ['1 cup pasta', 'Pasta, cooked', undefined, 1, 'cup'],
+    ['8 oz chicken breast', 'Chicken breast, raw', undefined, 8, 'oz'],
+    ['8 oz grilled chicken breast', 'Chicken breast, cooked', undefined, 8, 'oz'],
+    ['4 oz ground turkey', 'Turkey, Ground, raw', undefined, 4, 'oz'],
+    ['4 oz ground beef', 'Ground beef, 80/20, raw', undefined, 4, 'oz'],
+    ['200 g tilapia', 'Fish, tilapia, raw', undefined, 200, 'g'],
+    ['200 g rice', 'Rice, white, long-grain, cooked', undefined, 200, 'g'],
+    ['2 cups of milk', 'Milk, whole', undefined, 2, 'cup'],
     ['6 pieces of oysters', 'Mollusks, oyster, eastern, wild, raw', 1, undefined, undefined],
     ['meatballs 6 pieces', 'Meatballs, frozen, Italian style', undefined, 112, 'g'],
     ['2 slices of ham', 'Ham, sliced, regular (approximately 11% fat)', 1, undefined, undefined],
     ['2 slices of bread', 'Bread, white', undefined, 2, 'slice'],
     ['2 cups of rice', 'Rice, white, long-grain, cooked', undefined, 2, 'cup'],
-    ['6oz steak', 'Beef, top sirloin, steak', undefined, 6, 'oz'],
+    [
+      '6oz steak',
+      'Beef, top sirloin, steak, separable lean and fat, trimmed to 1/8" fat, all grades, raw',
+      undefined,
+      6,
+      'oz',
+    ],
     ['2 rice', 'Rice, white, long-grain, cooked', undefined, undefined, undefined],
   ])('"%s": %s, portions %s, amount %s %s', async (typed, name, portions, quantity, unit) => {
     const answer = await search(typed);
@@ -232,6 +280,27 @@ describe('what stays as it was', () => {
     '100 calorie bread',
     'large rice',
     '0 eggs',
+    // The number names the kind.
+    ...[
+      '96 ground beef',
+      '80 ground beef',
+      '93 ground turkey',
+      '99 ground turkey',
+      '98 ground chicken',
+    ],
+    ...['4 oz 96 ground beef', '4 cheese pizza', '1 cheese pizza', '4 cheese', '1 milk', '2 milk'],
+    ...['2 cottage cheese', '2 yogurt', '5 greek yogurt', '3 greek yogurts', '2 half and half'],
+    ...['1 chocolate milk', '12 bread', '97 ham', '99 turkey', '80 hamburger', '98 chicken breast'],
+    // Or inches.
+    ...[
+      '12 pizza',
+      '14 pizza',
+      '16 inch pizza',
+      '14 cheese pizza',
+      '14 pepperoni pizza',
+      '5 pizza',
+    ],
+    ...['8 tortilla', '10 flour tortilla'],
     'two eggs',
     'big mac',
     'mcdonalds fries',
