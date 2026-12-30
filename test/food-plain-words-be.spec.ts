@@ -152,6 +152,7 @@ describe('an everyday word starts with its plain food', () => {
     ['cheese sticks', 'Mozzarella cheese, part-skim', 254],
     ['oysters', 'Mollusks, oyster, eastern, wild, raw', 51],
     ['gyoza', 'Potsticker or wonton, pork and vegetable, frozen, unprepared', 136],
+    ['granola', 'Cereals ready-to-eat, granola, homemade', 489],
     ['starburst', 'Candies, MARS SNACKFOOD US, STARBURST Fruit Chews, Original fruits', 408],
     ['Eggs', 'Egg, whole, raw', 143],
     ['Hard-Boiled Eggs', 'Egg, whole, cooked, hard-boiled', 155],
