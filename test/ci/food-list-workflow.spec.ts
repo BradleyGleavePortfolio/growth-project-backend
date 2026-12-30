@@ -2,12 +2,13 @@
 // that nothing else runs it. No GitHub, Fly or database here: a stand-in answers for flyctl.
 
 import { spawnSync } from 'child_process';
+import { createHash } from 'crypto';
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { load as parseYaml } from 'js-yaml';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { gzipSync } from 'zlib';
-import { fitOf, main } from '../../scripts/brand-foods/button';
+import { fitOf, main, WAITS } from '../../scripts/brand-foods/button';
 
 const ROOT = join(__dirname, '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -35,7 +36,7 @@ const workflow = parseYaml(read(FILE)) as Workflow;
 const { list, 'food-list': bound } = workflow.jobs;
 const all = [...list.steps, ...bound.steps];
 
-/** Runs one step; `fly` is the body of a stand-in flyctl, and what it is asked is kept. */
+/** Runs one step; `fly` is the body of a stand-in flyctl and gh, and what they are asked is kept. */
 function runStep(
   name: string,
   env: Record<string, string>,
@@ -46,11 +47,13 @@ function runStep(
   try {
     for (const f of ['calls', 'summary', 'output', 'env']) writeFileSync(join(dir, f), '');
     for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
-    writeFileSync(
-      join(dir, 'flyctl'),
-      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${dir}/calls"\necho '${SECRET}' >&2\n${fly}\n`,
-    );
-    chmodSync(join(dir, 'flyctl'), 0o755);
+    for (const tool of ['flyctl', 'gh']) {
+      writeFileSync(
+        join(dir, tool),
+        `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${dir}/calls"\necho '${SECRET}' >&2\n${fly}\n`,
+      );
+      chmodSync(join(dir, tool), 0o755);
+    }
     const r = spawnSync('bash', ['-c', all.find((s) => s.name === name)?.run ?? 'exit 99'], {
       cwd: dir,
       encoding: 'utf8',
@@ -118,6 +121,109 @@ describe('food-list.yml: the owner starts it by hand and approves it', () => {
     expect(r.status).toBe(status);
     expect(r.output).toBe(status === 0 && LIST ? `run=12\nsum=${SUM}\n` : '');
     if (status) expect(r.summary).toMatch(/ Nothing ran\.\n$/);
+  });
+});
+
+describe('food-list.yml: a load takes the list of a look on main', () => {
+  const ASK = 'Take the list of a look on main only';
+  const FETCH = 'Fetch the list that was named';
+  const SAY = 'Say how many foods it holds, before the approval';
+  const HEAD = 'c'.repeat(40);
+  const look = {
+    path: FILE,
+    head_branch: 'main',
+    event: 'workflow_dispatch',
+    status: 'completed',
+    conclusion: 'success',
+    head_sha: HEAD,
+  };
+  /** A gh that answers with this run, and with how its commit stands to main. */
+  const ask = (run: object | string, commit = '{"status":"behind"}') =>
+    runStep(
+      ASK,
+      { GH_TOKEN: 't', GH_REPO: 'o/r', RUN: '12' },
+      `case "$*" in
+        'api repos/o/r/actions/runs/12') cat run.json ;;
+        'api repos/o/r/compare/refs/heads/main...${HEAD}') echo '${commit}' ;;
+        *) exit 1 ;;
+      esac`,
+      { 'run.json': typeof run === 'string' ? run : JSON.stringify(run) },
+    );
+
+  it.each(['behind', 'identical'])(
+    'goes on with a look on main that ended green (%s)',
+    (status) => {
+      const r = ask(look, JSON.stringify({ status }));
+      expect([r.status, r.log, r.summary]).toEqual([0, 'The list is from a look on main.\n', '']);
+      expect(r.calls).toEqual([
+        'api repos/o/r/actions/runs/12',
+        `api repos/o/r/compare/refs/heads/main...${HEAD}`,
+      ]);
+    },
+  );
+
+  const NOT_A_LOOK =
+    'A load takes the list of a look on main that ended green, and this number is not from one. Start with a look. Nothing ran.';
+  const NO_ANSWER =
+    'GitHub does not know the run of this number, or did not answer. Copy the long number again and start again. Nothing ran.';
+  it.each<[string, object | string, string?, string?]>([
+    ['another workflow', { ...look, path: '.github/workflows/ci.yml' }],
+    ['another branch', { ...look, head_branch: 'alm/list-load-be' }],
+    ['another event', { ...look, event: 'push' }],
+    ['a run that failed', { ...look, conclusion: 'failure' }],
+    ['a run that was canceled', { ...look, conclusion: 'cancelled' }],
+    ['a run that is not over', { ...look, status: 'in_progress' }],
+    ['a commit beside main', look, '{"status":"diverged"}'],
+    ['a commit ahead of main', look, '{"status":"ahead"}'],
+    ['an answer without a run', {}],
+    ['an answer that is not JSON', 'x'],
+    ['no answer', '', undefined, NO_ANSWER],
+  ])('stops before the approval for %s', (...[, run, commit, why = NOT_A_LOOK]) => {
+    const r = ask(run, commit);
+    expect([r.status, r.log]).toEqual([1, `::error::${why}\n`]);
+    expect(r.summary).toBe(`${why}\n`);
+  });
+
+  it('is asked in the job before the approval, for every number typed in, and before the list is fetched', () => {
+    const names = list.steps.map((s) => s.name);
+    expect(names.slice(0, 4)).toEqual(['Validate inputs', ASK, FETCH, SAY]);
+    for (const name of [ASK, FETCH, SAY])
+      expect(list.steps.find((s) => s.name === name)?.if).toBe("inputs.list != ''");
+    expect(list.steps[1].env).toEqual({
+      GH_TOKEN: '${{ github.token }}',
+      GH_REPO: '${{ github.repository }}',
+      RUN: '${{ steps.asked.outputs.run }}',
+    });
+    expect(list.steps[2].with).toEqual({
+      name: 'food-list',
+      'run-id': '${{ steps.asked.outputs.run }}',
+      'github-token': '${{ github.token }}',
+    });
+    expect(list.permissions).toEqual({ contents: 'read', actions: 'read' });
+    expect(bound.if).toContain("needs.list.result == 'success'");
+  });
+
+  it('says how many foods the named list holds, in the words of the look', () => {
+    const file = gzipSync(
+      '{"about":"x"}\n{"source_key":"off:1"}\n{"source_key":"off:2"}\n{"source_key":"usda-branded:1"}\n',
+    );
+    const sum = createHash('sha256').update(file).digest('hex');
+    const files = { 'brand-foods.jsonl.gz': file };
+    const r = runStep(SAY, { SUM: sum }, '', files);
+    const words = `1 foods of USDA and 2 of Open Food Facts, ${file.length} bytes.`;
+    expect([r.status, r.summary]).toEqual([0, `### The list of your look\n\n${words}\n`]);
+    const report = { rows: { 'usda-branded': 1, off: 2 }, gzip_bytes: file.length };
+    const looked = runStep('Name the list', {}, '', {
+      ...files,
+      'report.json': JSON.stringify(report),
+    });
+    expect(looked.summary).toBe(`### The list is built\n\n${words}\n`);
+
+    const other = runStep(SAY, { SUM }, '', files);
+    expect(other.status).toBe(1);
+    expect(other.summary).toBe(
+      'The list is not the one that the long number names. Copy the long number again and start again. Nothing ran.\n',
+    );
   });
 });
 
@@ -309,11 +415,15 @@ describe('the button itself', () => {
   it('says in one line whether the list fits: up to nine tenths of what the plan holds', () => {
     expect(fitOf(190e6, 330e6)).toEqual({
       fits: true,
-      line: 'it fits and costs nothing more: the database has 190 MB now and 520 MB with the list, for a short time up to 1,510 MB; the plan holds 8,000 MB',
+      line: 'it fits the 8 GB of the Pro plan: the database has 190 MB now and 520 MB with the list, for a short time up to 1,510 MB; the plan holds 8,000 MB',
     });
     expect(fitOf(7200e6 - 4 * 330e6, 330e6).fits).toBe(true);
     const over = fitOf(7201e6 - 4 * 330e6, 330e6);
     expect([over.fits, over.line.slice(0, 16)]).toEqual([false, 'IT DOES NOT FIT:']);
+  });
+
+  it('lets the database end a load that fell asleep before the next one gives up waiting', () => {
+    expect(WAITS).toEqual({ asleep: 60_000, lock: 90_000 });
   });
 
   it.each([
@@ -368,7 +478,14 @@ describe('the button itself', () => {
 
   it('the pages name it: the guide with every step, and the list of what reaches production', () => {
     const guide = read('docs/food-list.md').replace(/\s+/g, ' ');
-    for (const word of ['Food List (operator)', 'Run workflow', 'Review deployments', 'take-back'])
+    for (const word of [
+      'Food List (operator)',
+      'Run workflow',
+      'Review deployments',
+      'take-back',
+      'Approve it only if you started this load yourself and the number of foods is the one from your look',
+      'another run holds the list',
+    ])
       expect(guide).toContain(word);
     expect(read(FILE)).toMatch(/^name: Food List \(operator\)$/m);
     expect(read('docs/delivery-controls.md').replace(/\s+/g, ' ')).toMatch(

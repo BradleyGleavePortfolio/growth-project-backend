@@ -12,7 +12,8 @@ run-name: 'Food list: ${{ inputs.do }} ${{ inputs.list }}'
 # scripts/brand-foods/button.ts there with the app's own env (as the recipes' button does), so the address of the database
 # never leaves the machine. No new secret: FLY_API_TOKEN alone. The copy is deleted at the end.
 #
-# A load takes the list a look has made, named by its run and its checksum, so what is loaded is what was looked at.
+# A load takes the list of a look on main, named by its run and its checksum, so what is loaded is what was looked at. The
+# job "list" asks GitHub for that run, and says how many foods the list holds, before anybody is asked to approve.
 #
 # This repo is public, so this log is public. Of the live server it shows only the button's own lines, which begin with
 # [food list]: the name and the size of the database, and counts.
@@ -68,6 +69,9 @@ jobs:
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
     outputs:
       run: ${{ steps.asked.outputs.run || steps.made.outputs.run }}
       sum: ${{ steps.asked.outputs.sum || steps.made.outputs.sum }}
@@ -95,6 +99,48 @@ jobs:
             stop "The list is not the long number that a look gives. Copy all of it."
           fi
           echo "Inputs valid: do=${DO}."
+
+      # The run that was typed in: this workflow, started by hand on main, over and green, its commit in main's history.
+      - name: Take the list of a look on main only
+        if: inputs.list != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ steps.asked.outputs.run }}
+        run: |
+          set -euo pipefail
+          stop() { echo "::error::$1 Nothing ran."; echo "$1 Nothing ran." >> "${GITHUB_STEP_SUMMARY}"; exit 1; }
+          silent="GitHub does not know the run of this number, or did not answer. Copy the long number again and start again."
+          other="A load takes the list of a look on main that ended green, and this number is not from one. Start with a look."
+          run=$(gh api "repos/${GH_REPO}/actions/runs/${RUN}" 2>/dev/null) || run=""
+          [ -n "${run}" ] || stop "${silent}"
+          head=$(jq -er 'select(.path == ".github/workflows/food-list.yml" and .head_branch == "main" and
+            .event == "workflow_dispatch" and .status == "completed" and .conclusion == "success") | .head_sha' <<< "${run}" 2>/dev/null) || stop "${other}"
+          commit=$(gh api "repos/${GH_REPO}/compare/refs/heads/main...${head}" 2>/dev/null) || commit=""
+          [ -n "${commit}" ] || stop "${silent}"
+          jq -e '.status == "behind" or .status == "identical"' <<< "${commit}" > /dev/null 2>&1 || stop "${other}"
+          echo "The list is from a look on main."
+
+      - name: Fetch the list that was named
+        if: inputs.list != ''
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0 (same major as upload-artifact)
+        with:
+          name: food-list
+          run-id: ${{ steps.asked.outputs.run }}
+          github-token: ${{ github.token }}
+
+      # The same words as under the look, so that the two numbers can be held side by side.
+      - name: Say how many foods it holds, before the approval
+        if: inputs.list != ''
+        env:
+          SUM: ${{ steps.asked.outputs.sum }}
+        run: |
+          set -euo pipefail
+          stop() { echo "::error::$1 Nothing ran."; echo "$1 Nothing ran." >> "${GITHUB_STEP_SUMMARY}"; exit 1; }
+          echo "${SUM}  brand-foods.jsonl.gz" | sha256sum -c - > /dev/null 2>&1 || stop "The list is not the one that the long number names. Copy the long number again and start again."
+          foods_of() { gzip -dc brand-foods.jsonl.gz | grep -c "^{\"source_key\":\"$1:" || true; }
+          printf '### The list of your look\n\n%s foods of USDA and %s of Open Food Facts, %s bytes.\n' \
+            "$(foods_of usda-branded)" "$(foods_of off)" "$(stat -c %s brand-foods.jsonl.gz)" >> "${GITHUB_STEP_SUMMARY}"
 
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         if: inputs.do == 'look' && inputs.list == ''

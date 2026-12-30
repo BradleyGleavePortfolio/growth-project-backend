@@ -129,9 +129,9 @@ Since 2026-12-30 there is a twelfth, Food List (`food-list.yml`): it opens a
 shell on a production machine and runs `scripts/brand-foods/button.ts`, which
 puts the big list of packaged foods into the database or takes it out again
 (`docs/food-list.md`); `look` only reads. Its job `list` builds the list from
-two public files before the approval, without a secret. It runs from `main` only
-and reads `FLY_API_TOKEN` alone. What this page says of the eight holds for it
-too.
+two public files before the approval, without a secret, or for a load takes the
+one of a look on `main`. It runs from `main` only and reads `FLY_API_TOKEN`
+alone. What this page says of the eight holds for it too.
 
 The 48 secret names the eight read (names only, never a value):
 

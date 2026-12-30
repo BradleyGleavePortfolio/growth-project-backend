@@ -128,6 +128,7 @@ item, or broken ones, in place of those of 100 g. Seven more of the same kind ha
 import csv
 import gzip
 import hashlib
+import html
 import io
 import json
 import math
@@ -441,7 +442,10 @@ def count(counts, key):
 
 def fold(text):
     """A source cell with its spaces folded; empty when it is not text. A zero character and half an emoji are dropped:
-    Postgres stores no zero character, and a UTF-8 file holds no half."""
+    Postgres stores no zero character, and a UTF-8 file holds no half. The marks of a web page become the letters they
+    stand for (6&quot; is 6"), twice, since some cells hold them twice (Lay&amp;#039;s)."""
+    for _ in range(2 if isinstance(text, str) else 0):
+        text = re.sub(r'&#?\w+;', lambda mark: html.unescape(mark[0]), text)
     return ' '.join(re.sub('[\0\ud800-\udfff]', '', text).split()) if isinstance(text, str) else ''
 
 
