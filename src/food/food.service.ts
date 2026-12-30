@@ -722,7 +722,7 @@ function countsThePack(typed: string, item: FoodResult): boolean {
 const PLAIN_WORDS: ReadonlySet<string> = new Set(
   (
     'original plain organic natural classic regular ultra filtered purified spring the and with of by a market everyday ' +
-    'value brand can bottle glass glasse half gallon liter pack count ct fl oz ounce ml mini'
+    'value brand can bottle glass glasse half gallon liter pack count ct fl oz ounce ml'
   ).split(' '),
 );
 /**
