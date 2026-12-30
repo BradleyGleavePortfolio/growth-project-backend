@@ -1,0 +1,2 @@
+test/ci/lo-tsc-memory-probe.spec.ts
+test/ci/jest-typecheck-gate.spec.ts
