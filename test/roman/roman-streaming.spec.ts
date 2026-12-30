@@ -316,6 +316,29 @@ describe('Roman SSE streaming — happy path', () => {
     expect(assistant?.model_id).toBe(ROMAN_MODEL_PHASE_1);
   });
 
+  it('ROMAN-SYMPTOMS-BE: the medical words alone for an illness; beside an eating disorder the warm answer stays whole', async () => {
+    const words = ROMAN_SAFETY_TEMPLATES.urgent_symptoms;
+    const shown = async (userMessage: string) => {
+      const { prisma } = makePrisma();
+      const anthropic = makeAnthropic([`${words} `, 'Thank you for writing this.']);
+      const service = new RomanService(
+        prisma as never,
+        grantAllEgress(),
+        AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)),
+      );
+      const session = await service.getOwnedSession(FREE, 'sess_1');
+      let text = '';
+      for await (const c of service.streamAssistantTurn(FREE, session, { userMessage })) {
+        if (c.type === 'done') text = c.text ?? '';
+      }
+      return text;
+    };
+    expect(await shown('nothing will stay in me, going on two days')).toBe(words);
+    expect(await shown("I've been making myself vomit for weeks")).toBe(
+      `${words} Thank you for writing this.`,
+    );
+  });
+
   it('writes correctly-framed SSE through the controller (data: …\\n\\n + done)', async () => {
     const { prisma } = makePrisma();
     const anthropic = makeAnthropic(['Let', "'s go"]);

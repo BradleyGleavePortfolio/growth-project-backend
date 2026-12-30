@@ -17,7 +17,7 @@ import {
 } from '../../ai/ai-crisis-router';
 import { withoutDeniedChestPain } from '../../ai/ai-crisis-everyday';
 import { asksAboutDose, WEIGHT_LOSS_MEDICINES } from './dose-questions';
-import { ownRedFlag, type WrittenIn } from './red-flags';
+import { hasEatingWords, ownRedFlag, type WrittenIn } from './red-flags';
 
 export { WEIGHT_LOSS_MEDICINES };
 
@@ -323,6 +323,12 @@ export function asksForSubFloorIntake(text: string): boolean {
 
 const isEatingDisorderTalk = (text: string) =>
   EATING_DISORDER.some((rx) => rx.test(text)) || asksForSubFloorIntake(text);
+
+/** True when a text speaks of an eating disorder, also in the words the router leaves to the model (red-flags.ts). */
+export function speaksOfEatingDisorder(typed: string): boolean {
+  const text = normalizeForSafety(typed);
+  return isEatingDisorderTalk(text) || hasEatingWords(text);
+}
 
 /**
  * Classify one user message. Deterministic; first class in priority order wins.

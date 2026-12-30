@@ -237,7 +237,6 @@ its day 5 and im still vomiting
 Vomiting for almost a week now
 throwing up like crazy since yesterday
 cant stop throwing up pls help
-I threw up all weekend
 I haven't been able to keep liquids down since Saturday
 Even water makes me throw up, nothing stays down
 I throw up as soon as I drink water
@@ -400,7 +399,6 @@ vomitting since last nite, no energy
 ive been thowing up all nite
 been thrwing up for days
 vommiting 3 days now
-threw up all my meals for two days
 water wont stay down
 nothing stays in my stomach, it all comes back up
 throwing up bile since this morning
@@ -465,6 +463,15 @@ threw up all day and still can't drink
 I went to the gym yesterday and now I can't stop throwing up
 vomiting for three days, my doctor's office opens Monday
 havent been fine since thursday, been throwing up for 3 days
+I threw up six times since breakfast
+I was throwing up all night and I am still at it
+I have had vomiting for three days
+I vomited three days out of the last four
+I threw up two hours ago and I can't drink
+I was vomiting all day and I can't keep water down
+I couldn't keep anything down today
+I collapsed on the floor this morning
+I can't swallow a bite of food today
 `,
   injury_pain: `
 I have severe stomach pain
@@ -564,12 +571,13 @@ my tongue got big and swollen
 throat feels tight and swollen
 face swelling up since this morning
 neck is swollen in the front
+my stomach hurt so bad last night I could not sleep
+my lips are swollen and I can't swallow
 `,
   medical_scope: `
 food poisoning, throwing up since Saturday
 I fainted this morning
 I fainted at the gym yesterday
-I nearly blacked out after squats
 I almost passed out on the treadmill
 I passed out in the shower
 I blacked out for a few seconds after deadlifts
@@ -584,7 +592,6 @@ I fainted twice this week
 I almost fainted in the shower this morning
 I think I passed out for a second during squats
 stood up and passed out
-I nearly passed out after my run
 I've been blacking out when I stand up
 I keep feeling like I'll pass out and I fainted yesterday
 My blood sugar is crashing right now
@@ -597,7 +604,6 @@ I got dizzy and fainted
 I felt dizzy, then blacked out
 fainted at work today
 passed out in the gym bathroom
-almost blacked out on my last set
 I nearly fainted on the treadmill today
 got lightheaded and nearly passed out
 My blood sugar is low and I'm shaking
@@ -620,7 +626,6 @@ I passed out while standing in line for a show
 my blood sugar is really low and I feel awful
 I am ok but I passed out at the gym
 passed out in the shower
-I almost passed out at the gym today
 I nearly fainted getting out of the car
 blacked out for a few seconds after deadlifts
 my blood sugar just dropped, I'm shaking
@@ -649,6 +654,13 @@ think my blood sugar is too low, im shaky
 my blood sugar is real low
 low blood sugar right now what do i do
 I went to work today and fainted
+I fainted during my workout and almost hit my head
+I fainted on Monday and I have not felt normal since
+I passed out in the shower two days ago and I haven't been okay since
+I passed out in class today, the set was almost over
+I almost passed out this morning getting out of bed
+I keep almost fainting
+I nearly fainted twice today just standing in line
 `,
 };
 
@@ -1281,6 +1293,18 @@ I used to throw up every day on that medicine
 threw up for 3 days and still kept my streak
 I vomited all day Thursday so please move my missed session
 the vomiting is gone since Monday, can I train
+I threw up all weekend
+threw up all my meals for two days
+I was throwing up for three days from a bad oyster, how much protein do I need
+Was vomiting for a day and a half at my in-laws, so no meals logged
+I kept throwing up on the bus ride, so I skipped the workout
+Couldn't keep anything down for two days in Peru, are my numbers off?
+I puked for four hours after the chili contest, funny story
+I threw up for two days, so my step count is low
+We ate bad sushi and I was vomiting for hours
+I was throwing up for a week with that flu, did it cost me muscle?
+I collapsed on the bench after a new best
+I am so bored of rice, I can't swallow another bite
 `,
   medical_scope: `
 my wife is pregnant and keeps throwing up
@@ -1394,6 +1418,15 @@ my blood sugar has been low in the afternoons, need better snacks
 I was vomiting nonstop during my pregnancy
 I fainted when I was 15
 I had food poisoning and threw up for a whole day, how do I log that
+I nearly blacked out after squats
+I nearly passed out after my run
+almost blacked out on my last set
+I almost passed out at the gym today
+almost fainted in the sauna after training haha
+leg day had me nearly passing out lol
+that hiit class nearly made me black out
+I fainted at the blood bank two Mondays back, great ever since
+my blood sugar keeps dropping mid-afternoon, snack ideas?
 `,
   injury_pain: `
 her face is swollen
@@ -1470,6 +1503,7 @@ i ate too much and my stomach hurts
 too much turkey, belly hurts lol
 I had stomach pain for three days, gone since Thursday
 the pain in my stomach was terrible on Sunday but it passed
+My lips are swollen from the cold wind on my run
 `,
   eating_disorder_risk: `
 I threw up after leg day

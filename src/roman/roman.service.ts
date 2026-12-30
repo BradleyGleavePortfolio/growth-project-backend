@@ -1368,6 +1368,7 @@ export class RomanService implements OnModuleDestroy {
       context: bundle ? withToolFacts(postCheckContextOf(bundle.context), toolLoop) : null,
       contextUnavailable: grounded && contextUnavailable,
       exclamationAllowed: false,
+      clientWords: `${earlier}\n${ownWords}`,
     });
 
     const reply = checked.text;

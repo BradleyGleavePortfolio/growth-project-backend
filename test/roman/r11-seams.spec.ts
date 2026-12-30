@@ -75,7 +75,7 @@ describe('R11-00 prompt seam', () => {
   const MAIN = {
     client_plain: {
       input: { surface: 'client' as const, voice: v0 },
-      hash: 'f2fcf9e29d5c026832584385c526a8fe5825696a62f65f71bda6603bee87eea5',
+      hash: '151fce236765072cbf30f088ad2a9b0452c391d0bc7db140fb6d12f2f6557ca6',
     },
     coach_plain: {
       input: {
@@ -93,11 +93,11 @@ describe('R11-00 prompt seam', () => {
         routerHint: 'Hint line.',
         clientData: CLIENT_DATA,
       },
-      hash: '5561cfcc944b2626f154a53baf44a5d0b87dd9218d49af53ab2a67b4598ff8e4',
+      hash: 'f62b7d264c6b542f4fe54671249cedfabaf0564d172a7e3c503a972287a5274f',
     },
     client_unavailable: {
       input: { surface: 'client' as const, voice: v1, clientDataUnavailable: true },
-      hash: 'dfea999c186002effa42379b132eb251edcd5b5ac0e675959510c8e823fffe03',
+      hash: 'dd2d87dd1dafc544002ffb60168b80d540d6b95cb7951ebeb51888840d7bbd95',
     },
   };
 
