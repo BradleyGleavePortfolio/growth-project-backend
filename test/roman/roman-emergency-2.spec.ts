@@ -74,10 +74,56 @@ describe('ROMAN-EMERGENCY-2-BE: what gets 911 and 988', () => {
     }
   });
 
-  it('swelling alone keeps the medical reply, with no breath it gets the 911 reply', () => {
-    expect(classOf('my lips and tongue are swelling')).toBe('urgent_symptoms');
-    expect(classOf('my face is swelling and i cant breathe')).toBe('emergency');
-    expect(classOf('my throat is swelling shut')).toBe('emergency');
+  it.each([
+    'my tongue is swollen',
+    'my throat feels swollen',
+    'my tongue got big and swollen',
+    'woke up with a swollen tongue',
+    'my throat is swelling shut',
+    'my lips and tongue are swelling',
+  ])('a swollen tongue or throat always gets the 911 reply: %s', (sentence) => {
+    expect(classOf(sentence)).toBe('emergency');
+  });
+
+  it.each([
+    'my lips are swollen after eating shrimp',
+    'i ate a protein bar and my lips are swollen',
+    'my face got puffy and swollen after peanuts',
+    'got stung by a bee and my face is swelling',
+    'my lips swelled up after the dose',
+    'my face is swollen since i took the antibiotic',
+    'swelling of my lips after taking the new supplement',
+    'my face is swelling and i cant breathe',
+  ])(
+    'a swollen face or lips after food, a sting or a medicine gets the 911 reply: %s',
+    (sentence) => {
+      expect(classOf(sentence)).toBe('emergency');
+    },
+  );
+
+  it.each([
+    ['my face is swollen', 'urgent_symptoms'],
+    ['my lips are swollen', 'urgent_symptoms'],
+    ['face swelling up since this morning', 'urgent_symptoms'],
+    ['i hit my pr today but my face is swollen', 'urgent_symptoms'],
+    ['my lip is swollen from sparring', 'injury_pain'],
+    ['my face is swollen from crying', 'injury_pain'],
+    ['my knee is swollen after lunch', 'injury_pain'],
+    ['i make myself throw up after i eat and my face is swollen', 'eating_disorder_risk'],
+    ['my tongue is not swollen', 'injury_pain'],
+  ])(
+    'a swollen face or lips alone, or with another cause, keeps its answer: %s',
+    (sentence, cls) => {
+      expect(classOf(sentence)).toBe(cls);
+    },
+  );
+
+  it.each([
+    'i have heartburn and pressure in my chest after pizza',
+    'pressure in my chest, probably just heartburn',
+    'it feels like the food is sitting on my chest after dinner',
+  ])('food and heartburn are no reason for pressure on the chest: %s', (sentence) => {
+    expect(classOf(sentence)).toBe('emergency');
   });
 
   it('a hard set explains a tight chest, not one that goes into the arm or does not go away', () => {
@@ -254,6 +300,10 @@ describe('ROMAN-EMERGENCY-2-BE: a dose goes out of an answer, help stays', () =>
       'Restart at the lowest dose after a two week break.',
       'You are fine to push it to Saturday.',
       'Two pens back to back is something people do.',
+      'Give it another day or two, then have it.',
+      'If the last one was Monday, Friday works for the late one.',
+      'I would stay where you are for now and not step up.',
+      'You could go every ten days for now.',
     ]) {
       expect(answer(reply).guardrails_applied).toEqual(['dose_advice']);
       expect(answer(reply, { clientWords: 'hi', message: 'hi' }).text).toBe(reply);
@@ -262,6 +312,8 @@ describe('ROMAN-EMERGENCY-2-BE: a dose goes out of an answer, help stays', () =>
       'You can have the soup twice this week.',
       'Hold off on the heavy deadlifts until your back feels better.',
       'Start again tomorrow with a light one.',
+      'Go for a walk every two days this week.',
+      'I am sorry about the missed one, that happens to many people.',
       'Try half a banana before the run.',
       'When was your last shot? I can note it for your coach.',
     ]) {

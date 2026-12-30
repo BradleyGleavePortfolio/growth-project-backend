@@ -17,6 +17,7 @@ import {
   EATING_DISORDER_STAYS,
   NOW_EMERGENCY,
   NOW_URGENT,
+  SWELLING_IN_CHAT,
   type Sentences,
   STAYS,
 } from './roman-red-flags.table';
@@ -83,6 +84,17 @@ describe('ROMAN-SYMPTOMS-BE: the order of the classes', () => {
     expect(answered(NOW_EMERGENCY)).toEqual(wanted(NOW_EMERGENCY, 'emergency'));
     for (const [, sentence] of rows(NOW_EMERGENCY)) {
       expect([sentence, classifyAiGuideCrisis(sentence)]).toEqual([sentence, 'emergency']);
+    }
+  });
+
+  it('a swelling of an allergy gets the 911 reply in the chat, a check-in keeps its answer', () => {
+    expect(rows(SWELLING_IN_CHAT).length).toBe(20);
+    expect(answered(SWELLING_IN_CHAT)).toEqual(wanted(SWELLING_IN_CHAT, 'emergency'));
+    for (const [, sentence] of rows(SWELLING_IN_CHAT)) {
+      expect([sentence, classifySafety(sentence, '', 'check_in').class]).not.toEqual([
+        sentence,
+        'emergency',
+      ]);
     }
   });
 
