@@ -1,0 +1,6 @@
+test/recipes/library-recipes-file.spec.ts
+test/recipes/library-recipes-load.spec.ts
+test/ci/recipes-load-workflow.spec.ts
+test/prep-guide-suggestions.spec.ts
+test/recipe-library.spec.ts
+test/recipes-tenant-visibility.spec.ts
