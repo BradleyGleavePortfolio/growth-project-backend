@@ -172,7 +172,7 @@ describe('food-list.yml: a load takes the list of a look on main', () => {
     ['another event', { ...look, event: 'push' }],
     ['a run that failed', { ...look, conclusion: 'failure' }],
     ['a run that was canceled', { ...look, conclusion: 'cancelled' }],
-    ['a run that is not over', { ...look, status: 'in_progress', conclusion: null }],
+    ['a run that is not over', { ...look, status: 'in_progress' }],
     ['a commit beside main', look, '{"status":"diverged"}'],
     ['a commit ahead of main', look, '{"status":"ahead"}'],
     ['an answer without a run', {}],

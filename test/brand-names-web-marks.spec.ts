@@ -44,7 +44,7 @@ const cases: [raw: string, plain: string][] = [
   ['K&auml;se&nbsp; Brot', 'K\u00e4se Brot'],
   // No mark of a web page: these stay as they are.
   ['PB&J; Muffin', 'PB&J; Muffin'],
-  ['Cookies&Regular Cream', 'Cookies&Regular Cream'],
+  ['COOKIES&REGULAR CREAM', 'COOKIES&REGULAR CREAM'],
 ];
 
 it('a name and a brand with marks of a web page come out in plain letters', () => {
