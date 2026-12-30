@@ -108,7 +108,7 @@ const split = (text: string): string[] =>
   text
     .toLowerCase()
     .normalize('NFD')
-    .replace(/\p{M}|['’]/gu, '')
+    .replace(/['’]s\b|\p{M}|['’]/gu, '')
     .replace(/(\d)\s*["”]/g, '$1 inch ')
     .replace(/\bf(?:oo)?t[\s-]?long\b/g, 'footlong')
     .replace(/\bsix[\s-]inch/g, '6 inch')
@@ -147,7 +147,9 @@ function sizesIn(list: string[]): Set<string> {
     if (SIZES[w]) return [SIZES[w]];
     if (!isNumber(w)) return [];
     const unit = UNITS[list[i + 1] ?? ''];
-    return !unit ? [w] : w === '12' && unit === 'inch' ? ['footlong'] : [`${w} ${unit}`];
+    // Subway's 12 inches are its footlong.
+    const foot = w === '12' && (!unit || unit === 'inch') ? ['footlong'] : [];
+    return [unit ? `${w} ${unit}` : w, ...foot];
   });
   return new Set(sizes);
 }

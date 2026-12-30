@@ -129,6 +129,7 @@ describe('the food a typed text means', () => {
     ['8 piece chick fil a nuggets', 'Chick-fil-A Nuggets, 8 count', true],
     ['chick fil a large fries', 'Chick-fil-A Waffle Potato Fries, large', false],
     ['subway 12 inch turkey', 'Subway Oven-Roasted Turkey Sub, footlong', false],
+    ['subway italian bmt 12', 'Subway Italian B.M.T. Sub, footlong', false],
     ['6" subway tuna', 'Subway Tuna Sub, 6 inch', true],
     ['subway foot long tuna', 'Subway Tuna Sub, footlong', false],
     ['subway 5 meat italian', 'Subway 5 Meat Italian Sub, 6 inch', false],
@@ -155,10 +156,16 @@ describe('the food a typed text means', () => {
     expect([answer?.corrected, answer?.foods[0].name]).toEqual([corrected, name]);
   });
 
-  it.each(['chickfila nuggets', 'chick-fil-a nuggets', 'Chick Fil A Nugg', 'cfa nuggets'])(
-    '"%s" finds the nuggets',
-    (typed) => expect(names(typed)).toEqual(['Chick-fil-A Nuggets, 8 count']),
-  );
+  it.each([
+    'chickfila nuggets',
+    'chick-fil-a nuggets',
+    'Chick Fil A Nugg',
+    "chick fil a's nuggets",
+    'cfa nuggets',
+  ])('"%s" finds the nuggets', (typed) => {
+    expect(names(typed)).toEqual(['Chick-fil-A Nuggets, 8 count']);
+    expect(chainAnswer(typed)?.corrected).toBeUndefined();
+  });
 
   it('answers the name of a chain alone with its best known foods', () => {
     expect(names('chick fil a')).toEqual(['Chick-fil-A Chicken Sandwich']);
