@@ -1,0 +1,6 @@
+test/rls/community-space-names-rls.spec.ts
+test/rls/community-names-everywhere-rls.spec.ts
+test/rls/community-text-replies-rls.spec.ts
+test/rls/community-search-groups-rls.spec.ts
+test/rls/community-mentions-rls.spec.ts
+test/rls/community-activity-rls.spec.ts
