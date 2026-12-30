@@ -1,4 +1,5 @@
-// A release says where it breaks and does not stop on Sentry.
+// A release says where it breaks and does not stop on Sentry. When only the image did not get
+// ready on Fly's build machine, the step builds it once more on GitHub's machine.
 // Runs the REAL scripts and the REAL "Deploy to Fly" step of fly-deploy.yml with a stand-in
 // `npx` or `flyctl` first on PATH: no network, no Sentry, no Fly. The sample outputs are made up
 // after the public wording of BuildKit's plain progress and of flyctl.
@@ -185,6 +186,19 @@ const HEALTH_FAILED = [
   'Error: failed to update machine 6e83: Unrecoverable error: timeout reached waiting for health checks to pass for machine 6e83',
 ];
 
+// The wording of a real one: every layer was sent, then the line to Fly's build machine broke.
+const SENDING_FAILED = [
+  ...HEAD,
+  '#23 DONE 4.1s',
+  '#24 exporting to image',
+  '#24 pushing layers for registry.fly.io/sample-app:sha-1 4.8s done',
+  '#24 pushing manifest for registry.fly.io/sample-app:sha-1 0.1s done',
+  '#24 DONE 5.5s',
+  '--> Build Summary:  (\u200b)',
+  `${BUILD_FAILED} failed to list workers: Unavailable: error reading from server: EOF`,
+];
+const REFUSED = ['Error: unauthorized'];
+
 const SAMPLES: Array<[string, string[], string]> = [
   ['a build step failed', STEP_FAILED, inStep('[build 12/16]')],
   [
@@ -230,6 +244,7 @@ const SAMPLES: Array<[string, string[], string]> = [
     ],
     SAYS.push,
   ],
+  ['the image was sent, then the line to the builder broke', SENDING_FAILED, SAYS.push],
   ['the release command failed', RELEASE_FAILED, SAYS.release],
   [
     'the release command was cut off without a last line',
@@ -242,7 +257,17 @@ const SAMPLES: Array<[string, string[], string]> = [
     [...STEP_FAILED.slice(0, -1), ...HEALTH_FAILED],
     SAYS.machines,
   ],
-  ['flyctl was refused before it did anything', ['Error: unauthorized'], SAYS.unknown],
+  [
+    'a first try of the build failed, the second one worked, then flyctl was refused',
+    [...STEP_FAILED.slice(0, -1), ...BUILT.slice(0, -1), 'Error: made-up refusal'],
+    SAYS.unknown,
+  ],
+  [
+    'the release command was done, then flyctl was refused before it touched a machine',
+    [...RELEASED.slice(0, -3), 'Error: made-up refusal'],
+    SAYS.machines,
+  ],
+  ['flyctl was refused before it did anything', REFUSED, SAYS.unknown],
   ['an empty file', [], SAYS.unknown],
 ];
 
@@ -312,6 +337,35 @@ describe('deploy-failure-stage.sh: one fixed sentence, never a piece of the file
   });
 });
 
+describe('deploy-failure-stage.sh --word: "image" only when flyctl itself ended at the image', () => {
+  const wordOf = (lines: string[]) => stageOf(['--word', fileWith(lines.join('\n'))]);
+  const AT_THE_IMAGE = [SAYS.build, SAYS.push, inStep('[build 12/16]'), inStep('[runtime  8/10]')];
+
+  it.each(SAMPLES)('%s', (_name, lines, sentence) => {
+    expect(wordOf(lines)).toEqual(said(AT_THE_IMAGE.includes(sentence) ? 'image' : 'other'));
+  });
+
+  it.each([
+    ['a build that was cut off, without the last word of flyctl', STEP_FAILED.slice(0, -1)],
+    ['another last word of flyctl after it', [...STEP_FAILED, 'Error: made-up']],
+    ['a release command after it', [...STEP_FAILED, ...BUILT.slice(-1)]],
+    ['the page of the release after it', [...STEP_FAILED, ...BUILT.slice(-3)]],
+    ['the same words from a log of the app', [...RELEASE_FAILED, STEP_FAILED.slice(-1)[0]]],
+  ])('%s: other', (_name, lines) => {
+    expect(wordOf(lines)).toEqual(said('other'));
+  });
+
+  it('a missing file, no file and a folder: other', () => {
+    for (const args of [[join(scratch(), 'gone.log')], [], [''], [scratch()]])
+      expect(stageOf(['--word', ...args])).toEqual(said('other'));
+  });
+
+  it('a hostile file puts nothing of itself into the word', () => {
+    expect(wordOf([...HOSTILE, ...STEP_FAILED])).toEqual(said('image'));
+    expect(wordOf([...STEP_FAILED, ...HOSTILE])).toEqual(said('other'));
+  });
+});
+
 describe('fly-deploy.yml, step "Deploy to Fly": says the stage, shows nothing of the output', () => {
   type Step = { name?: string; run?: string };
   type Doc = { jobs: Record<string, { steps: Step[] }> };
@@ -323,12 +377,35 @@ describe('fly-deploy.yml, step "Deploy to Fly": says the stage, shows nothing of
     'Sentry did not take the sourcemaps of this release; the build went on without them.';
   const WARNED = `#23 121.400 ${warning('upload')}`;
 
-  // GitHub runs a step without `shell:` as `bash -e <file>`, from the checkout.
-  const runStep = (lines: string[], exit: number, cwd = ROOT) => {
+  const AGAIN =
+    "The image did not get ready on Fly's build machine, and nothing was released. Building it once more, on GitHub's machine.";
+  const ARGS =
+    '-a sample-app --wait-timeout 5m --image-label sha-c23b9d9 ' +
+    '--build-arg RELEASE_VERSION=c23b9d9 --build-arg GIT_SHA=c23b9d9 ' +
+    '--build-arg SENTRY_DSN=made-up-dsn --build-arg SENTRY_ORG=made-up-org ' +
+    '--build-arg SENTRY_PROJECT=made-up-project --build-secret sentry_auth_token=made-up-auth-value';
+  const ON_FLY = `deploy --remote-only ${ARGS}`;
+  const ON_GITHUB = `deploy --local-only --builder-pool=false ${ARGS}`;
+
+  // GitHub runs a step without `shell:` as `bash -e <file>`, from the checkout. The stand-in
+  // writes each call down and answers it with the sample and the exit code of that try.
+  type Try = [lines: string[], exit: number];
+  const runStep = (tries: Try[], cwd = ROOT) => {
     const dir = scratch();
-    standIn(dir, 'flyctl', 'cat "$SAMPLE"; exit "$FLYCTL_EXIT"');
+    standIn(
+      dir,
+      'flyctl',
+      [
+        'echo "$*" >> "$RUNNER_TEMP/calls"',
+        'n=$(grep -c . "$RUNNER_TEMP/calls")',
+        'cat "$RUNNER_TEMP/try-$n.out" >&2; exit "$(cat "$RUNNER_TEMP/try-$n.exit")"',
+      ].join('\n'),
+    );
     writeFileSync(join(dir, 'step.sh'), step);
-    writeFileSync(join(dir, 'sample.log'), lines.join('\n'));
+    tries.forEach(([lines, exit], i) => {
+      writeFileSync(join(dir, `try-${i + 1}.out`), lines.join('\n'));
+      writeFileSync(join(dir, `try-${i + 1}.exit`), String(exit));
+    });
     const r = spawnSync('bash', ['-e', join(dir, 'step.sh')], {
       cwd,
       encoding: 'utf8',
@@ -336,53 +413,131 @@ describe('fly-deploy.yml, step "Deploy to Fly": says the stage, shows nothing of
       env: {
         PATH: `${join(dir, 'bin')}:${PATH}`,
         RUNNER_TEMP: dir,
-        SAMPLE: join(dir, 'sample.log'),
-        FLYCTL_EXIT: String(exit),
         FLY_APP: 'sample-app',
-        RELEASE_SHA: 'c23b9d9f3fcc106b92c061ceb7d04d7ec53038d7',
+        RELEASE_SHA: 'c23b9d9',
+        SENTRY_DSN: 'made-up-dsn',
+        SENTRY_ORG: 'made-up-org',
+        SENTRY_PROJECT: 'made-up-project',
+        SENTRY_AUTH_TOKEN: 'made-up-auth-value',
       },
     });
-    return { code: r.status, lines: `${r.stdout}${r.stderr}`.split('\n').filter(Boolean) };
+    return {
+      code: r.status,
+      lines: `${r.stdout}${r.stderr}`.split('\n').filter(Boolean),
+      calls: readFileSync(join(dir, 'calls'), 'utf8').split('\n').filter(Boolean),
+    };
   };
-  const ERROR_LINE = expect.stringMatching(
-    /^::error::flyctl deploy failed \(exit 7\)\. Its output/,
-  );
+  const errorLine = (exit: number) =>
+    expect.stringMatching(
+      new RegExp(`^::error::flyctl deploy failed \\(exit ${exit}\\)\\. Its output`),
+    );
   const DONE_LINE = expect.stringMatching(/^flyctl deploy finished\. Output is not shown/);
 
-  it('a failed release: the stage, then the error line of before, and flyctl’s own exit code', () => {
-    expect(runStep([...HOSTILE, ...STEP_FAILED], 7)).toEqual({
+  it('a good release: one try on Fly, and it says only that it is finished', () => {
+    expect(runStep([[RELEASED, 0]])).toEqual({ code: 0, lines: [DONE_LINE], calls: [ON_FLY] });
+  });
+
+  it('a good release whose build went on without Sentry says that too', () => {
+    expect(runStep([[[WARNED, ...RELEASED], 0]])).toEqual({
+      code: 0,
+      lines: [SENTRY_SAYS, DONE_LINE],
+      calls: [ON_FLY],
+    });
+  });
+
+  it.each([
+    ['a build step failed', STEP_FAILED],
+    ['the image was sent, then the line to the builder broke', SENDING_FAILED],
+  ])('%s on Fly: once more on GitHub with the same arguments, and that one counts', (_n, lines) => {
+    expect(
+      runStep([
+        [[...HOSTILE, WARNED, ...lines], 7],
+        [RELEASED, 0],
+      ]),
+    ).toEqual({
+      code: 0,
+      lines: [AGAIN, DONE_LINE],
+      calls: [ON_FLY, ON_GITHUB],
+    });
+  });
+
+  it('the image build fails twice: stage, Sentry and exit code are those of the second try', () => {
+    const second = [...HOSTILE, WARNED, ...STEP_FAILED].map((l) => l.replace(/12\/16/g, '11/16'));
+    expect(
+      runStep([
+        [STEP_FAILED, 7],
+        [second, 9],
+      ]),
+    ).toEqual({
+      code: 9,
+      lines: [AGAIN, SENTRY_SAYS, inStep('[build 11/16]'), errorLine(9)],
+      calls: [ON_FLY, ON_GITHUB],
+    });
+  });
+
+  it('the second try breaks in the release command: no third one', () => {
+    expect(
+      runStep([
+        [SENDING_FAILED, 7],
+        [RELEASE_FAILED, 9],
+      ]),
+    ).toEqual({
+      code: 9,
+      lines: [AGAIN, SAYS.release, errorLine(9)],
+      calls: [ON_FLY, ON_GITHUB],
+    });
+  });
+
+  it.each([
+    ['the release command failed', RELEASE_FAILED, SAYS.release],
+    ['a machine did not get healthy', HEALTH_FAILED, SAYS.machines],
+    [
+      'a first build failed inside flyctl, a machine did not get healthy',
+      [...STEP_FAILED.slice(0, -1), ...HEALTH_FAILED],
+      SAYS.machines,
+    ],
+    ['flyctl was refused', REFUSED, SAYS.unknown],
+    ['flyctl said nothing', [], SAYS.unknown],
+    [
+      'the build was cut off without the last word of flyctl',
+      STEP_FAILED.slice(0, -1),
+      inStep('[build 12/16]'),
+    ],
+  ])('%s: no second try', (_name, lines, sentence) => {
+    expect(runStep([[[...lines, ...(lines.length ? HOSTILE.slice(0, 1) : [])], 7]])).toEqual({
       code: 7,
-      lines: [inStep('[build 12/16]'), ERROR_LINE],
+      lines: [sentence, errorLine(7)],
+      calls: [ON_FLY],
     });
   });
 
   it('a failed release whose build went on without Sentry says that too', () => {
-    expect(runStep([...HEAD, WARNED, ...HEALTH_FAILED], 7)).toEqual({
+    expect(runStep([[[...HEAD, WARNED, ...HEALTH_FAILED], 7]])).toEqual({
       code: 7,
-      lines: [SENTRY_SAYS, SAYS.machines, ERROR_LINE],
+      lines: [SENTRY_SAYS, SAYS.machines, errorLine(7)],
+      calls: [ON_FLY],
     });
   });
 
-  it('a good release says only that it is finished, and that Sentry was left out when it was', () => {
-    expect(runStep(RELEASED, 0)).toEqual({ code: 0, lines: [DONE_LINE] });
-    expect(runStep([WARNED, ...RELEASED], 0)).toEqual({ code: 0, lines: [SENTRY_SAYS, DONE_LINE] });
-  });
-
-  it('a stage script that cannot run gives "not known" and leaves the exit code alone', () => {
-    expect(runStep(STEP_FAILED, 7, scratch())).toEqual({
+  it('a stage script that cannot run: no second try, "not known", flyctl’s own exit code', () => {
+    expect(runStep([[STEP_FAILED, 7]], scratch())).toEqual({
       code: 7,
-      lines: [SAYS.unknown, ERROR_LINE],
+      lines: [SAYS.unknown, errorLine(7)],
+      calls: [ON_FLY],
     });
   });
 
-  it('the runner-only file is written once and then only asked about, never shown', () => {
-    const uses = step.split('\n').filter((l) => l.includes('flyctl-deploy.log'));
-    expect(uses).toEqual([
-      expect.stringMatching(/--build-secret .*> "\$\{RUNNER_TEMP\}\/flyctl-deploy\.log" 2>&1/),
-      expect.stringMatching(/^if grep -qaE '[^']+' "\$\{RUNNER_TEMP\}\/flyctl-deploy\.log"/),
+  it('both runner-only files are written once and then only asked about, never shown', () => {
+    expect(step.split('\n').filter((l) => /\blog=|\$\{log\}|flyctl deploy --/.test(l))).toEqual([
+      'log="${RUNNER_TEMP}/flyctl-deploy.log"',
+      'flyctl deploy --remote-only "${args[@]}" > "${log}" 2>&1 || rc=$?',
       expect.stringMatching(
-        /^ +if ! bash scripts\/ci\/deploy-failure-stage\.sh "\$\{RUNNER_TEMP\}\/flyctl-deploy\.log" 2>\/dev\/null; then$/,
+        /^if .*\$\(bash scripts\/ci\/deploy-failure-stage\.sh --word "\$\{log\}" 2>\/dev\/null\)" = "image" \]; then$/,
       ),
+      '  log="${RUNNER_TEMP}/flyctl-deploy-2.log"',
+      '  flyctl deploy --local-only --builder-pool=false "${args[@]}" > "${log}" 2>&1 || rc=$?',
+      expect.stringMatching(/^if grep -qaE '[^']+' "\$\{log\}" 2>\/dev\/null; then$/),
+      '  if ! bash scripts/ci/deploy-failure-stage.sh "${log}" 2>/dev/null; then',
     ]);
   });
 });
