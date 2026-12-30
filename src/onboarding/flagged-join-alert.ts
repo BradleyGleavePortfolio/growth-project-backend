@@ -97,21 +97,7 @@ export async function pushFlaggedClientAlert(
 ): Promise<void> {
   if (!notifications) return;
   try {
-    const notes = await prisma.notification
-      .findMany({
-        where: {
-          user_id: coachId,
-          kind: NotificationKind.COACH_ALERT,
-          AND: [
-            { payload: { path: ['type'], equals: NOTE_TYPE } },
-            { payload: { path: ['client_id'], equals: clientId } },
-          ],
-        },
-        select: { id: true },
-        take: 2,
-      })
-      .catch(() => null);
-    if (notes && notes.length !== 1) return;
+    if (!(await hasOneNote(prisma, coachId, clientId))) return;
     await notifications.sendPush({
       user_id: coachId,
       kind: NotificationKind.COACH_ALERT,
@@ -123,6 +109,36 @@ export async function pushFlaggedClientAlert(
       urgent: true,
     });
   } catch (err) {
-    logger.warn(`phone notice not queued: error=${err instanceof Error ? err.name : 'unknown'}`);
+    logger.warn(`phone notice not queued: error=${errorName(err)}`);
   }
+}
+
+/** This coach has the note just written about this client, and no earlier one. A failed read counts as yes. */
+async function hasOneNote(
+  prisma: Pick<PrismaService, 'notification'>,
+  coachId: string,
+  clientId: string,
+): Promise<boolean> {
+  try {
+    const notes = await prisma.notification.findMany({
+      where: {
+        user_id: coachId,
+        kind: NotificationKind.COACH_ALERT,
+        AND: [
+          { payload: { path: ['type'], equals: NOTE_TYPE } },
+          { payload: { path: ['client_id'], equals: clientId } },
+        ],
+      },
+      select: { id: true },
+      take: 2,
+    });
+    return notes.length === 1;
+  } catch (err) {
+    logger.warn(`earlier notes not read, the coach is told: error=${errorName(err)}`);
+    return true;
+  }
+}
+
+function errorName(err: unknown): string {
+  return err instanceof Error ? err.name : 'unknown';
 }
