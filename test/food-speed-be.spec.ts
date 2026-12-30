@@ -1,13 +1,14 @@
 /**
  * FOOD-SPEED-BE: a search whose first row is the typed food waits for Open Food Facts for a moment only, and one that
  * holds every typed word in some row does not wait for its second try. What comes late is kept for the next search. A
- * search without such a row waits as before.
+ * search without such a row waits as before, but never longer than about four seconds in all.
  *
  * The vocabulary is the release catalog (prisma/data). Every answer of the two services is a TEST ROW in the service's own
  * answer shape. No live call, no real key.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../src/prisma.service';
 import { FoodSearchResponse, FoodService } from '../src/food/food.service';
 import { parseUsdaFoods, usdaFoodRow } from '../scripts/load-usda-foods';
@@ -51,13 +52,36 @@ const offRow = (product_name: string, brands: string): Json => ({
   },
 });
 
+/** TEST ROW: a food a client saved, as the database holds it. */
+const OWN_ROW = {
+  brand_or_restaurant: null,
+  category: 'generic',
+  serving_description: '100 g',
+  serving_size_grams: 100,
+  calories: 120,
+  protein_g: 5,
+  carbs_g: 15,
+  fat_g: 4,
+  tags: [],
+  search_aliases: [],
+  image_url: null,
+  nutrient_basis: 'PER_100G',
+  word_match: 0,
+};
+
 const LATE_MS = 2000;
 /**
  * Open Food Facts answers after LATE_MS: with rows, with a refusal (a status), or not at all (an error). With `refusedFirst`
  * it refuses its first request at once.
  */
-function setup(usda: Json[], off: Json[] | number | Error, late = LATE_MS, refusedFirst = false) {
-  const asked = { usda: [] as string[], off: [] as string[] };
+function setup(
+  usda: Json[],
+  off: Json[] | number | Error,
+  late = LATE_MS,
+  refusedFirst = false,
+  own: string[] = [],
+) {
+  const asked = { usda: [] as string[], off: [] as string[], database: 0 };
   let answered = 0;
   jest.spyOn(global, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
     const url = new URL(String(input));
@@ -74,8 +98,15 @@ function setup(usda: Json[], off: Json[] | number | Error, late = LATE_MS, refus
     return new Response(JSON.stringify({ products: off }));
   });
   const none = { $queryRaw: async () => [], $executeRawUnsafe: async () => 0 };
+  // The caller's own foods; every other question to the database finds nothing.
+  const $queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    asked.database++;
+    if (!Prisma.sql(strings, ...values).values.includes(MEMBER)) return [];
+    return own.map((name) => ({ ...OWN_ROW, id: name, name }));
+  };
   const prisma = {
     ...none,
+    $queryRaw,
     $transaction: async (run: (tx: typeof none) => unknown) => run(none),
     foodItem: { findMany: async () => release },
   };
@@ -192,5 +223,61 @@ describe('FOOD-SPEED-BE: without the typed food at hand the search waits as befo
     const s = setup([usdaRow('Cheese, cottage')], []);
     const { answer, ms } = await s.search('cottage chese');
     expect([answer.corrected_query, ms >= LATE_MS - 50]).toEqual(['cottage cheese', true]);
+  });
+});
+
+describe('FOOD-SPEED-BE: no search waits longer than about four seconds for Open Food Facts', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  /** The answer, and after how many milliseconds it came. */
+  async function timed<T>(asked: Promise<T>) {
+    let ms = 0;
+    let answer: T | undefined;
+    void asked.then((a) => (answer = a));
+    for (; answer === undefined && ms < 30_000; ms += 50) await jest.advanceTimersByTimeAsync(50);
+    return { answer, ms };
+  }
+
+  // Asked on 2026-12-30: rows after 2.6 to 9.4 s, every second request refused at first.
+  it.each([
+    ['another food of the brand', 'silk oat milk', [usdaRow('OAT DRINK', 'Silk')], 9000, false],
+    ['the same, refused at first', 'silk oat milk', [usdaRow('OAT DRINK', 'Silk')], 3700, true],
+    ['no row at all', 'siggis skyr', [], 9000, false],
+    ['a misspelled word', 'cottage chese', [usdaRow('Cheese, cottage')], 9000, false],
+    ['the same, refused at first', 'cottage chese', [usdaRow('Cheese, cottage')], 3700, true],
+    ['the same, its rows in time', 'cottage chese', [usdaRow('Cheese, cottage')], 3000, false],
+  ])('%s: "%s"', async (_what, typed, usda, late, refusedFirst) => {
+    const s = setup(usda, [offRow('Skyr', 'Siggis')], late, refusedFirst);
+    const first = await timed(s.search(typed));
+    expect(first.answer?.names.slice(0, usda.length)).toEqual(usda.map((row) => row.description));
+    expect(first.ms).toBeLessThanOrEqual(4100);
+    // The full answer is there for the next search, and nothing was asked twice for it.
+    await jest.advanceTimersByTimeAsync(20_000);
+    const [requests, questions] = [s.asked.usda.length + s.asked.off.length, s.asked.database];
+    const next = await timed(s.search(typed));
+    expect(next.answer?.names).toContain('Skyr');
+    expect(next.ms).toBeLessThanOrEqual(100);
+    expect(s.asked.usda.length + s.asked.off.length).toBe(requests);
+    expect(new Set(s.asked.usda).size).toBe(s.asked.usda.length);
+    expect([s.asked.database - questions, questions]).toEqual([1, expect.any(Number)]);
+  });
+
+  it('a misspelled word is corrected in the early answer too', async () => {
+    const s = setup([usdaRow('Cheese, cottage')], [], 9000);
+    const { answer } = await timed(s.search('cottage chese'));
+    expect([answer?.answer.did_you_mean, answer?.answer.corrected_query]).toEqual([
+      true,
+      'cottage cheese',
+    ]);
+  });
+
+  it("the client's own food typed by its name is there at once, and first", async () => {
+    const s = setup([usdaRow('OAT DRINK', 'Silk')], [offRow('Skyr', 'Siggis')], 9000, false, [
+      'Oat latte',
+    ]);
+    const { answer, ms } = await timed(s.search('oat latte'));
+    expect(answer?.names).toEqual(['Oat latte', 'OAT DRINK']);
+    expect(ms).toBeLessThanOrEqual(700);
   });
 });
