@@ -71,7 +71,7 @@ describeLive('challenge list, page and board as the new phone reads them (live D
   const people = [sam, kim, maya, ana, ben, cy, ola, otherCoach, stranger, boss];
   let ws: string;
   let chosen: string; // chosen members: first names only
-  let open: string; // open to all of Sam's clients: full names
+  let open: string; // open to all of Sam's clients: full names for Sam, and of Sam
 
   class HeaderAuthGuard implements CanActivate {
     async canActivate(ctx: ExecutionContext): Promise<boolean> {
@@ -853,25 +853,32 @@ describeLive('challenge list, page and board as the new phone reads them (live D
     expect(anas.my_participation).toMatchObject({ progress_value: 2, leaderboard_opted_in: false });
   });
 
-  it('a row names Maya, not a last name, among chosen members; in full where all clients are', async () => {
+  it('a client reads the other clients by first name in every space; full names are for the coach, and of the coach, where all clients are', async () => {
     const [few, all, everybody] = [chosen, open, null]; // everybody: a challenge of the whole community
-    for (const [cohort, name] of [
-      [few, 'Maya'],
-      [all, 'Maya Lindqvist'],
-      [everybody, 'Maya Lindqvist'], // both are in the open space, the rule of the Hall
-    ]) {
-      const id = await challenge(cohort, { [kim]: 7, [maya]: 11 });
-      await share(id, cohort, kim, maya);
+    for (const [cohort, full] of [
+      [few, false],
+      [all, true],
+      [everybody, true], // the open space decides here too, the rule of the Hall
+    ] as const) {
+      const id = await challenge(cohort, { [kim]: 7, [maya]: 11, [sam]: 2 });
+      await share(id, cohort, kim, maya, sam);
+      const names = async (reader: string) => {
+        const { text, body } = await board(reader, id);
+        expect(text).not.toContain('example.test"');
+        return { text, body, names: body.rows.map((r: { name: string }) => r.name) };
+      };
 
-      const { text, body } = await board(kim, id);
-
-      expect(body.rows).toMatchObject([
-        { user_id: maya, rank: 1, is_self: false, name, avatar_url: PHOTO },
-        { user_id: kim, rank: 2, is_self: true, avatar_url: null },
+      const kims = await names(kim);
+      expect(kims.body.rows).toMatchObject([
+        { user_id: maya, rank: 1, is_self: false, name: 'Maya', avatar_url: PHOTO },
+        { user_id: kim, rank: 2, is_self: true, name: 'Kim', avatar_url: null },
+        { user_id: sam, rank: 3, is_self: false, name: full ? 'Sam Harlow' : 'Sam' },
       ]);
-      expect(body.sharing_count).toBe(2);
-      if (cohort === few) expect(text).not.toContain('Lindqvist');
-      expect(text).not.toContain('example.test"');
+      expect(kims.body.sharing_count).toBe(3);
+      expect(kims.text).not.toMatch(/Lindqvist|Ostrom/);
+      expect((await names(sam)).names).toEqual(
+        full ? ['Maya Lindqvist', 'Kim Ostrom', 'Sam Harlow'] : ['Maya', 'Kim', 'Sam'],
+      );
     }
   });
 
