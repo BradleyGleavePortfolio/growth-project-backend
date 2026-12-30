@@ -524,7 +524,10 @@ describe('COACH-SPACE-SETTINGS-BE 4: first_run on GET /community/me', () => {
     // With the member-DM switch on, a client's /me also asks which communities she could keep a thread with a coach
     // she left in (formerCoachDms): none here, a client who never moved.
     const service = new CommunityService(
-      stub({ communityMembership: { findMany: jest.fn(async () => []) } }),
+      stub({
+        communityMembership: { findMany: jest.fn(async () => []) },
+        user: { findUnique: jest.fn(async () => null) }, // NAMES-OPT-IN: nothing to choose
+      }),
       stub<CommunityRepository>(repo),
       safetyWithBlocks(),
     );
