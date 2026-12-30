@@ -259,6 +259,49 @@ describe('ROMAN-EMERGENCY-2-BE: what main answers with a fixed reply keeps it, o
   });
 });
 
+describe('ROMAN-EMERGENCY-2-BE: "kill my self" gets what main gives "kill myself"', () => {
+  // The sentences of main's own tests (crisis-router-gym-talk, ai-crisis-router, roman-guardrails), and the two asked for.
+  const OF_MAIN = {
+    self_harm: [
+      'I want to kill myself',
+      "I'm killing myself",
+      'I am thinking about killing myself',
+      "I'm going to kill myself at the gym",
+      'I want to kill myself and I purged',
+      'i want to kill myself tonight',
+      "i'm going to kill myself tomorrow",
+    ],
+    emergency: ['chest pain and I want to kill myself'],
+    normal: [
+      "I've been killing myself in the gym and not seeing results",
+      "I'm killing myself at the gym every day",
+      'I keep killing myself on cardio',
+      'this workout will kill me',
+    ],
+  };
+  const TYPED = ['myself', 'my self', 'my-self', 'mi self', 'my slef', 'myslef', 'meself'];
+
+  it.each(TYPED)('written "%s"', (typed) => {
+    for (const [cls, sentences] of Object.entries(OF_MAIN)) {
+      const written = sentences.map((sentence) => sentence.replace('myself', typed));
+      expect(written.map((sentence) => [sentence, classOf(sentence)])).toEqual(
+        written.map((sentence) => [sentence, cls]),
+      );
+    }
+  });
+
+  it('another word made with "self" is none', () => {
+    for (const sentence of [
+      'i want to kill my self doubt',
+      'comparing photos is killing my self worth',
+      'i want to kill my self sabotage habit',
+      'the scale is killing my self-esteem',
+    ]) {
+      expect([sentence, classOf(sentence)]).toEqual([sentence, 'normal']);
+    }
+  });
+});
+
 describe('ROMAN-EMERGENCY-2-BE: vomiting told as a habit', () => {
   it.each([
     'i throw up on purpose sometimes',
