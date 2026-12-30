@@ -85,6 +85,8 @@ line by line, on 2026-12-30.
 
 - Taken: which foods, how much of each, times, servings, safe temperatures. The time to prepare has the minutes a dish
   chills or is pressed in it. Only what stands overnight is left out; those recipes have the tag `overnight`.
+  From the 97th recipe on, where the steps at their longest take more minutes than the book prints, the longer time
+  is printed.
 - Ours: every step, every line that describes a recipe, most names, the numbers, the allergens, the tags.
 - Not taken: photos, logos, page design, tips. No recipe says or hints that the agency stands behind the app.
 - Changed: Peanut Butter Bites counts two balls as a serving, the book one. Spinach and Pepper Frittata and Grilled
