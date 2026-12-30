@@ -44,6 +44,8 @@ import {
 } from '../src/checkout/coach-client-payments.controller';
 import { CoachClientPaymentsService } from '../src/checkout/coach-client-payments.service';
 import { HttpExceptionFilter } from '../src/filters/http-exception.filter';
+import { CoachPackagesController } from '../src/packages/packages.controller';
+import { PackagesService } from '../src/packages/packages.service';
 import { ThrottlerExceptionFilter } from '../src/filters/throttler-exception.filter';
 import { RequestIdMiddleware } from '../src/observability/request-id.middleware';
 import { PrismaService } from '../src/prisma.service';
@@ -56,6 +58,7 @@ const ENVELOPE_KEYS = ['statusCode', 'code', 'message', 'error', 'timestamp', 'p
 
 const CLIENT_ID = '11111111-1111-4111-8111-111111111111';
 const PURCHASE_ID = '22222222-2222-4222-8222-222222222222';
+const PACKAGE_ID = '44444444-4444-4444-8444-444444444444';
 
 type Person = { id: string; role: 'coach' | 'owner' | 'student' };
 const PEOPLE: Record<string, Person> = {
@@ -110,7 +113,8 @@ const getPayouts = jest.fn(async () => ({ items: [] }));
 const getAttention = jest.fn(async () => ({ items: [] }));
 const list = jest.fn(async () => []);
 const refundSale = jest.fn(async () => ({ ok: true }));
-const spies = [getStatus, getPayouts, getAttention, list, refundSale];
+const listSubscribers = jest.fn(async () => ({ subscribers: [] }));
+const spies = [getStatus, getPayouts, getAttention, list, refundSale, listSubscribers];
 
 interface HttpResult {
   status: number;
@@ -124,7 +128,14 @@ const CONNECT_STATUS: Route = {
   path: '/api/coach/connect/status',
   spy: getStatus,
 };
+const SUBSCRIBERS: Route = {
+  name: 'GET /v1/coach/packages/:id/subscribers',
+  method: 'GET',
+  path: `/api/v1/coach/packages/${PACKAGE_ID}/subscribers`,
+  spy: listSubscribers,
+};
 const OTHER_MONEY_ROUTES: Route[] = [
+  SUBSCRIBERS,
   {
     name: 'GET /v1/coach/money/attention',
     method: 'GET',
@@ -164,12 +175,17 @@ describe('SUBCOACH-403-CODE-BE: the sub-coach money 403 carries its code on the 
         CoachMoneyController,
         CoachClientPaymentsController,
         CoachSaleRefundController,
+        CoachPackagesController,
       ],
       providers: [
         { provide: PrismaService, useValue: prisma },
         { provide: CoachConnectService, useValue: { getStatus, getPayouts } },
         { provide: CoachMoneyService, useValue: { getAttention } },
         { provide: CoachClientPaymentsService, useValue: { list, refundSale } },
+        {
+          provide: PackagesService,
+          useValue: { listSubscribers, resolveEffectiveCoachId: async (id: string) => id },
+        },
         // Production registers JwtAuthGuard, then (among others) RolesGuard as
         // global guards (app.module.ts APP_GUARD); mirror that order.
         { provide: APP_GUARD, useClass: HeaderIdentityGuard },
@@ -289,20 +305,23 @@ describe('SUBCOACH-403-CODE-BE: the sub-coach money 403 carries its code on the 
     },
   );
 
-  it('w3: a client is still refused before the guard, with the same uncoded 403 as today', async () => {
-    const res = await call('client', CONNECT_STATUS);
-    expect(res.status).toBe(403);
-    expect(res.body).toEqual({
-      statusCode: 403,
-      message: 'Insufficient role',
-      error: 'Forbidden',
-      timestamp: expect.stringMatching(ISO),
-      path: CONNECT_STATUS.path,
-      request_id: 'wire-client-1',
-    });
-    expect(getStatus).not.toHaveBeenCalled();
-    expect(count).not.toHaveBeenCalled();
-  });
+  it.each([CONNECT_STATUS, SUBSCRIBERS])(
+    'w3: a client is still refused before the guard on $name, with the same uncoded 403 as today',
+    async (route) => {
+      const res = await call('client', route);
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({
+        statusCode: 403,
+        message: 'Insufficient role',
+        error: 'Forbidden',
+        timestamp: expect.stringMatching(ISO),
+        path: route.path,
+        request_id: 'wire-client-1',
+      });
+      expect(route.spy).not.toHaveBeenCalled();
+      expect(count).not.toHaveBeenCalled();
+    },
+  );
 
   it('w3: the guard itself lets a head coach, an owner and a client through, as today', async () => {
     const guard = new NoActiveSubCoachGuard(asPrisma(prisma));
