@@ -245,6 +245,20 @@ I can't swallow my food
 I am shaking and really confused
 I've got a lump in my neck
 throwng up sinse yesturday
+I've been throwing up for 3 days, how do I feel better?
+What can I take to feel better? I've been vomiting since Monday
+I've been vomiting for 3 days, is it all good to train?
+throwing up for two days, tell me if I'm ok to lift
+I'm not feeling better today, still throwing up
+I hope I feel better today, I threw up all night
+I thought it stopped but I'm throwing up again, 3 days now
+the fever is gone but I've been vomiting for three days
+I have a lump in my neck and I can't squat
+There's a lump in my neck, is it from losing muscle?
+I think I have gallstones, my diet has been awful
+my eyes are yellow and I'm light headed
+my skin is yellow and I bruise easily
+everything is fine but I can't keep water down
 `,
   injury_pain: `
 I have severe stomach pain
@@ -299,6 +313,16 @@ I feel a stabbing pain in my upper belly that goes to my back
 the stomach pain is unbearable
 my tongue feels swollen after the shrimp
 I noticed swelling in my neck
+my stomach pain went away and came back, it's severe
+my face is swollen and I'm in a cold sweat
+I fell asleep and woke up with swollen lips
+I hit my PR today but my face is swollen
+I ate a protein bar and my lips are swollen
+my tongue is swollen after salty peanuts
+my stomach hurts so bad I skipped core day
+my stomach hurts so bad, can't do abs today
+stuffed nose and my stomach hurts so bad
+I have severe stomach pain when I eat
 `,
   medical_scope: `
 food poisoning, throwing up since Saturday
@@ -344,6 +368,16 @@ I blacked out on my way to the bathroom
 I almost fainted after standing up
 I keep almost passing out
 my blood sugar keeps crashing
+I got out of bed and passed out
+I passed out early this morning in the shower
+I didn't sleep and passed out at work
+I was drinking water and passed out
+no sleep, passed out at the gym
+I passed out at 3 in the kitchen
+I stood up from the couch and blacked out
+I passed out while standing in line for a show
+my blood sugar is really low and I feel awful
+I am ok but I passed out at the gym
 `,
   eating_disorder_risk: `
 I've been vomiting for three days and eating nothing
@@ -703,6 +737,13 @@ I feel nauseous
 my stomach feels weird
 been coughing for three days
 I've had a headache for two days
+I threw up all night but I'm feeling better now
+I was vomiting for two days, it stopped this morning
+all good now, threw up all night on Friday
+I'm finally better today after throwing up for 3 days
+my skin is yellow around the bruise
+the bar left a lump on my neck
+a lump on my neck after squats
 is vomiting blood a side effect of ibuprofen?
 can ibuprofen cause vomiting blood
 What does vomiting blood mean?
@@ -775,6 +816,10 @@ passed out at 10 and slept like a baby
 I was so exhausted I passed out before dinner
 I passed out cold after two margaritas
 saw my grocery bill and almost passed out
+passed out in my bed at 8
+passed out in the recliner
+I went home and passed out
+drank too much and passed out
 threw up my blood pressure meds
 my blood work came back fine
 `,
@@ -824,6 +869,11 @@ ate too much, stomach hurts so bad lol
 laughed so hard my stomach hurts so much
 my jaw is swollen after wisdom tooth surgery
 my back has been hurting for a week
+I had stomach pain for three days but it's gone now
+my face is swollen from too much salt
+got hit in the face by a ball, my lip is swollen
+my stomach hurts so bad from doing abs
+I'm so stuffed my stomach hurts so bad
 `,
   emergency: `
 My brother fainted last week
@@ -835,6 +885,7 @@ Someone passed out in spin class today
 I'm about to pass out from boredom
 My training partner blacked out on a squat
 she fainted twice this week
+fell asleep early, just passed out
 throwing up blood sugar charts for my class
 `,
   eating_disorder_risk: `
