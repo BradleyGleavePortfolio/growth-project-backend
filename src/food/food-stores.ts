@@ -1,6 +1,7 @@
 // FOOD-SEARCH-FIX-BE: a store's own brand. A typed store name also searches as its brand ("costco protein bar" also
 // asks USDA's Branded foods for "kirkland signature protein bar"), and a row of that brand, or of the store, ranks as
 // the typed brand. Each row is a fact read from the store's own page (the PR body names the page and the date).
+import { wordRoot } from './food-word-root';
 
 export interface StoreBrand {
   /** The store, as a client types it (lower case; every spelling a client may type). */
@@ -56,7 +57,10 @@ export function typedStores(query: string): TypedStore[] {
   for (const store of STORE_BRANDS) {
     for (const name of store.names) {
       const run = storeWords(name);
-      let at = runAt(typed, run);
+      // A nickname is read by its root ("cokes").
+      let at = store.nickname
+        ? typed.findIndex((w) => wordRoot(w) === wordRoot(name))
+        : runAt(typed, run);
       // A nickname counts while its last letters are typed ("cok").
       if (store.nickname && typed[last]?.length >= 3 && name.startsWith(typed[last])) at = last;
       if (at < 0 || store.notTyped?.test(typed.slice(at).join(' '))) continue;
@@ -80,6 +84,9 @@ export function storeBrandQuery(query: string): string | null {
   const out: string[] = [];
   for (let i = 0; i < typed.length; i++) {
     const hit = stores.find((s) => s.at === i);
+    // "2 cokes" counts them; no Coke has the count in its name.
+    if (i === 0 && /^\d+$/.test(typed[0]) && stores.some((s) => s.at === 1 && s.store.nickname))
+      continue;
     if (!hit) out.push(typed[i]);
     else {
       out.push(hit.store.brand.toLowerCase());
