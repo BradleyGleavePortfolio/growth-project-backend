@@ -6733,7 +6733,7 @@
     "ingredients": [
       "12 dates (288 g), large, pitted",
       "1/4 cup peanut butter (64 g)",
-      "1/2 cup semisweet chocolate chips (84 g)",
+      "1/2 cup vegan semisweet chocolate chips (84 g)",
       "1/4 cup roasted unsalted peanuts (37 g), chopped"
     ],
     "instructions": [
@@ -6767,7 +6767,7 @@
       "1/2 cup peanut butter (128 g)",
       "2 tbsp maple syrup (40 g)",
       "1 tsp vanilla extract (4 g)",
-      "1/2 cup semisweet chocolate chips (84 g)"
+      "1/2 cup vegan semisweet chocolate chips (84 g)"
     ],
     "instructions": [
       "Blend the chickpeas, peanut butter, maple syrup and vanilla in a food processor for 3 to 5 minutes, until smooth.",
@@ -7141,7 +7141,7 @@
     "fiber": 4.6,
     "ingredients": [
       "2 bananas (236 g), ripe but firm",
-      "1.5 oz dark chocolate (43 g), finely chopped"
+      "1.5 oz vegan dark chocolate (43 g), finely chopped"
     ],
     "instructions": [
       "Peel the bananas and cut each one in half across. Lay them on a plate.",
@@ -7520,7 +7520,7 @@
     "description": "Cabbage and edamame in a light sesame dressing, with cashews.",
     "meal": "lunch",
     "prep_time_min": 15,
-    "cook_time_min": 0,
+    "cook_time_min": 5,
     "servings": 4,
     "calories": 272,
     "protein": 8.3,
@@ -7537,13 +7537,13 @@
       "1/4 tsp black pepper",
       "6 cups coleslaw mix (420 g)",
       "1 cup carrots (128 g), shredded",
-      "1/2 cup frozen shelled edamame (59 g), thawed",
+      "1/2 cup frozen shelled edamame (59 g)",
       "1/2 cup roasted unsalted cashews (69 g), chopped",
       "1/2 cup crunchy chow mein noodles (28 g)"
     ],
     "instructions": [
       "Whisk the yogurt, sugar, vinegar, both oils, salt and pepper in a large bowl.",
-      "Add the coleslaw mix, carrots and edamame. Toss until everything is coated.",
+      "Cook the edamame as the package says and cool it under cold water. Add it with the coleslaw mix and carrots. Toss until everything is coated.",
       "Top each plate with cashews and noodles just before you eat, so that they stay crisp."
     ],
     "tags": ["lunch", "vegetarian", "pescatarian", "quick"],
@@ -8276,13 +8276,13 @@
     "prep_time_min": 5,
     "cook_time_min": 30,
     "servings": 2,
-    "calories": 314,
+    "calories": 313,
     "protein": 27.8,
-    "carbs": 1.8,
+    "carbs": 1.5,
     "fat": 21.1,
-    "fiber": 0.6,
+    "fiber": 0.4,
     "ingredients": [
-      "1 tsp paprika (2 g)",
+      "1/2 tsp paprika (1 g)",
       "1/2 tsp garlic powder (2 g)",
       "1/2 tsp black pepper (1 g)",
       "1/4 tsp salt (2 g)",
@@ -8634,14 +8634,14 @@
       "1/4 tsp black pepper",
       "8 cups romaine lettuce (376 g), chopped",
       "1 cup tomatoes (180 g), diced",
-      "1 cup frozen corn (136 g), thawed",
+      "1 cup frozen corn (136 g)",
       "1 can black beans (250 g), 15 oz, drained and rinsed",
       "1 avocado (140 g), medium, diced",
       "1/2 onion (75 g), medium, thinly sliced"
     ],
     "instructions": [
       "Whisk the oil, half of the lime juice, the cumin, paprika, garlic powder, onion powder and oregano. Turn the chicken in it.",
-      "Heat a grill or a grill pan to medium-high. Cook the chicken for 4 to 7 minutes on each side, until it reaches 165°F.",
+      "Heat a grill or a grill pan to medium-high. Cook the chicken for 4 to 7 minutes on each side, until it reaches 165°F. Meanwhile cook the corn as the package says and cool it under cold water.",
       "Let the chicken rest for 5 minutes, then cut it into strips.",
       "Stir the yogurt, cilantro, salt, pepper and the rest of the lime juice for the dressing.",
       "Divide the lettuce, tomatoes, corn, beans, avocado and onion between four bowls. Top them with the chicken and the dressing."

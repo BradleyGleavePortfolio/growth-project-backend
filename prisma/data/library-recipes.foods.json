@@ -878,10 +878,6 @@
     "cucumber": { "contains": [], "may_contain": [] },
     "cucumbers": { "contains": [], "may_contain": [] },
     "curry powder": { "contains": [], "may_contain": [] },
-    "dark chocolate": {
-      "contains": ["soy"],
-      "may_contain": ["peanuts", "tree_nuts", "dairy", "gluten"]
-    },
     "dates": { "contains": [], "may_contain": [] },
     "deli ham": { "contains": [], "may_contain": ["dairy", "soy", "gluten"] },
     "deli turkey": { "contains": [], "may_contain": ["dairy", "soy", "gluten"] },
@@ -1162,6 +1158,14 @@
     "vanilla wafers": {
       "contains": ["dairy", "eggs", "soy", "gluten"],
       "may_contain": ["peanuts", "tree_nuts", "sesame"]
+    },
+    "vegan dark chocolate": {
+      "contains": ["soy"],
+      "may_contain": ["peanuts", "tree_nuts", "dairy", "gluten"]
+    },
+    "vegan semisweet chocolate chips": {
+      "contains": ["soy"],
+      "may_contain": ["peanuts", "tree_nuts", "dairy", "gluten"]
     },
     "walnuts": { "contains": ["tree_nuts"], "may_contain": ["peanuts"] },
     "water": { "contains": [], "may_contain": [] },
@@ -3234,7 +3238,7 @@
     "tgp/chocolate-peanut-butter-stuffed-dates": [
       { "food": "dates", "usda": [[168191, 288]] },
       { "food": "peanut butter", "usda": [[172470, 64]] },
-      { "food": "semisweet chocolate chips", "usda": [[167976, 84]] },
+      { "food": "vegan semisweet chocolate chips", "usda": [[167976, 84]] },
       { "food": "roasted unsalted peanuts", "usda": [[173806, 36.5]] }
     ],
     "tgp/chickpea-cookie-dough": [
@@ -3242,7 +3246,7 @@
       { "food": "peanut butter", "usda": [[172470, 128]] },
       { "food": "maple syrup", "usda": [[169661, 40]] },
       { "food": "vanilla extract", "usda": [[173471, 4]] },
-      { "food": "semisweet chocolate chips", "usda": [[167976, 84]] }
+      { "food": "vegan semisweet chocolate chips", "usda": [[167976, 84]] }
     ],
     "tgp/spiced-hot-chocolate": [
       { "food": "reduced-fat milk", "usda": [[171267, 488]] },
@@ -3344,7 +3348,7 @@
     ],
     "tgp/chocolate-drizzled-bananas": [
       { "food": "bananas", "usda": [[173944, 236]] },
-      { "food": "dark chocolate", "usda": [[170274, 42.5]] }
+      { "food": "vegan dark chocolate", "usda": [[170274, 42.5]] }
     ],
     "tgp/honey-cream-cheese-dip": [
       { "food": "cream cheese", "usda": [[173418, 113.4]] },
@@ -3685,7 +3689,7 @@
       { "food": "unsweetened soy milk", "usda": [[175215, 30.4]] }
     ],
     "tgp/air-fryer-chicken-drumsticks": [
-      { "food": "paprika", "usda": [[171329, 2]] },
+      { "food": "paprika", "usda": [[171329, 1]] },
       { "food": "garlic powder", "usda": [[171325, 2]] },
       { "food": "black pepper", "usda": [[170931, 1]] },
       { "food": "salt", "usda": [[173468, 1.5]] },

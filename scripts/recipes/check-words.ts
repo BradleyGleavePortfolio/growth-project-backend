@@ -441,7 +441,7 @@ const PLAIN = new Set(
     'pitted plain puree purpose quartered quick removed rinsed ripe roasted rolled seed seeded seeds ' +
     'sharp shelled short shredded size skinless slices small smooth sodium softened some stalk stems ' +
     'strips such syrup the thick thin thinly tin toasted torn trimmed unsalted unseasoned ' +
-    'unsweetened warm warmed wedges with'
+    'unsweetened vegan warm warmed wedges with'
   ).split(' '),
 );
 /** "Sauce" and "paste" name no food: they are known only behind the word that makes them one of the lists above. */

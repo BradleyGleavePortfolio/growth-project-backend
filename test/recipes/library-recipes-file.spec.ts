@@ -414,6 +414,16 @@ describe('safe to cook', () => {
     expect(naming((r) => lineOf(r, /pork|lamb|steak/) && !rested.test(cooking(r)))).toEqual([]);
   });
 
+  it('frozen corn and edamame are cooked, as their bags say', () => {
+    const cold = (food: string) =>
+      naming((r) => {
+        if (!lineOf(r, new RegExp(`frozen .*${food}`))) return false;
+        const at = r.instructions.findIndex((s) => new RegExp(`${food}|vegetables`, 'i').test(s));
+        return !/cook|bake|microwave|simmer|boil/i.test(r.instructions.slice(at).join(' '));
+      });
+    expect([...cold('corn'), ...cold('edamame')]).toEqual([]);
+  });
+
   it('what keeps for days says how many, and hot food how to warm it', () => {
     const keeps = /\bkeeps? (\d+) (days|weeks) in|in the fridge for up to 3 days|closed (jar|box)/;
     expect(
@@ -443,6 +453,8 @@ describe('true to its words', () => {
       (r) =>
         !none.some((word) => lineOf(r, word)) &&
         !lineOf(r, /honey/) &&
+        // Many bars and chips of dark chocolate are made with milk.
+        !lineOf(r, /(?<!vegan (dark|semisweet) )chocolate/) &&
         !r.contains.some((c) => c === 'dairy' || c === 'eggs'),
     ],
   ])('%s stands on exactly the recipes that are', (tag, is) => {
@@ -526,8 +538,12 @@ describe('true to its words', () => {
         'only while the flour and the spices are mixed, the next step',
       'vegetable-potato-salad: Cool the eggs in cold water, peel them, and cut them into quarters.':
         'cold water from the tap, only until a hand can hold them',
+      'cashew-crunch-salad: Cook the edamame as the package says and cool it under cold water.':
+        'only under the tap, until it is cold',
       'zucchini-bread: Let it cool before you cut it into 12 slices.':
         'done and safe when it leaves the oven; the page names no time',
+      'grilled-chicken-taco-salad: Meanwhile cook the corn as the package says and cool it under cold water.':
+        'only under the tap, until it is cold',
       'maple-pecan-granola: Let the granola cool on the sheet.':
         'done when it leaves the oven; the page names no time',
       'turkey-meatloaf-with-cranberry-glaze: Let it cool a little.':
