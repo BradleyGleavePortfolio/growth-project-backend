@@ -30,7 +30,13 @@ import { NotificationCategory, DEFAULT_NOTIFICATION_CATEGORY } from './notificat
 import { PushAbortedError, PushDeliveryResult } from './push-delivery.types';
 import { VoicePolicyService } from '../roman/voice/voice-policy.service';
 import { EnqueueResult, PushDeliveryService, SendPathContext } from './push/push-delivery.service';
-import { PushContext, lockScreenCopy, safetyAlertTap } from './push/lock-screen-copy';
+import {
+  CLIENT_FLAGGED_ALERT,
+  PushContext,
+  flaggedClientTap,
+  lockScreenCopy,
+  safetyAlertTap,
+} from './push/lock-screen-copy';
 import { currentCoachInbox } from './current-coach-inbox';
 import { InboxBlockRule } from './inbox-block-rule';
 import { resolveRecipientTimeZone } from './recipient-timezone';
@@ -728,7 +734,7 @@ export class NotificationsService implements OnModuleInit {
         | null;
       dedupe_key?: string | null;
       urgent?: boolean;
-      /** COACH-ROW-CHAT-BE: the one client a coach's message push is about (its id only): `actionParams.clientId`. */
+      /** COACH-ROW-CHAT-BE: the one client a coach's message (or flagged-client) push is about (its id only): `actionParams.clientId`. */
       tap_client_id?: string;
       /** COMMUNITY-LINKS-BE (F2): the purchase a drip_released push is about (its id only): `actionParams.purchaseId`. */
       tap_purchase_id?: string;
@@ -772,6 +778,10 @@ export class NotificationsService implements OnModuleInit {
             // Owner 57d: a safety alert push opens that alert.
             ...(input.context?.safetyAlert && input.context.alertId
               ? safetyAlertTap(input.context.alertId)
+              : {}),
+            // FLAG-PUSH-BE: a flagged client's push opens what its inbox row opens.
+            ...(input.context?.safetyAlert === CLIENT_FLAGGED_ALERT && input.tap_client_id
+              ? flaggedClientTap(input.tap_client_id)
               : {}),
           },
           context: input.context ?? null,

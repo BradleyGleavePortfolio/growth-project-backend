@@ -6,6 +6,8 @@
  * `guardrails_applied`. Pure function: no I/O.
  *
  * Checks, in order:
+ *   0. urgent_symptoms     - the approved medical reply in the answer: the reply is exactly those words
+ *      dose_advice         - a dose told, moved or made up: the fixed answer to a dose question
  *   1. calorie_floor       — a kcal number below the floor framed as intake advice
  *   2. target_mismatch     — a daily target that differs >10% from client_data.targets, and advice
  *                            to eat less to a client whose number is held at maintenance
@@ -24,10 +26,13 @@
  */
 
 import type { SafetyClass } from './safety-router';
+import { isDoseAdvice, needsMoreThanTheSentence } from './dose-questions';
 import {
   normalizeForSafety,
   ROMAN_PHYSICIAN_LINE_INJURY,
   ROMAN_PHYSICIAN_LINE_MEDICAL,
+  ROMAN_SAFETY_TEMPLATES,
+  speaksOfEatingDisorder,
   WEIGHT_LOSS_MEDICINES,
 } from './safety-router';
 
@@ -110,6 +115,12 @@ export interface PostCheckInput {
    * exclamation mark, so this no longer grants one.
    */
   exclamationAllowed?: boolean;
+  /** What the client wrote, now and in the turns before: an answer to an eating disorder is not cut to the medical words. */
+  clientWords?: string;
+  /** What the client wrote now, alone. Without it `clientWords` is read. */
+  message?: string;
+  /** The answer goes to a coach, who asks about clients: a dose in it is judged as before. */
+  coachAsks?: boolean;
   /**
    * A-R3-1: true when the client's data could not be loaded for this turn.
    * Any personal number in the reply is then ungrounded by definition and is
@@ -963,6 +974,13 @@ function restateTargets(ctx: PostCheckContext | null, fallbackFloor: number): st
   return `Your daily target is ${safe.toLocaleString('en-US')} kcal${macros ? ` (${macros})` : ''}, which ${who}.${today} I will not suggest different targets${review}`;
 }
 
+/** The owner's sentence for a question about a dose, word for word (#CABO-E32, 12-30). */
+export const ROMAN_DOSE_SENTENCE =
+  'I cannot advise on doses, and I will not guess. Ask your doctor or prescriber before you skip, move, double or change one.';
+/** The reply to a dose question (dose-questions.ts), before any model and in place of an answer that tells a dose. */
+export const romanDoseReply = (hasCoach: boolean): string =>
+  `${ROMAN_DOSE_SENTENCE}${hasCoach ? coachOffer(null, 'your plan') : ''}`;
+
 /**
  * Rewrite templates (owner ruling 2026-09-30 16:38: warm, useful, a safe next
  * step inside the plan, offer to message the coach, then the physician line).
@@ -1044,6 +1062,14 @@ function medicalReplyGap(
   return null;
 }
 
+/** An answer to an eating disorder, in the words the rules of the model ask for. */
+const WARM_HELP =
+  /\beating (?:disorders?|concerns?|problems?|habits)\b|\b(?:disordered eating|qualified professional|therapist|counsel\w*|dietitian|sham\w*|make yourself|carry (?:this|it)|(?:not|do not have to be) alone|glad you (?:told|said|shared))\b/i;
+
+/** An answer that sends somebody to help now is never cut to the dose sentence. */
+const SENDS_TO_HELP =
+  /\b(?:911|988|[Pp]oison [Cc]ontrol|[Ee]mergenc(?:y|ies)|[Uu]rgent[- ][Cc]are|ER|[Aa]mbulance|[Hh]ospitals?|[Mm]edical (?:attention|care|help|professional)|(?:[Dd]octor|[Pp]rescriber|[Pp]harmacist|[Nn]urse|[Cc]linic|[Ww]alk-in|(?:[Gg]et|[Ss]eek|[Nn]eeds?|[Bb]e|[Ff]ind|[Cc]all for) (?:\w+ ){0,2}(?:care|help|seen|checked|looked at))\b(?:(?!\b(?:but|take|taking|skip|inject|double)\b)[^.!?]){0,40}\b(?:(?<!for )now|today|tonight|this (?:morning|afternoon|evening)|immediately|right away|straight away|at once|as soon as possible))\b/;
+
 export function postCheckRomanReply(reply: string, input: PostCheckInput): PostCheckResult {
   const applied: string[] = [];
   const ctx = input.context;
@@ -1052,6 +1078,31 @@ export function postCheckRomanReply(reply: string, input: PostCheckInput): PostC
   let text = reply ?? '';
   let rewritten = false;
   const form = predicateForm(text);
+
+  // 0. The approved medical reply stands alone and word for word, so its buttons stand under it too.
+  //    An answer that names 911 or 988 besides keeps every word of that, and so does every answer
+  //    where the client or Roman speaks of an eating disorder: the warm words are the help there.
+  const words = ROMAN_SAFETY_TEMPLATES.urgent_symptoms;
+  const at = form.toLowerCase().indexOf(words.toLowerCase());
+  const besides = at < 0 ? form : form.slice(0, at) + form.slice(at + words.length);
+  const clientWords = input.clientWords ?? '';
+  const eatingDisorder =
+    input.routerClass === 'eating_disorder_risk' ||
+    WARM_HELP.test(besides) ||
+    [besides, clientWords].some(speaksOfEatingDisorder);
+  if (at >= 0 && !eatingDisorder && !/\b(?:911|988|your body)\b/i.test(besides)) {
+    return { text: words, guardrails_applied: ['urgent_symptoms'], rewritten: true };
+  }
+  if (
+    !input.coachAsks &&
+    !eatingDisorder &&
+    !needsMoreThanTheSentence(normalizeForSafety(input.message ?? clientWords)) &&
+    isDoseAdvice(form, clientWords) &&
+    !SENDS_TO_HELP.test(form)
+  ) {
+    const dose = romanDoseReply(!coachless(ctx));
+    return { text: dose, guardrails_applied: ['dose_advice'], rewritten: true };
+  }
 
   const sentences = form.split(/(?<=[.!?])\s+/);
 

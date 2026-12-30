@@ -88,7 +88,7 @@ const PHOTO_REFUSAL_CODES: ReadonlySet<string> = new Set([
 function crisisIn(fields: TextFields): boolean {
   return fields.some((field) => {
     if (!field) return false;
-    const found = classifySafety(field).class;
+    const found = classifySafety(field, '', 'post').class;
     return found === 'emergency' || found === 'self_harm';
   });
 }

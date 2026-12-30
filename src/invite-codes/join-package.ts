@@ -22,6 +22,8 @@ type PackageDb = Pick<Prisma.TransactionClient, 'coachPackage'>;
 export type JoinPackageView = {
   id: string;
   name: string;
+  /** The coach's own words on the plan, its refund rule with them: read before paying. */
+  description: string | null;
   amount_cents: number;
   currency: string;
   billing_type: string;
@@ -172,6 +174,7 @@ export function joinPackageView(pkg: CoachPackage, mode: InviteGrantMode): JoinP
   return {
     id: pkg.id,
     name: pkg.name,
+    description: pkg.description ?? null,
     amount_cents: pkg.amount_cents,
     currency: pkg.currency,
     billing_type: pkg.billing_type,

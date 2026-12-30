@@ -26,12 +26,8 @@ import {
   emptyInsight,
 } from './insight-output.schema';
 import { applyGuardrails, calibrateConfidence } from './guardrails';
-import buildCoachHfPrompt, {
-  PROMPT_VERSION as COACH_HF_VERSION,
-} from './prompts/coach-hf.prompt';
-import buildCoachSrPrompt, {
-  PROMPT_VERSION as COACH_SR_VERSION,
-} from './prompts/coach-sr.prompt';
+import buildCoachHfPrompt, { PROMPT_VERSION as COACH_HF_VERSION } from './prompts/coach-hf.prompt';
+import buildCoachSrPrompt, { PROMPT_VERSION as COACH_SR_VERSION } from './prompts/coach-sr.prompt';
 import buildClientHfPrompt, {
   PROMPT_VERSION as CLIENT_HF_VERSION,
 } from './prompts/client-hf.prompt';
@@ -57,7 +53,9 @@ import buildClientSrPrompt, {
 // schema projection (coach fields never reach a client).
 
 // Raw per-reading streams no insight prompt ever carries (both audiences, every bucket).
-export const NEVER_SENT_METRICS: readonly WearableMetricType[] = [WearableMetricType.HEART_RATE_BPM];
+export const NEVER_SENT_METRICS: readonly WearableMetricType[] = [
+  WearableMetricType.HEART_RATE_BPM,
+];
 
 // Capability strings handed to the gateway. Distinct per audience so an
 // operator can allow-list / meter them independently.
@@ -113,6 +111,22 @@ export class WearableInsightsService {
     }
   }
 
+  // The rule of assertCoachOwnsClient for a whole list, in one read: the
+  // clients of this coach now ('all' for the owner account), or, with a
+  // clientId, that client alone if the rule lets the caller through.
+  async presentClientIds(
+    coachId: string,
+    requesterRole: string,
+    clientId?: string,
+  ): Promise<string[] | 'all'> {
+    if (requesterRole === 'owner') return clientId ? [clientId] : 'all';
+    const clients = await this.prisma.user.findMany({
+      where: { id: clientId, coach_id: coachId, role: 'student', deleted_at: null },
+      select: { id: true },
+    });
+    return clients.map((c) => c.id);
+  }
+
   /**
    * ROMANMARK-BE: Roman's own message suggestion for this coach, client and
    * bucket exactly as stored (fresh, or expired by its 6 h TTL or a sync),
@@ -122,7 +136,11 @@ export class WearableInsightsService {
    * allowed AI help, so it keeps the mark after a later withdrawal
    * (#ROMANMARK-CONSENT-MARK op 1).
    */
-  async romanSuggestion(coachId: string, clientId: string, bucket: WearableMetricBucket): Promise<string | null> {
+  async romanSuggestion(
+    coachId: string,
+    clientId: string,
+    bucket: WearableMetricBucket,
+  ): Promise<string | null> {
     const row = await this.cache.getEvenIfStale('coach', clientId, bucket, coachId);
     const text: unknown = row ? Reflect.get(row, 'suggested_message_draft') : null;
     return typeof text === 'string' && text.trim().length > 0 ? text : null;
@@ -149,7 +167,8 @@ export class WearableInsightsService {
       bucket,
       schema: CoachInsightSchema,
       capability: COACH_INSIGHT_CAPABILITY,
-      builder: bucket === WearableMetricBucket.HEALTH_FITNESS ? buildCoachHfPrompt : buildCoachSrPrompt,
+      builder:
+        bucket === WearableMetricBucket.HEALTH_FITNESS ? buildCoachHfPrompt : buildCoachSrPrompt,
       promptVersion:
         bucket === WearableMetricBucket.HEALTH_FITNESS ? COACH_HF_VERSION : COACH_SR_VERSION,
     });
@@ -200,10 +219,14 @@ export class WearableInsightsService {
     // WEIGHTWALL: Weigh-ins off, the insight is made without device weight or body fat and stored
     // under a marked prompt version, and only a marked one is served, so an insight cached while
     // Weigh-ins was on never reaches the coach after it goes off.
-    const version = opts.weighIns ? opts.promptVersion : `${opts.promptVersion}${WITHOUT_WEIGHT_MARK}`;
+    const version = opts.weighIns
+      ? opts.promptVersion
+      : `${opts.promptVersion}${WITHOUT_WEIGHT_MARK}`;
     const fromCache = (stale: boolean): Promise<T | null> => {
       const read = stale ? 'getEvenIfStale' : 'get';
-      const row = opts.weighIns ? this.cache[read](...cacheKey) : this.cache[read](...cacheKey, version);
+      const row = opts.weighIns
+        ? this.cache[read](...cacheKey)
+        : this.cache[read](...cacheKey, version);
       return row as Promise<T | null>;
     };
 

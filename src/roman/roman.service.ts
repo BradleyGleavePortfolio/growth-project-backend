@@ -97,7 +97,11 @@ import {
   ROMAN_SAFETY_ROUTER_MODEL_ID,
   ROMAN_SAFETY_TEMPLATES,
 } from './guardrails/safety-router';
-import { postCheckRomanReply, type PostCheckContext } from './guardrails/roman-post-check';
+import {
+  postCheckRomanReply,
+  romanDoseReply,
+  type PostCheckContext,
+} from './guardrails/roman-post-check';
 import { ownWordsOfTurns } from './guardrails/roman-quote-read';
 import { RomanClientContextService } from './context/roman-client-context.service';
 import { consumeRomanUsage, releaseRomanUsage, type RomanUsageDebit } from './roman-usage';
@@ -142,6 +146,9 @@ export interface RomanCaller {
   /** Coach tier when known; drives the rate-limit cap. Defaults to free. */
   tier?: 'free' | 'pro' | 'enterprise' | null;
 }
+
+/** A client writes about themself; a coach or the owner about clients (red-flags.ts, isCoachesOwn). */
+const chatOf = ({ role }: RomanCaller) => (role === 'student' ? 'chat' : 'coach_chat');
 
 /** One emitted chunk of an assistant stream. */
 export interface RomanStreamChunk {
@@ -1125,7 +1132,7 @@ export class RomanService implements OnModuleDestroy {
     // same five earlier turns as the controller's pre-check.
     const earlier = await this.earlierUserText(caller, session.id, userMessage);
     const [ownWords] = await this.ownWordsOf(caller, session.id, [userMessage]);
-    const route = classifySafety(ownWords, earlier);
+    const route = classifySafety(ownWords, earlier, chatOf(caller));
 
     if (
       route.short_circuit &&
@@ -1134,6 +1141,11 @@ export class RomanService implements OnModuleDestroy {
         route.class === 'urgent_symptoms')
     ) {
       const text = ROMAN_SAFETY_TEMPLATES[route.class];
+      yield* this.fixedSafetyReply(caller, session, text, opts.replyId);
+      return;
+    }
+    if (route.class === 'dose_question') {
+      const text = romanDoseReply(await this.hasCoachNow(caller));
       yield* this.fixedSafetyReply(caller, session, text, opts.replyId);
       return;
     }
@@ -1356,6 +1368,9 @@ export class RomanService implements OnModuleDestroy {
       context: bundle ? withToolFacts(postCheckContextOf(bundle.context), toolLoop) : null,
       contextUnavailable: grounded && contextUnavailable,
       exclamationAllowed: false,
+      clientWords: `${earlier}\n${ownWords}`,
+      message: ownWords,
+      coachAsks: chatOf(caller) === 'coach_chat',
     });
 
     const reply = checked.text;
@@ -1444,7 +1459,8 @@ export class RomanService implements OnModuleDestroy {
     message: string,
   ): Promise<boolean> {
     const [ownWords] = await this.ownWordsOf(caller, sessionId, [message]);
-    return classifySafety(ownWords, await this.earlierUserText(caller, sessionId)).short_circuit;
+    const earlier = await this.earlierUserText(caller, sessionId);
+    return classifySafety(ownWords, earlier, chatOf(caller)).short_circuit;
   }
 
   /** CF-ROMAN-COPY-B-128: true when the message gets the eating-disorder fallback if the AI cannot answer. */
@@ -1468,20 +1484,24 @@ export class RomanService implements OnModuleDestroy {
     session: RomanSession,
     replyId?: string,
   ): AsyncGenerator<RomanStreamChunk> {
-    let hasCoach = false;
+    const text = romanEatingDisorderFallback(await this.hasCoachNow(caller));
+    yield* this.fixedSafetyReply(caller, session, text, replyId);
+  }
+
+  /** Whether the client has a coach, for the coach line of a fixed reply. */
+  private async hasCoachNow(caller: RomanCaller): Promise<boolean> {
+    if (caller.role !== 'student') return false;
     try {
-      if (caller.role === 'student') {
-        const user = await this.prisma.user.findUnique({
-          where: { id: caller.id },
-          select: { coach_id: true },
-        });
-        hasCoach = Boolean(user?.coach_id);
-      }
+      const user = await this.prisma.user.findUnique({
+        where: { id: caller.id },
+        select: { coach_id: true },
+      });
+      return Boolean(user?.coach_id);
     } catch (err) {
       // The coachless wording is true for everyone; never block the reply.
       this.logger.warn(`roman.fallback_coach_read_failed: ${romanErrorTag(err)}`);
+      return false;
     }
-    yield* this.fixedSafetyReply(caller, session, romanEatingDisorderFallback(hasCoach), replyId);
   }
 
   /** A deterministic safety reply: stored once, in the client's own chat, then emitted. */
