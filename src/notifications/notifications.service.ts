@@ -118,6 +118,8 @@ export interface CreateNotificationInput {
    * whose body is short composed text; unset keeps the 160 cut.
    */
   sender_words?: true;
+  /** UNPAID-ALERT-BE: the reader's row this one takes the place of, now with the new words and time, and unread. */
+  replaces?: string | null;
 }
 
 /** Whether a user receives a kind on a channel (createNotification's gate). */
@@ -674,12 +676,20 @@ export class NotificationsService implements OnModuleInit {
       input.push_twin === true &&
       (await this.inboxCounterpartExists(db, input, body));
 
+    const payload = (input.payload ?? undefined) as Prisma.InputJsonValue | undefined;
+    if (input.replaces) {
+      const [row] = await db.notification.updateManyAndReturn({
+        where: { id: input.replaces, user_id: input.user_id },
+        data: { body, payload, read_at: null, created_at: new Date() },
+      });
+      if (row) return row;
+    }
     return db.notification.create({
       data: {
         user_id: input.user_id,
         kind: input.kind,
         body,
-        payload: (input.payload ?? undefined) as Prisma.InputJsonValue | undefined,
+        payload,
         deep_link: input.deep_link,
         channel,
         ...(inboxHidden ? { inbox_hidden: true } : {}),
