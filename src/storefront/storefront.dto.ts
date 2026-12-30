@@ -81,9 +81,9 @@ export class GuestCheckoutDto {
 }
 
 // r48 #4 — POST /v1/packages/public/join/:token/checkout/resume body.
-// Storefront calls this on network reconnect to pick up an in-flight
-// PaymentIntent without re-confirming the form.  Only an email is
-// required; the share token comes from the URL path.
+// The storefront calls this to have the way back into an unfinished
+// checkout sent by email.  Only an email is required; the share token
+// comes from the URL path.
 export class GuestCheckoutResumeDto {
   @IsEmail({}, { message: 'Please enter a valid email address.' })
   @MaxLength(254)
@@ -92,9 +92,7 @@ export class GuestCheckoutResumeDto {
   )
   guest_email!: string;
 
-  // Optional session_id — when present, the resume hashes on
-  // (token + email + session_id) so multi-device guests don't cross-
-  // contaminate each other's pending intents.
+  // Accepted from older callers; it changes nothing.
   @IsOptional()
   @IsString()
   @MinLength(8)

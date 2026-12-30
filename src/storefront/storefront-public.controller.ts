@@ -325,10 +325,9 @@ export class StorefrontPublicController {
 
   // r48 #4 — POST /v1/packages/public/join/:token/checkout/resume
   //
-  // Called by the storefront on network reconnect to pick up an in-
-  // flight checkout without re-confirming the form. Returns either the
-  // existing GuestCheckout row's resumable details, or 404 when nothing
-  // recoverable exists (or when the resume window has expired).
+  // The way back into an unfinished checkout, by email: the same answer
+  // and the same email as send-recovery-link below ({ sent: true }), for
+  // every address.
   //
   // A276-P1-2 / A276-F4-P1-B — long-window IP rate limiter with a
   // PER-ROUTE bucket scope.
@@ -346,10 +345,10 @@ export class StorefrontPublicController {
   // checkout via the others. The cost asymmetry between routes
   // justifies different ceilings:
   //   • /create-intent   — 10/hr (Stripe API call, but no email)
-  //   • /resume          —  5/hr (redirect-only; matches prior bound)
-  //   • /send-recovery-link — 3/hr (only cost-amplifying route;
-  //     bounded ≤ the EmailSendLog per-recipient 3/hr cap so the
-  //     IP-level limit cannot exceed the per-recipient one)
+  //   • /resume          —  5/hr
+  //   • /send-recovery-link — 3/hr
+  //     (both send one email at most; one address gets 3/hr at most over
+  //     both, by the EmailSendLog per-recipient cap)
   //   • /resume/:jwt     — 10/hr (verify-only, no cost, looser to
   //     accommodate users clicking the same email link twice)
   @Public()
@@ -379,19 +378,7 @@ export class StorefrontPublicController {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-    const result = await this.recovery.resumeFromCredentials(
-      token,
-      body.guest_email,
-    );
-    if (!result) {
-      // Same enumeration-resistant 404 shape the rest of the public
-      // surface uses.
-      throw new NotFoundException({
-        error: 'TOKEN_NOT_FOUND',
-        message: 'This link is not available.',
-      });
-    }
-    return result;
+    return this.recovery.sendRecoveryLink(token, body.guest_email);
   }
 
   // r48 #5 — POST /v1/packages/public/join/:token/checkout/send-recovery-link
@@ -402,13 +389,12 @@ export class StorefrontPublicController {
   // because this triggers an outbound email.
   //
   // A276-P1-2 / A276-F4-P1-B — dedicated per-route IP bucket at 3/hr.
-  // This is the only cost-amplifying route in the recovery flow, so
-  // its ceiling is the tightest of the four. The IP-level limit is
+  // Its ceiling is the tightest of the four. The IP-level limit is
   // deliberately bounded at 3/hr to match (not exceed) the
   // EmailSendLog per-recipient 3/hr cap downstream, so an attacker
   // cycling recipient addresses still cannot pump more than 3 emails
-  // per source IP per hour regardless of how many addresses they
-  // try. The bucket is no longer shared with /resume or
+  // per source IP per hour through this route regardless of how many
+  // addresses they try. The bucket is no longer shared with /resume or
   // /resume/:jwt, so a real buyer who burns this budget can still
   // complete checkout via the other routes.
   @Public()
