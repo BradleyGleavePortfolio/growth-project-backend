@@ -1618,7 +1618,7 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
         ['the names already taken out are read', /"read_as_no_brand".* NOT TEXT/],
         [
           'a number for a large KIRKLAND, and who decides after it',
-          / Stop: kirkland has more than one food for every ten of KIRKLAND SIGNATURE\. The operator decides if the load goes on\. Good: fewer/,
+          / Stop: kirkland has more than two foods for every ten of KIRKLAND SIGNATURE\. The operator decides if the load goes on\. Good: fewer/,
         ],
         [
           'an older list is never loaded',

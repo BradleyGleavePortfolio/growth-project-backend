@@ -24,7 +24,10 @@ import {
   asSpacePushContext,
   spacePushExpoFields,
 } from '../../community/space-push/space-push-policy';
-import { spacePushDropReason } from '../../community/space-push/space-push-still-due';
+import {
+  senderNameNow,
+  spacePushDropReason,
+} from '../../community/space-push/space-push-still-due';
 import {
   HeldPushSource,
   asHeldPushSource,
@@ -592,6 +595,14 @@ export class PushDeliveryService {
           this.logger.log(`push dropped: row=${row.id} kind=${row.kind} reason=space-${why}`);
           return await this.finish(row, 'dropped', 'obsolete');
         }
+        const { cohortId, senderId, from } = context.spacePush;
+        if (from && senderId)
+          context.spacePush.from = await senderNameNow(
+            this.prisma,
+            row.user_id,
+            cohortId,
+            senderId,
+          );
       }
 
       // KG-HELD-BLOCK-MESSAGE (PF-3-BE): a push about another person that

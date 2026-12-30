@@ -59,7 +59,8 @@ import {
 } from './consultation-programs';
 import { writeProgramTree } from './program-writer';
 import { alternativesOf, unitOf } from '../workout-builder/plan-exercise-fields';
-import { flaggedClientPayload } from './flagged-join-alert';
+import { NotificationsService } from '../notifications/notifications.service';
+import { flaggedClientPayload, pushFlaggedClientAlert } from './flagged-join-alert';
 import {
   ONBOARDING_COMPLETION_HOOKS,
   type OnboardingCompletionHook,
@@ -312,6 +313,8 @@ export class OnboardingService {
     @Optional()
     @Inject(ONBOARDING_COMPLETION_HOOKS)
     private readonly completionHooks: OnboardingCompletionHook[] = [],
+    // FLAG-PUSH-BE: absent in old hand-built wiring (then only the note is written).
+    @Optional() private readonly notifications?: NotificationsService,
   ) {
     this.membership = subCoachScope ?? new SubCoachScopeService(prisma);
   }
@@ -1046,7 +1049,8 @@ export class OnboardingService {
 
           // screening_flagged_at above records the flag and the selection
           // already applied the extra-care overlay. Who hears about it now:
-          // the client's own coach only (one in-app item, no other sender).
+          // the client's own coach only (one in-app item here, and its phone
+          // notice after the commit).
           // A coachless client's flag alerts nobody (owner decision 61a); the
           // coach they later join is told then (flagged-join-alert.ts).
           if (flagCoach && coach) {
@@ -1110,6 +1114,8 @@ export class OnboardingService {
       );
       // Only after the commit: one WORKOUT_ASSIGNED push for the program.
       this.workoutBuilder.notifyProgramAssigned(clientId, push.assignment_id, push.plan_id);
+      if (flagCoach && coach)
+        void pushFlaggedClientAlert(this.prisma, this.notifications, coach.id, clientId);
       return out;
     } catch (err) {
       // Release only OUR claim (never a newer worker's).

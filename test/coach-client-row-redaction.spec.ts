@@ -15,10 +15,19 @@ import { SubCoachScopeService } from '../src/sub-coach/sub-coach-scope.service';
 const PUSH = 'ExponentPushToken[client-1-device]';
 const DELETION_HASH = 'deletion-token-hash-client-1';
 const AUTH_ID = 'auth-id-client-1';
-const HIDDEN = ['expo_push_token', 'deletion_token_hash', 'deletion_token_expires_at', 'supabase_id'];
+const HIDDEN = [
+  'expo_push_token',
+  'deletion_token_hash',
+  'deletion_token_expires_at',
+  'supabase_id',
+];
 const ARCHIVED_AT = new Date('2026-10-01T00:00:00Z');
 
-type Args = { where: Record<string, unknown>; select?: Record<string, boolean>; data?: Record<string, unknown> };
+type Args = {
+  where: Record<string, unknown>;
+  select?: Record<string, boolean>;
+  data?: Record<string, unknown>;
+};
 
 // Every User column, as the database returns the row when a query has no select.
 function userRow(archivedAt: Date | null) {
@@ -46,6 +55,7 @@ function userRow(archivedAt: Date | null) {
     first_win_completed_at: null,
     show_on_leaderboard: false,
     leaderboard_display_name: null,
+    leaderboard_name_kept: false,
   };
 }
 
@@ -70,7 +80,10 @@ async function build(archivedAt: Date | null) {
       { provide: ConsentService, useValue: { coachCanAccess: jest.fn(async () => true) } },
       {
         provide: SubCoachScopeService,
-        useValue: { isSubCoach: jest.fn(async () => false), getAuthorizedClientIds: jest.fn(async () => []) },
+        useValue: {
+          isSubCoach: jest.fn(async () => false),
+          getAuthorizedClientIds: jest.fn(async () => []),
+        },
       },
     ],
   }).compile();
@@ -78,7 +91,11 @@ async function build(archivedAt: Date | null) {
 }
 
 function expectClientRow(client: unknown, archived: boolean) {
-  expect(client).toEqual({ id: 'client-1', name: 'Client One', archived_at: archived ? expect.any(Date) : null });
+  expect(client).toEqual({
+    id: 'client-1',
+    name: 'Client One',
+    archived_at: archived ? expect.any(Date) : null,
+  });
 }
 
 function expectNothingHidden(body: unknown) {
@@ -106,21 +123,36 @@ describe('Coach client rows carry no push address (COACH-ROW-SCRUB-130)', () => 
 
   it.each([
     { action: 'archive', state: 'an active client', start: null, archived: true, writes: 1 },
-    { action: 'archive', state: 'an archived client', start: ARCHIVED_AT, archived: true, writes: 0 },
-    { action: 'unarchive', state: 'an archived client', start: ARCHIVED_AT, archived: false, writes: 1 },
+    {
+      action: 'archive',
+      state: 'an archived client',
+      start: ARCHIVED_AT,
+      archived: true,
+      writes: 0,
+    },
+    {
+      action: 'unarchive',
+      state: 'an archived client',
+      start: ARCHIVED_AT,
+      archived: false,
+      writes: 1,
+    },
     { action: 'unarchive', state: 'an active client', start: null, archived: false, writes: 0 },
-  ])('$action on $state returns the client as id, name and archived_at only', async ({ action, start, archived, writes }) => {
-    const { svc, prisma } = await build(start);
+  ])(
+    '$action on $state returns the client as id, name and archived_at only',
+    async ({ action, start, archived, writes }) => {
+      const { svc, prisma } = await build(start);
 
-    const res =
-      action === 'archive'
-        ? await svc.archiveClient('coach-A', 'client-1', 'coach')
-        : await svc.unarchiveClient('coach-A', 'client-1', 'coach');
+      const res =
+        action === 'archive'
+          ? await svc.archiveClient('coach-A', 'client-1', 'coach')
+          : await svc.unarchiveClient('coach-A', 'client-1', 'coach');
 
-    expectClientRow(res, archived);
-    expectNothingHidden(res);
-    expectSelectWithoutHidden(prisma.user.findFirst.mock.calls[0]?.[0]);
-    expect(prisma.user.update).toHaveBeenCalledTimes(writes);
-    if (writes) expectSelectWithoutHidden(prisma.user.update.mock.calls[0]?.[0]);
-  });
+      expectClientRow(res, archived);
+      expectNothingHidden(res);
+      expectSelectWithoutHidden(prisma.user.findFirst.mock.calls[0]?.[0]);
+      expect(prisma.user.update).toHaveBeenCalledTimes(writes);
+      if (writes) expectSelectWithoutHidden(prisma.user.update.mock.calls[0]?.[0]);
+    },
+  );
 });

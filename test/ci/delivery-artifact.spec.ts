@@ -380,6 +380,7 @@ describe('privileged action refs are pinned to full commit SHAs (S2-B1 / S2-A-07
     '.github/workflows/name-cleanup.yml',
     '.github/workflows/clips-load.yml',
     '.github/workflows/recipes-load.yml',
+    '.github/workflows/food-list.yml',
   ];
   for (const f of files) {
     it(`${f}: every uses: is a 40-hex pin (no @master / @vN)`, () => {
@@ -487,6 +488,7 @@ describe('production-mutating Fly operator workflows are bound to the production
     'name-cleanup',
     'clips-load',
     'recipes-load',
+    'food-list',
   ]) {
     it(`${f}.yml has environment: production-secrets`, () => {
       expect(read(`.github/workflows/${f}.yml`)).toMatch(/^\s+environment: production-secrets$/m);
@@ -1090,6 +1092,7 @@ describe('FOOD-USDA-BE — release step 6 and the image that carries it', () => 
     expect(tsconfig.include).toEqual([
       'scripts/seed-built-in-foods.ts',
       'scripts/load-usda-foods.ts',
+      'scripts/brand-foods/button.ts',
     ]);
     expect(runtime).toContain('test -f dist/food-seed/scripts/load-usda-foods.js');
     expect(runtime).toContain('test -f prisma/data/usda-foods.jsonl.gz');
@@ -1097,6 +1100,20 @@ describe('FOOD-USDA-BE — release step 6 and the image that carries it', () => 
       runtime.indexOf('artifact check OK'),
     );
     for (const entry of ['prisma/data/usda-foods.jsonl.gz', '*.gz', '*.jsonl.gz']) {
+      expect(read('.dockerignore').split('\n')).not.toContain(entry);
+    }
+  });
+});
+
+describe('CHAIN-FOODS-BE: the restaurant menus come with the release', () => {
+  const df = read('Dockerfile');
+  const runtime = df.slice(df.indexOf('AS runtime'));
+  it('the runtime check names the file the food search reads, and nothing leaves it out of the image', () => {
+    expect(runtime).toContain('test -f prisma/data/chain-foods.jsonl');
+    expect(runtime.indexOf('test -f prisma/data/chain-foods.jsonl')).toBeLessThan(
+      runtime.indexOf('artifact check OK'),
+    );
+    for (const entry of ['prisma/data/chain-foods.jsonl', '*.jsonl']) {
       expect(read('.dockerignore').split('\n')).not.toContain(entry);
     }
   });

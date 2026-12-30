@@ -26,8 +26,9 @@ export interface LibraryRecipe extends Numbers {
   /** What is in it, and apart from that what a normal store brand of its foods may hold. */
   contains: AllergenCode[];
   may_contain: AllergenCode[];
-  source_name: string;
-  source_page: number;
+  /** The book and its page; both null on a recipe of our own (library-recipes.sources.md lists those). */
+  source_name: string | null;
+  source_page: number | null;
 }
 
 /** What one of the two checks finds for a recipe, from its own table. */
@@ -68,10 +69,13 @@ function faultsOf(r: LibraryRecipe): string[] {
   const must = (ok: boolean, why: string) => void (ok || no.push(why));
   must(Object.keys(r).sort().join(' ') === FIELDS.split(' ').sort().join(' '), 'its fields');
   must(typeof r.library_key === 'string' && KEY.test(r.library_key), 'library_key');
-  for (const k of ['title', 'description', 'source_name'] as const) must(isText(r[k]), k);
+  for (const k of ['title', 'description'] as const) must(isText(r[k]), k);
   must(MEALS.includes(r.meal), 'meal');
   for (const k of ['prep_time_min', 'cook_time_min'] as const) must(isWhole(r[k], 0), k);
-  for (const k of ['servings', 'source_page'] as const) must(isWhole(r[k], 1), k);
+  must(isWhole(r.servings, 1), 'servings');
+  const own = r.source_name === null && r.source_page === null;
+  must(own || isText(r.source_name), 'source_name');
+  must(own || isWhole(r.source_page, 1), 'source_page');
   for (const k of NUMBERS) must(Number.isFinite(r[k]) && r[k] >= 0, k);
   must(r.calories > 0, 'calories');
   must(isTexts(r.ingredients), 'ingredients');

@@ -376,11 +376,13 @@ describe('BRAND-FOODS-BE: search reads our own brand list', () => {
   it("USDA's own record of a brand's food comes before the public's rows of it", async () => {
     const s = setup({
       catalog: [
-        storedRow('usda-big-mac', "McDONALD'S, BIG MAC", null, { tags: ['usda:9', 'basic-food'] }),
+        storedRow('usda-whopper', 'BURGER KING, WHOPPER, no cheese', null, {
+          tags: ['usda:9', 'basic-food'],
+        }),
       ],
-      list: [listRow('off:31', 'Big Mac', 'Mcdonalds'), listRow('off:32', 'Big Mac', 'Big Mac')],
+      list: [listRow('off:31', 'Whopper', 'Burger King'), listRow('off:32', 'Whopper', 'Whopper')],
     });
-    expect(ids(await search(s, 'big mac'))).toEqual(['usda-big-mac', 'off_31', 'off_32']);
+    expect(ids(await search(s, 'whopper'))).toEqual(['usda-whopper', 'off_31', 'off_32']);
   });
 
   it('"market pantry": the rows of the brand typed come before a name that holds both words', async () => {
@@ -1592,10 +1594,10 @@ describe('BRAND-FOODS-BE: the list never makes a search start worse than today',
     ['the last word half typed', 'birds eye brocc', 'USDA', starts[4][2], starts[4][3]],
     [
       'the last word half typed',
-      'chick fil a sandwi',
+      'burger king french fri',
       'catalog',
-      ['CHICK-FIL-A, chicken sandwich', null, '1 sandwich', 187, 249],
-      [['Chick-Fil-A, Spicy Sandwich', 'Chick-Fil-A', HUNDRED, 100, 451]],
+      ['BURGER KING, french fries', null, '1 small serving', 74, 280],
+      [['Burger King, Sweet French Fries', 'Burger King', HUNDRED, 100, 451]],
     ],
     [
       'the last word half typed',
@@ -2076,10 +2078,10 @@ describe('BRAND-FOODS-BE: one log of a list food while its own product page answ
     ...beef,
     tags: ['usda:7', 'basic-food'],
   });
-  const chainBurger = storedRow('usda-own', "McDONALD'S, BIG MAC", null, {
+  const chainBurger = storedRow('usda-own', 'BURGER KING, WHOPPER, no cheese', null, {
     ...burger,
     serving_description: '1 item',
-    serving_size_grams: 219,
+    serving_size_grams: 291,
     tags: ['usda:8', 'usda-category:Fast Foods', 'basic-food'],
   });
   const jif = usdaFood(93, 'JIF, CREAMY PEANUT BUTTER', 'The J.M. Smucker Company', {
@@ -2090,7 +2092,7 @@ describe('BRAND-FOODS-BE: one log of a list food while its own product page answ
   const vocabulary = [{ name: 'Peanut butter, smooth', brand_or_restaurant: null }];
   const cases: [string, string, [string, string, typeof beef], Setup, string][] = [
     ['ground beef 90/10', 'plain', ['90 10 Ground Beef', 'The Kwikery', beef], {}, 'plain'],
-    ['big mac', 'chain', ['Big Mac', "McDonald's", burger], {}, 'usda-own'],
+    ['whopper', 'chain', ['Whopper', 'Burger King', burger], {}, 'usda-own'],
     ['jif peanut butter', 'USDA', ['Peanut Butter', 'Jif', spread], { vocabulary }, 'usda_93'],
   ];
   const code = '0000000000071';
@@ -2469,25 +2471,25 @@ describe('FOOD-RANK-BE: a drink with its calories stands before one of 0', () =>
   });
 
   const packs = [
-    drink(7, 'FLAVORED WATER, GRAPE, 6 Pack', 'PROPEL', 0, 500),
-    drink(8, 'PROPEL WATER, KIWI STRAWBERRY, 6-16.9 Fl Oz', 'PROPEL', 0, 500),
-    drink(9, 'PEACHES SELTZER, 1 L BOTTLE', 'Westbrook', 0, 355),
-    drink(10, 'Diet Coke Fridge Pack Fries Edition, 12 Pack', 'Diet Coke', 0, 355),
-    drink(11, 'ZERO 7 GRAPES WATER', 'Westbrook', 0, 355),
+    drink(7, 'FLAVORED WATER, GUAVA, 6 Pack', 'PROPEL', 0, 500),
+    drink(8, 'PROPEL WATER, KIWI PAPAYA, 6-16.9 Fl Oz', 'PROPEL', 0, 500),
+    drink(9, 'LYCHEES SELTZER, 1 L BOTTLE', 'Westbrook', 0, 355),
+    drink(10, 'Diet Coke Fridge Pack Churros Edition, 12 Pack', 'Diet Coke', 0, 355),
+    drink(11, 'ZERO 7 GUAVAS WATER', 'Westbrook', 0, 355),
   ];
   it.each([
-    ['6 grapes', 'usda_7'],
-    ['6 strawberries', 'usda_8'],
-    ['1 peaches', 'usda_9'],
-    ['12 fries', 'usda_10'],
+    ['6 guavas', 'usda_7'],
+    ['6 papayas', 'usda_8'],
+    ['1 lychees', 'usda_9'],
+    ['12 churros', 'usda_10'],
   ])('"%s": a drink of 0 whose pack alone holds the count is not shown', async (typed, id) => {
     const found = ids(await search(setup({ list: packs }), typed));
     expect(found).not.toContain(id);
   });
   it('without the count, with a word that says 0, or with the count in its name it shows', async () => {
     const found = async (typed: string) => ids(await search(setup({ list: packs }), typed));
-    expect(await found('grapes')).toContain('usda_7');
-    expect(await found('6 grape water')).toContain('usda_7');
-    expect(await found('7 grapes')).toContain('usda_11');
+    expect(await found('guavas')).toContain('usda_7');
+    expect(await found('6 guava water')).toContain('usda_7');
+    expect(await found('7 guavas')).toContain('usda_11');
   });
 });

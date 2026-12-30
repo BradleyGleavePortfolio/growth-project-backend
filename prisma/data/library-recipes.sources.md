@@ -1,24 +1,71 @@
 # Where the recipes of the app come from
 
-`library-recipes.json` holds 92 recipes. All come from six cookbooks of the US Department of Veterans Affairs (VA),
-Nutrition and Food Services. They are works of the US federal government. Read on 2026-12-24 and 2026-12-28.
+`library-recipes.json` holds 111 recipes. 83 come from six cookbooks of the US Department of Veterans Affairs (VA),
+Nutrition and Food Services, and one from a book of the National Heart, Lung, and Blood Institute (NHLBI). They are works
+of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30. The other 27 are our own.
 
 ## Why we may use them
 
 The notice at https://department.va.gov/copyright-policy/ says: "Pursuant to federal law, government-produced
 materials appearing on this and other VA websites are not copyright protected."
 
-The text of the six books holds no copyright sign, no "adapted from" and no "submitted by". This was a search of the
-text, not legal advice.
+The page https://medlineplus.gov/about/using/usingcontent/ of the National Library of Medicine says: "Works produced by
+the federal government are not copyrighted under U.S. law." It names its "Healthy recipes" as such content, and the
+recipe taken from the NHLBI is one of them.
 
-| Book                                    | Recipes | File on www.nutrition.va.gov                                          |
-| --------------------------------------- | ------- | --------------------------------------------------------------------- |
-| Cooking with Ease, January 2023         | 24      | NUTRITION/docs/Cookbooks/CookingWithEaseCookbookJAN2023.pdf           |
-| Cost-Friendly Cooking, 2026             | 22      | NUTRITION/docs/Cookbooks/CostFriendlyCooking2026.pdf                  |
-| One-Pot Meals, November 2022            | 17      | NUTRITION/docs/Cookbooks/OnePotMealsCookbookNOV2022.pdf               |
-| Practical Plant-Based Cooking, May 2023 | 12      | NUTRITION/docs/Cookbooks/PracticalPlantBasedCookingMAY2023.pdf        |
-| Garden to Table, 2021                   | 6       | NUTRITION/docs/UpdatedPatientEd/2021GardentoTableCookbook.pdf         |
-| Cooking Around the World, 2022          | 11      | NUTRITION/docs/UpdatedPatientEd/2022CookingAroundtheWorldCookbook.pdf |
+The text of the seven books holds no copyright sign, no "adapted from" and no "submitted by". This was a search of the
+text, not legal advice. The single pages of the VA say more, see the next part.
+
+## What the single pages of the VA say
+
+www.nutrition.va.gov also has many recipes as a file of one page. Some of those files carry a mark that the book leaves
+out. On 2026-12-30 about 400 of them were searched for "adapted from", "submitted by" and "inspired by", and the marked
+ones compared with every recipe here. Then two reviewers compared every recipe here, amount for amount, with 469 of the
+files. A file that nobody could open could still carry a mark.
+
+Six stay. Their pages name a dietitian who sent the recipe in, four of them with a hospital of the VA, and no other
+author:
+
+- "Submitted by": Banana Oat Pancakes, Chicken Couscous Paella
+- "Inspired by a recipe submitted by": Chicken Enchilada Skillet; Tomato, Spinach and Bean Pasta; Three-Bean Chili;
+  Sweet and Sour Chickpeas
+
+## Twelve recipes that are out
+
+Another author may have written them, so they left before the first load. They are not to come back from these books,
+under this title or another. A dish of our own may carry the everyday name.
+
+| Recipe                      | Book                           | Page | Why                                         |
+| --------------------------- | ------------------------------ | ---- | ------------------------------------------- |
+| Southwest Chicken Soup      | One-Pot Meals, November 2022   | 33   | the single page names another author        |
+| Turkey Sweet Potato Skillet | One-Pot Meals, November 2022   | 41   | the single page names another author        |
+| Pork Fried Rice             | One-Pot Meals, November 2022   | 61   | the single page names another author        |
+| Shrimp Pineapple Fajitas    | One-Pot Meals, November 2022   | 66   | the single page names another author        |
+| Fish Tacos with Lime Slaw   | One-Pot Meals, November 2022   | 69   | the same dish is in Healthy Cooking at Home |
+| Rosemary Tuna Sandwich      | One-Pot Meals, November 2022   | 70   | the single page names another author        |
+| Tuna Rice Bowl              | One-Pot Meals, November 2022   | 72   | the single page names another author        |
+| Honey Ginger Salmon Packets | One-Pot Meals, November 2022   | 73   | the single page names another author        |
+| Unstuffed Pepper Skillet    | Garden to Table, 2021          | 78   | the same dish is in Healthy Cooking at Home |
+| Loaded Vegetable Omelet     | Garden to Table, 2021          | 79   | the same dish is in Healthy Cooking at Home |
+| Skillet Shepherd's Pie      | Cooking Around the World, 2022 | 66   | the single page names another author        |
+| Lamb and Vegetable Kabobs   | Cooking Around the World, 2022 | 73   | the single page names another author        |
+
+Healthy Cooking at Home (March 2021) is a cookbook of the VA. It says on page 6 that its recipes "have been inspired by
+and adapted from a variety of online resources", and names none of them. So nothing is used from it, nor a dish of
+another book that has the same foods in the same amounts. Every recipe here was compared with every recipe of that book,
+line by line, on 2026-12-30.
+
+## The books
+
+| Book                                                             | Recipes | File on www.nutrition.va.gov, the last one on www.nhlbi.nih.gov       |
+| ---------------------------------------------------------------- | ------- | --------------------------------------------------------------------- |
+| Cooking with Ease, January 2023                                  | 24      | NUTRITION/docs/Cookbooks/CookingWithEaseCookbookJAN2023.pdf           |
+| Cost-Friendly Cooking, 2026                                      | 25      | NUTRITION/docs/Cookbooks/CostFriendlyCooking2026.pdf                  |
+| One-Pot Meals, November 2022                                     | 9       | NUTRITION/docs/Cookbooks/OnePotMealsCookbookNOV2022.pdf               |
+| Practical Plant-Based Cooking, May 2023                          | 12      | NUTRITION/docs/Cookbooks/PracticalPlantBasedCookingMAY2023.pdf        |
+| Garden to Table, 2021                                            | 4       | NUTRITION/docs/UpdatedPatientEd/2021GardentoTableCookbook.pdf         |
+| Cooking Around the World, 2022                                   | 9       | NUTRITION/docs/UpdatedPatientEd/2022CookingAroundtheWorldCookbook.pdf |
+| Heart-Healthy Home Cooking African American Style, February 2021 | 1       | sites/default/files/publications/WEHL-RecipeBook_508.pdf              |
 
 `source_page` of a recipe is the page in the PDF.
 
@@ -26,16 +73,88 @@ text, not legal advice.
 
 - Taken: which foods, how much of each, times, servings, safe temperatures. The time to prepare has the minutes a dish
   chills or is pressed in it. Only what stands overnight is left out; those recipes have the tag `overnight`.
+  Where the steps at their longest, one after the other, take more minutes than the book prints, the longer time is
+  printed.
 - Ours: every step, every line that describes a recipe, most names, the numbers, the allergens, the tags.
 - Not taken: photos, logos, page design, tips. No recipe says or hints that the agency stands behind the app.
 - Changed: Peanut Butter Bites counts two balls as a serving, the book one. Spinach and Pepper Frittata and Grilled
   Fish and Zucchini Packets leave out the potatoes of the book. Cottage Cheese Herb Dip makes three servings, the book
-  six. Crispy Chickpea Falafel leaves out a pinch of cardamom.
+  six. Crispy Chickpea Falafel leaves out a pinch of cardamom. Skillet Pepperoni Pizza is the Stovetop Tortilla Pizza
+  of the book with pepperoni and twice the cheese; its credit line says so. Baked Mac and Cheese makes four servings,
+  the book eight. Peanut Butter Cookies leaves out the sugar on the fork. Egg Salad Sandwich has one egg more and
+  yogurt for half of the mayonnaise, as its credit line says; its eggs cook on the stove, the book heats them whole in
+  the microwave.
 - Added: a safe temperature where the book had none, how long it keeps, what a store brand may hold, and the mark for
   pork on sausage, whose casing is often pork.
 
-Two more books of the VA are not used: Healthy Cooking at Home (March 2021) says it was adapted from online resources,
-and the oncology cookbook marks many recipes as adapted from blogs, magazines and newspapers.
+Two more books of the VA are not used: Healthy Cooking at Home, see above, and the oncology cookbook, which marks many
+recipes as adapted from blogs, magazines and newspapers.
+
+## What a store brand may hold
+
+One rule for foods that are made alike, in `library-recipes.foods.json` and again in `scripts/recipes/check-words.ts`:
+
+- Bread, buns, English muffins, pita: tree nuts, dairy, eggs, soy, sesame.
+- Breadcrumbs: dairy, eggs, soy, sesame. Of 100 US breadcrumbs read in Open Food Facts, 21 name egg.
+- Wheat tortillas: dairy, soy, sesame. No label found names egg.
+- Dry pasta and couscous: eggs, soy. Of 100 US dry pastas read there, 30 name egg and 18 soy.
+- Egg noodles hold egg and gluten: soy, like dry pasta.
+- Lentils, dried or canned: soy, gluten. Of 69 labels that list lentils alone, 10 name wheat or gluten, 6 soy.
+- Ground flaxseed and chia seeds: tree nuts, soy. Of 18 labels of flaxseed, 4 name both; of 60 of chia seeds, 5 name
+  tree nuts and 5 soy.
+- Almonds: peanuts, dairy, soy, sesame, gluten. Of 240 labels that list almonds alone, 26 name peanuts, 20 soy and 11
+  wheat. A second count of 44 found 10 with peanuts, 9 soy, 7 milk, 7 wheat and 4 sesame, the house brands of the big
+  US chains among them.
+- Cocoa: peanuts, tree nuts, dairy, eggs, soy, gluten. Chocolate chips hold soy and may hold the rest but eggs.
+- Broth, deli meat, pepperoni, sausage, taco and fajita seasoning: dairy, soy, gluten.
+- Cheese in blocks, slices or shreds: nothing beside its dairy.
+
+A warning goes in when one label in ten or more names it, and for lentils, seeds and nuts when one in fifteen does: the
+labels there are few, and a warning that nobody typed in is missing in the count. Looked at the same way and left as
+they are: canned beans and chickpeas, quinoa, brown rice, hemp hearts, walnuts (peanuts alone), spices one by one, cocoa,
+broth, and rolled oats, which keep their gluten (of 139 labels, 5 name tree nuts and 5 soy).
+
+A recipe has the tag `gluten-free` or `dairy-free` only when no food in it holds that or may hold it.
+
+Read on 2026-12-30 at https://world.openfoodfacts.org and in a web search, not on packages. Where that leaves a doubt,
+the warning stands.
+
+## Our own recipes
+
+Dishes a person types first, which none of the free books read for this file has as people know them. Foods, amounts,
+times and steps are ours, written on 2026-12-30 in plain words. No text and no picture was taken from a book or a site. `source_name` and `source_page` are
+null, so the app names no source under them.
+
+- Homemade Cheese Pizza: flour and yogurt dough, tomato sauce, mozzarella
+- Classic Cheeseburger: a quarter pound of beef, a slice of cheddar, a whole wheat bun
+- Baked Chicken Breast: chicken, oil, four spices and salt
+- Ham and Cheese Omelette: three eggs, ham, cheddar
+- Spaghetti with Meat Sauce: beef, canned tomatoes, spaghetti
+- Beef Lasagna: beef, canned tomatoes, ricotta, mozzarella, noodles
+- Pan-Seared Steak: top sirloin, butter, garlic, thyme
+- Chicken Alfredo: chicken, fettuccine, a sauce of milk, cream cheese and Parmesan
+- Chicken Parmesan: crumbed chicken from the oven, tomato sauce, mozzarella
+- Chicken Burrito Bowl: chicken, brown rice, black beans, corn, salsa, avocado
+- Chicken Caesar Salad: chicken, romaine, croutons, a dressing of yogurt without raw egg
+- Grilled Cheese Sandwich: bread, butter, cheddar
+- Banana Bread: bananas, whole wheat flour, yogurt
+- Fudgy Cocoa Brownies: butter, sugar, eggs, cocoa, a little flour
+- Egg and Cheese Breakfast Burrito: eggs, black beans, cheddar, salsa, a tortilla
+- Chicken Noodle Soup: chicken, egg noodles, carrots, celery, onion, broth
+- Baked Buffalo Chicken Wings: wings, hot sauce, butter
+- Baked Chicken Nuggets: chicken breast, panko, Parmesan
+- Slow Cooker Pulled Pork: pork shoulder, spices, vinegar, barbecue sauce
+- Chocolate Chip Cookies: butter, two sugars, egg, flour, chocolate chips
+- Chicken Fried Rice: cooked rice, chicken, eggs, frozen vegetables, soy sauce
+- Shepherd's Pie: beef, carrots, peas, mashed potatoes
+- Shrimp Fajitas: shrimp, bell peppers, onion, corn tortillas, avocado
+- Tuna Salad Sandwich: tuna, mayonnaise, celery, dill pickles, bread
+- Salmon Foil Packets: salmon, asparagus, tomatoes, lemon, butter
+- Chicken Kabobs: chicken, bell peppers, onion, lemon, garlic
+- Chicken Tortilla Soup: chicken, tomatoes, black beans, corn, tortilla strips
+
+Looked at and not used: recipes on MedlinePlus that come from FoodHero.org (Oregon State University, a state body with
+rights of its own), and the "Deliciously Healthy" books of the NHLBI, whose recipes an outside chef wrote.
 
 ## The numbers
 
@@ -43,8 +162,8 @@ One serving, from the grams in `library-recipes.foods.json` and USDA FoodData Ce
 domain): SR Legacy, and two branded entries for foods it does not have, nutritional yeast (2594607) and canned chicken
 breast in water (2629210).
 
-A sauce that is thrown away counts by half. Three recipes lay the food in a bag with a sauce and throw away what is left
-in it: Roast Pork with Chimichurri, Lamb and Vegetable Kabobs, Baked Balsamic Tofu. The books count the whole sauce. How
+A sauce that is thrown away counts by half. Two recipes lay the food in a bag with a sauce and throw away what is left
+in it: Roast Pork with Chimichurri, Baked Balsamic Tofu. The books count the whole sauce. How
 much stays on the food was not measured. Half of it is an estimate, rather too high than too low.
 
 Some foods stand for another that USDA does not list, all in small amounts or close in kind:
@@ -55,6 +174,11 @@ Some foods stand for another that USDA does not list, all in small amounts or cl
 - Italian chicken sausage: Italian turkey sausage; pouch salmon: canned salmon; coleslaw mix: cabbage
 - instant and quick brown rice, uncooked: brown rice, uncooked
 - a bag of mixed vegetables: its parts, as the working table shows them
+- spaghetti, macaroni, fettuccine, lasagna noodles: pasta; reduced-fat cream cheese: low fat cream cheese
+
+Chicken wings are printed with the bone and counted without it: 38 percent of a raw wing is bone and connective tissue
+(USDA National Nutrient Database for Standard Reference, Release 28, food 05100). Pulled pork counts all the fat of the
+raw cut, also what is skimmed off: rather too high than too low.
 
 ## The allergens
 

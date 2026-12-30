@@ -32,10 +32,15 @@ describe('LO-FOOD B2 serving label', () => {
 
   beforeEach(() => {
     process.env.USDA_API_KEY = 'test-key';
-    fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(async (url: RequestInfo | URL) => stub<Response>({
-      ok: true,
-      json: async () => (new URL(String(url)).hostname === 'api.nal.usda.gov' ? { foods: [BIG_MAC] } : { products: [] }),
-    }));
+    fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(async (url: RequestInfo | URL) =>
+      stub<Response>({
+        ok: true,
+        json: async () =>
+          new URL(String(url)).hostname === 'api.nal.usda.gov'
+            ? { foods: [BIG_MAC] }
+            : { products: [] },
+      }),
+    );
   });
 
   afterEach(() => {
@@ -50,7 +55,8 @@ describe('LO-FOOD B2 serving label', () => {
     };
     const service = new FoodService(stub<PrismaService>(prisma));
 
-    const res = await service.search('big mac', 50, 'user-a');
+    // FOOD-PORTION-WORDS-BE: "big mac" is answered from the restaurant menus since then and asks USDA no more; "mac" does.
+    const res = await service.search('mac', 50, 'user-a');
     const row = res.results.find((r) => r.id === 'usda_2706916');
 
     expect(row).toBeDefined();

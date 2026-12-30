@@ -145,6 +145,11 @@ function world() {
       Object.assign(r, a.data);
       return pick(r);
     },
+    updateMany: async (a: { where: Where; data: Partial<Row> }) => {
+      const hit = rows.filter((r) => matches(r, a.where));
+      for (const r of hit) Object.assign(r, a.data);
+      return { count: hit.length };
+    },
   };
   const prisma = {
     communityCohort,

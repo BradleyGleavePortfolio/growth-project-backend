@@ -30,6 +30,91 @@ names it after that. Nothing is renamed by itself.
   `suggested_name` is on the coach's own answer alone: the business name
   (`coach_profile.business_name`) when it would pass as a name, else null.
 
+## Challenges, as the new pages read them (CHALLENGE-LIST-BE)
+
+The phone version in the store reads the challenge answers strictly: one key it
+does not know and the page fails. So the keys below go out only on a request
+with the header `x-client-challenge-view: 2`
+(`challenges/community-challenge-view.ts`); without it the answers are the ones
+before. A later key of a challenge answer goes behind the same header.
+
+- `GET /community/workspaces/:workspaceId/challenges` — each challenge gains
+  `my_participation` (the `participation` of one challenge, or null when the
+  caller has not joined), `created_by { first_name, is_coach }` (`first_name`
+  null when none is saved) and `space { id, name }` (null for a challenge of the
+  whole community). The number of reads is the same for any number of challenges.
+- `GET /community/challenges/:challengeId` — `challenge` gains `created_by`,
+  `space` and `sharing_count`.
+- `GET /community/challenges/:challengeId/leaderboard` — the answer gains
+  `sharing_count`, also when `available` is false, and each row `name` and
+  `avatar_url`, by the rule of the space's chat (`fullNamesFor`: a first name; in
+  a space open to all of the coach's clients that coach reads full names and is
+  read by the full name; null when no name is saved).
+- `sharing_count` is how many people share their progress, of those the caller
+  may see: nobody in a block with the caller, and only who takes part now. It is
+  the length of the board. A person who does not share is told this number and
+  never a row or a name.
+- Who takes part now is one rule, `challenges/community-challenge-people.ts`,
+  with and without the header: whoever may enter the challenge's space and has
+  not left it. Off the board and not counted are people who left the space, whom
+  the coach took out of it, whose package for it ended, who are banned, who have
+  another coach now (but in a public space), and closed accounts. An archived
+  space keeps the people it had at the archive (in a package space: who still
+  had a package then). Whoever joined can always stop sharing
+  (`PUT .../leaderboard-opt-in` with `opted_in: false`), also when the space is
+  closed to them.
+- `GET /me/leaderboard` (`src/leaderboard/README.md`) takes the same header.
+
+## How a challenge begins and ends (CHALLENGE-LIFE-BE)
+
+A challenge opens at `starts_at` (at once without one) and is over at `ends_at`,
+or when the coach ends it: `POST /community/challenges/:challengeId/end`, for the
+community's coach and the platform owner, as change and archive. A second tap
+answers the same. It then reads
+`status: "completed"` and stays on the list with everyone's result.
+`challenges/community-challenges.scheduler.ts` writes the end down once a minute;
+the clock counts before that (`challenges/community-challenge-life.ts`). With
+`FEATURE_COMMUNITY_CHALLENGES` off nothing changes state.
+
+Refusals a phone tells apart by `code`:
+
+- 409 `community.challenge.ended` — joining or changing one that is over; a log
+  more than 24 hours after the end (until then a session saved without signal
+  still lands). Who had joined still gets their own row from `join`.
+- 409 `community.challenge.not_started` — a log, or the end, before the first day.
+- 409 `community.challenge.unit_fixed` — another `unit` or `metric_key`, or none
+  (`null`), once somebody has joined. The goal, the title and the days stay free
+  to change.
+- 400 `community.challenge.invalid_window` — also a last day moved into the past.
+
+A goal lowered to a total somebody has finishes them at once, with the one
+message for reaching it.
+
+With the header `x-client-challenge-view: 2` the community's coach, and nobody
+else, also reads:
+
+- `joined_count`, `finished_count` and `can_join_count` on each challenge. All
+  three leave out the coach and a co-coach and count who takes part now or may
+  (`challenges/community-challenge-people.ts`), the same people as the board.
+  Nothing says who has not joined or fell short.
+- the board of a challenge without sharing: `available: true`,
+  `opted_in: false`, only people who said yes.
+
+A client who left this community's coach and came back is asked again: their yes
+to a board counts from the day the coach took them on (`User.coach_joined_at`).
+For who has another coach now, a yes stays as it was, and in a public space it
+always does: there changing coach is not leaving.
+
+With and without the header: `rank` is the place on the whole board and runs on
+from page to page. Equal totals stand in the order in which they were reached:
+`last_logged_at` moves when the total goes up (it is kept with two decimals), so
+saving the same or a lower number again moves nobody.
+
+`GET /community/cohorts` and `GET /community/cohorts/:cohortId` say, without a
+header, when a space runs (`starts_at`, `ends_at`, null when not set) and how
+loud it is for the caller now: `notify_mode` is `all`, `mute_low` or `mute_all`,
+the `effective_mode` of `GET /community/cohorts/:cohortId/notifications`.
+
 ## The events list (EVENTS-PAGE-BE)
 
 `GET /community/workspaces/:workspaceId/events?limit&before&cohort_id&state`:
@@ -155,14 +240,24 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
 - Reuses the existing `UserBlock` table (one block list per user, the same
   list coach-client messaging already honours).
 - `GET /community/blocks`, `POST /community/blocks { user_id }` (idempotent),
-  `DELETE /community/blocks/:userId`.
+  `DELETE /community/blocks/:userId`. `user_id` is a user id, or the caller's
+  own key of a row of `GET /me/leaderboard` (`src/leaderboard/README.md`); the
+  answer names the one that was sent, and any other key is a 404 like an unknown
+  id.
+- A block made from the board is listed under the name the board showed, with the
+  key of the row as its `user_id` (`blockedId` in `GET /users/blocks`); the
+  `DELETE` route of each list takes back what the list gave. One row for a pair:
+  a block by a user id stays as it is when the same person is blocked from the
+  board, and the other way round it is listed by the user id from then on. All
+  of it is in `src/messaging/user-block.ts`; what a block does never asks how it
+  was made.
 - A block is **two-way** (owner-approved copy: "If you block someone, they can
   no longer see your posts or message you, and they are not told"). The
   blocker no longer sees anything the blocked user authored, and the blocked
   user no longer sees anything the blocker authored, on every member-facing
   read surface: Hall posts, post comments and replies, cohort messages (list
   and by id), DMs, challenge comments and leaderboard rows, voice notes (list
-  and by id), the cohort roster, the workout leaderboard, wins, search, the
+  and by id), the cohort roster, the leaderboard, wins, search, the
   Today card (pinned post, event, challenge), reaction counts, and
   coach-authored lessons, events and challenges (a coach can block a member,
   and coach messaging blocks share the `UserBlock` row in either direction).
@@ -196,10 +291,19 @@ notes? }` — `target_type` is `post | comment | message | voice_note | win`;
   `community.block.not_found`, `community.block.workspace_coach`,
   `community.dm.blocked_by_you`).
 - Client privacy: other members see first names (roster, posts, comments,
-  block list, workout leaderboard, wins). In a space open to all of the
-  coach's clients (`visibility: 'clients'`), and in that coach's Hall posts,
-  wins and leaderboard, the coach reads full names and is read by the full
-  name; clients read each other's first names (`fullNamesFor`: the one rule).
+  block list, wins, a challenge's leaderboard). In a space open to all of the
+  coach's clients (`visibility: 'clients'`), and in that coach's Hall posts and
+  wins, the coach reads full names and is read by the full name; a client reads
+  another client's first name, or the full name of one who said yes for this
+  coach (`fullNamesFor`: the one rule). The answer is `full_name_choice` on
+  `GET /community/me`, set by `PUT /community/me/full-name { show, mark }`
+  (`full-name-choice.ts`): off for everybody, ended by every change of coach
+  (20270502015850) and then asked again. `mark` comes with the question and says
+  which coach it was about; 404 `community.full_name.nothing_to_choose` with
+  another coach by then, where no space is open to all of the coach's clients or
+  no full name is stored. Names are read, not copied, so what was written earlier
+  follows the answer. The workout leaderboard has names of its own
+  (`src/leaderboard/README.md`).
   A message's words hold "@" and the first name where they name a person, also
   when the sender picked a full name (`inFirstNames`); each reader is given them
   with the name they may see (`inReadersNames`); `mentions[].name` is
@@ -300,7 +404,8 @@ feed (`visibility: 'public'` is stored as `circle`). Content filter before the
 write; Report (`target_type: 'win'`), Block (two-way) and author delete in the
 app; Hide sets `hidden_at`; members removed from the workspace cannot post
 (`403 community.win.removed_member`) and their wins leave the feed. Other
-members appear by first name, the coach by full name (`fullNamesFor`).
+members appear by first name, the coach and a client who said yes by full name
+(`fullNamesFor`).
 
 ### 6. Fix round 2 (#610: Sol BLOCK, AUD-OPUS-2)
 
@@ -378,6 +483,14 @@ their own (`user.role === 'owner'`, a membership row), which do not change.
   first-name privacy, reactions, Today, and a regression guard that
   enumerates every community GET route from Nest metadata and fails when one
   is neither block-filtered nor exempt with a written reason.
+- `test/community/challenges/community-challenge-view.live.spec.ts` — the
+  challenge answers with and without `x-client-challenge-view: 2`, the places
+  over the pages, `sharing_count`, and the dates and notify mode of the spaces,
+  on a real database (CI job `community-live-tests`).
+- `test/community/challenges/community-challenges-life.live.spec.ts` — the end,
+  the minute job, the late log, what may still change, the coach's three numbers
+  and board, and a yes that ends when a client leaves the coach, on the same
+  database.
 - `test/community/safety/community-safety-copy.spec.ts` — pins the
   owner-approved guidelines, the 24-hour commitment, the report reasons and
   the default safety contact byte for byte.

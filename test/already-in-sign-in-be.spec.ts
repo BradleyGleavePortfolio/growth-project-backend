@@ -90,6 +90,7 @@ const joinOf = (status: JoinOutcome['status']): JoinOutcome => ({
   package: {
     id: 'p-1',
     name: 'Monthly plan',
+    description: null,
     amount_cents: 4900,
     currency: 'usd',
     billing_type: 'recurring',
