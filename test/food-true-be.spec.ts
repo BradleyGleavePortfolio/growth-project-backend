@@ -495,7 +495,7 @@ describe('T4: an answer with a failed source is not kept in the cache', () => {
     expect((service as any).memoryCache.size).toBe(0);
   });
 
-  it.each(['v3', 'v4'])(
+  it.each(['v3', 'v4', 'v8'])(
     'an answer cached before this change (food:search:%s:) is never served',
     async (v) => {
       upstreams([], []);

@@ -82,6 +82,11 @@ describe('the food bar: its saved answers', () => {
           refusals(rows, u).length < 2,
       );
       expect(open).toEqual([]);
+      // The score counts a row by this mark: a lost search marked otherwise would leave the count in silence.
+      const saved = row.requests.every(
+        (u) => answers[u] || (row.without_outside_services && u.startsWith(OFF)),
+      );
+      expect(row.recorded).toBe(saved);
     },
   );
 
