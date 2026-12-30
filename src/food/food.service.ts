@@ -1138,8 +1138,11 @@ const CORRECTED_SEARCH_MS = 600;
 /** Keeps no process open. */
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
 
-/** FOOD-SPEED-BE: the rows at hand that an early answer needs: the typed food, one that holds every typed word, or none. */
-type AtHand = 'food' | 'words' | 'any';
+/**
+ * FOOD-SPEED-BE: the rows at hand that an early answer needs: the typed food, one that holds every word as it was typed,
+ * one that holds every word, typed or corrected, or none.
+ */
+type AtHand = 'food' | 'typed' | 'words' | 'any';
 /** FOOD-SPEED-BE: how one search asks its sources, and when its first answer may go out (firstAnswer). */
 interface SearchReads {
   /** A question of one search is asked once, however often its answer is put together. */
@@ -1446,11 +1449,12 @@ export class FoodService implements OnModuleInit {
     };
     const offAsked = new Map<string, Promise<FoodResult[]>>();
     const late = () => Promise.reject<FoodResult[]>(new Error('an outside service is late'));
-    const isAtHand = (needs: AtHand, { results, query }: SharedAnswer) => {
+    const isAtHand = (needs: AtHand, { results, query, did_you_mean }: SharedAnswer) => {
       const brands = typedBrands(query, vocabulary);
       const rows = [...own, ...results];
       if (needs === 'food')
         return rows.slice(0, own.length + 1).some((row) => isTypedFood(row, query, brands));
+      if (needs === 'typed' && did_you_mean) return false;
       return needs === 'any' || rows.some(holdsEveryWord(query, brands, rows));
     };
     return new Promise((resolve, reject) => {
@@ -1555,11 +1559,10 @@ export class FoodService implements OnModuleInit {
       let refusedOnce = () => {};
       const refusal = new Promise<void>((resolve) => (refusedOnce = resolve));
       // FOOD-SPEED-BE: the typed food at hand is enough when Open Food Facts is late, and a row that holds every typed word
-      // when it refused for the moment. A word that may be a mistake waits: the rows there say if it is a brand.
-      if (!candidate) {
-        reads.look(pause(OFF_SHORT_WAIT_MS), 'food');
-        reads.look(refusal, 'words');
-      }
+      // when it refused for the moment. A word that may be a mistake is not corrected so early: the rows there say if it is a
+      // brand.
+      if (!candidate) reads.look(pause(OFF_SHORT_WAIT_MS), 'food');
+      reads.look(refusal, candidate ? 'typed' : 'words');
       const settled = await Promise.allSettled([
         reads.usda(`usda ${q}`, () => this.searchUSDA(q, 20)),
         reads.off(q, () =>
