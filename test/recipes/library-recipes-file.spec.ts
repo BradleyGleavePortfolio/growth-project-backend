@@ -477,10 +477,11 @@ describe('true to its words', () => {
     expect(same(...wheat, 'lasagna noodles', 'couscous')).toEqual(
       new Set([JSON.stringify({ contains: ['gluten'], may_contain: ['eggs', 'soy'] })]),
     );
-    // Lentils grow and are packed beside wheat and soy.
+    // Lentils grow beside wheat; a mill that grinds flaxseed grinds nuts and soy too.
     expect(same('lentils', 'green or brown lentils', 'red lentils')).toEqual(
-      new Set([JSON.stringify({ contains: [], may_contain: ['soy', 'gluten'] })]),
+      new Set([JSON.stringify({ contains: [], may_contain: ['gluten'] })]),
     );
+    expect(table.foods['ground flaxseed'].may_contain).toEqual(['tree_nuts', 'soy']);
     for (const alike of [
       ['low-sodium chicken broth', 'low-sodium vegetable broth'],
       ['deli ham', 'deli turkey', 'pepperoni', 'turkey breakfast sausage'],
@@ -491,7 +492,7 @@ describe('true to its words', () => {
       expect([alike[0], same(...alike).size]).toEqual([alike[0], 1]);
   });
 
-  it('every dish with dry pasta or lentils says what their labels name beside them', () => {
+  it('every dish with dry pasta, lentils or ground flaxseed says what their labels name beside it', () => {
     const missing = (line: RegExp, codes: string[]) =>
       naming((r) => {
         const said: string[] = [...r.contains, ...r.may_contain];
@@ -499,8 +500,8 @@ describe('true to its words', () => {
       });
     const pasta = /pasta|spaghetti|macaroni|fettuccine|lasagna noodles|couscous/;
     expect(missing(pasta, ['eggs', 'soy', 'gluten'])).toEqual([]);
-    expect(missing(/lentils/, ['soy', 'gluten'])).toEqual([]);
-    expect(naming((r) => lineOf(r, /lentils/) && r.tags.includes('gluten-free'))).toEqual([]);
+    expect(missing(/lentils/, ['gluten'])).toEqual([]);
+    expect(missing(/ground flaxseed/, ['tree_nuts', 'soy'])).toEqual([]);
   });
 
   it('a cup of shredded cheese weighs the same in every recipe', () => {
