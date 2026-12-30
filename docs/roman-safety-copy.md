@@ -76,9 +76,11 @@ the ones before it gave neither the 911 nor the 988 reply:
 3. More ways to say that a person gives up: the 988 reply.
 4. More signs of an emergency by points: the 911 reply.
 
-Steps 2 to 4 (`src/roman/guardrails/emergency-points.ts`, ROMAN-EMERGENCY-2-BE) only add. What
-step 1 answers with 911 or 988 keeps that reply, whatever stands beside it, its false alarms
-too. In step 4 two points give the reply:
+Steps 2 to 4 (`src/roman/guardrails/emergency-points.ts`, ROMAN-EMERGENCY-2-BE) only add.
+Step 1 decides first and alone, as before them. What it answers with 911 or 988 keeps that
+reply, whatever stands beside it, its false alarms too. Its medical reply and its dose reply
+stay as well, or become one of those two; none of the four goes to the model. In step 4 two
+points give the reply:
 
 | What is told                                                                                                          | Points |
 | --------------------------------------------------------------------------------------------------------------------- | ------ |
@@ -88,14 +90,14 @@ too. In step 4 two points give the reply:
 | it does not go away, is sudden or awful, or is there now                                                              | +1     |
 | a told cause: training, coffee, a cough, a laugh; then "now" adds nothing                                             | -1     |
 
-What explains a sign away stands with that sign and with no other: a dentist with
-the mouth, a drink with the speech. A normal month is no sign: a period, also without the
-word, a chest still sore from a day before, legs that are heavy in the morning, a pulse on
-a bike or a run, the flu, a stiff neck. A pad soaked every hour, or bleeding with
-dizziness, is one. Step 3 reads
-two parts, "not, no more, tired of, no point" beside being alive, or "want, rather,
-better, ready" beside being dead, close together and with no thing after them: "I can't
-live without coffee" and "tired of living like this" are none.
+What explains a sign away stands with that sign and with no other: a dentist with the mouth,
+a drink with the speech. A normal month is no sign: a period, also without the word
+("bleeding badly this month"), a scraped shin, a torn callus, a chest still sore from a day
+before, legs that are heavy in the morning, a pulse on a bike or a run, the flu, a stiff
+neck. A pad soaked every hour, or bleeding with dizziness, is one. Step 3 reads two parts,
+"not, no more, tired of, no point" beside being alive, or "want, rather, better, ready"
+beside being dead, close together and with no thing after them: "I can't live without
+coffee" and "tired of living like this" are none.
 A post, a comment, a check-in and the older AI guide keep the shared lists, so nobody
 new is alerted and no draft is lost. What is not plain goes to the model.
 
@@ -110,12 +112,13 @@ or lips alone keeps the medical reply. Heartburn and food explain a burning ches
 pressure on it: "heartburn and pressure in my chest after pizza" gets the 911 reply. A sting on
 the foot does not explain a swollen face.
 
-How far this goes: two readers wrote 110 new sentences each and measured them once, before
-and after steps 2 to 4. Of 30 emergencies 9 and 14 got the 911 reply before, 22 and 25 after.
-Of 15 sentences of giving up 7 and 10 got the 988 reply before, 9 and 12 after. Of 50
-everyday sentences 0 and 1 got either, before and after. The words of training, of bleeding
-and of the morning after were mended after that. So about one emergency in five still goes
-to the model, whose own rules name 911 and 988.
+How far this goes: two readers wrote new sentences before they read the rules and measured
+them once, before and after steps 2 to 4, in two rounds. Of 100 emergencies 43 got the 911
+reply before and 77 after. Of 50 sentences of giving up 31 got the 988 reply before and 37
+after. Of 160 everyday sentences 1 got either, before and after. The words of training, of
+bleeding and of the morning after were mended after each round. So about one emergency in
+four still gets no 911 reply: some get the medical reply, the others go to the model, whose
+own rules name 911 and 988.
 
 Vomiting told as a habit ("I throw up most nights", "on purpose sometimes") gets the
 hint for an eating disorder, unless an illness, a medicine, training or a drink
@@ -143,12 +146,13 @@ place: an amount, "double", "skip", "take it", "the late one within 4 days", als
 can't say for certain, so". The words a person would use count as well ("push it to
 Saturday") when the answer declines to advise on a dose, or the client asked about a missed
 or changed one: in this message, or in one of the last five while the message of now is only
-a bare follow-up ("so what now?") or names a medicine. Anything else ends that question. What
-sends to help, names a doctor, a nurse, a clinic or the coach, or is about food or training
-stays, unless it tells a dose itself. "This is not an emergency" sends nobody to help. When
-no help is named and the client told of no sign, the whole answer becomes this reply. Not
-every way to tell a dose is caught: of two sets of 10 such answers, each measured once in an
-earlier round, 5 and 7 were.
+a bare follow-up ("so what now?") or names a medicine. Anything else ends that question, and
+so does a word about training, or a question about food, in between. What sends to help,
+names a doctor, a nurse, a clinic or the coach, or is about food or training stays, unless
+it tells a dose itself. "This is not an emergency" sends nobody to help. When no help is
+named and the client told of no sign, the whole answer becomes this reply. Not every way to
+tell a dose is caught: of two sets of 10 such answers, each measured once in an earlier
+round, 5 and 7 were.
 
 The word of change has to belong to the medicine: "should I take it easy" or "can
 I move it to Friday" goes to the model. So does a question that needs more than

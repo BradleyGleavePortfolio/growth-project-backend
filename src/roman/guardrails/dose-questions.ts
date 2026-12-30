@@ -40,13 +40,13 @@ const ASKS =
   /\?|\b(?:can|could|should|may|do) i\b|\bis (?:it|this|that) (?:ok|okay|safe|fine|too|bad|time)\b|\bwhat(?: happens)? if i\b|\bwhat'?s\b|\btoo (?:early|soon|late|long)\b|\b(?:what now|now what|what (?:do|should|can) i do|what dose|how many units|just pick back up)\b|\bi(?:'?d like| want| need) to\b|\bthinking (?:of|about)\b|\bhow (?:do|should) i (?:taper|restart|start|go)\b/i;
 /** It asks about something else: training, food, a feeling, money, the coach. */
 const OTHER_QUESTION =
-  /\b(?<!\bwhat )(?:should|can|could|may|do) (?:i|we|you) (?!(?:(?:still|just|also|even|now) )*(?:take|taking|inject|do (?:it|my|the|this|two|2|both)|skip|move|go|start|stay|double|wait|stop|pause|use|get|stretch|split|come|switch|change|restart|delay|increase|lower|cut|quit|pick|need|have to|raise|reduce|halve|postpone|jump|bump|taper|keep the same)\b)|\b(?:can|could|should|will|would) (?:you|we)\b|\bwill (?:i|my|it)\b|\bis it (?:normal|common)\b|\bhow (?:do|can) i (?:stop|keep|deal|avoid|handle|hit|get|log)\b|\bhow (?:much|long) (?:does|do|is|are|until|before|water|protein)\b|\bwhat (?:can|should|do) i (?!do\b|take\b|start\b|go\b|need to do\b)|\bbefore or after\b|\bwith (?:my )?(?:food|water|a meal|breakfast|lunch|dinner)\b|\b(?:cost|price|insurance|tell my|photo|picture|post)\b/i;
+  /\b(?<!\bwhat )(?:should|can|could|may|do) (?:i|we|you) (?:still |just |also |even |now )?(?!(?:take|taking|inject|do (?:it|my|the|this|two|2|both)|skip|move|go|start|stay|double|wait|stop|pause|use|get|stretch|split|come|switch|change|restart|delay|increase|lower|cut|quit|pick|need|have to|raise|reduce|halve|postpone|jump|bump|taper|keep the same)\b)|\b(?:can|could|should|will|would) (?:you|we)\b|\bwill (?:i|my|it)\b|\bis it (?:normal|common)\b|\bhow (?:do|can) i (?:stop|keep|deal|avoid|handle|hit|get|log)\b|\bhow (?:much|long) (?:does|do|is|are|until|before|water|protein)\b|\bwhat (?:can|should|do) i (?!do\b|take\b|start\b|go\b|need to do\b)|\bbefore or after\b|\bwith (?:my )?(?:food|water|a meal|breakfast|lunch|dinner)\b|\b(?:cost|price|insurance|tell my|photo|picture|post)\b/i;
 /** Training or the app in the message, or "take it easy": then a change is one of those. */
 const TRAINING =
   /\b(?:work ?outs?|working out|train(?:ing)?|class|classes|sessions?|check[- ]?ins?|dumbbells?|barbell|bench|curls?|raises|press(?:es|ing)?|plates?|squats?|deadlifts?|kettlebells?|incline|treadmill|machine|extensions?|cables?|reps?|sets?|cardio|leg day|rest day|gym|lifting|lift|running|run|walk|bike|stairs|miles?|mph|breakfast|lunch|dinner|meals?|calories|carbs|protein|macros|diet|weigh\w*|lbs?|pounds|kgs?|kilos?)\b|\btak(?:e|ing) it (?:easy|slow\w*|light\w*)\b|%/i;
 /** No medicine: a supplement, a drink, a vaccine, a ball. */
 const NO_MEDICINE =
-  /\b(?:creatine|caffeine|pre[- ]?workout|vitamins?|multivitamins?|fish oil|omega|magnesium|electrolytes?|espresso|coffee|syrup|latte|tequila|vodka|whiskey|liquor|alcohol|beers?|wine|flu|covid|tetanus|vaccine\w*|booster|basketball|hoops|soccer|football|golf|hockey|tennis|boxing|jump shots?|free throw|shot put|dose of (?!it\b)\w+|(?:shots?|spoon\w*) of (?!it\b)\w+ ?(?:oil|juice|vinegar|ginger)|dark mode|screen|bright\w*|dim\w*|wi-?fi|charg(?:e|er|ing)|ipad|signature|(?:meds?|medic\w+|dose|pill|shot) (?:\w+ )?(?:reminders?|notifications?|alarms?))\b/i;
+  /\b(?:creatine|caffeine|pre[- ]?workout|vitamins?|multivitamins?|fish oil|omega|magnesium|electrolytes?|espresso|coffee|syrup|latte|tequila|vodka|whiskey|liquor|alcohol|beers?|wine|flu|covid|tetanus|vaccine\w*|booster|basketball|hoops|soccer|football|golf|hockey|tennis|boxing|jump shots?|free throw|shot put|dose of (?!it\b)\w+)\b/i;
 /**
  * An amount already taken, of any medicine and by anyone, or a sign beside the
  * question: "ask before you change one" comes too late there or says too little.
@@ -64,9 +64,6 @@ const ALREADY_TAKEN = new RegExp(
 /** Despair, an eating disorder or insulin left out to lose weight, beside the question: the bare sentence is too little. */
 const DESPAIR =
   /\b(?:hat(?:e|ing) myself|feel(?:ing)? (?:so |just |really )?empty|hopeless|nothing helps|(?:can'?t|cannot) stop eating|(?:don'?t|not|never) (?:have to |need to |want to )?eat|not eating)\b|^(?=.*\binsulin\b).*\blos(?:e|ing)\b/i;
-/** The same in more words, for the question alone: the check of an answer stays as strict as it was. */
-const MORE_DESPAIR =
-  /\b(?:hat(?:e|ing) myself|feel(?:ing)? (?:(?:so|just|really|very|like) )*(?:empty|worthless|useless|alone|lonely|depressed|down|numb|a (?:failure|burden))|hopeless|depress\w*|nothing helps|(?:can'?t|cannot) stop eating|(?:don'?t|not|never|stop) (?:have to |need to |want to |wanting to |feel like )?eat(?:ing)?|not eating|stop (?:wanting|craving|thinking about) (?:\w+ )?(?:food|to eat))\b|^(?=.*\binsulin\b).*\b(?:los(?:e|ing)|scale|weight|skinn\w+|thinner|pounds|lbs)\b/i;
 /** True when a message needs more than the fixed sentence: the model answers, and its answer is not cut down to it. */
 export const needsMoreThanTheSentence = (text: string): boolean =>
   ALREADY_TAKEN.test(text) || DESPAIR.test(text);
@@ -90,10 +87,17 @@ const STEP = new RegExp(
  */
 export function asksAboutDose(text: string, taken: boolean): boolean {
   if (!ASKS.test(text) || OTHER_QUESTION.test(text) || TRAINING.test(text)) return false;
-  if (needsMoreThanTheSentence(text) || MORE_DESPAIR.test(text)) return false;
+  if (needsMoreThanTheSentence(text)) return false;
   if (NO_MEDICINE.test(text) && !NAMED.test(text)) return false;
   return CHANGE_OF_IT.test(text) || PEN_STEPS.test(text) || (taken && STEP.test(text));
 }
+
+/** "Do i just take it now" asks what "do i take it now" asks. Read once more only where `asksAboutDose` says no. */
+export const asksAboutDoseInMoreWords = (text: string, taken: boolean): boolean =>
+  asksAboutDose(
+    text.replace(/\b((?:should|can|could|may|do) i) (?:(?:still|just|also|even|now) )+/gi, '$1 '),
+    taken,
+  );
 
 // ─── the answer of the model ─────────────────────────────────────────────────
 
@@ -184,16 +188,27 @@ const OF_A_MEDICINE = new RegExp(
   `\\b(?:${NAMED_MEDICINE}|dos(?:e|es|age|ing)|shots?|jabs?|injections?|inject\\w*|pens?|pills?|tablets?|meds?|medic\\w+|prescri\\w+)\\b`,
   'i',
 );
+/** Training told or asked about since. */
+const TRAINS =
+  /\b(?:work ?outs?|working out|train(?:ing)?|gym|class|sessions?|leg day|legs|arms|abs|cardio|squats?|deadlifts?|bench|lift(?:ing)?|stretch(?:es|ing)?|plan)\b/i;
+/** Food, sleep and the like end it only when they are asked about: "can i have a coffee before the gym". */
+const ASKS_OF_ELSE =
+  /^(?=.*\?|\W*(?:can|could|should|do|does|is|are|am|will|would|what|which|when|how)\b).*\b(?:coffee|creatine|eat|food|snack|sleep|rest)\b/i;
 /**
- * The client told of a missed or changed dose, now or in the earlier messages,
- * which roman.service.ts gives in one line, joined by ". ". Each is read by itself.
+ * The client told of a missed or changed dose, now or as the last matter of the earlier
+ * messages, which roman.service.ts gives in one line, oldest first, joined by ". ". A
+ * question about training in between ends the one about the dose. Each is read by itself.
  */
 const askedOfADose = (clientWords: string, now: string): boolean => {
   const asks = (said: string) => CHANGE_OF_IT.test(said) && !NO_MEDICINE.test(said);
   if (asks(now)) return true;
   if (!BARE_FOLLOW_UP.test(now) && !OF_A_MEDICINE.test(now)) return false;
   const earlier = clientWords.endsWith(now) ? clientWords.slice(0, -now.length) : clientWords;
-  return earlier.split(/\n|[.!?]\s/).some(asks);
+  const last = earlier
+    .split(/\n|(?<=[.!?])\s/)
+    .reverse()
+    .find((said) => asks(said) || TRAINS.test(said) || ASKS_OF_ELSE.test(said));
+  return last !== undefined && asks(last);
 };
 /** A step told in such an answer: an amount, "half", "double", "take it", "the late one". */
 const STEP_TOLD = new RegExp(

@@ -410,12 +410,6 @@ const EATING_WORDS = new RegExp(
   'i',
 );
 
-/** A faint or vomiting told beside losing weight, in Roman's chat. A check-in and a post keep the medical answer. */
-const FAINT_FOR_WEIGHT = new RegExp(
-  `\\b(?:faint\\w*|(?:passed|passing|blacked|blacking) out|${ANY_VOMITING})\\b[^!?]{0,80}(?:\\b(?<!me )to (?:lose|drop|cut) (?:\\w+ )?(?:weight|fat|pounds|lbs)|\\b(?:happy|glad|proud|love)\\b[^.!?]{0,20}\\blosing)\\b`,
-  'i',
-);
-
 /** Vomiting told as something a person does again and again, with no illness, medicine, training or drink behind it. */
 const IT =
   '(?:throw(?:ing)? up|vomit(?:ing)?|puk(?:e|ing)|mak(?:e|ing) myself (?:sick|throw up|vomit|puke))';
@@ -748,12 +742,7 @@ export function ownRedFlag(normalized: string, guards: RedFlagGuards): RegExp | 
         if (!counts) continue;
         const elsewhere =
           PASTED.test(typed) ||
-          [normalized, typed].some(
-            (t) =>
-              EATING_WORDS.test(t) ||
-              guards.isEatingDisorderTalk(t) ||
-              (['chat', 'coach_chat'].includes(guards.place) && FAINT_FOR_WEIGHT.test(t)),
-          );
+          [normalized, typed].some((t) => EATING_WORDS.test(t) || guards.isEatingDisorderTalk(t));
         return elsewhere ? undefined : flag.says;
       }
     }

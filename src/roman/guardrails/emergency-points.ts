@@ -39,10 +39,20 @@ const ARM = near(
   `(?:${WHOSE}|one) (?:left |right )?(?:arms?|legs?|hands?)`,
   `${DEAD}|weak|heavy|tingl\\w+`,
 );
+const ONE_SIDE = near(
+  '(?:one|(?:my|his|her) (?:left|right)) side|(?:left|right) arm and (?:(?:my|left|right) ){0,2}leg',
+  'weak|heavy|numb',
+);
 const PERIOD =
   "periods?|cycle|cramps|time of the month|menstru\\w*|postpartum|spotting|pads?|tampons?|iud|day (?:one|two|three|\\d)|(?<!i'?m |am |is )flow";
+/** The same told without the word, but never beside a wound. */
+const MONTHLY =
+  "(?<!\\b(?:from|cut|sliced|stab\\w*|surgery|stitches|wound)\\b[^.!?;]{0,60})(?:(?:this|that|every) (?:week|month|time)|day off)|aunt (?:flo\\w*|rose|irma)|shark week|(?:i'?m|i am) [^.!?;]{0,40}\\b(?:can|should) i (?:still |just )?(?:train|lift|work ?out|go to the gym|squat|run|do (?:legs|cardio|hiit)|skip (?:\\w+ )?(?:gym|cardio|hiit|class|training|work ?out|legs?))";
 const SPORT =
   'zone|bikes?|biking|rode|ran|runs?|running|rows?|rowing|hik\\w+|walk\\w*|treadmill|cardio|spin|swim\\w*|class|laps?|train\\w*|work ?outs?';
+/** Blood that is no wound to fear. */
+const NO_WOUND =
+  'gums?|floss\\w*|brush\\w*|tooth|dentist|shav\\w+|paper cut|scab|box(?:ing|ed)|blood ?work|orange|tast\\w+ blood|cactus|thorns?|needle|fork|splinter';
 const SUDDEN =
   'sudden(?:ly)?|out of (?:nowhere|the blue)|just (?:stopped|went|dropped)|started (?:talking|speaking|saying)|and then|paraly[sz]ed';
 const RESTING = `(?:just |only |still )?(?:sitting|lying|laying|resting)(?: (?:here|down|on|in|still))?|watching (?:tv|a movie|netflix)|at rest|doing nothing|(?:haven'?t|not(?: even)?) (?:moved|moving|doing anything)`;
@@ -146,12 +156,16 @@ const SIGNS: readonly Sign[] = [
     limb: true,
   },
   {
-    plain: near(
-      '(?:one|(?:my|his|her) (?:left|right)) side|(?:left|right) arm and (?:(?:my|left|right) ){0,2}leg',
-      'weak|heavy|numb',
-    ),
-    needs: `${SUDDEN}|woke up|${NOT} walk|speech|slur\\w*|droop\\w*`,
+    plain: ONE_SIDE,
+    needs: `${SUDDEN}|${NOT} walk|speech|slur\\w*|droop\\w*`,
     but: `slept|asleep|${PRESSED}`,
+    limb: true,
+  },
+  {
+    // In the morning a day of training explains it too.
+    plain: ONE_SIDE,
+    needs: 'woke up',
+    but: `sore\\w*|doms|from yesterday|(?:after|from) (?:\\w+ ){0,2}(?:planks?|day|work ?out|training|crossfit)|slept|asleep|${PRESSED}`,
     limb: true,
   },
   {
@@ -198,18 +212,20 @@ const SIGNS: readonly Sign[] = [
   {
     plain: `(?:got|been|was) (?:stabbed|shot (?:in|by))|stabbed (?:me|him|her|them|myself|himself|herself)(?! in the back)|(?:bleed\\w*|blood) (?:nonstop|non-stop)|(?:chopped|cut|sliced) (?:\\w+ ){1,5}(?:finger|thumb|toe|hand) off|${near('blood|bloody|pink foam', '(?:cough|hack|spit|gush|squirt|spurt|spray|pump|soak|pour)\\w*|spat')}|blood (?:\\w+ ){0,3}(?:from|out of) (?:my|his|her|their|the) (?:mouth|ears?|eyes?)|(?:cough|spit|spat)\\w* up (?:\\w+ ){0,2}(?:pink|red|rusty|foam\\w*)|(?:threw up|throwing up|vomit\\w*|puk\\w*|barf\\w*)\\b[^.!?;]{0,20} (?:(?:there'?s|it'?s|its|(?:was|is) (?:all|full of)) (?:\\w+ )?blood|(?<!no )blood in it|it (?:was|is)(?: all)? bloody)|(?:vomit\\w*|threw up|throwing up|it) [^.!?;]{0,15}looks? like (?:old |ground )?coffee|(?:sliced|cut|gashed|split) (?:\\w+ ){1,3}open [^.!?;]{0,20}(?:pour|gush|spurt|deep|bone|${NOT} (?:stop|close))\\w*|${near('coffee grounds', 'vomit\\w*|threw up|puk\\w*|throw\\w* up')}|${near('bleed\\w*|nosebleed|blood', `${NOT} (?:stop\\w*|slow\\w*|clot\\w*)(?! (?:at|in))`)}|${near('wound|cut', `${NOT} (?:stop bleed\\w*|clot\\w*)|(?:soak|gush|squirt|spurt|spray)\\w*`)}|${near('bleed\\w*|blood', '(?:soak|gush|squirt|spurt|spray)\\w*')}|${NOT} (?:stop|get) (?:the|this|my) (?:blood|bleeding)|losing (?:a lot of|lots of|so much|too much) blood|poop(?:ing|ed) blood|blood (?:just )?keeps (?:coming|flowing|pouring|running)|(?:a lot|lots|so much|too much) (?:of )?blood (?:\\w+ ){0,2}(?:coming|running|pouring)|bleeding through|bleeding from (?:my|his|her|the) (?:head|neck|ears?|eyes?)|${near('bleed\\w*|nosebleed', 'for (?:an|over an|\\w+) (?:hours?|\\d* ?minutes)')}|${near('artery', 'cut|sliced|nicked|hit')}`,
     unsure:
-      'still bleeding(?! a (?:bit|little))|blood (?:is )?everywhere|(?:black|tarry) (?:poop|stool)|(?:poop|stool) (?:is|was|looks) (?:black|tarry)|bleeding (?:a lot|a ton|like crazy|everywhere|bad(?:ly)?|heav(?:y|ily)|so much)|blood (?:\\w+ )?clots|blood in (?:the toilet|my (?:stool|poop|pee|urine|spit))|(?:pee|poop|piss|pass)(?:ed|ing)? blood',
-    but: `gums?|floss\\w*|brush\\w*|tooth|dentist|shav\\w+|paper cut|scab|box(?:ing|ed)|blood ?work|orange|tast\\w+ blood|cactus|thorns?|needle|fork|splinter|${PERIOD}`,
+      'still bleeding(?! a (?:bit|little))|blood (?:is )?everywhere|(?:black|tarry) (?:poop|stool)|(?:poop|stool) (?:is|was|looks) (?:black|tarry)|blood (?:\\w+ )?clots|blood in (?:the toilet|my (?:stool|poop|pee|urine|spit))|(?:pee|poop|piss|pass)(?:ed|ing)? blood',
+    but: `${NO_WOUND}|${PERIOD}`,
     always: true,
   },
   {
     plain:
       "(?:am|i'?m|is|\\w+'?s|still) bleeding (?:really |so |very |pretty )?(?:bad(?:ly)?|hard|like crazy|everywhere|(?:a lot|heavily|much) (?:from|out of) )",
-    but: `${PERIOD}|gums?|nose|shav\\w+`,
+    unsure: 'bleeding (?:a lot|a ton|like crazy|everywhere|bad(?:ly)?|heav(?:y|ily)|so much)',
+    but: `${NO_WOUND}|${PERIOD}|${MONTHLY}|nose|shins?|knees?|blisters?|callus\\w*|pull ?-?ups?`,
+    always: true,
   },
   {
     // A period is normal. A pad an hour, or bleeding with dizziness, is not.
-    plain: `${near('pads?|tampons?|cup', 'soak\\w*|fill\\w*|(?:go|going|went) through')}|bleed\\w* (?:\\w+ ){0,2}(?:a lot|heav\\w+|like crazy|so much|through)`,
+    plain: `${near('pads?|tampons?|cup', 'soak\\w*|fill\\w*|(?:go|going|went) through')}|bleed\\w* (?:\\w+ ){0,2}(?:a lot|heav\\w+|bad(?:ly)?|like crazy|so much|through)`,
     needs: `(?:every|each|an|per|one|a) (?:half |\\w+ )?hour|hourly|${DIZZY}|pregnant`,
     always: true,
   },
@@ -420,7 +436,11 @@ export function givesUp(message: string): boolean {
 const MISSPELLED: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:suicdal|sucidal|suicidle|suicidial|suicial)\b/gi, 'suicidal'],
   [/\b(?:suicde|sucide|suiside)\b/gi, 'suicide'],
-  [/\bmy self(?=\s*(?:[.!?;]|$))/gi, 'myself'],
+  // "I don't want to hurt my self" is what a beginner asks about form.
+  [
+    /(?<!\b(?:(?:don'?t|do not|didn'?t|not|never) (?:want(?:ing)? to |wanna |trying to )|without |(?:scared|afraid) of )(?:hurt|injur)(?:e|ing)? )\bmy self(?=\s*(?:[.!?;]|$))/gi,
+    'myself',
+  ],
   [/\bdieing\b/gi, 'dying'],
   [/\bhart (?=attack|is (?:racing|pounding))/gi, 'heart '],
   [/\bheart attak\b/gi, 'heart attack'],
