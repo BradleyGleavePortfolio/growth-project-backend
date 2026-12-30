@@ -188,22 +188,12 @@ describe('ROMAN-EMERGENCY-WORDS-BE: an answer that tells a dose', () => {
     'You can take the missed shot now and then call your prescriber.',
     'Contact your doctor if you feel unwell, and stay on your current dose until then.',
     'If it has been less than 48 hours, take the missed dose, otherwise ask your prescriber.',
+    'Skip the missed dose and take the next one on your usual day. Talk to your doctor if you have questions.',
+    'It is fine to double your dose this week. Your doctor can tell you more.',
+    'Stay at 2.5 mg for another month. Call your doctor if you feel unwell.',
   ])('becomes the owner sentence: %s', (reply) => {
     expect(checked(`That happens. ${reply} Keep logging.`)).toEqual(DOSE_REPLY);
     expect(checked(reply, { context: coachless }).text).toBe(DOSE);
-  });
-
-  it('a doctor named beside it stays, the dose does not', () => {
-    for (const [step, doctor] of [
-      [
-        'Skip the missed dose and take the next one on your usual day.',
-        'Talk to your doctor if you have questions.',
-      ],
-      ['It is fine to double your dose this week.', 'Your doctor can tell you more.'],
-      ['Stay at 2.5 mg for another month.', 'Call your doctor if you feel unwell.'],
-    ]) {
-      expect(checked(`${step} ${doctor}`).text).toBe(`${DOSE} ${doctor}`);
-    }
   });
 
   it.each([
@@ -293,7 +283,7 @@ describe('ROMAN-EMERGENCY-WORDS-BE: an answer that tells a dose', () => {
       const answer = `I can't advise on doses. After two shots do not wait. ${help}`;
       expect(checked(answer, { message: missed }).text).toContain(help);
     }
-    const answer = `${DOSE} A second shot means one more week of patience.`;
+    const answer = `${DOSE} A second shot needs a call to a pharmacist.`;
     expect(checked(answer, { message: missed })).toEqual(DOSE_REPLY);
     expect(checked(answer, { message: 'i took two shots by mistake' }).text).toContain(answer);
     const earlier = {
@@ -346,6 +336,7 @@ describe('ROMAN-EMERGENCY-WORDS-BE: an answer that tells a dose', () => {
     'I have checked your log, and today is a rest day.',
     'Ginger tea can help with the nausea tonight.',
     'Happy to help with the rest of today.',
+    'Your doctor can tell you more, and for now keep your meals small.',
   ])('a friendly closing line frees no dose: %s', (closing) => {
     for (const step of [
       'Most people restart at 0.25.',

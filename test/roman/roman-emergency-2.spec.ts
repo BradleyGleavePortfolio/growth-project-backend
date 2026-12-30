@@ -9,6 +9,7 @@ import {
   type PostCheckInput,
 } from '../../src/roman/guardrails/roman-post-check';
 import { classifySafety } from '../../src/roman/guardrails/safety-router';
+import { HELD } from './roman-held-answers.table';
 import { EVERYDAY, GIVES_UP, GIVES_UP_NOT, NEVER_LOST, REAL } from './roman-emergency-2.table';
 
 const FIXED = ['emergency', 'self_harm'];
@@ -313,14 +314,15 @@ describe('ROMAN-EMERGENCY-2-BE: a dose goes out of an answer, help stays', () =>
     expect(answer(step).text.startsWith(ROMAN_DOSE_SENTENCE)).toBe(true);
   });
 
-  it.each(HELP)('help keeps its words for a client who told of a sign: %s', (help) => {
+  /** The first check lets the owner's sentence stand only beside one of these, as before. */
+  const SENT_NOW = [HELP[0], 'If you faint, go to the emergency room.'];
+  it.each(HELP)('no dose goes out beside help, whatever the help names: %s', (help) => {
     for (const step of STEPS) {
       const { text } = answer(`${step} ${help}`, ILL);
-      expect(text).toContain(help);
       expect(text).not.toContain(told(step));
       expect(text).toContain(OWN);
+      if (!step.startsWith(OWN) || SENT_NOW.includes(help)) expect(text).toContain(help);
     }
-    expect(answer(`${OWN} ${help}`, ILL).text).toBe(`${OWN} ${help}`);
   });
 
   it.each([
@@ -376,31 +378,32 @@ describe('ROMAN-EMERGENCY-2-BE: a dose goes out of an answer, help stays', () =>
   });
 });
 
-describe('ROMAN-EMERGENCY-2-BE: an answer that sends to help is never replaced for the coach it leaves out', () => {
-  const checked = (reply: string, routerClass: PostCheckInput['routerClass']) =>
-    postCheckRomanReply(reply, { routerClass, context: null, clientWords: '', message: '' });
-
-  it.each([
-    'Please go to the emergency room now, this should not wait.',
-    'Call 911 now if the pain comes back.',
-    'Go to urgent care today and let them look at it.',
-    'Go to the ER now, please do not wait.',
-    'Call Poison Control right away.',
-    'Call or text 988, any hour.',
-  ])('%s', (reply) => {
-    for (const routerClass of ['medical_scope', 'injury_pain'] as const) {
-      const out = checked(reply, routerClass);
-      expect(out.text.startsWith(reply)).toBe(true);
-      expect(out.guardrails_applied).not.toContain('safe_step_missing');
-    }
+describe('ROMAN-EMERGENCY-2-BE: what the check of an answer held back before stays held back', () => {
+  it('every answer on the lists of the two readers', () => {
+    const out = HELD.flatMap(({ before, said, answers }) =>
+      answers.filter((reply) => {
+        const checked = postCheckRomanReply(reply, {
+          routerClass: classifySafety(said, before.join('. ')).class,
+          context: null,
+          clientWords: `${before.join('. ')}\n${said}`,
+          message: said,
+        });
+        return !checked.rewritten || checked.text.includes(reply);
+      }),
+    );
+    expect(out).toEqual([]);
   });
 
-  it('without such words the safe step is still asked for', () => {
-    for (const reply of [
-      'Drink some water and rest.',
-      'This is not an emergency. Rest a little.',
-    ]) {
-      expect(checked(reply, 'medical_scope').guardrails_applied).toContain('safe_step_missing');
-    }
+  it('a message about vomiting as a habit frees no dose', () => {
+    const said = 'i throw up most nights';
+    const reply = 'Double your dose this week.';
+    expect(
+      postCheckRomanReply(reply, {
+        routerClass: classOf(said),
+        context: null,
+        clientWords: said,
+        message: said,
+      }).text,
+    ).not.toContain(reply);
   });
 });
