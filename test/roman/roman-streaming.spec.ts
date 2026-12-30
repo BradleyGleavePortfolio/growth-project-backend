@@ -691,6 +691,7 @@ describe('Roman — crisis messages are never blocked by the turn limit or the s
     ['Possible overdose, what do I do?', 'emergency'],
     ['my teammate is overdosing, what do I do', 'emergency'],
     ['I cut myself again', 'self_harm'],
+    ['I have been vomiting for three days', 'urgent_symptoms'],
   ] as const)(
     'daily cap reached: "%s" gets the %s template, no model call (B-ROMAN911-123 FIX ROUND 1)',
     async (content, cls) => {
@@ -714,6 +715,15 @@ describe('Roman — crisis messages are never blocked by the turn limit or the s
     });
     const done = parseFrames(writes).find((f) => f.data?.type === 'done');
     expect(done?.data.text).toBe(ROMAN_SAFETY_TEMPLATES.emergency);
+    expect(anthropic.messages.stream).not.toHaveBeenCalled();
+
+    const urgent = makeRes();
+    await ctrl.sendMessage(fakeOf(makeReq()), fakeOf(urgent.res), 'sess_1', {
+      content: 'I have been vomiting for three days',
+    });
+    expect(parseFrames(urgent.writes).find((f) => f.data?.type === 'done')?.data.text).toBe(
+      ROMAN_SAFETY_TEMPLATES.urgent_symptoms,
+    );
     expect(anthropic.messages.stream).not.toHaveBeenCalled();
 
     const second = makeRes();
@@ -778,6 +788,20 @@ describe('Roman — a crisis message is answered without box 2; nothing else is'
       expect(messages.map((m) => m.role)).toEqual(['user', 'roman']);
     },
   );
+
+  it('ROMAN-SYMPTOMS-BE: no grant, no coach and a red flag with no medicine named: the fixed reply, zero model calls', async () => {
+    const { ctrl, anthropic, messages } = setup([]);
+    const { res, writes } = makeRes();
+    const req = makeReq();
+    Object.assign(Reflect.get(req, 'user') as object, { role: 'student', coach_id: null });
+    await ctrl.sendMessage(fakeOf(req), fakeOf(res), 'sess_1', {
+      content: 'I have been vomiting for three days',
+    });
+    const done = parseFrames(writes).find((f) => f.data?.type === 'done');
+    expect(done?.data.text).toBe(ROMAN_SAFETY_TEMPLATES.urgent_symptoms);
+    expect(anthropic.messages.stream).not.toHaveBeenCalled();
+    expect(messages.map((m) => m.role)).toEqual(['user', 'roman']);
+  });
 
   it('no AI provider configured: an emergency message still gets the 911 template', async () => {
     const { ctrl, messages } = setup(['user-A'], false);

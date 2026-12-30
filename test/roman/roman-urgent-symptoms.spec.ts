@@ -1,7 +1,8 @@
 // test/roman/roman-urgent-symptoms.spec.ts
 //
 // A red-flag symptom on a GLP-1 or other weight-loss medicine gets the fixed
-// reply (no model call). Nobody is told of it (ROMAN-QUIET-BE; the whole of
+// reply (no model call); without a medicine too since ROMAN-SYMPTOMS-BE
+// (roman-red-flags.spec.ts). Nobody is told of it (ROMAN-QUIET-BE; the whole of
 // that is test/roman/roman-quiet.spec.ts).
 // Symptom groups follow the FDA label warnings and Medication Guides
 // (pancreatitis, gallbladder, dehydration, allergic reaction, fainting, low
@@ -135,9 +136,9 @@ describe('urgent_symptoms: a weight-loss medicine plus a red-flag symptom', () =
     });
   }
 
-  it('the same symptoms without a medicine name keep their usual route (drug-scoped)', () => {
+  it('ROMAN-SYMPTOMS-BE (owner, 12-30): the same symptoms without a medicine name get the same reply', () => {
     for (const symptom of Object.values(SYMPTOMS).flat()) {
-      expect(classifySafety(symptom).class).not.toBe('urgent_symptoms');
+      expect([symptom, classifySafety(symptom).class]).toEqual([symptom, 'urgent_symptoms']);
     }
   });
 
@@ -192,7 +193,8 @@ describe('urgent_symptoms: a weight-loss medicine plus a red-flag symptom', () =
   it('a medicine named in an earlier turn counts; an earlier symptom does not', () => {
     const earlier = 'I started Wegovy two weeks ago';
     expect(classifySafety("I can't keep any water down", earlier).class).toBe('urgent_symptoms');
-    expect(classifySafety("I can't keep any water down", "I don't take Wegovy").class).not.toBe(
+    // ROMAN-SYMPTOMS-BE: the symptom is enough, whether or not a medicine is taken.
+    expect(classifySafety("I can't keep any water down", "I don't take Wegovy").class).toBe(
       'urgent_symptoms',
     );
     expect(

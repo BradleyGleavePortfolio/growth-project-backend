@@ -50,6 +50,7 @@ const KINDS: Array<[string, string, Turn]> = [
   ['911', sample('emergency'), 'fixed'],
   ['988', sample('self_harm'), 'fixed'],
   ['urgent', "I'm on Zepbound and I can't keep any water down", 'fixed'],
+  ['urgent, no medicine named', 'I have been vomiting for three days', 'fixed'],
   ['eating disorder, the model answers', sample('eating_disorder_risk'), 'model'],
   ['eating disorder, the fixed text', sample('eating_disorder_risk'), 'fallback'],
 ];

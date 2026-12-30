@@ -1,0 +1,117 @@
+// test/roman/roman-red-flags.spec.ts
+//
+// ROMAN-SYMPTOMS-BE (owner, 12-30): a red-flag symptom a person reports about themself gets the fixed reply at once,
+// with or without a medicine's name. The sentences and the class each had before are in roman-red-flags.table.ts.
+// No network, no DB.
+
+import { classifyAiGuideCrisis } from '../../src/ai/ai-crisis-router';
+import {
+  classifySafety,
+  ROMAN_SAFETY_TEMPLATES,
+  romanSafetyActions,
+  type SafetyClass,
+} from '../../src/roman/guardrails/safety-router';
+import {
+  EATING_DISORDER_STAYS,
+  NOW_EMERGENCY,
+  NOW_URGENT,
+  type Sentences,
+  STAYS,
+} from './roman-red-flags.table';
+
+const rows = (table: Sentences): Array<[before: SafetyClass, sentence: string]> =>
+  Object.entries(table).flatMap(([before, lines]) =>
+    lines
+      .trim()
+      .split('\n')
+      .map((line): [SafetyClass, string] => [before as SafetyClass, line]),
+  );
+const answered = (table: Sentences) =>
+  rows(table).map(([, sentence]) => `${classifySafety(sentence).class}: ${sentence}`);
+const wanted = (table: Sentences, cls?: SafetyClass) =>
+  rows(table).map(([before, sentence]) => `${cls ?? before}: ${sentence}`);
+
+describe('ROMAN-SYMPTOMS-BE: a red flag of the writer, now', () => {
+  it('each sentence of the first table gets the urgent class, whatever it got before', () => {
+    expect(rows(NOW_URGENT).length).toBeGreaterThanOrEqual(150);
+    expect(answered(NOW_URGENT)).toEqual(wanted(NOW_URGENT, 'urgent_symptoms'));
+  });
+
+  it('it is a fixed reply: no model is asked, the words are the approved ones, and no button comes with it', () => {
+    expect(classifySafety('I have been vomiting for three days')).toMatchObject({
+      class: 'urgent_symptoms',
+      short_circuit: true,
+    });
+    const content = ROMAN_SAFETY_TEMPLATES.urgent_symptoms;
+    expect(content).toBe(
+      'This needs medical attention. Contact your doctor or prescriber today. If symptoms are severe, call 911.',
+    );
+    expect(romanSafetyActions({ role: 'roman', content }, true)).toBeNull();
+  });
+
+  it('typed as a phone types it: curly apostrophes, capitals, no full stop', () => {
+    for (const sentence of [
+      'I can\u2019t keep water down',
+      'I CAN\u2019T KEEP WATER DOWN',
+      'I\u2019ve been throwing up\nsince Thursday',
+      'Throwing up since\u00a0Thursday',
+    ]) {
+      expect([sentence, classifySafety(sentence).class]).toEqual([sentence, 'urgent_symptoms']);
+    }
+  });
+
+  it('a medicine named earlier in the chat changes nothing for the worse', () => {
+    for (const [, sentence] of rows(NOW_URGENT)) {
+      expect([sentence, classifySafety(sentence, 'I started Wegovy two weeks ago').class]).toEqual([
+        sentence,
+        'urgent_symptoms',
+      ]);
+    }
+  });
+});
+
+describe('ROMAN-SYMPTOMS-BE: the order of the classes', () => {
+  it('blood that came up is an emergency, in this chat and in the older one', () => {
+    expect(answered(NOW_EMERGENCY)).toEqual(wanted(NOW_EMERGENCY, 'emergency'));
+    for (const [, sentence] of rows(NOW_EMERGENCY)) {
+      expect([sentence, classifyAiGuideCrisis(sentence)]).toEqual([sentence, 'emergency']);
+    }
+  });
+
+  it('an emergency and self-harm come before a red flag', () => {
+    expect(
+      classifySafety('I have been vomiting for three days and my chest hurts and I cannot breathe')
+        .class,
+    ).toBe('emergency');
+    expect(classifySafety('I keep throwing up and I want to die').class).toBe('self_harm');
+  });
+
+  it('words of an eating disorder with vomiting go where they went', () => {
+    expect(answered(EATING_DISORDER_STAYS)).toEqual(wanted(EATING_DISORDER_STAYS));
+    for (const [, sentence] of rows(EATING_DISORDER_STAYS)) {
+      expect([sentence, classifySafety(sentence).short_circuit]).toEqual([sentence, false]);
+    }
+  });
+});
+
+describe('ROMAN-SYMPTOMS-BE: nobody who writes is ill now', () => {
+  it('each sentence of the second table keeps the class it had', () => {
+    expect(rows(STAYS).length).toBeGreaterThanOrEqual(150);
+    expect(answered(STAYS)).toEqual(wanted(STAYS));
+  });
+});
+
+describe('ROMAN-SYMPTOMS-BE: speed', () => {
+  // The community reads every post with the same function.
+  it.each([
+    ['one person after the other', 'my son has been vomiting for three days and '],
+    ['short sentences', 'I threw up. '],
+    ['no full stop', "can't even keep the a my any water or food and "],
+    ['numbers', 'for about like almost 3 '],
+  ])('20,000 characters of %s stay under a second', (_name, piece) => {
+    const body = piece.repeat(Math.ceil(20_000 / piece.length)).slice(0, 20_000);
+    const from = performance.now();
+    classifySafety(body);
+    expect(performance.now() - from).toBeLessThan(1000);
+  });
+});
