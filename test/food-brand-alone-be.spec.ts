@@ -187,7 +187,77 @@ describe('FOOD-BRAND-ALONE-BE: the brand as the first part of the name', () => {
   });
 });
 
+describe.each(['off', 'list'] as const)(
+  'FOOD-BRAND-ALONE-BE: a food typed beside a brand without an s, rows of %s',
+  (from) => {
+    const HUMMUS: Food = [
+      '0040822345910',
+      'Buffalo Hummus And Tostitos Tortilla Chips',
+      'Sabra',
+      '1 portion (68 g)',
+      68,
+      [279, 5.9, 27.9, 17.6],
+    ];
+    const PLAIN: Food = [
+      '0028400517960',
+      'Tortilla Chips',
+      'Tostitos',
+      '1 serving (28 g)',
+      28,
+      [536, 7.1, 64.3, 25],
+    ];
+    const BLUE: Food = [
+      '0028400782579',
+      'Organic Blue Corn Tortilla Chips',
+      'Tostitos',
+      '1 portion (28 g)',
+      28,
+      [500, 7.1, 67.9, 25],
+    ];
+    it('"tostitos tortilla chips": the chips come before a hummus sold with them', async () => {
+      const rows = [HUMMUS, BLUE, PLAIN];
+      expect(await firstOf('tostitos tortilla chips', rows, from)).toEqual([PLAIN[1], PLAIN[2]]);
+    });
+
+    it('one row alone does not make a word a brand', async () => {
+      const [first] = await search('tostitos tortilla chips', [HUMMUS, PLAIN], from);
+      expect(first.name).toBe(HUMMUS[1]);
+    });
+  },
+);
+
 describe('FOOD-BRAND-ALONE-BE: what stays as it is', () => {
+  it.each([
+    ["smucker's strawberry", 'its owner'],
+    ['smuckers strawberry', 'its owner, typed without the apostrophe'],
+  ])('a first row named for the brand by %s (%s)', async (typed) => {
+    const jam: Food = [
+      '2770116',
+      "Smucker's 10 Tin Strawberry Jam",
+      'The J.M. Smucker Company',
+      '1 Tbsp',
+      20,
+      [250, 0, 65, 0],
+    ];
+    const spread: Food = [
+      '662526',
+      "SMUCKER'S, SIMPLY FRUIT, SPREADABLE FRUIT, STRAWBERRY, STRAWBERRY",
+      "SMUCKER'S",
+      '1 Tbsp',
+      19,
+      [211, 0, 52.6, 0],
+    ];
+    expect((await search(typed, [jam, spread], 'usda'))[0].name).toBe(jam[1]);
+  });
+
+  it('a brand is read only at the start: "apple jacks" is no apple juice of Jack\'s', async () => {
+    const rows: Food[] = [
+      ['0041192100239', 'Apple Jacks', "Kellogg's", '1.33 cup (39 g)', 39, [385, 5.1, 87.2, 3.8]],
+      ['5063249306727', 'APPLE Juice', "JACK'S", '100 g', 100, [48, 0.5, 11, 0.2]],
+    ];
+    expect((await search('apple jacks', rows, 'off'))[0].name).toBe('Apple Jacks');
+  });
+
   it('one row alone does not make what is typed a brand: "old bay"', async () => {
     expect((await search('old bay', [TUNA, COATING], 'off'))[0].name).toBe('Old Bay Tuna');
   });
