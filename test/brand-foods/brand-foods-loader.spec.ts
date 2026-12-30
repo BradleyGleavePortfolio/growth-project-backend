@@ -52,11 +52,8 @@ function loader(): LoaderModule {
   return require(join(ROOT, LOADER)) as LoaderModule;
 }
 
-/** The INSERT's column list, so a statement's rows can be counted from its bound values. */
-function columnsOf(s: Statement): string[] {
-  const list = /INSERT INTO "brand_foods" \(([^)]*)\)/.exec(s.sql)?.[1] ?? '';
-  return list.split(',').map((c) => c.trim().replace(/"/g, ''));
-}
+/** The rows of one write: they are its one value. */
+const rowsOf = (s: Statement) => JSON.parse(String(s.values[0])) as { source_key: string }[];
 
 /** A session that records every call and every statement, and never touches a database. */
 function fakeSession() {
@@ -74,7 +71,7 @@ function fakeSession() {
       return fn({
         write: async (s) => {
           statements.push(s);
-          return { inserted: s.values.length / columnsOf(s).length, updated: 0 };
+          return { inserted: rowsOf(s).length, updated: 0 };
         },
       });
     },
@@ -280,9 +277,7 @@ describe('BRAND-TABLE-BE: every row is checked before the first write (A2)', () 
         expect.stringMatching(/^\[brand-foods\] loaded: 1202 inserted, 0 updated, 0 unchanged /m),
       ]);
       const last = fake.statements[fake.statements.length - 1];
-      const columns = columnsOf(last);
-      const tuple = last.values.slice(-columns.length);
-      expect(Object.fromEntries(columns.map((c, i) => [c, tuple[i]]))).toMatchObject(change);
+      expect(rowsOf(last).pop()).toMatchObject(change);
     },
   );
 
@@ -321,13 +316,10 @@ describe('BRAND-TABLE-BE: writes come in batches of the set size, keyed on sourc
       expect(s.sql).toMatch(/ON CONFLICT \("source_key"\) DO UPDATE SET/);
       expect(s.sql).toMatch(/IS DISTINCT FROM/);
       expect(s.sql).not.toMatch(/ON CONFLICT \([^)]*"(name|brand)"/);
-      const columns = columnsOf(s);
-      expect(columns[0]).toBe('source_key');
-      expect(s.values.length % columns.length).toBe(0);
-      const tuples = s.values.length / columns.length;
-      expect(tuples).toBeGreaterThan(0);
-      expect(tuples).toBeLessThanOrEqual(BATCH_SIZE);
-      for (let t = 0; t < tuples; t += 1) keys.push(s.values[t * columns.length]);
+      // LIST-LOAD-GENTLE-BE: one value and one text for every write, so the database keeps one plan and not a hundred.
+      expect([s.values.length, s.sql]).toEqual([1, fake.statements[0].sql]);
+      expect(rowsOf(s).length).toBeLessThanOrEqual(BATCH_SIZE);
+      keys.push(...rowsOf(s).map((r) => r.source_key));
     }
     expect(keys).toEqual(rows.map((r) => r.source_key));
     expect(log.join('\n')).toMatch(

@@ -4,7 +4,8 @@
  * .github/workflows/food-list.yml runs it, and the owner approves each run (docs/food-list.md).
  *
  *   look <file>       reads only: how big the database is, what a load would add, and whether it fits
- *   load <file>       the same first; then it writes the list, all of it or nothing. A second load changes nothing
+ *   load <file>       the same first; then it writes the list in small parts and rests between them. It stops by itself when
+ *                     the database gets slow, or when <file> is gone. What is in stays in: the next load goes on there
  *   take-back         empties the table. No other table points at it, and a food a client logged keeps its own numbers
  *
  * The rows are checked and written as scripts/load-brand-foods.ts does it, but never held in memory together: the app runs
@@ -14,12 +15,14 @@
  * Exit codes: 0 done, 1 refused or failed, 2 not one of the three (no connection made).
  */
 import { Prisma, PrismaClient } from '@prisma/client';
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { describeFailure } from '../../src/observability/log-pii';
 import { BadRow, batchStatement, brandListBatches, CI_BYTES_PER_ROW } from '../load-brand-foods';
 
 /** A reason to stop whose words are ours and may be printed. */
-class Stop extends Error {}
+class Stop extends Error {
+  written = 'nothing written';
+}
 
 /**
  * The disk the database's plan holds without more pay: 8 GB (supabase.com/docs/guides/platform/billing-on-supabase, Pro
@@ -62,6 +65,33 @@ const sizeOf = async (db: Db): Promise<Size> =>
  * another one gives up after so long. It is the longer of the two, so the run after a sleeping one goes through by itself.
  */
 export const WAITS = { asleep: 60_000, lock: 90_000 };
+/**
+ * LIST-LOAD-GENTLE-BE: how a load spares the database that the app reads beside it, in milliseconds. After each part it
+ * rests, then looks up one food. A part that took longer than `write`, or a look that took longer than `read`, is slow: the
+ * load waits `wait` and looks again, and stops when that happens `times` in a row. No answer in `silent` ends it too.
+ */
+export const PACE = {
+  rest: 300,
+  write: 3_000,
+  read: 300,
+  wait: 20_000,
+  times: 5,
+  silent: 120_000,
+};
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+/** What `work` gives and how long it took; it stops the run when the database gives no answer at all. */
+async function timed<T>(work: Promise<T>, silent: number): Promise<{ out: T; ms: number }> {
+  const started = Date.now();
+  let timer: NodeJS.Timeout | undefined;
+  const none = new Promise<never>((_, stop) => {
+    timer = setTimeout(() => stop(new Error('no answer')), silent);
+  });
+  try {
+    return { out: await Promise.race([work, none]), ms: Date.now() - started };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 /** scripts/load-brand-foods.ts takes the same lock, so two loads never write at once. */
 async function lock(tx: Db, waits: typeof WAITS): Promise<void> {
   await tx.$executeRaw`
@@ -113,31 +143,69 @@ async function look(db: Db, keys: string[], say: (line: string) => void): Promis
 async function load(
   db: PrismaClient,
   gz: Buffer,
+  file: string,
   total: number,
   say: (line: string) => void,
   waits: typeof WAITS,
+  pace: typeof PACE,
 ) {
-  const done = await db.$transaction(
-    async (tx) => {
-      await lock(tx, waits);
-      const n = { inserted: 0, updated: 0, read: 0 };
-      for await (const rows of brandListBatches(gz)) {
-        const [r] = await tx.$queryRaw<{ inserted: number; updated: number }[]>(
-          batchStatement(rows),
-        );
-        n.inserted += r.inserted;
-        n.updated += r.updated;
-        n.read += rows.length;
-        // Said while it runs, so that the line to the server is never still for long.
-        if (n.read % 100_000 === 0) say(`${count(n.read)} of ${count(total)} so far`);
-      }
-      return n;
-    },
-    { maxWait: 60_000, timeout: 3_600_000 },
-  );
+  const n = { inserted: 0, updated: 0, read: 0 };
+  let slow = 0;
+  /** One look-up of a food that this load has just written: is it slow? */
+  const isSlow = async (key: string) => {
+    const { out, ms } = await timed(
+      db.$queryRaw<unknown[]>`SELECT 1 FROM "brand_foods" WHERE "source_key" = ${key}`,
+      pace.silent,
+    );
+    if (out.length === 0) throw new Stop('the list was taken out while it was loaded');
+    return ms > pace.read;
+  };
+  const rest = async (key: string, wrote: number) => {
+    await pause(pace.rest);
+    if (!(await isSlow(key)) && wrote <= pace.write) {
+      slow = 0;
+      return;
+    }
+    do {
+      slow += 1;
+      if (slow > pace.times)
+        throw new Stop('the database is slow to answer now. Load again when it is quiet');
+      await pause(pace.wait);
+    } while (await isSlow(key));
+  };
+  try {
+    for await (const rows of brandListBatches(gz)) {
+      // The button on GitHub deletes the file when its run ends, however it ends.
+      if (!existsSync(file)) throw new Stop('this run was called off');
+      const { out: done, ms } = await timed(
+        db.$transaction(
+          async (tx) => {
+            await lock(tx, waits);
+            await tx.$executeRaw`SET LOCAL statement_timeout = '30s'`;
+            const [r] = await tx.$queryRaw<{ inserted: number; updated: number }[]>(
+              batchStatement(rows),
+            );
+            return r;
+          },
+          { maxWait: 60_000, timeout: pace.silent },
+        ),
+        pace.silent,
+      );
+      n.inserted += done.inserted;
+      n.updated += done.updated;
+      n.read += rows.length;
+      // Said while it runs, so that the line to the server is never still for long.
+      if (n.read % 50_000 === 0) say(`${count(n.read)} of ${count(total)} so far`);
+      if (done.inserted + done.updated > 0) await rest(rows[0].source_key, ms);
+    }
+  } catch (err) {
+    if (err instanceof Stop && n.read > 0)
+      err.written = `${count(n.read)} of ${count(total)} foods are in and stay in, and the same load goes on there`;
+    throw err;
+  }
   // So that the first search after it is as fast as the later ones.
   await db.$executeRaw`ANALYZE "brand_foods"`;
-  return done;
+  return n;
 }
 
 async function takeBack(db: PrismaClient, waits: typeof WAITS): Promise<number> {
@@ -161,6 +229,7 @@ export async function main(
     connect = (url: string): PrismaClient => new PrismaClient({ datasourceUrl: url, log: [] }),
     env = process.env,
     waits = WAITS,
+    pace = PACE,
   } = {},
 ): Promise<0 | 1 | 2> {
   const say = (line: string) => log(`[food list] ${line}`);
@@ -191,7 +260,7 @@ export async function main(
       say('looked, nothing written');
       return 0;
     }
-    const done = await load(db, gz, keys.length, say, waits);
+    const done = await load(db, gz, file, keys.length, say, waits, pace);
     const after = await sizeOf(db);
     const same = keys.length - done.inserted - done.updated;
     say(
@@ -204,15 +273,16 @@ export async function main(
     // Of a lost connection nobody here knows whether the last word arrived, so nothing is claimed.
     say(
       ours || db === undefined
-        ? `stopped, nothing written: ${why}`
+        ? `stopped, ${err instanceof Stop ? err.written : 'nothing written'}: ${why}`
         : `stopped, the database did not answer as it should (${why}); a look says what is there, and doing it again is safe`,
     );
     return 1;
   } finally {
-    await db?.$disconnect();
+    // A database that gives no answer does not hold the end of the run up either.
+    await Promise.race([db?.$disconnect(), new Promise((done) => setTimeout(done, 5_000).unref())]);
   }
 }
 
 if (require.main === module) {
-  void main(process.argv.slice(2)).then((code) => (process.exitCode = code));
+  void main(process.argv.slice(2)).then((code) => process.exit(code));
 }

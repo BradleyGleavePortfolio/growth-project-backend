@@ -47,7 +47,7 @@ function runStep(
   try {
     for (const f of ['calls', 'summary', 'output', 'env']) writeFileSync(join(dir, f), '');
     for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
-    for (const tool of ['flyctl', 'gh']) {
+    for (const tool of ['flyctl', 'gh', 'curl']) {
       writeFileSync(
         join(dir, tool),
         `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${dir}/calls"\necho '${SECRET}' >&2\n${fly}\n`,
@@ -66,6 +66,7 @@ function runStep(
         APP: 'app',
         BUTTON,
         COPY,
+        EVERY: '1',
         ...env,
       },
     });
@@ -400,6 +401,25 @@ describe('food-list.yml: inside the live server', () => {
     expect(r.log).toContain('::error::It did not finish');
     expect(r.summary).toContain(lines[0] || 'The live server said nothing.');
     expect(r.summary).not.toContain(SUM);
+  });
+
+  // LIST-LOAD-GENTLE-BE: a load is watched from outside; the stand-in for curl gives its answers from the file "answers".
+  it.each([
+    ['two silent answers in a row stop it', 'no no', 1],
+    ['one silent answer does not', 'no yes no yes', 0],
+  ])('a load goes on only while the live server answers: %s', (_when, answers, status) => {
+    const r = runStep(
+      RUN,
+      { ...asked, DO: 'load' },
+      `case "$*" in
+        *https://app.fly.dev/readyz*) read -r now rest < answers; echo "$rest" > answers; [ "$now" != no ] || exit 22 ;;
+        *) echo '[food list] 50,000 of 878,154 so far'; for i in 1 2 3 4 5 6 7 8 9; do sleep 0.5; done; echo '[food list] loaded: 5 new' ;;
+      esac`,
+      { answers: `${answers}\n` },
+    );
+    expect(r.status).toBe(status);
+    expect(r.summary.includes('gave no answer twice')).toBe(status === 1);
+    expect(r.summary.includes('[food list] loaded: 5 new')).toBe(status === 0);
   });
 
   it('the copy is deleted, whatever happened before', () => {
