@@ -772,7 +772,8 @@ describe('community and leaderboard disclosure (B-PRIVACY-1, after b#747)', () =
     'comments, reactions, shared wins, photos, voice notes and group messages you choose to share in those spaces. ' +
     'Other members see your first name; your coach sees your full name. ' +
     'On the workout leaderboard, other people see the name you chose for it, or your first name ' +
-    'and last initial if you chose none. ' +
+    'and last initial if you chose none. On a challenge’s leaderboard, they see your name the ' +
+    'way it stands next to your posts. ' +
     'Messages sent directly to your coach are not group messages.';
   const canDelete =
     'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that ' +

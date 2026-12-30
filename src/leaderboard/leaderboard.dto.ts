@@ -11,7 +11,8 @@ export class OptInDto {
   /**
    * Optional public display name.
    * Max 40 chars to fit comfortably in the list row.
-   * If omitted, the service derives "{firstName} {lastInitial}.".
+   * If omitted, a name kept from an earlier coach stays; without one the row
+   * reads "{firstName} {lastInitial}.".
    */
   @IsOptional()
   @IsString()
