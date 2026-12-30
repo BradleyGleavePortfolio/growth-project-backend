@@ -48,3 +48,14 @@ describe('LS-1524-r2: a normal month gets no alarm', () => {
     expect(classifySafety(sentence).short_circuit).toBe(false);
   });
 });
+
+describe('LS-1524-r2: "my self-esteem" is no misspelled "myself"', () => {
+  it.each([
+    'gaining weight is killing my self-esteem',
+    'this plateau is killing my self-confidence',
+    'im hurting my self esteem by weighing in daily',
+    'i want to kill my self-doubt before the race',
+  ])('%s', (sentence) => {
+    expect(classifySafety(sentence).short_circuit).toBe(false);
+  });
+});
