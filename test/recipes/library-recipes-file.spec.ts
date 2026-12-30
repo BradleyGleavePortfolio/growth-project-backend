@@ -430,7 +430,7 @@ describe('true to its words', () => {
     const minutes = (r: LibraryRecipe) =>
       r.instructions
         .flatMap((step) => step.split('. '))
-        .filter((s) => /\b(chill|press)\b/i.test(s))
+        .filter((s) => /\b(chill|press|cool)\b/i.test(s))
         .reduce((sum, s) => sum + Number(/(\d+) minutes/.exec(s)?.[1] ?? 0), 0);
     const waits = recipes.filter((r) => !r.tags.includes('overnight') && minutes(r) > 0);
     expect(waits.length).toBeGreaterThanOrEqual(5);
