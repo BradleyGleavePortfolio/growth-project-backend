@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Says in ONE FIXED SENTENCE at which stage `flyctl deploy` broke.
 #
-# Usage: deploy-failure-stage.sh <file with the output of flyctl deploy>
+# Usage: deploy-failure-stage.sh [--word] <file with the output of flyctl deploy>
+#
+# --word is for the workflow, not for people. It prints "image" when flyctl ended
+# with its own error about the image and no sign of a release came before or after
+# it: then nothing was released, no database change ran, and the image may be built
+# once more. In every other case, a file that was cut off included, it prints "other".
 #
 # This repository is public, so its run logs are public, and flyctl's output can
 # hold production logs. The file therefore stays on the runner. This script reads
@@ -21,10 +26,16 @@
 set -u
 export LC_ALL=C
 
+word=""
+if [ "${1:-}" = "--word" ]; then
+  word=1
+  shift
+fi
 log="${1:-}"
 found=""
 if [ -f "$log" ] && [ -r "$log" ]; then
-  # Prints one word (build, push, release, machines) or a step number, nothing else.
+  # Prints the word for the workflow, then on a line of its own the stage: build,
+  # push, release, machines or a step number. Nothing else.
   found=$(awk '
     { gsub(/\033\[[0-9;]*[A-Za-z]/, ""); sub(/\r$/, "") }
 
@@ -37,7 +48,7 @@ if [ -f "$log" ] && [ -r "$log" ]; then
     deploying { next }
 
     # Image build. "#23 [build 12/16]" names the step, "#23 ERROR:" says that it failed.
-    /^#[0-9]+ (exporting|pushing) / { step[$1] = "push"; next }
+    /^#[0-9]+ (exporting|pushing) / { step[$1] = "push"; sending = 1; next }
     /^#[0-9]+ \[/ {
       step[$1] = "build"
       if (match($0, /\[(build|runtime) +[0-9][0-9]?[0-9]?\/[0-9][0-9]?[0-9]?\] /) == length($1) + 2)
@@ -46,11 +57,24 @@ if [ -f "$log" ] && [ -r "$log" ]; then
     }
     /^#[0-9]+ ERROR: / { stage = ($1 in step) ? step[$1] : "build"; next }
     /^==> Pushing image to fly/ { stage = "push"; next }
-    /^Error: failed to fetch an image or build from source: / { if (stage == "") stage = "build" }
+    /^Error: / { ended = "" }
+    /^Error: failed to fetch an image or build from source: / {
+      ended = "image"
+      if (stage == "") stage = sending ? "push" : "build"
+    }
 
-    END { print stage }
+    END {
+      print ((ended == "image" && !deploying) ? "image" : "other")
+      print stage
+    }
   ' "$log" 2>/dev/null) || found=""
 fi
+
+if [ -n "$word" ]; then
+  [ "${found%%$'\n'*}" = "image" ] && echo "image" || echo "other"
+  exit 0
+fi
+found="${found#*$'\n'}"
 
 step='^\[(build|runtime) +[0-9]+/[0-9]+\]$'
 if [[ "$found" =~ $step ]]; then

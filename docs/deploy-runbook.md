@@ -1142,6 +1142,11 @@ hidden. "Sentry did not take the sourcemaps of this release" is only a warning:
 the image was built without them, and stack traces of that release stay
 unreadable in Sentry.
 
+When only the image did not get ready on Fly's build machine, nothing is
+released yet, and the step builds it once more by itself on GitHub's machine; it
+says so, and what the log says after that is about the second try. It never tries
+again once the release command has begun, or when the stage is not known.
+
 ### 11.4. Recovery — what to do if a release_command fails
 
 1. Read the `[release] ❌ FAIL` block in `fly logs`. It contains the failing
