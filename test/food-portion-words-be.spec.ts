@@ -168,7 +168,7 @@ describe('a typed size', () => {
   afterEach(() => jest.restoreAllMocks());
 
   /** The words the services are asked for; the catalog holds the rows whose name has every typed word. */
-  async function asked(typed: string, broken = false) {
+  async function asked(typed: string, broken = false, own: string[] = []) {
     const urls: string[] = [];
     jest.spyOn(global, 'fetch').mockImplementation(async (input) => {
       urls.push(decodeURIComponent(String(input)));
@@ -179,7 +179,8 @@ describe('a typed size', () => {
       const contains = Prisma.sql(strings, ...values).values.find((v) => /^%.*%$/.test(String(v)));
       if (broken) throw new Error('refused');
       const words = String(contains).slice(1, -1).toLowerCase().split(' ');
-      return catalog
+      const foods = Prisma.sql(strings, ...values).values.includes('member') ? own : catalog;
+      return foods
         .filter((name) => words.every((w) => name.toLowerCase().includes(w)))
         .map((name) => ({
           id: name,
@@ -219,6 +220,31 @@ describe('a typed size', () => {
   ])('"%s" is searched as "%s"', async (typed, searched) => {
     const { terms, answer } = await asked(typed);
     expect([terms, answer.query]).toEqual([searched, typed]);
+  });
+
+  // A reader of #1515: a client's own food was no longer first when its name was typed in full.
+  it.each([
+    ['large banana', 'Large banana', 'large banana', undefined],
+    ['medium banana', 'Medium banana pancakes', 'medium banana', undefined],
+    ['banana 10 pcs', 'Banana 10 pcs', 'banana 10 pcs', undefined],
+    ['small banana 10 pcs', 'Small banana', 'small banana', 10],
+    ['2 cups small banana', 'Small banana', 'small banana', 2],
+  ])('"%s" finds the client\'s own "%s" first', async (typed, name, searched, quantity) => {
+    const { terms, answer } = await asked(typed, false, ['Banana bread', name]);
+    expect([answer.results[0].name, terms, answer.parsed_quantity]).toEqual([
+      name,
+      searched,
+      quantity,
+    ]);
+  });
+
+  it("a client's own food without the size changes nothing", async () => {
+    const { terms, answer } = await asked('medium banana 3 pcs', false, ['Banana']);
+    expect([terms, answer.results[0].name, answer.parsed_quantity]).toEqual([
+      'banana',
+      'Banana',
+      3,
+    ]);
   });
 
   it('is kept when the database refuses the question', async () => {
