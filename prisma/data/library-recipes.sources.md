@@ -177,7 +177,7 @@ One rule for foods that are made alike, in `library-recipes.foods.json` and agai
   first, 3 to 10 name each of them; of 48 of the second, 4 to 10.
 - Pesto holds tree nuts and dairy: peanuts, eggs, soy. Of 70 labels, 13 name egg, 9 soy and 8 peanuts.
 - Cornflakes hold gluten from malt: soy, named by 7 of 42 labels. Cornmeal: soy and gluten; 2 of 13 labels name soy.
-- Cocoa: peanuts, tree nuts, dairy, eggs, soy, gluten. Chocolate chips hold soy and may hold the rest but eggs.
+- Cocoa: peanuts, tree nuts, dairy, eggs, soy, gluten. Chocolate chips hold dairy and soy and may hold the rest but eggs; vegan ones may hold dairy.
 - Broth, deli meat, bacon, pepperoni, sausage, kielbasa, taco and fajita seasoning, tortilla chips, tater tots: dairy, soy,
   gluten.
 - Condensed cream soups hold dairy, soy and gluten.

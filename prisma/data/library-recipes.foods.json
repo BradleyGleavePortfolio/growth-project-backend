@@ -1092,8 +1092,8 @@
     "scallion": { "contains": [], "may_contain": [] },
     "scallions": { "contains": [], "may_contain": [] },
     "semisweet chocolate chips": {
-      "contains": ["soy"],
-      "may_contain": ["peanuts", "tree_nuts", "dairy", "gluten"]
+      "contains": ["dairy", "soy"],
+      "may_contain": ["peanuts", "tree_nuts", "gluten"]
     },
     "sesame seeds": { "contains": ["sesame"], "may_contain": [] },
     "shredded cabbage": { "contains": [], "may_contain": [] },
@@ -1162,6 +1162,10 @@
     "vegan dark chocolate": {
       "contains": ["soy"],
       "may_contain": ["peanuts", "tree_nuts", "dairy", "gluten"]
+    },
+    "vegan Italian dressing": {
+      "contains": [],
+      "may_contain": ["dairy", "eggs", "fish", "soy", "gluten"]
     },
     "vegan semisweet chocolate chips": {
       "contains": ["soy"],
@@ -2486,7 +2490,7 @@
       { "food": "grated Parmesan", "usda": [[171247, 40]] }
     ],
     "tgp/lemon-pepper-fish-and-vegetables": [
-      { "food": "lemon", "usda": [[167747, 324]] },
+      { "food": "lemon", "usda": [[167747, 90]], "why": "the juice of the lemons" },
       { "food": "olive oil", "usda": [[171413, 54]] },
       { "food": "garlic", "usda": [[169230, 12]] },
       { "food": "black pepper", "usda": [[170931, 2]] },
@@ -3182,7 +3186,7 @@
       { "food": "cucumber", "usda": [[168409, 208]] },
       { "food": "cherry tomatoes", "usda": [[170457, 300]] },
       { "food": "chickpeas", "usda": [[173801, 253]] },
-      { "food": "anchovy-free Italian dressing", "usda": [[171019, 59]] }
+      { "food": "vegan Italian dressing", "usda": [[171019, 59]] }
     ],
     "tgp/cowboy-caviar": [
       { "food": "olive oil", "usda": [[171413, 72]] },
@@ -3206,7 +3210,7 @@
       { "food": "cauliflower", "usda": [[169986, 107]] },
       { "food": "broccoli florets", "usda": [[170379, 85]] },
       { "food": "cherry tomatoes", "usda": [[170457, 150]] },
-      { "food": "anchovy-free Italian dressing", "usda": [[171019, 118]] }
+      { "food": "vegan Italian dressing", "usda": [[171019, 118]] }
     ],
     "tgp/corn-and-lima-bean-succotash": [
       { "food": "canola oil", "usda": [[172336, 28]] },

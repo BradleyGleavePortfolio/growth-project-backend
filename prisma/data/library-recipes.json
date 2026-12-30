@@ -4379,11 +4379,11 @@
     "prep_time_min": 15,
     "cook_time_min": 45,
     "servings": 4,
-    "calories": 358,
-    "protein": 25.1,
-    "carbs": 34.6,
-    "fat": 14.8,
-    "fiber": 5.9,
+    "calories": 345,
+    "protein": 24.9,
+    "carbs": 30.6,
+    "fat": 14.7,
+    "fiber": 5.7,
     "ingredients": [
       "3 lemons (324 g)",
       "1/4 cup olive oil (54 g)",
@@ -4401,7 +4401,7 @@
       "Lay the lemon slices in a 9 by 13-inch baking dish and pour the vegetables over them. Cover it with foil and bake for 20 minutes.",
       "Turn the oven down to 350°F. Set the fish on the vegetables, cover the dish again, and bake for 15 to 20 minutes, until the fish reaches 145°F and flakes with a fork."
     ],
-    "tags": ["dinner", "pescatarian", "dairy-free", "gluten-free", "high-protein"],
+    "tags": ["dinner", "pescatarian", "dairy-free", "gluten-free"],
     "contains": ["fish"],
     "may_contain": [],
     "source_name": "Cooking with Ease, January 2023, US Department of Veterans Affairs",
@@ -4681,7 +4681,7 @@
       "Melt the butter in a large pot over medium heat. Cook the carrots, onion and celery for 8 to 10 minutes, until soft.",
       "Stir in the split peas and thyme for 1 minute.",
       "Add the broth and ham and bring it to a boil. Turn the heat to low, cover, and simmer for 90 to 120 minutes, stirring now and then, until the peas fall apart.",
-      "Mash or blend the soup until it is as smooth as you like. Stir in the pepper.",
+      "Mash the soup, or blend it in parts. Hold a towel over the hole of the lid, so that the steam can get out. Stir in the pepper.",
       "Leftovers keep 4 days in the fridge. Reheat them until steaming hot (165°F)."
     ],
     "tags": ["lunch", "high-protein", "meal-prep", "has-pork"],
@@ -5271,7 +5271,7 @@
       "1/2 cup red lentils (96 g), uncooked, rinsed"
     ],
     "instructions": [
-      "Stir the broth, tomato sauce, ginger, garlic and all of the spices in the slow cooker.",
+      "Stir the broth, tomato sauce, ginger, garlic, all of the spices and the salt in the slow cooker.",
       "Stir in the chickpeas, squash, bell pepper, onion and lentils.",
       "Cover and cook on low for 6 to 8 hours, or on high for 3 to 4 hours, until the squash and lentils are soft.",
       "Leftovers keep 4 days in the fridge. Reheat them until steaming hot (165°F)."
@@ -5992,7 +5992,7 @@
       "Heat the oven to 450°F. Cut most of the tomatoes into thick slices and dice the last quarter.",
       "Toss the sliced tomatoes, onion, four of the garlic cloves, the oil and salt on a baking sheet. Roast for 30 to 45 minutes, until brown spots show.",
       "Mince the last clove of garlic. Stir it into the diced tomatoes with the basil.",
-      "Blend the roasted vegetables until smooth. Pour them into a pot.",
+      "Blend the roasted vegetables in parts until smooth. Hold a towel over the hole of the lid, so that the steam can get out. Pour them into a pot.",
       "Stir in the diced tomatoes and sugar. Simmer for 5 minutes.",
       "The soup keeps 4 days in the fridge. Reheat it until steaming hot (165°F)."
     ],
@@ -6511,7 +6511,7 @@
       "2 cups cucumber (208 g), chopped",
       "2 cups cherry tomatoes (300 g), halved",
       "1 can chickpeas (253 g), 15 oz, drained and rinsed",
-      "1/4 cup anchovy-free Italian dressing (59 g)"
+      "1/4 cup vegan Italian dressing (59 g)"
     ],
     "instructions": [
       "Put the cucumber, tomatoes and chickpeas in a large bowl.",
@@ -6592,7 +6592,7 @@
       "1 cup cauliflower (107 g), small florets",
       "1 cup broccoli florets (85 g), small",
       "1 cup cherry tomatoes (150 g), halved",
-      "1/2 cup anchovy-free Italian dressing (118 g)"
+      "1/2 cup vegan Italian dressing (118 g)"
     ],
     "instructions": [
       "Cook the pasta as the box says. Drain it and rinse it with cold water.",
@@ -8193,7 +8193,7 @@
       "Bring the cauliflower, garlic and broth to a boil in a pot.",
       "Turn the heat to low, cover, and cook for 15 to 20 minutes, until a fork goes in easily.",
       "Lift the cauliflower and garlic into a blender with a slotted spoon.",
-      "Add the Parmesan, oil, salt, pepper and paprika. Blend for 1 to 2 minutes, until smooth."
+      "Add the Parmesan, oil, salt, pepper and paprika. Blend for 1 to 2 minutes, until smooth. Hold a towel over the hole of the lid, so that the steam can get out."
     ],
     "tags": ["dinner", "pescatarian", "low-carb"],
     "contains": ["dairy"],

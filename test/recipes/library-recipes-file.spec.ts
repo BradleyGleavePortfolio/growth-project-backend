@@ -216,6 +216,7 @@ describe('the two checks', () => {
       'about a third of a whole chicken is bone: roast-chicken-with-potatoes-and-carrots',
       'half is left in the bag: baked-balsamic-tofu',
       'the beans without the pods: garlic-edamame',
+      'the juice of the lemons: lemon-pepper-fish-and-vegetables',
       expect.stringContaining('the juice of the wedges: '),
       expect.stringContaining('the juice of the wedges: '),
       'the stems are 43 percent: smothered-greens',
@@ -414,6 +415,16 @@ describe('safe to cook', () => {
     expect(naming((r) => lineOf(r, /pork|lamb|steak/) && !rested.test(cooking(r)))).toEqual([]);
   });
 
+  it('hot food in a blender: the step says how the steam gets out', () => {
+    const missing = naming((r) => {
+      const at = r.instructions.findIndex((s) => /\bblend\b/i.test(s) && !/processor/.test(s));
+      const before = r.instructions.slice(0, Math.max(at, 0)).join(' ');
+      const hot = /\b(boil|simmer|roast|bake|cook|microwave)\b/i.test(before);
+      return hot && !/Hold a towel over the hole of the lid/.test(r.instructions[at]);
+    });
+    expect(missing).toEqual([]);
+  });
+
   it('frozen corn and edamame are cooked, as their bags say', () => {
     const cold = (food: string) =>
       naming((r) => {
@@ -453,8 +464,8 @@ describe('true to its words', () => {
       (r) =>
         !none.some((word) => lineOf(r, word)) &&
         !lineOf(r, /honey/) &&
-        // Many bars and chips of dark chocolate are made with milk.
-        !lineOf(r, /(?<!vegan (dark|semisweet) )chocolate/) &&
+        // Many chocolates are made with milk, and some Italian dressings with egg or cheese.
+        !lineOf(r, /(?<!vegan (dark |semisweet |Italian ))(chocolate|dressing)/) &&
         !r.contains.some((c) => c === 'dairy' || c === 'eggs'),
     ],
   ])('%s stands on exactly the recipes that are', (tag, is) => {

@@ -387,7 +387,7 @@ const HOLDS: Record<AllergenCode, RegExp> = {
   tree_nuts:
     /almond|walnut|pecan|cashew|pistachio|hazelnut|macadamia|pine nut|\bnuts?\b|marzipan|praline|pesto/,
   dairy:
-    /(?<!soy |coconut |almond |oat )milk|yogurt|cheese|cheddar|mozzarella|feta|parmesan|(?<!peanut |almond )butter(?!nut)|cream|whipped topping|wafers|whey|ranch|pesto|ghee|paneer|ricotta|kefir/,
+    /(?<!soy |coconut |almond |oat )milk|yogurt|cheese|cheddar|mozzarella|feta|parmesan|(?<!peanut |almond )butter(?!nut)|cream|whipped topping|wafers|whey|(?<!vegan (?:dark|semisweet) )chocolate|ranch|pesto|ghee|paneer|ricotta|kefir/,
   eggs: /\beggs?\b|pancake mix|tortellini|wonton|wafers|mayonnaise|aioli|meringue/,
   fish: /salmon|tuna|\bfish\b|\bcod\b|tilapia|sardine|anchov(?!y-free)|worcestershire|furikake|bonito|dashi/,
   shellfish: /shrimp|prawn|crab|lobster|clam|mussel|oyster|scallop/,
@@ -475,6 +475,7 @@ const small = (quantity: number | null, unit: string): number =>
 const EATEN: readonly (readonly [RegExp, number])[] = [
   [/in the pod/, 1 / 2],
   [/cut into wedges/, 1 / 3],
+  [/^lemons/, 0.28],
   [/chicken wings/, 0.62],
   [/whole chicken/, 0.68],
   [/drumsticks/, 0.67],
