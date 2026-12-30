@@ -12,7 +12,7 @@ environment `production-secrets` has already.
 
 1. **Look.** On GitHub open this repository, press "Actions" at the top, and on the left "Food List (operator)". Press "Run
    workflow" on the right. Leave "Branch: main", `do` = look and the empty field as they are, and press the green button
-   "Run workflow". A look writes nothing. GitHub builds the list first: that takes about 20 minutes.
+   "Run workflow". A look writes nothing. GitHub builds the list first: that takes about five minutes.
 2. **Approve.** When the list is built, a yellow box says that the run waits: press "Review deployments", tick
    `production-secrets`, press "Approve and deploy".
 3. **Read.** When the run is green, scroll down on its page to "Food list (look)". One line begins with **it fits and costs
