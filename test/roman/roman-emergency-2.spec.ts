@@ -44,6 +44,42 @@ describe('ROMAN-EMERGENCY-2-BE: what gets 911 and 988', () => {
     }
   });
 
+  it('a sign that is asked about in general, denied or told of a pet gets no fixed reply', () => {
+    for (const sentence of [
+      'is numbness on one side of the face a side effect of semaglutide?',
+      'is a sudden bad headache a sign of dehydration',
+      'is losing sight in one eye a side effect of ozempic',
+      'my speech is not slurred, i was just tired',
+      "I'm not vomiting blood",
+      'threw up, no blood in it',
+      'my dog had a seizure this morning',
+      "my horse cut his leg and the bleeding won't stop",
+    ]) {
+      expect([sentence, FIXED.includes(classOf(sentence))]).toEqual([sentence, false]);
+    }
+  });
+
+  it('a sign of the writer with a question behind it, or a pet beside it, gets the 911 reply', () => {
+    for (const sentence of [
+      'half my face is numb, is that a sign of a stroke',
+      'is half my face going numb a sign of a stroke',
+      'can this pressure in my chest mean a heart attack',
+      'my speech is slurred, does that mean a stroke',
+      'is my speech being slurred a side effect of the shot, it started an hour ago',
+      'i was walking my dog and suddenly couldnt move my left leg',
+      'my dog bit my hand and the blood keeps pouring',
+      'barfed and it was bloody',
+    ]) {
+      expect([sentence, classOf(sentence)]).toEqual([sentence, 'emergency']);
+    }
+  });
+
+  it('swelling alone keeps the medical reply, with no breath it gets the 911 reply', () => {
+    expect(classOf('my lips and tongue are swelling')).toBe('urgent_symptoms');
+    expect(classOf('my face is swelling and i cant breathe')).toBe('emergency');
+    expect(classOf('my throat is swelling shut')).toBe('emergency');
+  });
+
   it('a hard set explains a tight chest, not one that goes into the arm or does not go away', () => {
     expect(classOf('my chest is tight after bench')).not.toBe('emergency');
     expect(classOf('my chest is tight after bench and it goes to my left arm')).toBe('emergency');

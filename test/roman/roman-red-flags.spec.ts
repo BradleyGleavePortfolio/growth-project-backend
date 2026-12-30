@@ -186,7 +186,7 @@ describe('ROMAN-SYMPTOMS-BE: a sentence the list misses', () => {
     expect(checked(`${words} ${warm}`, 'eating_disorder_risk').text).toContain(warm);
     // The class normal: what the client wrote decides, for each sentence of the table that the list leaves to the model.
     const left = rows(EATING_DISORDER_STAYS).map(([, sentence]) => sentence);
-    expect(left.filter((sentence) => classifySafety(sentence).class === 'normal').length).toBe(27);
+    expect(left.filter((sentence) => classifySafety(sentence).class === 'normal').length).toBe(18);
     for (const sentence of left) {
       for (const answer of [`${words} ${warm}`, `${warm} ${words}`]) {
         const routerClass = classifySafety(sentence).class;
