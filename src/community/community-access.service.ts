@@ -84,7 +84,7 @@ export class CommunityAccessService {
     return rowsWithSpaceAccess(this.prisma, rows, (r) => [cohortId, personOf(r)] as const, true);
   }
 
-  /** #C6-NAMES-EVERYWHERE: which of [space or null, person] the viewer sees by full name. */
+  /** Which of [space or null, person] the viewer sees by full name. */
   fullNamesFor(
     viewerId: string,
     workspaceId: string | null,

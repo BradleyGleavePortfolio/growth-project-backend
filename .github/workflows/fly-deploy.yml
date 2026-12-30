@@ -154,10 +154,14 @@ jobs:
           fi
           echo "FLY_API_TOKEN present (length=${tok_len})."
 
-      # Pinned to a commit (resolved 2026-09-20 from refs/heads/master with
-      # `git ls-remote`). The action installs flyctl from fly.io's release
-      # channel; the binary itself is not pinned here — see docs/delivery-controls.md.
+      # The action is pinned to a commit (resolved 2026-09-20 from
+      # refs/heads/master with `git ls-remote`), the flyctl it installs to a
+      # version: 0.5.42 made the last good release (2026-12-25), 0.5.43 and
+      # 0.5.44 were there when two broke. That flyctl was the reason is a
+      # suspicion. Raise the version on purpose, in a change of its own.
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master 2026-09-20
+        with:
+          version: 0.5.42
 
       # Record what is running BEFORE the release (rollback target + migration
       # baseline). Raw machine config stays in RUNNER_TEMP; only
@@ -187,7 +191,8 @@ jobs:
       # or health check fails, flyctl prints production app output, so its
       # output goes to a runner-only file that is never printed or uploaded.
       # Only fixed sentences about it are printed: whether the build went on
-      # without Sentry, and at which stage a failed deploy broke.
+      # without Sentry, at which stage a failed deploy broke, and the kind of
+      # reason flyctl gave.
       # When flyctl ended at the image (built and sent on Fly's build machine
       # before anything is released), the same command runs once more with the
       # Docker of this runner. Never after a release began, never when it is not
@@ -210,10 +215,19 @@ jobs:
             --build-arg SENTRY_ORG="${SENTRY_ORG}"
             --build-arg SENTRY_PROJECT="${SENTRY_PROJECT}"
             --build-secret sentry_auth_token="${SENTRY_AUTH_TOKEN}")
+          say_where() { # <runner-only file>: the stage and the kind of reason, fixed sentences only
+            if ! bash scripts/ci/deploy-failure-stage.sh "$1" 2>/dev/null; then
+              echo "Where it broke: not known."
+            fi
+            if ! bash scripts/ci/deploy-failure-stage.sh --why "$1" 2>/dev/null; then
+              echo "What flyctl said: none of the known reasons."
+            fi
+          }
           log="${RUNNER_TEMP}/flyctl-deploy.log"
           rc=0
           flyctl deploy --remote-only "${args[@]}" > "${log}" 2>&1 || rc=$?
           if [ "${rc}" -ne 0 ] && [ "$(bash scripts/ci/deploy-failure-stage.sh --word "${log}" 2>/dev/null)" = "image" ]; then
+            say_where "${log}"
             echo "The image did not get ready on Fly's build machine, and nothing was released. Building it once more, on GitHub's machine."
             log="${RUNNER_TEMP}/flyctl-deploy-2.log"
             rc=0
@@ -223,9 +237,7 @@ jobs:
             echo "Sentry did not take the sourcemaps of this release; the build went on without them."
           fi
           if [ "${rc}" -ne 0 ]; then
-            if ! bash scripts/ci/deploy-failure-stage.sh "${log}" 2>/dev/null; then
-              echo "Where it broke: not known."
-            fi
+            say_where "${log}"
             echo "::error::flyctl deploy failed (exit ${rc}). Its output can hold production logs, so it is not shown in this public log. Read the logs privately in the Fly dashboard or with fly logs -a ${FLY_APP} --no-tail from an authorized terminal; see docs/deploy-runbook.md 11.3 and 11.4."
             exit "${rc}"
           fi

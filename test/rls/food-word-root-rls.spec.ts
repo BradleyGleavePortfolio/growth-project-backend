@@ -58,6 +58,8 @@ const SOURCES: [name: string, least: number, texts: () => string[]][] = [
     110,
     () => json('test/fixtures/brand-foods-search/typed-searches.json'),
   ],
+  // FOOD-RANK-BE: two words no list has, whose roots a reviewer asked about.
+  ['words by hand', 2, () => ['arsenic', 'relative']],
 ];
 /** The words of a text as holdsEveryWord reads a name: small letters, no accents, runs of letters and digits. */
 const wordsOf = (texts: string[]) =>
@@ -133,6 +135,19 @@ const wordsOf = (texts: string[]) =>
       'one for the rule, more than one for Postgres': [],
       'kept as written, though it makes no difference': [],
     });
+  });
+
+  it('W3b these words are kept as written, also with an s behind them, and no other', () => {
+    expect(KEPT_AS_WRITTEN.map((k) => k.word).sort()).toEqual([
+      'fried',
+      'grainful',
+      'icee',
+      'oatly',
+      'solely',
+      'wonderful',
+    ]);
+    const brands = KEPT_AS_WRITTEN.filter((k) => !k.ending).map((k) => k.word);
+    expect(brands.map((w) => wordRoot(`${w}s`))).toEqual(brands);
   });
 
   it('W4 the root is the one Postgres writes', () => {
