@@ -456,7 +456,14 @@ describe('fly-deploy.yml — production logs never reach the public run log (OPS
   });
   it('flyctl deploy output goes to a runner-only file that is never printed or uploaded', () => {
     const dep = runs.find((r) => r.includes('flyctl deploy')) ?? '';
-    expect(dep).toMatch(/--build-secret [^\n]*>\s*"\$\{RUNNER_TEMP\}\/flyctl-deploy\.log" 2>&1/);
+    // The arguments stand once, in an array; each call writes both streams into $log.
+    expect(dep).toMatch(/^args=\([^)]*--build-secret [^)]*\)$/m);
+    const calls = dep.split('\n').filter((l) => /^\s*flyctl deploy\b/.test(l));
+    expect(calls).toHaveLength(2);
+    for (const l of calls) expect(l).toMatch(/> "\$\{log\}" 2>&1 \|\| rc=\$\?$/);
+    const files = dep.match(/^\s*log=.*$/gm) ?? [];
+    expect(files).toHaveLength(2);
+    for (const l of files) expect(l).toMatch(/^\s*log="\$\{RUNNER_TEMP\}\/[a-z0-9.-]+"$/);
     const cmds = dep
       .split('\n')
       .filter((l) => !/^\s*echo\b/.test(l))
