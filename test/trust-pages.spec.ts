@@ -263,12 +263,12 @@ describe('Consumer Health Data Privacy Policy (/consumer-health-privacy)', () =>
     expect(text).toContain(SUPPORT_EMAIL);
   });
 
-  it('states no sale, no advertising use and nothing for whoever referred you (owner C-6a)', () => {
+  it('states no sale, no advertising use and nothing for whoever referred you, unless they coach you', () => {
     const text = visibleText(renderTrustPage('consumer-health'));
     expect(text).toMatch(/do not sell consumer health data/);
     expect(text).toMatch(/do not use it for advertising or marketing/);
     expect(text).toContain(
-      'Whoever referred you to The Growth Project never sees your account or your data.',
+      'Whoever referred you to The Growth Project does not see your account or your data, unless that person is also your coach.',
     );
     // Nobody is told of a safety reply (ROMAN-QUIET-BE): no exception after it.
     expect(text).toContain('Your Roman conversations are never shared with your coach.');
@@ -468,7 +468,7 @@ describe('Privacy Policy accuracy (/privacy)', () => {
     expect(text).toMatch(/do not use health data for advertising or marketing/);
     expect(text).toMatch(/You must be 16 or older/);
     expect(text).toContain(
-      'Whoever referred you to The Growth Project never sees your account or your data.',
+      'Whoever referred you to The Growth Project does not see your account or your data, unless that person is also your coach.',
     );
   });
 
@@ -766,14 +766,13 @@ describe('consumer health policy link on other public pages', () => {
 });
 
 describe('community and leaderboard disclosure (B-PRIVACY-1, after b#747)', () => {
-  // PRIVACY-COMMUNITY-NAMES (agent 160, #C6-MEMBER-NAMES / #C6-NAMES-EVERYWHERE).
+  // PRIVACY-COMMUNITY-NAMES (the owner, 12-30: first names; a full name only where its person agreed).
   const community =
     'Members of the community spaces you join can see your name and the posts, ' +
     'comments, reactions, shared wins, photos, voice notes and group messages you choose to share in those spaces. ' +
-    'In most spaces, other members see your first name. ' +
-    'If you are in a space open to all of your coach’s clients, your coach’s other clients see ' +
-    'your full name: on that space’s member list, next to your posts and comments there and in ' +
-    'your coach’s main community feed, and next to your shared wins and leaderboard entry. ' +
+    'Other members see your first name; your coach sees your full name. ' +
+    'On the workout leaderboard, other people see the name you chose for it, or your first name ' +
+    'and last initial if you chose none. ' +
     'Messages sent directly to your coach are not group messages.';
   const canDelete =
     'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that ' +

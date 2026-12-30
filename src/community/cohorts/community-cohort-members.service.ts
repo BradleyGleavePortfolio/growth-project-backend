@@ -12,7 +12,7 @@ import type {
 } from '@prisma/client';
 import { CommunityAccessService } from '../community-access.service';
 import { CommunitySafetyService } from '../safety/community-safety.service';
-import { FULL_NAME_VISIBILITY, memberName } from '../member-display-name';
+import { memberName } from '../member-display-name';
 import {
   AssignTargetScope,
   CommunityCohortMembersRepository,
@@ -123,7 +123,7 @@ export class CommunityCohortMembersService {
    * The coach sees every field and, on the roster, why the person is in
    * (C6-BVIS; `access` is null where it is not worked out). Anyone else sees
    * the name and role only (client privacy): the first name, or the full name
-   * where `fullName` says so (#C6-MEMBER-NAMES).
+   * where `fullName` says so (fullNamesFor).
    * LS-B1 and LS-C1 (b#1271): a person in a public space only by its link, and
    * none of the coach's own (`by_link`), shows on the coach view as members see
    * them: a first name and no email. The coach's own people read as before.
@@ -231,12 +231,17 @@ export class CommunityCohortMembersService {
       };
     };
 
-    // #C6-MEMBER-NAMES: in a space open to all of the coach's clients, the people in it see each
-    // other's full names; every other space keeps first names. Only readers the rule lets in get here.
-    const fullNames = cohort.visibility === FULL_NAME_VISIBILITY;
+    // Names as everywhere else in the space (fullNamesFor); the coach view has its own rule (memberView).
+    const full = isCoach
+      ? () => false
+      : await this.access.fullNamesFor(
+          user.id,
+          cohort.workspace_id,
+          visible.map((p) => [cohort.id, p.id] as const),
+        );
     return CohortMemberListResponseSchema.parse({
       members: visible.map((p) =>
-        this.memberView(p, isCoach, roleOf(p), why(p, roleOf(p)), fullNames),
+        this.memberView(p, isCoach, roleOf(p), why(p, roleOf(p)), full(cohort.id, p.id)),
       ),
       next_cursor: page.length === limit ? this.encodeCursor(page[page.length - 1].id) : null,
     });

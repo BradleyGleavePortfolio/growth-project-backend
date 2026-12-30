@@ -38,11 +38,12 @@ export async function canEnterSpace(
 export const spaceAccessKey = (spaceId: string, personId: string): string =>
   `${spaceId}:${personId}`;
 
-/** #C6-NAMES-EVERYWHERE, the roster's rule (#C6-MEMBER-NAMES) on every surface: the viewer sees a person's
- * full name only when both are in one space of the workspace open to all of the coach's clients, the
- * viewer by the rule and the person on its roster. A [space, person] of a space (its posts and comments)
- * asks that space; null asks the coach-wide surfaces (the Hall, wins, the leaderboard): any such space.
- * Everyone else keeps a first name. At most three round trips; one when the workspace has no such space. */
+/** The one rule for a full name (the owner, 12-30: a client's only when they agreed to show it). In a space open to
+ * all of the coach's clients, with the viewer let in by the rule and the person on its roster, the coach reads
+ * everybody's full name and everybody reads the coach's. Another client reads a first name, their own included:
+ * what they read of themselves is what others see. A [space, person] of a space (its roster, posts, comments and
+ * chat) asks that space; null asks the coach-wide surfaces (the Hall, wins, the leaderboard): any such space.
+ * At most three round trips; one when the workspace has no such space. */
 export async function fullNamesFor(
   prisma: PrismaService,
   viewerId: string,
@@ -53,16 +54,20 @@ export async function fullNamesFor(
     workspaceId && named.length > 0
       ? await prisma.communityCohort.findMany({
           where: { workspace_id: workspaceId, visibility: FULL_NAME_VISIBILITY },
-          select: { id: true },
+          select: { id: true, workspace: { select: { coach_id: true } } },
         })
       : [];
+  const coachId = spaces[0]?.workspace.coach_id;
+  const mayRead = (person: string) => viewerId === coachId || person === coachId;
   const mine = await spacesOpenTo(
     prisma,
     spaces.map((c) => [c.id, viewerId] as const),
   );
   const shared = spaces.map((c) => c.id).filter((c) => mine.has(spaceAccessKey(c, viewerId)));
   const within = (space: string | null) => (space ? shared.filter((c) => c === space) : shared);
-  const pairs = named.flatMap(([space, person]) => within(space).map((c) => [c, person] as const));
+  const pairs = named
+    .filter(([, person]) => mayRead(person))
+    .flatMap(([space, person]) => within(space).map((c) => [c, person] as const));
   const listed = await spacesOpenTo(prisma, pairs, true);
   return (space: string | null, person: string) =>
     within(space).some((c) => listed.has(spaceAccessKey(c, person)));
