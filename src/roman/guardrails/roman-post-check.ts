@@ -1068,7 +1068,7 @@ const WARM_HELP =
 
 /** An answer that sends somebody to help now is never cut to the dose sentence. */
 const SENDS_TO_HELP =
-  /\b(?:911|988|[Pp]oison [Cc]ontrol|[Ee]mergenc(?:y|ies)|[Uu]rgent [Cc]are|ER)\b/;
+  /\b(?:911|988|[Pp]oison [Cc]ontrol|[Ee]mergenc(?:y|ies)|[Uu]rgent[- ][Cc]are|ER|[Hh]ospitals?|[Mm]edical (?:attention|care|help)|(?:[Dd]octor|[Pp]rescriber|[Pp]harmacist|[Nn]urse|[Cc]are|[Ss]een|[Cc]hecked|[Hh]elp)\b[^.!?]{0,40}\b(?:now|today|tonight|immediately|right away))\b/;
 
 export function postCheckRomanReply(reply: string, input: PostCheckInput): PostCheckResult {
   const applied: string[] = [];

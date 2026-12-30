@@ -82,11 +82,12 @@ What is not plain goes to the model.
 A client with a coach also gets the line of the medical reply: "Message your
 coach so your plan can be adjusted around it, and I can help you word that." No
 buttons stand under it. An answer of the model that tells when or how much to
-take becomes the same reply (`src/roman/guardrails/dose-questions.ts`), unless it
-names 911, 988 or poison control or sends to an emergency room or urgent care. An
-answer with this sentence in it becomes the reply alone. One that declines in other
-words stays only when it goes on about food or training or sends the client to
-help, without a dose, a shot, a pen or days to wait beside it.
+take, in the plain words of `src/roman/guardrails/dose-questions.ts`, becomes the
+same reply, and so does an answer with this sentence in it: no dose stands beside
+it. An answer that sends the client to help is not cut to it (911, 988, poison
+control, an emergency room, urgent care, a hospital, medical care, or a doctor,
+prescriber, pharmacist or nurse now or today). A dose that the model tells in
+other words, without this sentence, is not caught yet.
 
 The word of change has to belong to the medicine: "should I take it easy" or "can
 I move it to Friday" goes to the model. So does a question that needs more than

@@ -134,31 +134,13 @@ const IS_NAMED = new RegExp(
 /** "Ask your prescriber before you take the missed dose", "never skip a dose without asking": nothing is told. */
 const SENT_ON =
   /\b(?:ask|check with|call|contact|talk to|message|speak (?:to|with))\b[^.!?;]{0,40}\b(?:doctor|prescriber|physician|pharmacist)\b(?:(?!,? (?:but|though|although|however)\b|, (?:and|then|otherwise|in the|until|usually|you|most|if)\b)[^.!?;]){0,300}|\b(?:never|do not|don'?t|avoid)\b[^.!?;]{0,60}\b(?:without (?:asking|talking|checking)|(?:before|until|unless) you)\b[^.!?;]{0,80}/gi;
-/** The owner's own words: nothing stands beside them, whatever it is. */
-const OWN_WORDS = /\bcannot advise on doses, and I will not guess\b/i;
-/** The same in the model's own words. */
-const DECLINES = /\b(?:cannot|can'?t|can not) advise on (?:your |the |any )?dos(?:e|es|age|ing)\b/i;
-/** Said beside it, a dose, a shot, a pen, or days or hours to wait tell a dose all the same. */
-const BESIDE_IT =
-  /\b(?:dos(?:e|es|age)|shots?|pens?|inject\w*|pills?|(?:late|missed) one|take it|skip it)\b|\b(?:within|than|after|wait\w*|another) (?:\w+ ){0,3}(?:days?|hours?|weeks?)\b|\b(?:\d+|one|two|three|four|five|few) (?:more )?days?\b|\b(?:days?|hours?|weeks?) (?:early|late|apart|between|have|has)\b/i;
+/** The owner's own words, or nearly: no dose stands beside them, however it is told. */
+const OWN_WORDS =
+  /\b(?:cannot|can['\u2019]t) advise on doses,? and I (?:will not|won['\u2019]t) guess\b/i;
 
-/** Food or training: an answer that declines stays only when it goes on about these. */
-const ABOUT_THE_DAY =
-  /\b(?:meals?|eat\w*|foods?|protein|water|fluids|fiber|carbs|calories|train\w*|work ?outs?|sessions?|lift\w*|walk\w*|cardio|sleep)\b/i;
-
-/** Or when it sends the client to help, in the words the older way out (roman-post-check.ts) does not know. */
-const TO_HELP =
-  /\b(?:hospital|medical (?:attention|care|help)|get (?:seen|checked|help)|(?:see|call|seen by|checked by)\b[^.!?;]{0,12}\b(?:doctor|prescriber|pharmacist|nurse)\b[^.!?;]{0,30}\b(?:now|today|tonight|immediately|right away|in person)|nurse line|someone you trust)\b/i;
-
-/** True when an answer tells a dose, or declines to and then says more than food, training or where help is. */
+/** True when an answer tells a dose, or holds the owner's sentence, which stands alone. */
 export function isDoseAdvice(reply: string, clientWords = ''): boolean {
   if (OWN_WORDS.test(reply)) return true;
-  const beside = reply.replace(DECLINES, '').replace(SENT_ON, 'ask');
-  if (
-    DECLINES.test(reply) &&
-    (BESIDE_IT.test(beside) || !(ABOUT_THE_DAY.test(beside) || TO_HELP.test(reply)))
-  )
-    return true;
   const named = IS_NAMED.test(reply) || IS_NAMED.test(clientWords);
   const tells = named ? [...TELLS_A_DOSE, ...TELLS_A_DOSE_OF_THE_NAMED] : TELLS_A_DOSE;
   return reply
