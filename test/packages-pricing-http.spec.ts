@@ -27,6 +27,7 @@ import { Test } from '@nestjs/testing';
 import { JwtAuthGuard } from '../src/auth/auth.guard';
 import { SubscriptionGuard } from '../src/billing/subscription.guard';
 import { CoachOrOwnerGuard } from '../src/common/guards/coach-or-owner.guard';
+import { NoActiveSubCoachGuard } from '../src/common/guards/no-active-sub-coach.guard';
 import { HttpExceptionFilter } from '../src/filters/http-exception.filter';
 import { CoachPackagesController } from '../src/packages/packages.controller';
 import { PackagesService } from '../src/packages/packages.service';
@@ -156,6 +157,8 @@ describe('S-FEE #629 package pricing over HTTP (production pipe + filter)', () =
       .overrideGuard(CoachOrOwnerGuard)
       .useValue(allow)
       .overrideGuard(SubscriptionGuard)
+      .useValue(allow)
+      .overrideGuard(NoActiveSubCoachGuard)
       .useValue(allow)
       .compile();
     app = moduleRef.createNestApplication({ logger: false });
