@@ -478,7 +478,7 @@ describe('two-way block: member list, wins, Today, search and voice notes', () =
       expect(forCoach.members[0].display_name).toBe('Bob Q Member');
     });
 
-    it('block list shows the first name of the person blocked', async () => {
+    it('block list shows the first name of the person blocked, "Member" for none or an address', async () => {
       const safety = new CommunitySafetyService(
         stub<PrismaService>({
           userBlock: {
@@ -493,12 +493,17 @@ describe('two-way block: member list, wins, Today, search and voice notes', () =
                 created_at: new Date('2026-10-01T00:00:00.000Z'),
                 blocked: null,
               },
+              {
+                blocked_id: '00000000-0000-4000-8000-00000000005a',
+                created_at: new Date('2026-10-01T00:00:00.000Z'),
+                blocked: { name: 'sam@example.test' },
+              },
             ],
           },
         }),
       );
       const { blocks: rows } = await safety.listBlocks({ id: ALICE });
-      expect(rows.map((r) => r.name)).toEqual(['Bob', 'Member']);
+      expect(rows.map((r) => r.name)).toEqual(['Bob', 'Member', 'Member']);
     });
   });
 

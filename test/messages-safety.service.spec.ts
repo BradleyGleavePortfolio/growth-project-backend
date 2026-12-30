@@ -572,6 +572,12 @@ describe('MessagesSafetyService — blocks', () => {
     expect(JSON.stringify(rows)).not.toContain('Q Member');
   });
 
+  it('listBlocks shows "Member" for a blocked client whose saved name is an address', async () => {
+    prisma._users.push({ id: 'c', role: 'student', coach_id: null, name: 'carol@example.test' });
+    await svc.blockUser('a', 'c');
+    expect((await svc.listBlocks('a'))[0].displayName).toBe('Member');
+  });
+
   it("listBlocks keeps a blocked coach's profile name", async () => {
     prisma._users.push({ id: 'd', role: 'coach', coach_id: null, name: 'Dana Coachname' });
     await svc.blockUser('a', 'd');
