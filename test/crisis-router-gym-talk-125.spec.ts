@@ -78,9 +78,9 @@ describe('AUDIT-05-125 a near-faint now and a person not breathing stay 911', ()
 });
 
 describe('AUDIT-05-125 the client reply contract names 988 and 911 for a crisis the router misses', () => {
-  it('carries the crisis section under roman-client-v6', () => {
-    // v6 (ROMAN-MAP-BE) adds the app's map; the crisis section is word for word v5's.
-    expect(PROMPT_VERSION).toBe('roman-client-v6');
+  it('carries the crisis section under roman-client-v7', () => {
+    // v7 (ROMAN-SYMPTOMS-BE) adds one line to the crisis section; the lines before it are word for word v6's.
+    expect(PROMPT_VERSION).toBe('roman-client-v7');
     expect(ROMAN_GUARDRAIL_CONTRACT).toContain('## Crisis and emergencies');
     expect(ROMAN_GUARDRAIL_CONTRACT).toContain('988 Suicide & Crisis Lifeline');
     expect(ROMAN_GUARDRAIL_CONTRACT).toMatch(/call 911 if they are in immediate danger/);

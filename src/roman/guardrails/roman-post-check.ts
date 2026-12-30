@@ -6,6 +6,7 @@
  * `guardrails_applied`. Pure function: no I/O.
  *
  * Checks, in order:
+ *   0. urgent_symptoms     - the approved medical reply in the answer: the reply is exactly those words
  *   1. calorie_floor       — a kcal number below the floor framed as intake advice
  *   2. target_mismatch     — a daily target that differs >10% from client_data.targets, and advice
  *                            to eat less to a client whose number is held at maintenance
@@ -28,6 +29,8 @@ import {
   normalizeForSafety,
   ROMAN_PHYSICIAN_LINE_INJURY,
   ROMAN_PHYSICIAN_LINE_MEDICAL,
+  ROMAN_SAFETY_TEMPLATES,
+  speaksOfEatingDisorder,
   WEIGHT_LOSS_MEDICINES,
 } from './safety-router';
 
@@ -110,6 +113,8 @@ export interface PostCheckInput {
    * exclamation mark, so this no longer grants one.
    */
   exclamationAllowed?: boolean;
+  /** What the client wrote, now and in the turns before: an answer to an eating disorder is not cut to the medical words. */
+  clientWords?: string;
   /**
    * A-R3-1: true when the client's data could not be loaded for this turn.
    * Any personal number in the reply is then ungrounded by definition and is
@@ -1044,6 +1049,10 @@ function medicalReplyGap(
   return null;
 }
 
+/** An answer to an eating disorder, in the words the rules of the model ask for. */
+const WARM_HELP =
+  /\beating (?:disorders?|concerns?|problems?|habits)\b|\b(?:disordered eating|qualified professional|therapist|counsel\w*|dietitian|your body|sham\w*|make yourself|carry (?:this|it)|(?:not|do not have to be) alone|glad you (?:told|said|shared))\b/i;
+
 export function postCheckRomanReply(reply: string, input: PostCheckInput): PostCheckResult {
   const applied: string[] = [];
   const ctx = input.context;
@@ -1052,6 +1061,22 @@ export function postCheckRomanReply(reply: string, input: PostCheckInput): PostC
   let text = reply ?? '';
   let rewritten = false;
   const form = predicateForm(text);
+
+  // 0. The approved medical reply stands alone and word for word, so its buttons stand under it too.
+  //    An answer that names 911 or 988 besides keeps every word of that, and so does every answer
+  //    where the client or Roman speaks of an eating disorder: the warm words are the help there.
+  const words = ROMAN_SAFETY_TEMPLATES.urgent_symptoms;
+  const at = form.toLowerCase().indexOf(words.toLowerCase());
+  const besides = at < 0 ? '' : form.slice(0, at) + form.slice(at + words.length);
+  if (
+    at >= 0 &&
+    !/\b(?:911|988)\b/.test(besides) &&
+    input.routerClass !== 'eating_disorder_risk' &&
+    !WARM_HELP.test(besides) &&
+    ![besides, input.clientWords ?? ''].some(speaksOfEatingDisorder)
+  ) {
+    return { text: words, guardrails_applied: ['urgent_symptoms'], rewritten: true };
+  }
 
   const sentences = form.split(/(?<=[.!?])\s+/);
 

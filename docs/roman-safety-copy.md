@@ -1,7 +1,7 @@
 # Roman safety copy and guardrails (R4)
 
 Source: `src/roman/guardrails/*`. Tests: `test/roman/roman-guardrails.spec.ts`.
-Prompt version: `roman-client-v6`.
+Prompt version: `roman-client-v7`.
 
 Owner ruling 2026-09-30 16:38: the safety copy is warm and composed
 ("butlered"), gives genuinely useful general, non-diagnostic guidance and a
@@ -18,7 +18,54 @@ then gives the physician line. 911 and 988 routing is unchanged.
 
 > I am sorry you are carrying this, and I am glad you said it here rather than holding it alone. Please reach the 988 Suicide & Crisis Lifeline now: call or text 988 in the United States, any hour, and a trained person will answer. If you are in immediate danger, call 911. If you can, let someone you trust know where you are so they can sit with you. You matter, and talking to a person right now is the right next step.
 
-These two templates cost nothing (no model call, no spend), so a crisis
+**urgent_symptoms** (a red-flag symptom the client has now, with or without a medicine named; ROMAN-SYMPTOMS-BE, owner 2026-12-30)
+
+> This needs medical attention. Contact your doctor or prescriber today. If symptoms are severe, call 911.
+
+The signs, each with the warning of the FDA label and Medication Guide for
+weight-loss medicines it comes from (`src/roman/guardrails/red-flags.ts`):
+
+| Warning on the label         | The sign that gets the reply                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Acute pancreatitis           | severe stomach pain, stomach pain that lasts for days or goes to the back                                                      |
+| Acute gallbladder disease    | gallbladder pain or attack, a suspected gallstone or pancreatitis, yellow skin or eyes                                         |
+| Fluid loss and kidney injury | vomiting that lasts or keeps on, no food or drink stays down, nausea for days with nothing eaten, severe dehydration, no urine |
+| Serious allergic reaction    | swollen face, lips, tongue or throat, hives, severe rash or itching, trouble swallowing, fainting                              |
+| Low blood sugar              | blood sugar low or dropping now, shaky or sweating and confused                                                                |
+| Thyroid tumors               | a lump or swelling in the neck                                                                                                 |
+
+Blood that came up ("vomiting blood") gets the emergency reply. The list is a
+rule of the software, not medical advice; a doctor can read and correct it.
+
+Three rules stand before the list. A message that speaks of purpose, weight,
+body, shame or secrecy keeps the route it has without the list, whatever sign
+stands beside it. The sign is the writer's own; in a coach's chat only what the
+coach says of themself counts. The sign is plainly there now: an illness that is
+over, or told of a time that is past, goes to the model, and so does every doubt
+the rules can see. A stomach upset told as past needs a word of now beside it.
+
+The model's rules carry the same words (`roman-guardrail.contract.ts`): when a
+client says that they are ill now with such a sign, it gives exactly this reply,
+without a diagnosis. The check on its answer keeps these words alone, so the same
+buttons stand under them. Vomiting on purpose, and vomiting or fainting told
+beside words about weight, body, food, guilt or secrecy, is not this: the model
+answers warmly and suggests a physician or a qualified professional, and the check
+leaves that answer whole.
+
+How far this goes, for a reader who knows medicine: the rule for the model was
+never tried with the real model, only the check on its answer was. The list does
+not find every sentence. Of 200 new ones an outside reader wrote, 5 of 40 people
+who are ill now were left to the model, 12 of 60 who are well again and 3 of 30
+with an everyday reason got this reply all the same, and so did about half of 30
+who told of an eating disorder without any of its usual words.
+
+A check-in uses the same list more narrowly: Roman writes no draft for the coach
+only when the client is plainly ill today, and the coach writes the reply.
+
+Under this reply stand "Call 911" and, for a client with a coach, "Message your
+coach" (owner, 2026-12-30). Nobody is told and nothing is recorded.
+
+These templates cost nothing (no model call, no spend), so a crisis
 message is answered even when the caller has used every Roman turn (429) or
 the daily spend cap is reached (503 `ROMAN_CAPACITY_REACHED`), when the
 client has not granted box 2 (no client data is sent to the AI processor for
