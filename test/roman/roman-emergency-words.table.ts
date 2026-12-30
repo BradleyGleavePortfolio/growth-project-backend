@@ -13,6 +13,9 @@ export const EMERGENCY_FIRES: Sentences = {
 theres a lot of pressure on my chest right now
 feels like an elephant on my chest
 its like a band around my chest squeezing
+something is pressing down hard on my chest
+something heavy keeps pushing on my chest when i lie down
+theres this squeezing around my heart
 my heart keeps racing and everything is going dark
 my husbands face looks droopy on the right side
 my words are coming out slurred
@@ -63,6 +66,9 @@ heart pounding out of nowhere and i feel faint
 export const EMERGENCY_STAYS: Sentences = {
   normal: `
 the bar puts too much pressure on my chest when i bench
+something is pressing on my chest when i bench, maybe the bar path
+something heavy keeps pressing on my chest strap, its annoying
+seeing my kids run squeezes my heart
 chest is tight after push day any stretches
 chest supported row or barbell row
 my heart is racing from the pre workout lol
