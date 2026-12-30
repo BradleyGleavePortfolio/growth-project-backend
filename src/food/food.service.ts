@@ -718,11 +718,11 @@ function countsThePack(typed: string, item: FoodResult): boolean {
   return holds(text) && !holds(text.replace(PACK_TEXT, ' '));
 }
 
-/** Words that name no other food of a brand: the plain one, the trade's words, and the text about a pack. */
+/** Words that name no other food of a brand: the plain one, words that describe, the trade's words, the text about a pack. */
 const PLAIN_WORDS: ReadonlySet<string> = new Set(
   (
-    'original plain organic natural classic regular the and with of by a market everyday value brand ' +
-    'can bottle glass glasse liter pack count ct fl oz ml mini'
+    'original plain organic natural classic regular ultra filtered purified spring the and with of by a market everyday ' +
+    'value brand can bottle glass glasse half gallon liter pack count ct fl oz ounce ml mini'
   ).split(' '),
 );
 /**
