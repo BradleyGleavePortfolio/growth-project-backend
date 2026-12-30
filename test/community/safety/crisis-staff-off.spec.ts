@@ -229,8 +229,12 @@ const expoOf = (w: World) => (w.delivery as unknown as { client: { send: jest.Mo
 
 describe('O4 (guard): every queued push is sent by the worker', () => {
   const KEYS = Object.keys(SAFETY_ALERT_PUSH_BODY);
-  it("the safety keys are the community's two", () => {
-    expect([...KEYS].sort()).toEqual(['community_photo_safety', 'community_text_safety']);
+  it("the safety keys are the community's two and the flagged client's", () => {
+    expect([...KEYS].sort()).toEqual([
+      'client_flagged',
+      'community_photo_safety',
+      'community_text_safety',
+    ]);
   });
 
   const ROWS: Array<[string, Record<string, unknown> | null]> = [

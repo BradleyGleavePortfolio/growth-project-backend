@@ -1,5 +1,17 @@
+import { Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { NotificationKind } from '../notifications/notification-kind';
+import type { NotificationsService } from '../notifications/notifications.service';
+import {
+  CLIENT_FLAGGED_ALERT,
+  COACH_CLIENT_LINK,
+  SAFETY_ALERT_PUSH_BODY,
+  flaggedClientTap,
+} from '../notifications/push/lock-screen-copy';
+import type { PrismaService } from '../prisma.service';
+
+const logger = new Logger('FlaggedClientAlert');
+const NOTE_TYPE = 'onboarding_screening_review';
 
 /** Owner decision 61a, exact wording. Names no screening answer. */
 export const FLAGGED_JOIN_ALERT_BODY =
@@ -12,10 +24,9 @@ export const FLAGGED_JOIN_ALERT_BODY =
  */
 export function flaggedClientPayload(clientId: string): Prisma.InputJsonObject {
   return {
-    type: 'onboarding_screening_review',
+    type: NOTE_TYPE,
     client_id: clientId,
-    actionScreen: 'ClientConsultation',
-    actionParams: { clientId },
+    ...flaggedClientTap(clientId),
   };
 }
 
@@ -33,10 +44,11 @@ export interface FlaggedJoinTx {
  *
  * Call it inside the join's transaction, only when that write made `coachId`
  * the client's coach: a replayed or refused join writes nothing, so nothing is
- * sent again, and a rolled-back join takes the alert with it. In-app only: no
- * push is sent, and the body names no screening answer.
+ * sent again, and a rolled-back join takes the alert with it. The body names
+ * no screening answer.
  *
- * Returns true when the alert was written.
+ * Returns true when the alert was written: call pushFlaggedClientAlert then,
+ * after the commit.
  */
 export async function alertCoachOfFlaggedJoinTx(
   tx: FlaggedJoinTx,
@@ -60,4 +72,57 @@ export async function alertCoachOfFlaggedJoinTx(
     },
   });
   return true;
+}
+
+/**
+ * FLAG-PUSH-BE (#CABO-E20: the coach knows before any further interactions):
+ * the phone notice of a flag note, on every way one is written. Call it after
+ * the commit that wrote the note and do not wait for it: it never throws, so it
+ * cannot hold up or undo a sign-up, a join or a payment.
+ *
+ * It is a safety alert by the switch the others use (context.safetyAlert): it
+ * passes Mute all, and being urgent it does not wait for 08:00. The lock screen
+ * has the general "Client update" line: no health word, no answer, no reason.
+ *
+ * Once per client and coach: a coach who has an earlier note about this client
+ * (they left and came back) gets no second notice, and none is sent when there
+ * is no note (a rolled-back join). If that read fails the coach is told all the
+ * same; the push queue then still refuses a second one for 30 days.
+ */
+export async function pushFlaggedClientAlert(
+  prisma: Pick<PrismaService, 'notification'>,
+  notifications: NotificationsService | undefined,
+  coachId: string,
+  clientId: string,
+): Promise<void> {
+  if (!notifications) return;
+  try {
+    const notes = await prisma.notification
+      .findMany({
+        where: {
+          user_id: coachId,
+          kind: NotificationKind.COACH_ALERT,
+          AND: [
+            { payload: { path: ['type'], equals: NOTE_TYPE } },
+            { payload: { path: ['client_id'], equals: clientId } },
+          ],
+        },
+        select: { id: true },
+        take: 2,
+      })
+      .catch(() => null);
+    if (notes && notes.length !== 1) return;
+    await notifications.sendPush({
+      user_id: coachId,
+      kind: NotificationKind.COACH_ALERT,
+      body: SAFETY_ALERT_PUSH_BODY[CLIENT_FLAGGED_ALERT],
+      deep_link: `${COACH_CLIENT_LINK}${clientId}`,
+      tap_client_id: clientId,
+      context: { safetyAlert: CLIENT_FLAGGED_ALERT },
+      dedupe_key: `${CLIENT_FLAGGED_ALERT}:${clientId}`,
+      urgent: true,
+    });
+  } catch (err) {
+    logger.warn(`phone notice not queued: error=${err instanceof Error ? err.name : 'unknown'}`);
+  }
 }
