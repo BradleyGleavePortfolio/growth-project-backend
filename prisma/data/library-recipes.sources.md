@@ -1,8 +1,9 @@
 # Where the recipes of the app come from
 
-`library-recipes.json` holds 111 recipes. 83 come from six cookbooks of the US Department of Veterans Affairs (VA),
-Nutrition and Food Services, and one from a book of the National Heart, Lung, and Blood Institute (NHLBI). They are works
-of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30. The other 27 are our own.
+`library-recipes.json` holds 287 recipes. 184 come from six cookbooks of the US Department of Veterans Affairs (VA),
+Nutrition and Food Services, 23 from single pages of the same office, and 17 from two books of the National Heart, Lung,
+and Blood Institute (NHLBI). They are works of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30.
+The other 63 are our own.
 
 ## Why we may use them
 
@@ -10,10 +11,10 @@ The notice at https://department.va.gov/copyright-policy/ says: "Pursuant to fed
 materials appearing on this and other VA websites are not copyright protected."
 
 The page https://medlineplus.gov/about/using/usingcontent/ of the National Library of Medicine says: "Works produced by
-the federal government are not copyrighted under U.S. law." It names its "Healthy recipes" as such content, and the
-recipe taken from the NHLBI is one of them.
+the federal government are not copyrighted under U.S. law." It names its "Healthy recipes" as such content, and one
+of the recipes taken from the NHLBI is among them.
 
-The text of the seven books holds no copyright sign, no "adapted from" and no "submitted by". This was a search of the
+The text of the eight books and of the 23 single pages holds no copyright sign, no "adapted from" and no "submitted by". This was a search of the
 text, not legal advice. The single pages of the VA say more, see the next part.
 
 ## What the single pages of the VA say
@@ -30,25 +31,56 @@ author:
 - "Inspired by a recipe submitted by": Chicken Enchilada Skillet; Tomato, Spinach and Bean Pasta; Three-Bean Chili;
   Sweet and Sour Chickpeas
 
-## Twelve recipes that are out
+## Recipes that are out
 
-Another author may have written them, so they left before the first load. They are not to come back from these books,
-under this title or another. A dish of our own may carry the everyday name.
+Another author may have written them, or the page names the person who sent them in. The first twelve were here and left
+before the first load. The others never came in, nor did any other recipe of these books whose single page carries a
+mark. None of them is to come back from these books, under this title or another. A dish of our own may carry the
+everyday name.
 
-| Recipe                      | Book                           | Page | Why                                         |
-| --------------------------- | ------------------------------ | ---- | ------------------------------------------- |
-| Southwest Chicken Soup      | One-Pot Meals, November 2022   | 33   | the single page names another author        |
-| Turkey Sweet Potato Skillet | One-Pot Meals, November 2022   | 41   | the single page names another author        |
-| Pork Fried Rice             | One-Pot Meals, November 2022   | 61   | the single page names another author        |
-| Shrimp Pineapple Fajitas    | One-Pot Meals, November 2022   | 66   | the single page names another author        |
-| Fish Tacos with Lime Slaw   | One-Pot Meals, November 2022   | 69   | the same dish is in Healthy Cooking at Home |
-| Rosemary Tuna Sandwich      | One-Pot Meals, November 2022   | 70   | the single page names another author        |
-| Tuna Rice Bowl              | One-Pot Meals, November 2022   | 72   | the single page names another author        |
-| Honey Ginger Salmon Packets | One-Pot Meals, November 2022   | 73   | the single page names another author        |
-| Unstuffed Pepper Skillet    | Garden to Table, 2021          | 78   | the same dish is in Healthy Cooking at Home |
-| Loaded Vegetable Omelet     | Garden to Table, 2021          | 79   | the same dish is in Healthy Cooking at Home |
-| Skillet Shepherd's Pie      | Cooking Around the World, 2022 | 66   | the single page names another author        |
-| Lamb and Vegetable Kabobs   | Cooking Around the World, 2022 | 73   | the single page names another author        |
+| Recipe                                   | Book                                    | Page | Why                                                   |
+| ---------------------------------------- | --------------------------------------- | ---- | ----------------------------------------------------- |
+| Southwest Chicken Soup                   | One-Pot Meals, November 2022            | 33   | the single page names another author                  |
+| Turkey Sweet Potato Skillet              | One-Pot Meals, November 2022            | 41   | the single page names another author                  |
+| Pork Fried Rice                          | One-Pot Meals, November 2022            | 61   | the single page names another author                  |
+| Shrimp Pineapple Fajitas                 | One-Pot Meals, November 2022            | 66   | the single page names another author                  |
+| Fish Tacos with Lime Slaw                | One-Pot Meals, November 2022            | 69   | the same dish is in Healthy Cooking at Home           |
+| Rosemary Tuna Sandwich                   | One-Pot Meals, November 2022            | 70   | the single page names another author                  |
+| Tuna Rice Bowl                           | One-Pot Meals, November 2022            | 72   | the single page names another author                  |
+| Honey Ginger Salmon Packets              | One-Pot Meals, November 2022            | 73   | the single page names another author                  |
+| Unstuffed Pepper Skillet                 | Garden to Table, 2021                   | 78   | the same dish is in Healthy Cooking at Home           |
+| Loaded Vegetable Omelet                  | Garden to Table, 2021                   | 79   | the same dish is in Healthy Cooking at Home           |
+| Skillet Shepherd's Pie                   | Cooking Around the World, 2022          | 66   | the single page names another author                  |
+| Lamb and Vegetable Kabobs                | Cooking Around the World, 2022          | 73   | the single page names another author                  |
+| Rustic Beef Lasagna Soup                 | One-Pot Meals, November 2022            | 50   | the same dish is in Healthy Cooking at Home           |
+| Island-Style Pork and Vegetable Kebabs   | One-Pot Meals, November 2022            | 62   | the single page of the same dish names another author |
+| Tuscan Tuna Salad Wrap                   | One-Pot Meals, November 2022            | 75   | the same dish is in Healthy Cooking at Home           |
+| Lemon-Parmesan Broccoli                  | Garden to Table, 2021                   | 28   | the same dish is in Healthy Cooking at Home           |
+| Apple Coleslaw                           | Garden to Table, 2021                   | 34   | the same dish is in Healthy Cooking at Home           |
+| Roasted Brussels Sprouts and Carrots     | Garden to Table, 2021                   | 39   | the same dish is in Healthy Cooking at Home           |
+| Mashed Potatoes and Cauliflower          | Garden to Table, 2021                   | 44   | the same dish is in Healthy Cooking at Home           |
+| Roasted Vegetables                       | Garden to Table, 2021                   | 45   | the same dish is in Healthy Cooking at Home           |
+| Creamy Roasted Cauliflower Soup          | Garden to Table, 2021                   | 46   | the same dish is in Healthy Cooking at Home           |
+| Hummus and Veggie Wrap-Up                | Garden to Table, 2021                   | 67   | the same dish is in Healthy Cooking at Home           |
+| Ginger Blueberry Crisp                   | Practical Plant-Based Cooking, May 2023 | 92   | the same dish is in Healthy Cooking at Home           |
+| Pasta Primavera                          | One-Pot Meals, November 2022            | 23   | the single page says who submitted it                 |
+| Bean and Barley Soup                     | One-Pot Meals, November 2022            | 26   | the single page says who submitted it                 |
+| Lemon Chicken and Vegetable Rice Bowls   | One-Pot Meals, November 2022            | 37   | the single page of the same dish names another author |
+| Italian Sausage and Bean Stew            | One-Pot Meals, November 2022            | 44   | the single page of the same dish names another author |
+| Stovetop Chicken Divan                   | One-Pot Meals, November 2022            | 45   | the single page names another author                  |
+| Braised Chicken and Vegetable Skillet    | One-Pot Meals, November 2022            | 46   | the single page names another author                  |
+| Unstuffed Cabbage Rolls                  | One-Pot Meals, November 2022            | 51   | the single page says who submitted it                 |
+| Slow Cooker Southwestern Stuffed Peppers | One-Pot Meals, November 2022            | 53   | the single page of the same dish names another author |
+| Egg Roll-Inspired Pork Noodle Bowl       | One-Pot Meals, November 2022            | 59   | the single page of the same dish names another author |
+| Slow Cooker Apple Pork Tenderloin        | One-Pot Meals, November 2022            | 60   | the single page says who submitted it                 |
+| Pork and Rice Skillet                    | One-Pot Meals, November 2022            | 64   | the single page names another author                  |
+| Sheet Pan Fish and Vegetable Medley      | One-Pot Meals, November 2022            | 76   | the single page of the same dish names another author |
+| Bright Broccoli Salad                    | Garden to Table, 2021                   | 26   | the same dish is in Healthy Cooking at Home           |
+| Kale Chips                               | Garden to Table, 2021                   | 68   | the single page names another author                  |
+| Massaged Kale Salad                      | Garden to Table, 2021                   | 71   | the same dish is in Healthy Cooking at Home           |
+| Eggs Benedict                            | Cooking Around the World, 2022          | 40   | the single page says who submitted it                 |
+| Lemon Baked Fish and Chips               | Cooking Around the World, 2022          | 68   | the single page of the same dish names another author |
+| Crustless Quiche Muffins                 | Crustless Quiche Muffins, January 2023  | 1    | the same dish is in Healthy Cooking at Home           |
 
 Healthy Cooking at Home (March 2021) is a cookbook of the VA. It says on page 6 that its recipes "have been inspired by
 and adapted from a variety of online resources", and names none of them. So nothing is used from it, nor a dish of
@@ -57,17 +89,48 @@ line by line, on 2026-12-30.
 
 ## The books
 
-| Book                                                             | Recipes | File on www.nutrition.va.gov, the last one on www.nhlbi.nih.gov       |
+| Book                                                             | Recipes | File on www.nutrition.va.gov, the last two on www.nhlbi.nih.gov       |
 | ---------------------------------------------------------------- | ------- | --------------------------------------------------------------------- |
-| Cooking with Ease, January 2023                                  | 24      | NUTRITION/docs/Cookbooks/CookingWithEaseCookbookJAN2023.pdf           |
-| Cost-Friendly Cooking, 2026                                      | 25      | NUTRITION/docs/Cookbooks/CostFriendlyCooking2026.pdf                  |
-| One-Pot Meals, November 2022                                     | 9       | NUTRITION/docs/Cookbooks/OnePotMealsCookbookNOV2022.pdf               |
-| Practical Plant-Based Cooking, May 2023                          | 12      | NUTRITION/docs/Cookbooks/PracticalPlantBasedCookingMAY2023.pdf        |
-| Garden to Table, 2021                                            | 4       | NUTRITION/docs/UpdatedPatientEd/2021GardentoTableCookbook.pdf         |
-| Cooking Around the World, 2022                                   | 9       | NUTRITION/docs/UpdatedPatientEd/2022CookingAroundtheWorldCookbook.pdf |
-| Heart-Healthy Home Cooking African American Style, February 2021 | 1       | sites/default/files/publications/WEHL-RecipeBook_508.pdf              |
+| Cooking with Ease, January 2023                                  | 42      | NUTRITION/docs/Cookbooks/CookingWithEaseCookbookJAN2023.pdf           |
+| Cost-Friendly Cooking, 2026                                      | 42      | NUTRITION/docs/Cookbooks/CostFriendlyCooking2026.pdf                  |
+| One-Pot Meals, November 2022                                     | 19      | NUTRITION/docs/Cookbooks/OnePotMealsCookbookNOV2022.pdf               |
+| Practical Plant-Based Cooking, May 2023                          | 32      | NUTRITION/docs/Cookbooks/PracticalPlantBasedCookingMAY2023.pdf        |
+| Garden to Table, 2021                                            | 22      | NUTRITION/docs/UpdatedPatientEd/2021GardentoTableCookbook.pdf         |
+| Cooking Around the World, 2022                                   | 27      | NUTRITION/docs/UpdatedPatientEd/2022CookingAroundtheWorldCookbook.pdf |
+| Heart-Healthy Home Cooking African American Style, February 2021 | 10      | sites/default/files/publications/WEHL-RecipeBook_508.pdf              |
+| Delicious Heart Healthy Latino Recipes, April 2008               | 7       | files/docs/public/heart/sp_recip.pdf                                  |
 
 `source_page` of a recipe is the page in the PDF.
+
+## The single pages
+
+Each is a file of one page, read whole. None of them says "adapted from", "submitted by" or "inspired by".
+
+| Recipe here                            | Page                                                  | File on www.nutrition.va.gov                                                             |
+| -------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Air Fryer Chicken Drumsticks           | Air-Fried Chicken Drumsticks, September 2021          | NUTRITION/docs/Recipes/MainDishes/Air-Fried-Chicken-DrumsticksSEPT2021.pdf               |
+| Baked Chicken Burritos                 | Anything Baked Burritos, September 2022               | NUTRITION/docs/Recipes/MainDishes/AnythingBakedBurritosSEP2022.pdf                       |
+| Chicken Enchiladas                     | Baked Enchilada Casserole, August 2021                | NUTRITION/docs/Recipes/MainDishes/Baked-Enchilada-CasseroleAUG2021.pdf                   |
+| Cranberry Turkey Meatballs             | Cranberry-Glazed Turkey Meatballs, July 2021          | NUTRITION/Recipes/PartiesHolidays/docs/Cranberry-Glazed-Turkey-MeatballsJUL2021.pdf      |
+| Crispy Baked Cod                       | Crispy Baked Cod, July 2021                           | NUTRITION/docs/Recipes/MainDishes/Crispy-Baked-CodJUL2021.pdf                            |
+| Oven-Fried Chicken                     | Crispy Oven-Fried Chicken, April 2021                 | NUTRITION/docs/Recipes/MainDishes/Crispy-Oven-Fried-Chicken-APR2021.pdf                  |
+| Peanut Butter Oatmeal Cookies          | Crunchy Oat Nut Cookies, July 2021                    | NUTRITION/Recipes/Breakfast/docs/Crunchy-Oat-Nut-CookiesJUL21.pdf                        |
+| Blueberry Mug Muffin                   | Flax Muffin in a Mug, November 2022                   | NUTRITION/docs/Recipes/Breakfast/FlaxMuffinInAMugNOV2022.pdf                             |
+| Green Beans with Almonds               | Green Beans Almondine, November 2021                  | NUTRITION/docs/Recipes/SideDishes/Green-Beans-AlmondineNOV2021.pdf                       |
+| Grilled Chicken Taco Salad             | Grilled Chicken Taco Salad Bowls, May 2022            | NUTRITION/docs/Recipes/MainDishes/GrilledChickenTacoSaladBowlsMAY2022.pdf                |
+| Turkey Pumpkin Chili                   | Hearty Pumpkin Chili, July 2021                       | NUTRITION/docs/Recipes/MainDishes/Hearty-Pumpkin-ChiliJUL2021.pdf                        |
+| Turkey Cranberry Wrap                  | Leftover Roasted Turkey Wrap, July 2021               | NUTRITION/docs/Recipes/MainDishes/Leftover-Roasted-Turkey-WrapJUL2021.pdf                |
+| Maple Pecan Granola                    | Maple-Pecan Granola, May 2022                         | NUTRITION/docs/Recipes/Breakfast/MaplePecanGranolaMAY2022.pdf                            |
+| No-Bake Energy Balls                   | No-Bake Energy Balls, November 2022                   | NUTRITION/docs/Recipes/Breakfast/No-BakeEnergyBallsNOV2022.pdf                           |
+| Pesto Pita Pizza                       | Pesto and Chickpea Pita Pizzas, December 2021         | NUTRITION/docs/Recipes/MainDishes/Pesto-and-Chickpea-Pita-PizzasDEC2021.pdf              |
+| Pumpkin Cheesecake Dip                 | Pumpkin Cheesecake Dip, November 2021                 | NUTRITION/Recipes/PartiesHolidays/docs/Pumpkin-Cheesecake-DipNOV2021.pdf                 |
+| Sheet Pan Chicken and Vegetables       | Sheet Pan Chicken and Vegetables, August 2021         | NUTRITION/docs/Recipes/MainDishes/Sheet-Pan-Chicken-and-VegetablesAUG21.pdf              |
+| Sheet Pan Sausage and Peppers          | Sheet Pan Sausage and Veggie Bake, September 2021     | NUTRITION/docs/Recipes/MainDishes/Sheet-Pan-Sausage-and-Veggie-BakeSEPT2021.pdf          |
+| Turkey Meatloaf with Cranberry Glaze   | Stuffing Meatloaf with Cranberry Glaze, December 2021 | NUTRITION/Recipes/PartiesHolidays/docs/Stuffing_Meatloaf_with_Cranberry_GlazeDEC2021.pdf |
+| Tiramisu Parfaits                      | Tiramisu Parfaits, December 2021                      | NUTRITION/docs/Recipes/Desserts/Tiramisu-ParfaitsDEC2021.pdf                             |
+| Scrambled Eggs with Spinach and Tomato | Vegetable Egg Scramble, May 2022                      | NUTRITION/docs/Recipes/Breakfast/VegetableEggScrambleMAY2022.pdf                         |
+| French Toast                           | Whole-Wheat French Toast, September 2021              | NUTRITION/Recipes/Desserts/docs/Whole-Wheat-French-ToastSEPT2021.pdf                     |
+| Pumpkin Pancakes                       | Whole-Wheat Pumpkin Pancakes, July 2021               | NUTRITION/Recipes/Breakfast/docs/Whole-Wheat-Pumpkin-PancakesJUL21.pdf                   |
 
 ## What was taken and what is ours
 
@@ -83,9 +146,10 @@ line by line, on 2026-12-30.
   of the book with pepperoni and twice the cheese; its credit line says so. Baked Mac and Cheese makes four servings,
   the book eight. Peanut Butter Cookies leaves out the sugar on the fork. Egg Salad Sandwich has one egg more and
   yogurt for half of the mayonnaise, as its credit line says; its eggs cook on the stove, the book heats them whole in
-  the microwave.
+  the microwave. Every other dish with another food, amount or number of servings than its page says so in its credit
+  line.
 - Added: a safe temperature where the book had none, how long it keeps, what a store brand may hold, and the mark for
-  pork on sausage, whose casing is often pork.
+  pork on sausage, whose casing is often pork, and on a bought pie crust, which is often made with lard.
 
 Two more books of the VA are not used: Healthy Cooking at Home, see above, and the oncology cookbook, which marks many
 recipes as adapted from blogs, magazines and newspapers.
@@ -94,7 +158,7 @@ recipes as adapted from blogs, magazines and newspapers.
 
 One rule for foods that are made alike, in `library-recipes.foods.json` and again in `scripts/recipes/check-words.ts`:
 
-- Bread, buns, English muffins, pita: tree nuts, dairy, eggs, soy, sesame.
+- Bread, buns, English muffins, pita, pie crust, graham crackers: tree nuts, dairy, eggs, soy, sesame.
 - Breadcrumbs: dairy, eggs, soy, sesame. Of 100 US breadcrumbs read in Open Food Facts, 21 name egg.
 - Wheat tortillas: dairy, soy, sesame. No label found names egg.
 - Dry pasta and couscous: eggs, soy. Of 100 US dry pastas read there, 30 name egg and 18 soy.
@@ -105,9 +169,25 @@ One rule for foods that are made alike, in `library-recipes.foods.json` and agai
 - Almonds: peanuts, dairy, soy, sesame, gluten. Of 240 labels that list almonds alone, 26 name peanuts, 20 soy and 11
   wheat. A second count of 44 found 10 with peanuts, 9 soy, 7 milk, 7 wheat and 4 sesame, the house brands of the big
   US chains among them.
-- Cocoa: peanuts, tree nuts, dairy, eggs, soy, gluten. Chocolate chips hold soy and may hold the rest but eggs.
-- Broth, deli meat, pepperoni, sausage, taco and fajita seasoning: dairy, soy, gluten.
-- Cheese in blocks, slices or shreds: nothing beside its dairy.
+- Pecans: peanuts, dairy, soy, gluten. Of 38 labels, 8, 6, 8 and 5 name them. Pistachios are taken like pecans; their
+  labels could not be counted.
+- Cashews: peanuts, dairy, eggs, soy, sesame, gluten. Of 40 labels, 27 name peanuts, 10 soy, 10 wheat, 9 milk, 4 egg and
+  4 sesame.
+- Sunflower seeds: peanuts, tree nuts, dairy, soy, sesame, gluten; pumpkin seeds the same and eggs. Of 46 labels of the
+  first, 3 to 10 name each of them; of 48 of the second, 4 to 10.
+- Pesto holds tree nuts and dairy: peanuts, eggs, soy. Of 70 labels, 13 name egg, 9 soy and 8 peanuts.
+- Cornflakes hold gluten from malt: soy, named by 7 of 42 labels. Cornmeal: soy and gluten; 2 of 13 labels name soy.
+- Cocoa: peanuts, tree nuts, dairy, eggs, soy, gluten. Chocolate chips hold dairy and soy and may hold the rest but eggs; vegan ones may hold dairy.
+- Broth, deli meat, bacon, pepperoni, sausage, kielbasa, taco and fajita seasoning, tortilla chips, tater tots: dairy, soy,
+  gluten.
+- Condensed cream soups hold dairy, soy and gluten.
+- Mixes and ready sweets, as most of their labels print them: buttermilk pancake mix holds dairy, eggs, soy and gluten
+  and may hold tree nuts; vanilla wafers hold dairy, eggs, soy and gluten and may hold peanuts, tree nuts and sesame;
+  instant pudding mix may hold dairy, soy and gluten; whipped topping holds dairy and may hold soy.
+- Fresh tortellini and wonton wrappers hold egg and gluten and may hold soy. Smoked turkey is taken like deli meat.
+- Whey protein powder holds dairy and may hold peanuts, tree nuts, eggs, soy and gluten: such powders are filled beside
+  each other in every flavor. No label was counted, so the wide list stands.
+- Cheese in blocks, slices, shreds or crumbles: nothing beside its dairy.
 
 A warning goes in when one label in ten or more names it, and for lentils, seeds and nuts when one in fifteen does: the
 labels there are few, and a warning that nobody typed in is missing in the count. Looked at the same way and left as
@@ -152,6 +232,42 @@ null, so the app names no source under them.
 - Salmon Foil Packets: salmon, asparagus, tomatoes, lemon, butter
 - Chicken Kabobs: chicken, bell peppers, onion, lemon, garlic
 - Chicken Tortilla Soup: chicken, tomatoes, black beans, corn, tortilla strips
+- Fish Tacos: white fish, cabbage, yogurt, lime, corn tortillas, avocado
+- Stuffed Pepper Skillet: beef, bell peppers, crushed tomatoes, cooked rice, mozzarella
+- Mashed Potatoes: potatoes, milk, butter, yogurt
+- Coleslaw: coleslaw mix, mayonnaise, vinegar, mustard
+- Roasted Vegetables: zucchini, bell peppers, onion, cherry tomatoes, balsamic vinegar
+- Apple Crisp: apples, oats, flour, brown sugar, butter
+- Chocolate Banana Protein Shake: milk, whey protein powder, banana, peanut butter, cocoa
+- Hard-Boiled Eggs: eggs, salt, pepper
+- Avocado Toast with Eggs: bread, avocado, two fried eggs
+- Egg and Ham Breakfast Sandwich: English muffin, two eggs, ham, cheddar
+- Cottage Cheese Protein Pancakes: cottage cheese, oats, eggs, blueberries
+- Whole Wheat Waffles: whole wheat flour, eggs, milk, butter, yogurt, berries
+- Blueberry Muffins: two flours, yogurt, oil, blueberries
+- Hash Browns: potatoes, oil
+- Roast Chicken with Potatoes and Carrots: a whole chicken, potatoes, carrots, onion
+- Baked Chicken Thighs: boneless thighs, oil, spices, lemon juice
+- Chicken Tacos: chicken breast, spices, tomatoes, avocado, corn tortillas
+- Teriyaki Chicken: chicken thighs, soy sauce, honey, ginger, brown rice
+- Oven Barbecue Chicken: chicken breast, spices, barbecue sauce
+- Chicken Tikka Masala: chicken breast in yogurt, tomato sauce, garam masala, cream, brown rice
+- Buffalo Chicken Dip: cooked chicken, cream cheese, yogurt, hot sauce, cheddar, celery
+- Turkey Burgers: ground turkey, onion, buns, a sauce of yogurt and mustard
+- Spaghetti and Meatballs: beef, breadcrumbs, Parmesan, canned tomatoes, spaghetti
+- Beef Stroganoff: top sirloin, mushrooms, broth, sour cream, egg noodles
+- Beef Tacos: beef, spices, tomato sauce, cheddar, corn tortillas
+- Slow Cooker Pot Roast: chuck roast, potatoes, carrots, onion, broth
+- Steak Fajitas: top sirloin, bell peppers, onion, corn tortillas, salsa
+- Egg Roll in a Bowl: ground turkey, coleslaw mix, ginger, soy sauce
+- Salmon Rice Bowl: salmon, brown rice, edamame, cucumber, a soy and honey dressing
+- Shrimp Stir-Fry: shrimp, broccoli, bell pepper, carrots, a soy sauce, brown rice
+- Shrimp Tacos: shrimp, mango, cabbage, yogurt, corn tortillas
+- Baked Ziti: pasta, beef, canned tomatoes, ricotta, mozzarella
+- Minestrone: onion, carrots, celery, zucchini, tomatoes, white beans, macaroni
+- Chicken Cobb Salad: cooked chicken, eggs, bacon, avocado, blue cheese, romaine
+- Sweet Potato Fries: sweet potatoes, cornstarch, oil
+- Tofu Stir-Fry: tofu, broccoli, bell pepper, edamame, a soy sauce, brown rice
 
 Looked at and not used: recipes on MedlinePlus that come from FoodHero.org (Oregon State University, a state body with
 rights of its own), and the "Deliciously Healthy" books of the NHLBI, whose recipes an outside chef wrote.
@@ -170,6 +286,7 @@ Some foods stand for another that USDA does not list, all in small amounts or cl
 
 - ranch, fajita and salt-free taco seasoning: taco seasoning; Italian seasoning: oregano; garam masala: curry powder
 - rice vinegar: distilled vinegar; Dijon mustard: yellow mustard; canned diced tomatoes with chiles: canned tomatoes
+- smoked paprika: paprika; chipotle chili powder: chili powder
 - mixed beans: kidney beans; frozen berries: frozen blueberries; mixed fruit: blueberries or mango
 - Italian chicken sausage: Italian turkey sausage; pouch salmon: canned salmon; coleslaw mix: cabbage
 - instant and quick brown rice, uncooked: brown rice, uncooked
