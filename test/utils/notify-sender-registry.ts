@@ -400,6 +400,30 @@ export const SENDERS: SenderRow[] = [
     covered:
       'not driven here: LO-1180R4B C (btest/LO-1180R4B-ai-send-notification-push) holds the failing test',
   },
+  // ── Requests a client sends to the coach ──────────────────────────────────────────────────────
+  {
+    file: 'src/copilot/copilot.service.ts',
+    fn: 'CopilotService.send',
+    via: ['sendPush'],
+    kinds: ['coach_request_waiting'],
+    sends:
+      'push (one per Send that changed the row; none while another request the same client sent in the last 10 minutes waits; asked again when it goes out)',
+    muteAll: MUTE_CORE,
+    quietHours: QH_CORE,
+    mute: NO_MUTE,
+    blockBan: OWN_COACH,
+    recipient:
+      "the client's coach at the moment of Send; when the push goes out, a coach with no waiting request of a client they have now gets nothing",
+    funnel: [
+      {
+        kind: NotificationKind.COACH_REQUEST_WAITING,
+        muteAll: 'stops',
+        quietHours: 'held',
+        note: 'not money',
+      },
+    ],
+    covered: 'funnel table here; test/copilot/coach-request-push.spec.ts drives the sender',
+  },
   // ── Billing, checkout and money ───────────────────────────────────────────────────────────────
   ...['BillingService.applyTransferFailed', 'BillingService.applyPayoutFailed'].map(
     (fn): SenderRow => ({
@@ -845,10 +869,10 @@ export const SENDERS: SenderRow[] = [
   },
   // ── Community ─────────────────────────────────────────────────────────────────────────────────
   COMMUNITY_VIA_RELAY(
-    'CommunityChallengesService.updateProgress',
+    'CommunityChallengesService.celebrate',
     'src/community/challenges/community-challenges.service.ts',
     'community_challenge_milestone',
-    'the participant who reached the milestone',
+    'the participant who reached the goal, by a log or by a goal the coach lowered',
     { does: 'n/a', why: "the participant's own progress" },
   ),
   COMMUNITY_VIA_RELAY(

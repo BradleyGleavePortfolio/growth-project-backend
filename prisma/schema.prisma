@@ -377,6 +377,9 @@ model User {
   // NEVER surfaces raw weight, body-fat, or finance data on the leaderboard.
   show_on_leaderboard      Boolean @default(false)
   leaderboard_display_name String?
+  // LEADERBOARD-PRIVATE-BE: the chosen name is one from an earlier coach (set by
+  // the trigger of 20270502015500): a start without a name keeps it.
+  leaderboard_name_kept    Boolean @default(false)
 
   // Phase 9 — Notification Center + Digest
   // notifications receives all inbox rows; digest_logs tracks sent digest windows.
@@ -544,6 +547,7 @@ model User {
   community_voice_consent            CommunityVoiceConsent?
   community_space_reads              CommunitySpaceRead[]
   community_thread_prefs             CommunityThreadPref[]
+  community_thread_reads             CommunityThreadRead[]
   community_space_departures         CommunitySpaceDeparture[]
   community_activity_reads           CommunityActivityRead[]
   community_workspace_bans           CommunityWorkspaceBan[]           @relation("CommunityWorkspaceBanUser")
@@ -1843,6 +1847,11 @@ model UserBlock {
   blocked_id String
   blocked    User     @relation("UserBlockBlocked", fields: [blocked_id], references: [id], onDelete: Cascade)
   created_at DateTime @default(now())
+  // LEADERBOARD-PRIVATE-BE: made from the leaderboard: the key of the row and the
+  // name it showed. The blocker's lists show these two; without `board_name` they
+  // show the user id and today's name. A block does the same either way.
+  board_key  String?
+  board_name String?
 
   @@unique([blocker_id, blocked_id], name: "UserBlock_pair_key")
   @@index([blocked_id])
@@ -7672,6 +7681,7 @@ model CommunityCohort {
   invite_joins CommunitySpaceInviteJoin[]
   reads       CommunitySpaceRead[]
   thread_prefs CommunityThreadPref[]
+  thread_reads CommunityThreadRead[]
   departures   CommunitySpaceDeparture[]
   pin          CommunitySpacePin?
 
@@ -7780,6 +7790,7 @@ model CommunityMessage {
   coach_replied_at     DateTime?             @db.Timestamptz(6)
   visibility           String                @default("active") @db.VarChar(24)
   high_alert           Boolean               @default(false) // SC-BE2: a coach's high-alert message (#167-8)
+  in_space             Boolean               @default(true) // THREADS-BE: false on a reply that stands in its thread only
   deleted_at           DateTime?             @db.Timestamptz(6)
   // REMOVED-BY-BE: the coach who removed someone else's message (null on an
   // author's own delete), so the space keeps a placeholder (#174-4).
@@ -7808,6 +7819,8 @@ model CommunityMessage {
   @@index([workspace_id, plan_context_type, plan_context_id])
   // Visibility-filtered workspace timeline (moderation soft-deletes).
   @@index([workspace_id, visibility, created_at])
+  // THREADS-BE: a thread's replies in order, (parent_message_id, created_at) where the parent is not null: a partial
+  // index, which Prisma cannot express (20270502015400).
   @@map("community_messages")
 }
 
@@ -9504,6 +9517,22 @@ model CommunityThreadPref {
   @@id([user_id, thread_message_id])
   @@index([user_id, cohort_id])
   @@map("community_thread_prefs")
+}
+
+// THREADS-BE: how far a person read a thread (its first message's id); without a row, their line in the space counts.
+// RLS forced (20270502015400): own rows only, written only by the server.
+model CommunityThreadRead {
+  user_id           String
+  thread_message_id String   @db.Uuid
+  cohort_id         String   @db.Uuid
+  last_read_at      DateTime @db.Timestamptz(6)
+
+  user   User            @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  cohort CommunityCohort @relation(fields: [cohort_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, thread_message_id])
+  @@index([cohort_id])
+  @@map("community_thread_reads")
 }
 
 // FR-1168 (LS-1168 B4, owner D2d): one row each time a person leaves a space, behind the "{name} left" line in

@@ -131,6 +131,12 @@ export class CreateMessageDto {
   @IsOptional()
   @IsBoolean()
   pin?: boolean;
+
+  // THREADS-BE ("Also send to Everyone"): only with parent_message_id (400). False: the reply stands in its thread
+  // alone. Left out (every build before) it stands in the space's chat as well.
+  @IsOptional()
+  @IsBoolean()
+  also_to_space?: boolean;
 }
 
 /** POST /community/cohorts/:cohortId/images/upload-url — SC-BE3. */
@@ -179,6 +185,12 @@ export class ListMessagesQueryDto {
   @IsString()
   @MaxLength(8)
   limit?: string;
+
+  // THREADS-BE: `channel` answers first messages and the replies that were also sent to the space, and one that was not
+  // when its thread's first message no longer shows; left out, every reply.
+  @IsOptional()
+  @IsIn(['channel'])
+  view?: 'channel';
 }
 
 // ── Response schemas (Zod, matching the v1-2 .parse() convention) ──────────
@@ -268,6 +280,8 @@ export const CommunityMessageSchema = z
         gone: z.boolean(),
         kind: z.enum(['text', 'voice', 'system', 'image']).nullable(),
         sender_name: z.string().nullable(),
+        // THREADS-BE: the coach's title of the answered message, or null (always null when it is gone).
+        title: z.string().nullable(),
         snippet: z.string().nullable(),
         voice_duration_ms: z.number().int().nullable(),
         // FR-1139 (Opus C2): on a live quoted photo only, the photo as on its own row.
@@ -289,6 +303,8 @@ export const CommunityMessageSchema = z
     reactions: z.array(CommunityReactionSummarySchema).optional(),
     reply_count: z.number().int().nonnegative().optional(),
     last_reply_at: z.string().datetime().nullable().optional(),
+    // THREADS-BE: false on a reply that was sent to its thread alone; absent on every other row.
+    also_to_space: z.boolean().optional(),
   })
   .strict();
 

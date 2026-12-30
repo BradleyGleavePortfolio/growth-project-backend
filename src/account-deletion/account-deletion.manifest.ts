@@ -732,6 +732,8 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   { model: 'CommunitySpaceRead', field: 'user_id', action: del },
   // LEAVE-MUTE-BE: the person's muted and left threads.
   { model: 'CommunityThreadPref', field: 'user_id', action: del },
+  // THREADS-BE: how far the person read each thread.
+  { model: 'CommunityThreadRead', field: 'user_id', action: del },
   // COMMUNITY-ACTIVITY-BE: the person's Activity read markers.
   { model: 'CommunityActivityRead', field: 'user_id', action: del },
   // COMMUNITY-MENTIONS-BE: the mention rows naming the person, and those of their own messages.

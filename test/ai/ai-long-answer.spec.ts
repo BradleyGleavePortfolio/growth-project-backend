@@ -164,6 +164,7 @@ function world(answers: Array<string | Fault>, opts: Asker = {}) {
     profile: { injuries: opts.injuries ?? [], workout_experience: 'intermediate' },
     prescribed: { calories: null, protein_g: null },
     recent_workout_assignments: [],
+    workouts_today: '2026-12-20',
     recent_check_ins: [],
     weight_trend_90d: [],
     today: {},

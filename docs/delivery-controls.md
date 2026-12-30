@@ -119,6 +119,12 @@ ones out (`docs/exercise-clips.md`). It opens no shell on a machine and changes
 no setting. It runs from `main` only and reads `CLIPS_SOURCE_LINKS` and
 `SUPABASE_SERVICE_ROLE_KEY`.
 
+Since 2026-12-28 there is an eleventh, Recipes Load (`recipes-load.yml`): it
+opens a shell on a production machine and runs `scripts/recipes/load.ts`, which
+puts the app's own recipes into the database (`docs/library-recipes.md`); `look`
+only reads. It runs from `main` only and reads `FLY_API_TOKEN` alone. What this
+page says of the eight holds for it too.
+
 The 48 secret names the eight read (names only, never a value):
 
 | name                               | workflows that read it                                                                                                                      | also read outside the eight  |

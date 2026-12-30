@@ -843,7 +843,7 @@ export class PurchaseFanoutService {
         inappStored = inapp !== null;
       } catch (err) {
         this.logger.warn(
-          `coach_new_purchase in-app row failed coach=${alert.coachId} purchase=${alert.purchaseId}: ${(err as Error).message}`,
+          `coach_new_purchase in-app row failed purchase=${alert.purchaseId}: ${describeFailure(err)}`,
         );
       }
       try {
@@ -858,7 +858,7 @@ export class PurchaseFanoutService {
         });
       } catch (err) {
         this.logger.warn(
-          `coach_new_purchase push failed coach=${alert.coachId} purchase=${alert.purchaseId}: ${(err as Error).message}`,
+          `coach_new_purchase push failed purchase=${alert.purchaseId}: ${describeFailure(err)}`,
         );
       }
       try {
@@ -874,7 +874,7 @@ export class PurchaseFanoutService {
         });
       } catch (err) {
         this.logger.warn(
-          `coach_new_purchase push-row failed coach=${alert.coachId} purchase=${alert.purchaseId}: ${(err as Error).message}`,
+          `coach_new_purchase push-row failed purchase=${alert.purchaseId}: ${describeFailure(err)}`,
         );
       }
     })();

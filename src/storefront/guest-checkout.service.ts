@@ -16,7 +16,7 @@ import {
   type StripeSubscriptionCheckoutObject,
 } from '../connect/stripe-connect-api.service';
 import { SupabaseService } from '../supabase/supabase.service';
-import { downloadPageUrl, storeListing } from '../common/store-links';
+import { downloadPageUrl, hasAndroidApp } from '../common/store-links';
 import {
   DestinationAccountMissingError,
   SupabaseCreateUserError,
@@ -700,9 +700,11 @@ export class GuestCheckoutService {
     }
 
     // Patch the sentinel with the real PaymentIntent id (and subscription
-    // / customer ids when minted). We tolerate a P2002 here in the case
-    // where Stripe re-issues the same PI id via its own idempotency-key
-    // dedup — unlikely but defended against.
+    // / customer ids when minted). A P2002 here means that another checkout
+    // holds this payment (Stripe re-issued the same PI id via its own
+    // idempotency-key dedup — unlikely but defended against). The payment
+    // is given to the checkout that holds it, so it goes out again only to
+    // the same buyer for the same package.
     try {
       await this.prisma.guestCheckout.update({
         where: { id: sentinel.id },
@@ -714,6 +716,19 @@ export class GuestCheckoutService {
       });
     } catch (err) {
       if (!this.isUniqueViolation(err)) throw err;
+      const holder = await this.prisma.guestCheckout.findUnique({
+        where: { stripe_payment_intent_id: paymentIntent.id },
+        select: { guest_email: true, package_id: true },
+      });
+      if (holder?.guest_email !== normalisedEmail || holder.package_id !== pkg.id) {
+        this.logger.error(
+          `Guest checkout ${sentinel.id}: its payment is held by another checkout, not handed out`,
+        );
+        throw new ServiceUnavailableException({
+          error: 'STRIPE_UNAVAILABLE',
+          message: 'Payment processing temporarily unavailable. Please try again.',
+        });
+      }
     }
 
     // r48 #3 — record the (PI id, secret) in the content-addressable
@@ -2954,10 +2969,10 @@ ${lines}</body></html>`,
     const coachName = checkout.package.coach.name?.trim() || 'Your coach';
     const packageName = checkout.package.name;
     // STORE-LINKS-2-BE: a sent email cannot be corrected. Our own pages lead on to the store, so they stand here
-    // and never the settings. The Android button hangs on a real listing in Google Play, as on the pay pages.
+    // and never the settings. The Android button hangs on an app to get, as on the pay pages.
     const appStoreUrl = downloadPageUrl('ios', DIGEST_PUBLIC_ORIGIN);
     const playStoreUrl =
-      storeListing('android', this.config.get<string>('PLAY_STORE_URL')) &&
+      hasAndroidApp(this.config.get<string>('PLAY_STORE_URL')) &&
       downloadPageUrl('android', DIGEST_PUBLIC_ORIGIN);
     const androidButton = playStoreUrl
       ? ` &nbsp;
