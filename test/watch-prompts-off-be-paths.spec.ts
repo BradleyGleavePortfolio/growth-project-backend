@@ -17,8 +17,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import type { NextFunction, Response } from 'express';
-import type { AuthedRequest } from '../src/auth/auth-request';
+import type { NextFunction, Request, Response } from 'express';
 import { JwtAuthGuard } from '../src/auth/auth.guard';
 import { CommunityAccessService } from '../src/community/community-access.service';
 import { CommunitySearchController } from '../src/community/search/community-search.controller';
@@ -104,7 +103,7 @@ describe('WATCH-PROMPTS-OFF-BE: the coach prompts with the declared value', () =
       .useValue({ canActivate: () => true })
       .compile();
     app = module.createNestApplication({ logger: false });
-    app.use((req: AuthedRequest, _res: Response, next: NextFunction) => {
+    app.use((req: Request, _res: Response, next: NextFunction) => {
       Object.assign(req, { user: { id: randomUUID(), role: req.headers['x-test-role'] } });
       next();
     });
