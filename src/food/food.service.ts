@@ -969,9 +969,13 @@ function placeListRows(
   ]);
 }
 
-/** A portion of its own: any serving but the 100 g a row gets when its source gives none. */
-const hasPortion = (item: Pick<FoodResult, 'serving_description'>) =>
-  !/^100\s*g$/i.test(item.serving_description.trim());
+/** From so many grams on, a serving that says nothing but its grams is the whole pack ("454 g" of peanut butter). */
+const WHOLE_PACK_G = 400;
+/** A portion of its own: any serving but the whole pack, or the 100 g a row gets when its source gives none. */
+const hasPortion = (item: Pick<FoodResult, 'serving_description'>) => {
+  const grams = /^([\d.]+)\s*g$/i.exec(item.serving_description.trim())?.[1];
+  return !grams || (Number(grams) !== 100 && Number(grams) < WHOLE_PACK_G);
+};
 
 /**
  * `list` with the rows of one name and brand put, in the places they hold, nearest the middle of their calories first.

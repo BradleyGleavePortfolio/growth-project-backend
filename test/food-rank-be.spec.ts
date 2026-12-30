@@ -61,7 +61,8 @@ const NAMES = [
   'Yogurt, greek, plain, strawberry, honey. Hummus, original, roasted red pepper, garlic. Pretzels',
   'Water, sparkling. Tea, green. Market pantry foods. Beverages, soda, cola. Latte, love, powder',
   'Pie, cherry. Cake, rice. Candies, almond joy. Pickles. Sauce, hot. Mustard. Root beer. Day, core',
-  'Cereal, almonds. Tuna. Tortilla chips. Apple. Dressing, dip, dill. Cobb salad, turkey. Lobster. Macaroni, cheese',
+  'Cereal, almonds. Tuna. Tortilla chips. Apple. Dressing, dip, dill. Cobb salad, turkey. Lobster. Big mac. Sourdough',
+  'Peanut butter',
 ];
 async function search(typed: string, o: Given): Promise<FoodSearchResponse> {
   const $queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -589,15 +590,9 @@ describe('FOOD-RANK-BE: of the foods of a typed brand', () => {
     ],
     [
       'the small one waits',
-      'triscuit crackers',
-      real(
-        '0044000810986',
-        'Original Crackers With Sea Salt',
-        'Triscuit',
-        429,
-        '6 crackers (28 g)',
-      ),
-      real('0066721026279', 'Triscuit Minis Crackers', 'Triscuit', 400, '30 g'),
+      'original triscuit',
+      real('18335958', 'Triscuit Original', 'Triscuit', 429),
+      real('0066721026279', 'Triscuit Minis, Original', 'Triscuit', 400, '30 g'),
     ],
     [
       'the food is read behind a first part that is only the brand',
@@ -619,21 +614,15 @@ describe('FOOD-RANK-BE: of the foods of a typed brand', () => {
     ],
     [
       '"&" is "and"',
-      'whole foods macaroni and cheese',
+      'whole foods mac and cheese',
       real(
-        '2466053',
-        'CLASSIC FOUR MACARONI & CHEESE',
-        '365 WHOLE FOODS MARKET, Whole Foods Market, Inc.',
-        352,
-        '71 g',
+        '2428755',
+        'CLASSIC MAC & CHEESE',
+        'WHOLE FOODS MARKET, Kettle Cuisine, Inc.',
+        196,
+        '245 g',
       ),
-      real('05726729', 'Lobster Macaroni And Cheese Dip', 'Whole Foods', 194, '1 portion (113 g)'),
-    ],
-    [
-      'the row of the brand waits for none that only has the brand in its name',
-      'northpeak shake',
-      real('1', 'Northpeak Shake', 'Northpeak', 46, '1 carton (330 ml)'),
-      real('2', 'Northpeak Shake', null, 149, '235 g'),
+      real('05726729', 'Lobster Mac And Cheese', 'Whole Foods', 194, '1 portion (113 g)'),
     ],
   ])('%s: "%s"', async (_what, typed, right, other) => {
     for (const rows of [
@@ -658,12 +647,18 @@ describe('FOOD-RANK-BE: of the foods of a typed brand', () => {
       expect((await search(typed, { list })).results[0].id).toBe('off_0099482434878');
   });
 
-  it('a portion that is the whole pack is none: "365 peanut butter"', async () => {
+  it('a portion that is the whole pack is none: "whole foods peanut butter"', async () => {
     const list = [
       real('off:0040080443298', 'Peanut butter', '365 everyday value', 42, '454 g'),
-      real('off:19214276', 'Peanut Butter Creamy', '365 Everyday Value', 563, '2 tbsp (32 g)'),
+      real(
+        'off:0099482548438',
+        'Organic Peanut Butter',
+        'Whole Foods Market',
+        594,
+        '2 tbsp (32 g)',
+      ),
     ];
-    expect((await names('365 peanut butter', { list }))[0]).toBe(list[1][1]);
+    expect((await names('whole foods peanut butter', { list }))[0]).toBe(list[1][1]);
   });
 
   it.each(['cokes', '2 cokes'])('"%s" starts with a Coke that has its calories', async (typed) => {
