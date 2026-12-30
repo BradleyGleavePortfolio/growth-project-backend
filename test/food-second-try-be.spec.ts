@@ -184,6 +184,35 @@ describe('FOOD-SECOND-TRY-BE: a misspelled food while Open Food Facts refuses', 
     expect(await s.search('yoghurt')).toMatchObject({ corrected_query: 'yogurt' });
   });
 
+  it.each([
+    ['turky sandwich', 'turkey sandwich'],
+    ['365 cottage chese', '365 cottage cheese'],
+    ['wafle', 'waffle'],
+    ['almon milk', 'almond milk'],
+    ['peper', 'pepper'],
+    ['milkk', 'milk'],
+    ['kirkand peanut butter', 'kirkland peanut butter'],
+  ])('a short word that lost a letter, or a store\'s: "%s" is "%s"', async (typed, meant) => {
+    const s = setup({ off: () => [] });
+    expect(await s.search(typed)).toMatchObject({ did_you_mean: true, corrected_query: meant });
+  });
+
+  it.each([
+    'iced latte',
+    'poke bowl',
+    'boba tea',
+    'garlic naan',
+    'huel',
+    'eggo waffles',
+    'oikos',
+    'goya beans',
+    'quest bar',
+    'king arthur flour',
+  ])('a short word that is one: "%s" stays as typed', async (typed) => {
+    const s = setup({ usda: () => [usdaRow('Peanut butter')], off: () => 503 });
+    expect(await s.search(typed)).toMatchObject({ did_you_mean: false });
+  });
+
   it('the counted words are ones the shipped catalog would change, and no other', () => {
     const vocabulary = buildFoodVocabulary(release);
     const fixed = (w: string, offRefused = false) =>

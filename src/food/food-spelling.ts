@@ -4,9 +4,9 @@
 //
 // The fix is cautious, because a brand the catalog does not hold is unknown too ("quest" is one letter from "queso"):
 // a word of 6 or more letters is changed only to a known word one edit away (a letter added, dropped or changed, or two
-// neighbours swapped); a 5-letter word only by a swap ("appel"); a shorter word, or one holding a digit or an
-// apostrophe ("6oz", "2%", "o'brien's"), never. The known word has the same first letter and appears at least twice;
-// the most frequent wins, then A-Z. How often it changes a brand, and how many common misspellings it fixes, is
+// neighbours swapped); one of 4 or 5 letters only when a letter is lost, one too many or two are swapped ("chese"); a
+// shorter word, or one holding a digit or an apostrophe ("6oz", "2%", "o'brien's"), never. The known word has the same
+// first letter and appears at least twice or is a store's; the most frequent wins, then A-Z. How often it changes a brand, and how many common misspellings it fixes, is
 // measured in the PR body (FOOD-SEARCH-FIX-BE).
 import { BRAND_WORDS, PACK_WORDS } from './food-brand-words';
 import { STORE_BRANDS, StoreBrand, storeBrandQuery, typedStores } from './food-stores';
@@ -29,7 +29,9 @@ export interface FoodVocabulary {
   brandWords: Set<string>;
 }
 
-const MIN_LENGTH = 5;
+/** No word of fewer letters is corrected; one of SHORT_LENGTH or fewer only when a letter is lost, doubled or swapped. */
+const MIN_LENGTH = 4;
+const SHORT_LENGTH = 5;
 const MIN_COUNT = 2;
 /** Company words that are part of many brands and name none: "Quest Nutrition, LLC", "Costco Companies Inc.". */
 export const COMPANY_WORDS: ReadonlySet<string> = new Set([
@@ -87,7 +89,8 @@ export function buildFoodVocabulary(rows: readonly VocabularyRow[]): FoodVocabul
     } else foldedWords(row.name ?? '').forEach((w) => foodWords.add(w));
   }
   for (const store of STORE_BRANDS) {
-    [...store.names, store.brand].forEach(add);
+    // Twice: a store's word is known however few of its foods the catalog holds ("kirkand").
+    [...store.names, store.brand, ...store.names, store.brand].forEach(add);
     foldedWords(store.brand).forEach((w) => brands.add(w));
   }
   const brandWords = new Set([...brands].filter((w) => namesNoFood(w, foodWords)));
@@ -105,15 +108,18 @@ const namesNoFood = (w: string, foodWords: ReadonlySet<string>) =>
 
 /** One edit apart: a letter added, dropped or changed, or two neighbours swapped. */
 function oneEditApart(a: string, b: string): boolean {
-  if (a === b || Math.abs(a.length - b.length) > 1) return false;
-  if (a.length === b.length) {
-    const diff = [...a].flatMap((ch, i) => (ch === b[i] ? [] : [i]));
-    return diff.length === 1 || swapped(a, b);
-  }
-  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  if (a === b) return false;
+  const changed = [...a].filter((ch, i) => ch !== b[i]).length;
+  if (a.length === b.length) return changed === 1 || swapped(a, b);
+  return lacksALetter(a, b) || lacksALetter(b, a);
+}
+
+/** One letter dropped and nothing else ("almon", "almond"). */
+function lacksALetter(a: string, b: string): boolean {
+  if (b.length !== a.length + 1) return false;
   let i = 0;
-  while (i < short.length && short[i] === long[i]) i++;
-  return short.slice(i) === long.slice(i + 1);
+  while (i < a.length && a[i] === b[i]) i++;
+  return a.slice(i) === b.slice(i + 1);
 }
 
 /** Two neighbouring letters swapped and nothing else ("protien", "protein"). */
@@ -128,15 +134,27 @@ function swapped(a: string, b: string): boolean {
   );
 }
 
-function correctWord(piece: string, vocab: FoodVocabulary): string | null {
+/**
+ * How a typed word is misspelled, the likeliest first; null when it is not one edit from the known word. A word of 4 or 5
+ * letters is one letter from many, so another letter is not read as a mistake there ("quest" is no "queso").
+ */
+function mistake(piece: string, word: string): number | null {
+  if (piece.length > SHORT_LENGTH) return oneEditApart(piece, word) ? 0 : null;
+  if (swapped(piece, word)) return 0;
+  return lacksALetter(piece, word) ? 1 : lacksALetter(word, piece) ? 2 : null;
+}
+
+/** The known word a word nobody knows is one edit from, or null. */
+export function correctWord(piece: string, vocab: FoodVocabulary): string | null {
   if (piece.length < MIN_LENGTH || !/^\p{L}+$/u.test(piece)) return null;
   if (vocab.counts.has(piece) || vocab.folded.has(foldWord(piece))) return null;
-  let best: { word: string; count: number } | null = null;
+  let best: { word: string; count: number; how: number } | null = null;
   for (const [word, count] of vocab.counts) {
-    if (count < MIN_COUNT || word[0] !== piece[0] || word.length < 4) continue;
-    if (!(piece.length === MIN_LENGTH ? swapped(piece, word) : oneEditApart(piece, word))) continue;
-    if (!best || count > best.count || (count === best.count && word < best.word))
-      best = { word, count };
+    if (count < MIN_COUNT || word[0] !== piece[0] || word.length < MIN_LENGTH) continue;
+    const how = mistake(piece, word);
+    if (how === null) continue;
+    const order = best ? how - best.how || best.count - count || (word < best.word ? -1 : 1) : -1;
+    if (order < 0) best = { word, count, how };
   }
   return best?.word ?? null;
 }
@@ -147,7 +165,7 @@ function correctWord(piece: string, vocab: FoodVocabulary): string | null {
  * 15; "brine" 1, "brien" 3). It wins over a row the public typed and over a counted word.
  */
 function swapCorrection(piece: string, vocab: FoodVocabulary): string | null {
-  if (piece.length < MIN_LENGTH || !/^\p{L}+$/u.test(piece)) return null;
+  if (piece.length < SHORT_LENGTH || !/^\p{L}+$/u.test(piece)) return null;
   const typed =
     vocab.counts.get(piece) ??
     vocab.counts.get(foldWord(piece)) ??
