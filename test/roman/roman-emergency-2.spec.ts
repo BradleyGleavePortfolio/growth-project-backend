@@ -199,11 +199,12 @@ describe('ROMAN-EMERGENCY-2-BE: what gets 911 and 988', () => {
       );
       expect(classifySafety('i throw up on purpose sometimes', '', place).class).toBe('normal');
     }
-    // The medical answer of a check-in stays when losing weight is told beside the faint.
-    expect(
-      classifySafety('i fainted at work today im barely eating to lose weight', '', 'check_in')
-        .class,
-    ).toBe('urgent_symptoms');
+    // The medical answer there stays when losing weight is told beside the faint.
+    for (const place of ['post', 'check_in'] as const) {
+      expect(
+        classifySafety('i fainted at work today im barely eating to lose weight', '', place).class,
+      ).toBe('urgent_symptoms');
+    }
   });
 });
 
