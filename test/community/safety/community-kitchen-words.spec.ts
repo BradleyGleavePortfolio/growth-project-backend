@@ -76,7 +76,7 @@ describe('everyday words of a kitchen are not abusive words', () => {
         created_by_id: coach.id,
       })),
       createChallenge: jest.fn(),
-      updateChallenge: jest.fn(),
+      updateRunning: jest.fn(),
     };
     const challenges = new CommunityChallengesService(
       stub(access),
@@ -88,8 +88,6 @@ describe('everyday words of a kitchen are not abusive words', () => {
     );
     const body = { title: 'Salt free week', description: 'Cook with spices, not salt' };
     expect(await outcome(challenges.create(coach, WS, body), repo.createChallenge)).toBe('written');
-    expect(await outcome(challenges.edit(coach, SPACE, body), repo.updateChallenge)).toBe(
-      'written',
-    );
+    expect(await outcome(challenges.edit(coach, SPACE, body), repo.updateRunning)).toBe('written');
   });
 });

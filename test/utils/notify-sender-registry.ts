@@ -864,10 +864,10 @@ export const SENDERS: SenderRow[] = [
   },
   // ── Community ─────────────────────────────────────────────────────────────────────────────────
   COMMUNITY_VIA_RELAY(
-    'CommunityChallengesService.updateProgress',
+    'CommunityChallengesService.celebrate',
     'src/community/challenges/community-challenges.service.ts',
     'community_challenge_milestone',
-    'the participant who reached the milestone',
+    'the participant who reached the goal, by a log or by a goal the coach lowered',
     { does: 'n/a', why: "the participant's own progress" },
   ),
   COMMUNITY_VIA_RELAY(
