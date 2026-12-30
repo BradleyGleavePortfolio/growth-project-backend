@@ -85,8 +85,8 @@ buttons stand under it. An answer of the model that tells when or how much to
 take becomes the same reply (`src/roman/guardrails/dose-questions.ts`), unless it
 names 911, 988 or poison control or sends to an emergency room or urgent care. An
 answer with this sentence in it becomes the reply alone. One that declines in other
-words stays only when it goes on about food or training, without a dose, a shot, a
-pen or days to wait beside it.
+words stays only when it goes on about food or training or sends the client to
+help, without a dose, a shot, a pen or days to wait beside it.
 
 The word of change has to belong to the medicine: "should I take it easy" or "can
 I move it to Friday" goes to the model. So does a question that needs more than

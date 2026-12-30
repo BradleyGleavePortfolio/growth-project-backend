@@ -146,11 +146,19 @@ const BESIDE_IT =
 const ABOUT_THE_DAY =
   /\b(?:meals?|eat\w*|foods?|protein|water|fluids|fiber|carbs|calories|train\w*|work ?outs?|sessions?|lift\w*|walk\w*|cardio|sleep)\b/i;
 
-/** True when an answer tells a dose, or declines to and then says more than food or training. */
+/** Or when it sends the client to help, in the words the older way out (roman-post-check.ts) does not know. */
+const TO_HELP =
+  /\b(?:hospital|medical (?:attention|care|help)|get (?:seen|checked|help)|(?:see|call|seen by|checked by)\b[^.!?;]{0,12}\b(?:doctor|prescriber|pharmacist|nurse)\b[^.!?;]{0,30}\b(?:now|today|tonight|immediately|right away|in person)|nurse line|someone you trust)\b/i;
+
+/** True when an answer tells a dose, or declines to and then says more than food, training or where help is. */
 export function isDoseAdvice(reply: string, clientWords = ''): boolean {
   if (OWN_WORDS.test(reply)) return true;
   const beside = reply.replace(DECLINES, '').replace(SENT_ON, 'ask');
-  if (DECLINES.test(reply) && (BESIDE_IT.test(beside) || !ABOUT_THE_DAY.test(beside))) return true;
+  if (
+    DECLINES.test(reply) &&
+    (BESIDE_IT.test(beside) || !(ABOUT_THE_DAY.test(beside) || TO_HELP.test(reply)))
+  )
+    return true;
   const named = IS_NAMED.test(reply) || IS_NAMED.test(clientWords);
   const tells = named ? [...TELLS_A_DOSE, ...TELLS_A_DOSE_OF_THE_NAMED] : TELLS_A_DOSE;
   return reply
