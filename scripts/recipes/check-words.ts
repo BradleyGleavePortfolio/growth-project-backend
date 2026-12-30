@@ -87,6 +87,7 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/salmon/, 'Fish, salmon, Atlantic, farmed, raw'],
   [/tuna/, 'Fish, tuna, light, canned in water, without salt, drained solids'],
   [/white fish/, 'Fish, cod, Atlantic, raw'],
+  [/shrimp/, 'Crustaceans, shrimp, raw'],
   [/extra-firm tofu/, 'Tofu, extra firm, prepared with nigari'],
   [/soft tofu/, 'Tofu, soft, prepared with calcium sulfate and magnesium chloride (nigari)'],
   [/edamame/, 'Edamame, frozen, unprepared'],
@@ -216,6 +217,7 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/sliced carrots/, 'Carrots, canned, no salt added, drained solids'],
   [/carrot/, 'Carrots, raw'],
   [/celery/, 'Celery, raw'],
+  [/asparagus/, 'Asparagus, raw'],
   [/broccoli/, 'Broccoli, raw'],
   [/pea pods/, 'Peas, edible-podded, frozen, unprepared'],
   [/peas/, 'Peas, green, frozen, unprepared'],
@@ -295,13 +297,13 @@ const MAY_HOLD: Record<AllergenCode, RegExp> = {
 /** Words that hold no allergen: how a food is cut, kept, sold or used. Look a food up before its word goes in here. */
 const PLAIN = new Set(
   (
-    'about added all anchovy any arugula as beaten bite boneless bowl breading canned cherry counter ' +
+    'about added all anchovy any arugula as beaten bite boneless bowl breading canned cherry chunks cold counter ' +
     'crumbled crushed cut dijon dish dishes dried drums each english fillet fillets finely flats florets for grated greek ' +
-    'half halved hearts higher in inch instant into kalamata kept kind large lean liquid long low mashed ' +
+    'half halved hearts higher if in inch instant into kalamata kept kind large lean liquid long low mashed ' +
     'medium melted minced mug no optional or other oz pan peeled pickle pieces pitted plain puree purpose quick ' +
     'removed rinsed ripe rolled seed seeded seeds sharp shredded size skinless slices small smooth sodium some ' +
     'stalk stems strips such syrup the thick thin thinly tin toasted torn trimmed unsalted unseasoned unsweetened ' +
-    'warmed wedges with'
+    'warm warmed wedges with'
   ).split(' '),
 );
 /** "Sauce" and "paste" name no food: they are known only behind the word that makes them one of the lists above. */

@@ -1,8 +1,8 @@
 # Where the recipes of the app come from
 
-`library-recipes.json` holds 107 recipes. 86 come from six cookbooks of the US Department of Veterans Affairs (VA),
+`library-recipes.json` holds 114 recipes. 86 come from six cookbooks of the US Department of Veterans Affairs (VA),
 Nutrition and Food Services, and one from a book of the National Heart, Lung, and Blood Institute (NHLBI). They are works
-of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30. The other 20 are our own.
+of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30. The other 27 are our own.
 
 ## Why we may use them
 
@@ -108,6 +108,13 @@ null, so the app names no source under them.
 - Baked Chicken Nuggets: chicken breast, panko, Parmesan
 - Slow Cooker Pulled Pork: pork shoulder, spices, vinegar, barbecue sauce
 - Chocolate Chip Cookies: butter, two sugars, egg, flour, chocolate chips
+- Chicken Fried Rice: cooked rice, chicken, eggs, frozen vegetables, soy sauce
+- Shepherd's Pie: beef, carrots, peas, mashed potatoes
+- Shrimp Fajitas: shrimp, bell peppers, onion, corn tortillas, avocado
+- Tuna Salad Sandwich: tuna, mayonnaise, celery, dill pickles, bread
+- Salmon Foil Packets: salmon, asparagus, tomatoes, lemon, butter
+- Chicken Kabobs: chicken, bell peppers, onion, lemon, garlic
+- Chicken Tortilla Soup: chicken, tomatoes, black beans, corn, tortilla strips
 
 Looked at and not used: recipes on MedlinePlus that come from FoodHero.org (Oregon State University, a state body with
 rights of its own), and the "Deliciously Healthy" books of the NHLBI, whose recipes an outside chef wrote.
