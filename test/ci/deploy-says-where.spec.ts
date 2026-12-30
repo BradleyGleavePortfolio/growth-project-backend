@@ -366,8 +366,101 @@ describe('deploy-failure-stage.sh --word: "image" only when flyctl itself ended 
   });
 });
 
+const why = (what: string) => `What flyctl said: ${what}.`;
+const NO_REASON = why('none of the known reasons');
+const LOST = why('the connection to the build machine was lost');
+const ENDED = why('the release command ended with an error');
+const TIME = why('time ran out');
+const LOGIN = why('the login or the token was refused');
+const BLOCKED = why('Fly has blocked the app or the organization (billing or a limit)');
+const NO_BUILDER = why('no build machine was to be had');
+const NO_MACHINE = why('a machine could not be made or started');
+const ARGUMENT = why('it does not know one of its arguments');
+
+describe('deploy-failure-stage.sh --why: one fixed sentence on the last error of flyctl', () => {
+  const NO_RELEASE = 'Error: release command failed - aborting deployment.';
+  const whyOf = (lines: string[]) => stageOf(['--why', fileWith(lines.join('\n'))]);
+
+  it.each([
+    [LOGIN, 'Error: unauthorized'],
+    [LOGIN, 'Error: your flyctl session has expired. Run `fly auth login` to log in again'],
+    [LOGIN, `${BUILD_FAILED} failed to push registry.fly.io/x:y: unexpected status: 403 Forbidden`],
+    [TIME, HEALTH_FAILED.slice(-1)[0]],
+    [
+      TIME,
+      `${NO_RELEASE} error waiting for release_command machine 6e82 to finish running: timeout`,
+    ],
+    [TIME, 'Error: context deadline exceeded'],
+    [LOST, SENDING_FAILED.slice(-1)[0]],
+    [LOST, `${BUILD_FAILED} read tcp: connection reset by peer`],
+    [NO_BUILDER, `${BUILD_FAILED} provisioning Depot builder: context deadline exceeded`],
+    [
+      NO_BUILDER,
+      'Error: failed to fetch an image or build from source: docker is unavailable to build the deployment image',
+    ],
+    [
+      NO_BUILDER,
+      'Error: failed to fetch an image or build from source: Could not find App "fly-builder-x"',
+    ],
+    [
+      BLOCKED,
+      'Error: Your organization has reached its limit of 5 Machines. Request a higher limit at x',
+    ],
+    [
+      BLOCKED,
+      'Error: 403: your account has overdue invoices, please update your billing information',
+    ],
+    [ARGUMENT, 'Error: unknown flag: --builder-pool'],
+    [NO_MACHINE, 'Error: error creating a new machine: failed to launch VM: made-up'],
+    [
+      NO_MACHINE,
+      `${NO_RELEASE} error running release_command machine: error creating a release_command machine: made-up`,
+    ],
+    [NO_MACHINE, 'Error: smoke checks for 6e83 failed: the app appears to be crashing'],
+    [ENDED, RELEASE_FAILED.slice(-1)[0]],
+    [NO_REASON, 'Error: made-up refusal'],
+    // The text of a build step can hold any word: it is no reason.
+    [
+      NO_REASON,
+      `${BUILD_FAILED} failed to solve: process "/bin/sh -c x --timeout 1 token expired billing" did not complete successfully: exit code: 1`,
+    ],
+    // An error at Fly's store is none at the build machine.
+    [NO_REASON, `${BUILD_FAILED} failed to push registry.fly.io/x:y: EOF`],
+  ])('%s <- %s', (sentence, line) => {
+    expect(whyOf([...HEAD, line])).toEqual(said(sentence));
+  });
+
+  it('only the last error of flyctl itself counts, also after a release began', () => {
+    expect(whyOf(RELEASE_FAILED)).toEqual(said(ENDED));
+    expect(whyOf(HEALTH_FAILED)).toEqual(said(TIME));
+    expect(whyOf(['Error: unauthorized', ...STEP_FAILED])).toEqual(said(NO_REASON));
+    expect(whyOf(['#23 1.0 Error: unauthorized', '  app[1] Error: timeout'])).toEqual(
+      said(NO_REASON),
+    );
+  });
+
+  it('a missing file, no file, a folder and an empty file: none of the known reasons', () => {
+    for (const args of [[join(scratch(), 'gone.log')], [], [''], [scratch()], [fileWith('')]])
+      expect(stageOf(['--why', ...args])).toEqual(said(NO_REASON));
+  });
+
+  it('a hostile error puts nothing of itself into the sentence, whatever the reason', () => {
+    const cases: Array<[string, string]> = [
+      ['', NO_REASON],
+      ['unauthorized', LOGIN],
+      ['timed out', TIME],
+      ['billing', BLOCKED],
+      ['failed to update machine', NO_MACHINE],
+    ];
+    for (const [word, sentence] of cases)
+      expect(
+        whyOf([...HOSTILE, `Error: ${PRIVATE.join(' ')} ${word} $(id) %s ${PRIVATE[3]}`]),
+      ).toEqual(said(sentence));
+  });
+});
+
 describe('fly-deploy.yml, step "Deploy to Fly": says the stage, shows nothing of the output', () => {
-  type Step = { name?: string; run?: string };
+  type Step = { name?: string; run?: string; uses?: string; with?: Record<string, string> };
   type Doc = { jobs: Record<string, { steps: Step[] }> };
   const doc = parseYaml(
     readFileSync(join(ROOT, '.github', 'workflows', 'fly-deploy.yml'), 'utf8'),
@@ -446,17 +539,19 @@ describe('fly-deploy.yml, step "Deploy to Fly": says the stage, shows nothing of
   });
 
   it.each([
-    ['a build step failed', STEP_FAILED],
-    ['the image was sent, then the line to the builder broke', SENDING_FAILED],
-  ])('%s on Fly: once more on GitHub with the same arguments, and that one counts', (_n, lines) => {
+    ['a build step failed', STEP_FAILED, [inStep('[build 12/16]'), NO_REASON]],
+    ['the image was sent, then the line to the builder broke', SENDING_FAILED, [SAYS.push, LOST]],
+  ])('%s on Fly: says where, then once more on GitHub, and that one counts', (_n, lines, first) => {
+    // Without its failed steps: those would name a stage of their own.
+    const hostile = HOSTILE.filter((l) => !/^#\d+ ERROR/.test(l));
     expect(
       runStep([
-        [[...HOSTILE, WARNED, ...lines], 7],
+        [[...hostile, WARNED, ...lines], 7],
         [RELEASED, 0],
       ]),
     ).toEqual({
       code: 0,
-      lines: [AGAIN, DONE_LINE],
+      lines: [...first, AGAIN, DONE_LINE],
       calls: [ON_FLY, ON_GITHUB],
     });
   });
@@ -470,7 +565,15 @@ describe('fly-deploy.yml, step "Deploy to Fly": says the stage, shows nothing of
       ]),
     ).toEqual({
       code: 9,
-      lines: [AGAIN, SENTRY_SAYS, inStep('[build 11/16]'), errorLine(9)],
+      lines: [
+        inStep('[build 12/16]'),
+        NO_REASON,
+        AGAIN,
+        SENTRY_SAYS,
+        inStep('[build 11/16]'),
+        NO_REASON,
+        errorLine(9),
+      ],
       calls: [ON_FLY, ON_GITHUB],
     });
   });
@@ -483,30 +586,32 @@ describe('fly-deploy.yml, step "Deploy to Fly": says the stage, shows nothing of
       ]),
     ).toEqual({
       code: 9,
-      lines: [AGAIN, SAYS.release, errorLine(9)],
+      lines: [SAYS.push, LOST, AGAIN, SAYS.release, ENDED, errorLine(9)],
       calls: [ON_FLY, ON_GITHUB],
     });
   });
 
   it.each([
-    ['the release command failed', RELEASE_FAILED, SAYS.release],
-    ['a machine did not get healthy', HEALTH_FAILED, SAYS.machines],
+    ['the release command failed', RELEASE_FAILED, SAYS.release, ENDED],
+    ['a machine did not get healthy', HEALTH_FAILED, SAYS.machines, TIME],
     [
       'a first build failed inside flyctl, a machine did not get healthy',
       [...STEP_FAILED.slice(0, -1), ...HEALTH_FAILED],
       SAYS.machines,
+      TIME,
     ],
-    ['flyctl was refused', REFUSED, SAYS.unknown],
-    ['flyctl said nothing', [], SAYS.unknown],
+    ['flyctl was refused', REFUSED, SAYS.unknown, LOGIN],
+    ['flyctl said nothing', [], SAYS.unknown, NO_REASON],
     [
       'the build was cut off without the last word of flyctl',
       STEP_FAILED.slice(0, -1),
       inStep('[build 12/16]'),
+      NO_REASON,
     ],
-  ])('%s: no second try', (_name, lines, sentence) => {
+  ])('%s: no second try', (_name, lines, sentence, reason) => {
     expect(runStep([[[...lines, ...(lines.length ? HOSTILE.slice(0, 1) : [])], 7]])).toEqual({
       code: 7,
-      lines: [sentence, errorLine(7)],
+      lines: [sentence, reason, errorLine(7)],
       calls: [ON_FLY],
     });
   });
@@ -514,7 +619,7 @@ describe('fly-deploy.yml, step "Deploy to Fly": says the stage, shows nothing of
   it('a failed release whose build went on without Sentry says that too', () => {
     expect(runStep([[[...HEAD, WARNED, ...HEALTH_FAILED], 7]])).toEqual({
       code: 7,
-      lines: [SENTRY_SAYS, SAYS.machines, errorLine(7)],
+      lines: [SENTRY_SAYS, SAYS.machines, TIME, errorLine(7)],
       calls: [ON_FLY],
     });
   });
@@ -522,7 +627,7 @@ describe('fly-deploy.yml, step "Deploy to Fly": says the stage, shows nothing of
   it('a stage script that cannot run: no second try, "not known", flyctl’s own exit code', () => {
     expect(runStep([[STEP_FAILED, 7]], scratch())).toEqual({
       code: 7,
-      lines: [SAYS.unknown, errorLine(7)],
+      lines: [SAYS.unknown, NO_REASON, errorLine(7)],
       calls: [ON_FLY],
     });
   });
@@ -534,10 +639,25 @@ describe('fly-deploy.yml, step "Deploy to Fly": says the stage, shows nothing of
       expect.stringMatching(
         /^if .*\$\(bash scripts\/ci\/deploy-failure-stage\.sh --word "\$\{log\}" 2>\/dev\/null\)" = "image" \]; then$/,
       ),
+      '  say_where "${log}"',
       '  log="${RUNNER_TEMP}/flyctl-deploy-2.log"',
       '  flyctl deploy --local-only --builder-pool=false "${args[@]}" > "${log}" 2>&1 || rc=$?',
       expect.stringMatching(/^if grep -qaE '[^']+' "\$\{log\}" 2>\/dev\/null; then$/),
-      '  if ! bash scripts/ci/deploy-failure-stage.sh "${log}" 2>/dev/null; then',
+      '  say_where "${log}"',
     ]);
+    const body = step.slice(step.indexOf('say_where() {'), step.indexOf('\n}\n')).split('\n');
+    expect(body.slice(1).map((l) => l.trim())).toEqual([
+      'if ! bash scripts/ci/deploy-failure-stage.sh "$1" 2>/dev/null; then',
+      `echo "${SAYS.unknown}"`,
+      'fi',
+      'if ! bash scripts/ci/deploy-failure-stage.sh --why "$1" 2>/dev/null; then',
+      `echo "${NO_REASON}"`,
+      'fi',
+    ]);
+  });
+
+  it('the release tool is a known version, not the newest one of the day', () => {
+    const setup = doc.jobs.deploy.steps.filter((s) => s.uses?.includes('/setup-flyctl@'));
+    expect(setup.map((s) => s.with)).toEqual([{ version: '0.5.42' }]);
   });
 });

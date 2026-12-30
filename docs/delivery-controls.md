@@ -269,9 +269,10 @@ then run in `production` again, which has no reviewer.
 - **Claimed:** the deployed image's Fly tag and OCI label name the
   authorized commit; the gate proved CI/CodeQL/SBOM ran on that commit.
 - **Not claimed:** that the image bytes were built from that tree.
-  `flyctl deploy --remote-only` builds on a Fly builder; there is no
-  attestation (no SLSA/`actions/attest`, no digest pinned back to a
-  reproducible build). Source ↔ image equivalence is **unattested**.
+  `flyctl deploy --remote-only` builds on a Fly builder; if the image does
+  not get ready there, the step builds it once more on GitHub's runner
+  (`--local-only`), and only the run log says so. There is no attestation
+  (no SLSA/`actions/attest`, no digest pinned back to a reproducible build). Source ↔ image equivalence is **unattested**.
 - **Not measured:** no Docker image has been built in this change set
   (no container runtime available). An isolated host replay of the
   runtime stage (`npm ci --omit=dev` with lifecycle, `nest build`, the
@@ -421,8 +422,9 @@ claim about production state, other machines, or earlier deploys.
 
 ## 8. Known limits (not fixed here)
 
-- `flyctl` binary version is whatever `setup-flyctl` (pinned by commit)
-  installs; the CLI itself is not pinned.
+- `Fly Deploy` installs one named version of `flyctl` (`version:` of its
+  `setup-flyctl` step). The other operator workflows still take whatever
+  `setup-flyctl` (pinned by commit) installs; there the CLI is not pinned.
 - The job token can read an environment's protection rules on this plan:
   the Fly Deploy gate read `production` in runs 45887904641, 45888670085
   and 45897205238 (2026-11-26). Whether it can read an environment's branch

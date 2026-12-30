@@ -71,15 +71,14 @@ export const DOWNLOAD_LEAVES_OUT_TEXT =
 // "Who can see your data" and /consumer-health-privacy "Categories we share".
 // Leaderboard rows are opt-in (show_on_leaderboard, default off) on both the
 // legacy /community/leaderboard and /me/leaderboard reads.
-// Names (#C6-MEMBER-NAMES, #C6-NAMES-EVERYWHERE; src/community/
-// member-display-name.ts and fullNamesFor): other members see a first name,
-// except that a person on the roster of a space open to all of a coach's
-// clients (FULL_NAME_VISIBILITY) is shown by full name on its member list,
-// its posts and comments, and the coach's Hall posts, wins and leaderboard.
+// Names (src/community/member-display-name.ts and fullNamesFor): other members
+// see a first name everywhere, the person's own coach the full name.
+// /me/leaderboard shows the chosen name, or the first name and last initial
+// (leaderboard.service.ts resolveDisplayName).
 // Voice notes exist in spaces only (VOICE_DM_NOT_SUPPORTED); the coach who runs a
 // space hears them there, with no report needed.
 export const COMMUNITY_VISIBILITY_TEXT =
-  'Members of the community spaces you join can see your name and the posts, comments, reactions, shared wins, photos, voice notes and group messages you choose to share in those spaces. In most spaces, other members see your first name. If you are in a space open to all of your coach’s clients, your coach’s other clients see your full name: on that space’s member list, next to your posts and comments there and in your coach’s main community feed, and next to your shared wins and leaderboard entry. Messages sent directly to your coach are not group messages. Members of a space, and the coach who runs it, can also hear the voice notes you leave there. A direct message can be read by you and the person you send it to. In a public space, anyone with its link can also read the coach’s posts there, exactly as the coach wrote them, including any names in them.';
+  'Members of the community spaces you join can see your name and the posts, comments, reactions, shared wins, photos, voice notes and group messages you choose to share in those spaces. Other members see your first name; your coach sees your full name. On the workout leaderboard, other people see the name you chose for it, or your first name and last initial if you chose none. Messages sent directly to your coach are not group messages. Members of a space, and the coach who runs it, can also hear the voice notes you leave there. A direct message can be read by you and the person you send it to. In a public space, anyone with its link can also read the coach’s posts there, exactly as the coach wrote them, including any names in them.';
 // What a client can do is only what the mobile app offers today (SafetyMenu onDelete, a
 // two-way block); it has no way to delete one comment or one direct message, no name editing
 // and no way to leave such a space. An author's delete hides a post, a group message and a
@@ -326,7 +325,7 @@ function privacyContent(): TrustPageContent {
         ],
         paragraphs: [],
         closing: [
-          'Whoever referred you to The Growth Project never sees your account or your data.',
+          'Whoever referred you to The Growth Project does not see your account or your data, unless that person is also your coach.',
         ],
       },
       {
@@ -554,7 +553,7 @@ function consumerHealthContent(): TrustPageContent {
       {
         heading: 'Who we do not share with',
         bullets: [
-          'Whoever referred you to The Growth Project never sees your account or your data.',
+          'Whoever referred you to The Growth Project does not see your account or your data, unless that person is also your coach.',
           'No data brokers or advertisers. We do not sell consumer health data and we do not share it for advertising.',
           'No affiliates. TGP has no affiliates that receive consumer health data.',
         ],
