@@ -10,6 +10,8 @@ import { PrismaService } from '../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { memberFirstName } from '../community/member-display-name';
+import { sharesCommunity } from '../community/shares-community';
+import { sharesChat } from '../messaging/block-pair';
 import { blockAsListed, liftBlock, placeBlock } from '../messaging/user-block';
 import { ReportMessageDto, ReportReason } from './dto/report-message.dto';
 import { ReportAlertService } from '../report-alerts/report-alert.service';
@@ -185,15 +187,17 @@ export class MessagesSafetyService {
     if (blockerId === blockedId) {
       throw new BadRequestException({ error: 'CANNOT_BLOCK_SELF' });
     }
-    // Validate target exists. Return 404 not 400 so attackers cannot use
-    // this endpoint as a user-id enumeration oracle (404 on a real-but-
-    // foreign user vs. 400 on a malformed id is the same surface as the
-    // rest of the API).
+    // A block is between two people who share a chat or a community space, the
+    // rule of /community/blocks. Everybody else gets one and the same 404.
     const target = await this.prisma.user.findUnique({
       where: { id: blockedId },
       select: { id: true },
     });
-    if (!target) throw new NotFoundException({ error: 'USER_NOT_FOUND' });
+    const known =
+      target &&
+      ((await sharesChat(this.prisma, blockerId, blockedId)) ||
+        (await sharesCommunity(this.prisma, blockerId, blockedId)));
+    if (!known) throw new NotFoundException({ error: 'USER_NOT_FOUND' });
 
     // One row for the pair: a double tap gets the row that stands, not a 500.
     const { id: blockId, isNew } = await placeBlock(this.prisma, blockerId, blockedId);

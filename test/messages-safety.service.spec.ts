@@ -47,6 +47,9 @@ function makePrisma() {
     blocked_id: string;
     created_at: Date;
   }> = [];
+  // People who meet in a community: [workspace, user].
+  const members: Array<[string, string]> = [];
+  const assignments: Array<Record<string, unknown>> = [];
   let seq = 0;
   const newId = () => `id-${++seq}`;
 
@@ -97,7 +100,24 @@ function makePrisma() {
     _messages: messages,
     _reports: reports,
     _blocks: blocks,
+    _members: members,
+    _assignments: assignments,
+    communityMembership: {
+      findMany: jest.fn(async ({ where }: { where: { user_id: string } }) =>
+        members.filter(([, u]) => u === where.user_id).map(([workspace_id]) => ({ workspace_id })),
+      ),
+    },
+    communityWorkspace: { findMany: jest.fn(async () => []), findFirst: jest.fn(async () => null) },
+    subCoachAssignment: {
+      findFirst: jest.fn(
+        async ({ where }: { where: Record<string, unknown> }) =>
+          assignments.find((row) => match(row, where)) ?? null,
+      ),
+    },
     user: {
+      findMany: jest.fn(async ({ where }: { where: Record<string, unknown> }) =>
+        users.filter((u) => match(u as unknown as Record<string, unknown>, where)),
+      ),
       findUnique: jest.fn(
         async ({ where, select }: { where: { id: string }; select?: Record<string, boolean> }) => {
           const row = users.find((u) => u.id === where.id);
@@ -132,6 +152,10 @@ function makePrisma() {
       ),
     },
     coachMessage: {
+      findFirst: jest.fn(
+        async ({ where }: { where: Record<string, unknown> }) =>
+          messages.find((m) => match(m, where)) ?? null,
+      ),
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
         const row = messages.find((m) => m.id === where.id);
         return row ? { ...row } : null;
@@ -499,7 +523,7 @@ describe('MessagesSafetyService — blocks', () => {
   beforeEach(() => {
     prisma = makePrisma();
     prisma._users.push(
-      { id: 'a', role: 'student', coach_id: null, name: 'Alice' },
+      { id: 'a', role: 'student', coach_id: 'b', name: 'Alice' },
       { id: 'b', role: 'coach', coach_id: null, name: 'Bob' },
     );
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -526,6 +550,50 @@ describe('MessagesSafetyService — blocks', () => {
 
   it('404 on block missing user', async () => {
     await expect(svc.blockUser('a', 'ghost')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('a block is for a person one shares a chat or a community space with', async () => {
+    const message = { body: 'Hi', created_at: new Date(), read_at: null };
+    prisma._users.push(
+      { id: 'their-client', role: 'student', coach_id: 'b', name: 'Kim' },
+      { id: 'former-coach', role: 'coach', coach_id: null, name: 'Dana' },
+      { id: 'member', role: 'student', coach_id: 'former-coach', name: 'Maya' },
+      { id: 'nobody-they-meet', role: 'student', coach_id: 'former-coach', name: 'Ana' },
+      { id: 'assistant', role: 'coach', coach_id: null, name: 'Noa' },
+      { id: 'former-assistant', role: 'coach', coach_id: null, name: 'Lou' },
+    );
+    const open = { client_id: 'a', unassigned_at: null };
+    prisma._assignments.push(
+      { ...open, sub_coach_id: 'assistant', head_coach_id: 'b' },
+      { ...open, sub_coach_id: 'former-assistant', head_coach_id: 'former-coach' },
+    );
+    prisma._messages.push({
+      id: 'm',
+      coach_id: 'former-coach',
+      client_id: 'a',
+      sender_id: 'former-coach',
+      ...message,
+    });
+    prisma._members.push(['space', 'a'], ['space', 'member']);
+    for (const [who, whom] of [
+      ['a', 'b'],
+      ['b', 'their-client'],
+      ['a', 'former-coach'],
+      ['former-coach', 'a'],
+      ['a', 'member'],
+      ['a', 'assistant'],
+      ['assistant', 'a'],
+    ]) {
+      await expect(svc.blockUser(who, whom)).resolves.toMatchObject({ blockedUserId: whom });
+    }
+    expect(prisma._blocks).toHaveLength(7);
+    for (const whom of ['nobody-they-meet', 'former-assistant', 'ghost']) {
+      await expect(svc.blockUser('a', whom)).rejects.toMatchObject({
+        status: 404,
+        response: { error: 'USER_NOT_FOUND' },
+      });
+    }
+    expect(prisma._blocks).toHaveLength(7);
   });
 
   it('unblock removes the row + is idempotent when no row exists', async () => {
@@ -565,6 +633,7 @@ describe('MessagesSafetyService — blocks', () => {
 
   it('listBlocks shows a blocked client by first name only (B-AUTHZ-2)', async () => {
     prisma._users.push({ id: 'c', role: 'student', coach_id: null, name: 'Carol Q Member' });
+    prisma._members.push(['space', 'a'], ['space', 'c']);
     await svc.blockUser('a', 'c');
     const rows = await svc.listBlocks('a');
     expect(rows).toHaveLength(1);
@@ -574,12 +643,14 @@ describe('MessagesSafetyService — blocks', () => {
 
   it('listBlocks shows "Member" for a blocked client whose saved name is an address', async () => {
     prisma._users.push({ id: 'c', role: 'student', coach_id: null, name: 'carol@example.test' });
+    prisma._members.push(['space', 'a'], ['space', 'c']);
     await svc.blockUser('a', 'c');
     expect((await svc.listBlocks('a'))[0].displayName).toBe('Member');
   });
 
   it("listBlocks keeps a blocked coach's profile name", async () => {
     prisma._users.push({ id: 'd', role: 'coach', coach_id: null, name: 'Dana Coachname' });
+    prisma._members.push(['space', 'a'], ['space', 'd']);
     await svc.blockUser('a', 'd');
     const rows = await svc.listBlocks('a');
     expect(rows[0].displayName).toBe('Dana Coachname');

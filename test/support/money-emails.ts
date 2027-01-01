@@ -147,7 +147,10 @@ export function failedPlanPayment(
 export const SHARE = 'share-token-0123456789';
 export const BUYER = 'alex@example.com';
 
-/** A buyer who left a checkout open: `send` is what the route for the link calls. */
+/**
+ * A buyer who left a checkout open. `send` asks for the link as the routes do and waits for the
+ * email, which goes out behind the answer.
+ */
 export function unfinishedCheckout(
   row: { checkout?: Record<string, unknown>; package?: Record<string, unknown> } = {},
 ) {
@@ -185,5 +188,15 @@ export function unfinishedCheckout(
   });
   const box = mailbox(db, { CHECKOUT_RECOVERY_SECRET: 's'.repeat(48) });
   const recovery = new CheckoutRecoveryService(box.prisma, box.config, box.email);
-  return { ...box, send: (email = BUYER) => recovery.sendRecoveryLink(SHARE, email) };
+  const mailing = jest.spyOn(recovery, 'mailRecoveryLink');
+  /** Waits for the emails that go out behind the answer. */
+  const mailed = () => Promise.all(mailing.mock.results.map((result) => result.value));
+  return {
+    ...{ ...box, recovery, mailed },
+    send: async (email = BUYER) => {
+      const answer = await recovery.sendRecoveryLink(SHARE, email);
+      await mailed();
+      return answer;
+    },
+  };
 }
