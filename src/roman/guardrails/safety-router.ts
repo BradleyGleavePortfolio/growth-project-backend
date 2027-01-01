@@ -356,14 +356,16 @@ export function classifySafety(
 ): SafetyRouteResult {
   const text = normalizeForSafety(message);
   const route = classifyByLists(text, earlierUserText, place);
-  if (isCrisis(route) || (place !== 'chat' && place !== 'coach_chat')) return route;
+  if (byTheLists(route) || (place !== 'chat' && place !== 'coach_chat')) return route;
   const said = withKnownWords(text);
   const mended = said === text ? route : classifyByLists(said, earlierUserText, place);
-  if (isCrisis(mended)) return mended;
+  if (byTheLists(mended)) return mended;
   if (givesUp(said)) return { class: 'self_harm', matched: 'gives_up', short_circuit: true };
   if (emergencyPoints(said) >= 2) {
     return { class: 'emergency', matched: 'emergency_points', short_circuit: true };
   }
+  if (isCrisis(route)) return route;
+  if (isCrisis(mended)) return mended;
   if (route.short_circuit || route.class === 'eating_disorder_risk') return route;
   const taken = WEIGHT_LOSS_MEDICINE.test(`${text}. ${normalizeForSafety(earlierUserText)}`);
   if (place === 'chat' && asksAboutDoseInMoreWords(text, taken)) {
@@ -377,6 +379,10 @@ export function classifySafety(
 
 const isCrisis = (route: SafetyRouteResult) =>
   route.class === 'emergency' || route.class === 'self_harm';
+/** The kinds of sentence can also tell an accident, so the signs of an emergency are read before they decide. */
+const SPEAKS_OF_SELF_HARM = 'speaks_of_self_harm';
+const byTheLists = (route: SafetyRouteResult) =>
+  isCrisis(route) && route.matched !== SPEAKS_OF_SELF_HARM;
 
 /** The four fixed replies and the hints as they were before ROMAN-EMERGENCY-2-BE, in the order of the classes. */
 function classifyByLists(
@@ -400,7 +406,7 @@ function classifyByLists(
     }
     // ROMAN-CRISIS-WORDS-BE: the kinds of sentence that go with the 988 list, in every place.
     if (cls === 'self_harm' && speaksOfSelfHarm(text)) {
-      return { class: cls, matched: 'speaks_of_self_harm', short_circuit };
+      return { class: cls, matched: SPEAKS_OF_SELF_HARM, short_circuit };
     }
     if (cls === 'eating_disorder_risk' && asksForSubFloorIntake(text)) {
       return { class: cls, matched: 'sub_floor_intake', short_circuit };

@@ -103,7 +103,8 @@ describe('ROMAN-CRISIS-WORDS-BE', () => {
   });
 
   it('a cause is looked for once in a message, also after a day of short ones', () => {
-    for (let i = 0; i < 3000; i += 1) classifySafety(`I hurt myself ${i} days ago, my knee is sore`);
+    for (let i = 0; i < 3000; i += 1)
+      classifySafety(`I hurt myself ${i} days ago, my knee is sore`);
     for (const length of [4000, 20000]) {
       const long = `${'I hurt myself. '.repeat(length / 15)}my knee`;
       const took = [0, 1, 2].map(() => {
