@@ -232,7 +232,9 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
     const programs: Record<string, number> = {};
     for (const { workout_plan: p } of days)
       programs[`${p.program?.name}`] = (programs[`${p.program?.name}`] ?? 0) + 1;
-    const food = (await meals.getTodayForClient(who)).assignments.map((a) => a.daily_meal_plan.name);
+    const food = (await meals.getTodayForClient(who)).assignments.map(
+      (a) => a.daily_meal_plan.name,
+    );
     const chat = await prisma.coachMessage.findMany({ where: { client_id: who } });
     return { programs, food, chat: chat.map((m) => m.body) };
   };
@@ -519,6 +521,67 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
       const { program: shown } = await consults(jo);
       expect(shown.why).toHaveLength(3);
       expect(Object.keys((await has(jo)).programs)).toEqual([shown.name]);
+    });
+  });
+
+  describe('LO seat: what the person meets after the sign-up questions', () => {
+    /** The workouts still to do, first one first: the program each is of, and the moment it stands on. */
+    const ahead = async (who: string) =>
+      (
+        await prisma.clientWorkoutAssignment.findMany({
+          where: { client_id: who, completed_at: null, skipped_at: null },
+          orderBy: { scheduled_for: 'asc' },
+          select: {
+            scheduled_for: true,
+            workout_plan: { select: { program: { select: { name: true } } } },
+          },
+        })
+      ).map((a) => ({ of: a.workout_plan.program?.name, at: a.scheduled_for }));
+    /** The day the phone reads (workoutDay.ts, assignmentDay): an exact UTC midnight as written, else the local day. */
+    const phoneDay = (at: Date, timeZone: string) =>
+      at.getTime() % DAY === 0 ? day(at) : at.toLocaleDateString('en-CA', { timeZone });
+
+    it('a yes among the health questions: the welcome package starts as gently as without it', async () => {
+      const lee = await newCoach('Lee');
+      const before = await person('Ada Ash');
+      await join(before, lee.link);
+      await consults(before, { P4: 'yes', C1: day(inDays(1)) });
+      const gentle = (await ahead(before))[0].of;
+
+      await packages.setWelcome(lee.id, await live(lee.id, 'Welcome'), true);
+      const now = await person('Abe Ash');
+      expect(await join(now, lee.link)).toBe('granted: Welcome, created');
+      const { program: shown } = await consults(now, { P4: 'yes', C1: day(inDays(1)) });
+      expect(shown.name).toBe(gentle);
+      const open = await ahead(now);
+      process.stdout.write(`LO flagged: ${JSON.stringify(open.slice(0, 5))}\n`);
+      expect(open[0].of).toBe(gentle);
+    });
+
+    it('joins in the evening in Los Angeles and keeps "tomorrow": the first workout is tomorrow', async () => {
+      const mia = await newCoach('Mia');
+      await live(mia.id, 'Start');
+      const who = await person('Uma Ure');
+      await join(who, mia.link);
+      // Delivered at 01:00 UTC, which is 17:00 the day before in Los Angeles.
+      const given = new Date(`${day(inDays(1))}T01:00:00.000Z`);
+      const rows = await prisma.clientWorkoutAssignment.findMany({
+        where: { client_id: who },
+        orderBy: { scheduled_for: 'asc' },
+      });
+      for (const r of rows)
+        await prisma.clientWorkoutAssignment.update({
+          where: { id: r.id },
+          data: { scheduled_for: new Date(+given + (+r.scheduled_for - +rows[0].scheduled_for)) },
+        });
+      const LA = 'America/Los_Angeles';
+      const tomorrow = phoneDay(new Date(+given + DAY), LA);
+      const { program: shown } = await consults(who, { C1: tomorrow });
+      const first = (await ahead(who))[0];
+      process.stdout.write(
+        `LO evening: picked ${shown.start_date}, phone reads ${phoneDay(first.at, LA)} of ${first.at.toISOString()}\n`,
+      );
+      expect(phoneDay(first.at, LA)).toBe(shown.start_date);
     });
   });
 
