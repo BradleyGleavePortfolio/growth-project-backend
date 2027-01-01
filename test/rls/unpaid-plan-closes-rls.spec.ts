@@ -671,6 +671,33 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       expect((await home(w)).ended_unpaid).toBeNull();
     });
 
+    it('ended unpaid, and the old bill is paid after all: it is told no more, and what is open stays as it was', async () => {
+      const w = await world();
+      const receipt = {
+        purchase_id: w.plan,
+        coach_user_id: w.sam,
+        platform_bps: 0,
+        gross_cents: 4900,
+      };
+      // The month before was paid: that is not the bill that failed.
+      await prisma.chargeSettlement.create({
+        data: {
+          ...{ ...receipt, stripe_charge_id: `ch_before_${w.plan}` },
+          created_at: new Date('2026-09-05T16:10:00Z'),
+        },
+      });
+      await unpaid(w, 14);
+      await ends(w.sub);
+      expect((await home(w)).ended_unpaid).toMatchObject({ purchase_id: w.plan });
+      const before = await sees(w);
+      expect(before).toEqual(CLOSED);
+      jest.setSystemTime(on(15));
+      const paid = { ...invoice(w.sub), amount_paid: 4900, status: 'paid' };
+      await tell('invoice.paid', w.sub, { ...paid, charge: `ch_late_${w.plan}` });
+      expect(await home(w)).toMatchObject({ state: 'none', ended_unpaid: null });
+      expect(await sees(w)).toEqual(before);
+    });
+
     it('ended by the client, or moved to another coach since: nothing is told', async () => {
       const [w, gone] = [await world(), await world()];
       await unpaid(w, 12);
