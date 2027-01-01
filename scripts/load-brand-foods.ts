@@ -259,20 +259,26 @@ export async function* brandListBatches(gz: Buffer): AsyncGenerator<BrandFoodRow
 
 const ident = (c: string) => Prisma.raw(`"${c}"`);
 
-/** One batch's write: an INSERT keyed on source_key that changes a present row only where the file differs. */
+/**
+ * One batch's write: an INSERT keyed on source_key that changes a present row only where the file differs, and only reads
+ * one that is the same.
+ *
+ * LIST-LOAD-GENTLE-BE: the rows are one value. As a value for every field, each batch was a new statement for Prisma
+ * (null, whole and broken numbers are different types), and the database kept the plan of a hundred of them, 4.3 MB each:
+ * more than half a gigabyte for the one connection, and more than a small database has.
+ */
 export function batchStatement(rows: BrandFoodRow[]): Prisma.Sql {
-  const list = Prisma.join(COLUMNS.map(ident));
-  const tuples = rows.map(
-    (r) =>
-      Prisma.sql`(${Prisma.join(COLUMNS.map((c) => Prisma.sql`${r[c]}::${Prisma.raw(TYPES[c])}`))})`,
-  );
+  const list = (of: string, columns = COLUMNS) =>
+    Prisma.join(columns.map((c) => Prisma.raw(`${of}"${c}"`)));
   const rest = COLUMNS.filter((c) => c !== 'source_key');
   return Prisma.sql`WITH written AS (
-    INSERT INTO "brand_foods" (${list})
-    VALUES ${Prisma.join(tuples)}
+    INSERT INTO "brand_foods" (${list('')})
+    SELECT ${list('r.')}
+    FROM json_to_recordset(${JSON.stringify(rows)}::text::json)
+      AS r(${Prisma.join(COLUMNS.map((c) => Prisma.raw(`"${c}" ${TYPES[c]}`)))})
+    WHERE (SELECT (${list('b.', rest)}) IS DISTINCT FROM (${list('r.', rest)})
+           FROM "brand_foods" b WHERE b."source_key" = r."source_key") IS NOT FALSE
     ON CONFLICT ("source_key") DO UPDATE SET ${Prisma.join(rest.map((c) => Prisma.sql`${ident(c)} = EXCLUDED.${ident(c)}`))}
-    WHERE (${Prisma.join(rest.map((c) => Prisma.sql`"brand_foods".${ident(c)}`))})
-      IS DISTINCT FROM (${Prisma.join(rest.map((c) => Prisma.sql`EXCLUDED.${ident(c)}`))})
     RETURNING (xmax = 0) AS inserted
   )
   SELECT (count(*) FILTER (WHERE inserted))::int AS inserted, (count(*) FILTER (WHERE NOT inserted))::int AS updated
