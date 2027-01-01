@@ -203,6 +203,8 @@ model User {
   // Signup attribution ref (e.g. "importer-extension"). Null for users who
   // signed up before this column or via a surface that carries no ref.
   signup_ref                String?
+  // Asked for six digits at sign-in (src/auth/second-step.ts). Written only by the server, from what Supabase says.
+  second_step_on            Boolean            @default(false)
 
   profile                        UserProfile?
   // A1-COACHLESS — featured-coach config rows naming this coach, the user's

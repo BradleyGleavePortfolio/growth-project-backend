@@ -21,6 +21,7 @@ import {
   findDeletionReceipt,
   isReceiptLive,
 } from '../account-deletion/deletion-receipt';
+import { passedSecondStep, secondStepEnabled, secondStepStillThere } from './second-step';
 
 /**
  * JwtAuthGuard — Supabase ES256 token validation via JWKS.
@@ -144,6 +145,23 @@ export class JwtAuthGuard implements CanActivate {
       // deletion flow and sign out (mobile #313 B-313-5).
       throw new ForbiddenException({ ...ACCOUNT_DELETED_BODY });
     }
+
+    // TWO-STEP-BE: a person with the second step on needs a session that passed it, on every route, whichever way the
+    // session was made. With it off this is one look at the row above: no read, nobody asked.
+    req.second_step_passed = passedSecondStep(payload);
+    if (
+      user.second_step_on &&
+      !req.second_step_passed &&
+      secondStepEnabled() &&
+      (await secondStepStillThere(this.prisma, user))
+    ) {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: 'SECOND_STEP_REQUIRED',
+        message: 'Six digits needed',
+      });
+    }
+
     if (user.deletion_scheduled_at) {
       const allowDuringDeletion = this.reflector.getAllAndOverride<boolean>(
         ALLOW_DELETION_SCHEDULED_KEY,

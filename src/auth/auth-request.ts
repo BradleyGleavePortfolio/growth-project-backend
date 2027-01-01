@@ -17,6 +17,8 @@ export interface AuthedRequest {
   // events with the request/error/Sentry trail. Optional because lightweight
   // test doubles populate only `user`.
   requestId?: string;
+  // Set by JwtAuthGuard: the caller's session passed the second step (second-step.ts).
+  second_step_passed?: boolean;
   // Set by CommunityFeatureFlagGuard for community endpoints.
   community_flag_state?: 'enabled' | 'disabled';
 }

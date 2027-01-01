@@ -8,6 +8,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   ServiceUnavailableException,
   NotFoundException,
 } from '@nestjs/common';
@@ -45,6 +46,12 @@ import {
   RECENT_AUTH_TTL_MS as RECENT_AUTH_TTL_DEFAULT_MS,
 } from './recent-auth.guard';
 import { roleSatisfies } from './roles.guard';
+import {
+  passedSecondStep,
+  secondStepEnabled,
+  secondStepStillThere,
+  supabaseHasSecondStep,
+} from './second-step';
 import type { AppRole } from '../common/decorators/roles.decorator';
 import { describeFailure } from '../observability/log-pii';
 import {
@@ -202,7 +209,20 @@ type SignupProvider = 'email' | 'google' | 'apple';
 // (Fly-Client-IP first, same resolution as UserThrottlerGuard). `ip` stays the
 // audit-row IP. The OAuth coach-signup ceiling must never key on the
 // client-controlled first X-Forwarded-For hop.
-type AuditCtx = { ip?: string | null; userAgent?: string | null; throttleIp?: string | null };
+// `asksSecondStep`: the app said that it can ask for the six digits (second-step.ts).
+type AuditCtx = {
+  ip?: string | null;
+  userAgent?: string | null;
+  throttleIp?: string | null;
+  asksSecondStep?: boolean;
+};
+
+// TWO-STEP-BE: the whole answer of a right sign-in that still needs the six digits. Nothing about the person in it.
+type SecondStepNeededAnswer = {
+  second_step_required: true;
+  access_token: string;
+  refresh_token?: string;
+};
 
 // POST /auth/google answers. `account_exists` is set only when the app sent
 // `create_account: false` (#ALM-E109); the check answer has no user.
@@ -700,11 +720,7 @@ export class AuthService {
     };
   }
 
-  async login(
-    email: string,
-    password: string,
-    ctx: { ip?: string | null; userAgent?: string | null } = {},
-  ) {
+  async login(email: string, password: string, ctx: AuditCtx = {}) {
     return this._passwordLogin(email, password, ctx, 'email_password');
   }
 
@@ -738,7 +754,7 @@ export class AuthService {
   private async _passwordLogin(
     rawEmail: string,
     password: string,
-    ctx: { ip?: string | null; userAgent?: string | null },
+    ctx: AuditCtx,
     source: 'email_password' | 'extension',
   ) {
     // B-597-1 (Sol): signup stores the canonical address (normalizeEmail), so
@@ -755,7 +771,7 @@ export class AuthService {
   private async _passwordLoginUnlocked(
     email: string,
     password: string,
-    ctx: { ip?: string | null; userAgent?: string | null },
+    ctx: AuditCtx,
     source: 'email_password' | 'extension',
   ) {
     // Authenticate via Supabase
@@ -851,6 +867,14 @@ export class AuthService {
 
     if (!user) throw new UnauthorizedException('User not found');
 
+    const secondStep = await this.secondStepAtSignIn(
+      user,
+      { access_token: data.session.access_token, refresh_token: data.session.refresh_token },
+      ctx,
+      source,
+    );
+    if (secondStep) return secondStep;
+
     // Audit successful login — fire-and-forget. `login` keeps its historical
     // `{ via: 'email_password' }` shape; extension logins add `source`.
     const metadata: Record<string, unknown> = { via: 'email_password' };
@@ -881,6 +905,104 @@ export class AuthService {
         profile: user.profile,
       },
     };
+  }
+
+  /**
+   * TWO-STEP-BE, for the three sign-ins: null = go on as before. With the step on and a session that has not passed it, an
+   * app that can ask gets the tokens it needs to ask Supabase (this server's guard refuses them everywhere); any other app
+   * gets a 403 and its session is ended.
+   */
+  private async secondStepAtSignIn(
+    user: User,
+    session: { access_token: string; refresh_token?: string },
+    ctx: AuditCtx,
+    via: string,
+  ): Promise<SecondStepNeededAnswer | null> {
+    if (!user.second_step_on || !secondStepEnabled()) return null;
+    if (passedSecondStep(decodeJwtClaims(session.access_token))) return null;
+    if (!(await secondStepStillThere(this.prisma, user))) return null;
+
+    void this.audit.write({
+      action: ctx.asksSecondStep ? AuditAction.AUTH_LOGIN : AuditAction.AUTH_LOGIN_FAILED,
+      actorId: user.id,
+      actorRole: user.role,
+      actorEmail: user.email,
+      targetUserId: user.id,
+      targetType: 'user',
+      targetId: user.id,
+      ip: ctx.ip ?? null,
+      userAgent: ctx.userAgent ?? null,
+      metadata: ctx.asksSecondStep
+        ? { via, second_step: 'asked' }
+        : { via, reason: 'second_step_app_update' },
+    });
+    if (ctx.asksSecondStep) return { second_step_required: true, ...session };
+
+    try {
+      const { error } = await this.withAuthTimeout<{ error: unknown }>(
+        this.supabaseAdmin.auth.admin.signOut(session.access_token, 'local'),
+        'signOut',
+      );
+      if (error) this.logger.warn(`second_step: ending the session failed for user=${user.id}`);
+    } catch {
+      this.logger.warn(`second_step: ending the session failed for user=${user.id}`);
+    }
+    throw new ForbiddenException({
+      statusCode: 403,
+      code: 'SECOND_STEP_APP_UPDATE',
+      message: 'This account asks for six digits at sign-in. Update the app, then sign in again.',
+    });
+  }
+
+  /** What GET and POST /auth/second-step answer. A client who still has it on (a former coach) can turn it off. */
+  secondStepState(user: User): { available: boolean; on: boolean } {
+    return {
+      available: secondStepEnabled() && (isCoachLikeRole(user.role) || user.second_step_on),
+      on: user.second_step_on,
+    };
+  }
+
+  /**
+   * After the app added or removed the step at Supabase: set the column from what Supabase says now. Turning on needs a
+   * session that passed the step, so nobody locks out the phone they hold.
+   */
+  async syncSecondStep(user: User, passed: boolean, ctx: AuditCtx = {}) {
+    const refuse = (statusCode: number, code: string, message: string) =>
+      new HttpException({ statusCode, code, message }, statusCode);
+    const unavailable = () =>
+      refuse(
+        403,
+        'SECOND_STEP_NOT_AVAILABLE',
+        'The second step is not available for this account.',
+      );
+    if (!secondStepEnabled()) throw unavailable();
+    const there = await supabaseHasSecondStep(user.supabase_id);
+    if (there === null) {
+      throw refuse(503, 'SECOND_STEP_NO_ANSWER', 'The sign-in service did not answer. Try again.');
+    }
+    if (there !== user.second_step_on) {
+      if (there && !isCoachLikeRole(user.role)) throw unavailable();
+      if (there && !passed) {
+        throw refuse(409, 'SECOND_STEP_CODE_NEEDED', 'Type the six digits first.');
+      }
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: { second_step_on: there },
+      });
+      void this.audit.write({
+        action: AuditAction.AUTH_SECOND_STEP_CHANGED,
+        actorId: user.id,
+        actorRole: user.role,
+        actorEmail: user.email,
+        targetUserId: user.id,
+        targetType: 'user',
+        targetId: user.id,
+        ip: ctx.ip ?? null,
+        userAgent: ctx.userAgent ?? null,
+        metadata: { on: there },
+      });
+    }
+    return this.secondStepState({ ...user, second_step_on: there });
   }
 
   // Extension token refresh. Proxies Supabase refreshSession(refresh_token) and
@@ -922,7 +1044,14 @@ export class AuthService {
   ): Promise<{ access_token: string; refresh_token: string }> {
     const user = await this.prisma.user.findUnique({
       where: { id: coachUserId },
-      select: { email: true, role: true, deleted_at: true },
+      select: {
+        id: true,
+        supabase_id: true,
+        email: true,
+        role: true,
+        deleted_at: true,
+        second_step_on: true,
+      },
     });
     // Re-validate the coach AT MINT TIME, not just at init (round-2 audit,
     // accepted): a coach demoted or deleted between init and redeem must not
@@ -936,6 +1065,14 @@ export class AuthService {
     // single fetched row, so no additional timing oracle is introduced beyond
     // the unavoidable DB lookup.
     if (!user || user.deleted_at || !roleSatisfies(user.role as AppRole, ['coach'])) {
+      throw new BadRequestException({ code: 'invalid', message: 'Invalid pairing code.' });
+    }
+    // TWO-STEP-BE: a session made here has not passed the second step, and the extension cannot ask for it.
+    if (
+      user.second_step_on &&
+      secondStepEnabled() &&
+      (await secondStepStillThere(this.prisma, user))
+    ) {
       throw new BadRequestException({ code: 'invalid', message: 'Invalid pairing code.' });
     }
 
@@ -1066,7 +1203,7 @@ export class AuthService {
     ctx?: AuditCtx,
     coachSharingNotice?: string,
     createAccount?: boolean,
-  ): Promise<GoogleSignInAnswer | GoogleAccountCheckAnswer>;
+  ): Promise<GoogleSignInAnswer | GoogleAccountCheckAnswer | SecondStepNeededAnswer>;
   async googleAuth(
     token: string,
     inviteCode?: string,
@@ -1074,7 +1211,7 @@ export class AuthService {
     ctx: AuditCtx = {},
     coachSharingNotice?: string,
     createAccount?: boolean,
-  ): Promise<GoogleSignInAnswer | GoogleAccountCheckAnswer> {
+  ): Promise<GoogleSignInAnswer | GoogleAccountCheckAnswer | SecondStepNeededAnswer> {
     intendedRole = this.effectiveIntendedRole(intendedRole);
     this.assertRoleChoiceCompatibleWithInviteCode(intendedRole, inviteCode);
     // The mobile app uses Supabase OAuth flow (expo-auth-session).
@@ -1181,6 +1318,9 @@ export class AuthService {
         });
       }
     }
+
+    const secondStep = await this.secondStepAtSignIn(user, { access_token: token }, ctx, 'google');
+    if (secondStep) return secondStep;
 
     // If mobile passed an invite_code on the Google exchange, attach the
     // user to the coach in the same call. Failures are non-fatal — we still
@@ -1420,6 +1560,17 @@ export class AuthService {
         data: { name: fullName.trim() },
       });
     }
+
+    const secondStep = await this.secondStepAtSignIn(
+      user,
+      {
+        access_token: signInData.session.access_token,
+        refresh_token: signInData.session.refresh_token,
+      },
+      ctx,
+      'apple',
+    );
+    if (secondStep) return secondStep;
 
     // If mobile passed an invite_code on the Apple exchange, attach the
     // user to the coach in the same call. Failures are non-fatal — we still

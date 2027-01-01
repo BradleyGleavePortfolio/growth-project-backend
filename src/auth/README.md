@@ -98,6 +98,31 @@ after the last write to the user row (create, link, invite attach).
   address) is asked for it once by the phone: `PATCH /users/me/name`
   (`src/users/README.md`). No later sign-in replaces the name saved there.
 
+## The second step at sign-in (TWO-STEP-BE)
+
+A coach can switch on a second step: six digits from a codes app. Supabase
+holds the step and checks the digits; `User.second_step_on` only says that
+this person is asked. Everything below happens only while
+`SECOND_STEP_ENABLED` is `true` (`second-step.ts`).
+
+- **Every signed-in route.** With the column on, `JwtAuthGuard` takes only a
+  token whose `aal` is `aal2`. For any other token it asks Supabase whether the
+  step is still there ("it is there" is kept for 60 seconds). Gone: the column
+  is cleared and the person is in. There, or no answer: 401
+  `SECOND_STEP_REQUIRED`. With the column off nothing is read or asked.
+- **Sign-in.** An app that sends `X-Second-Step: 1` to `/auth/login`,
+  `/auth/google` or `/auth/apple` gets only `second_step_required: true` and the
+  tokens it needs to ask Supabase. Any other app, and the browser extension, get
+  403 `SECOND_STEP_APP_UPDATE` and the session is ended.
+- **`GET /auth/second-step`** answers `{ available, on }`; `available` tells the
+  app to show the row. **`POST /auth/second-step`** (no body) asks Supabase and
+  sets the column from its answer. Turning on needs a token that passed the
+  step (409 `SECOND_STEP_CODE_NEEDED`); no answer is 503
+  `SECOND_STEP_NO_ANSWER`; off or a client is 403 `SECOND_STEP_NOT_AVAILABLE`.
+- **A lost phone.** The owner removes the step at Supabase (Authentication,
+  Users, the person); the coach is in again within 60 seconds. Nobody edits the
+  database.
+
 ## app_open PTM signal
 
 `JwtAuthGuard` is the canonical emit site for the `app_open` signal

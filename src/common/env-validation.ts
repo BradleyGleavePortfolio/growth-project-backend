@@ -778,6 +778,13 @@ export const ENV_RULES: EnvRule[] = [
       'Partner C13 — per-IP ceiling on brand-new COACH accounts created through /auth/google and /auth/apple per hour (login success never resets it). Client creates are not counted (group QR intake). Default 5, clamped to [1, 500].',
   },
   {
+    name: 'SECOND_STEP_ENABLED',
+    tier: 'optional',
+    default: "off (only 'true' turns it on)",
+    reason:
+      'TWO-STEP-BE: the second step at sign-in (six digits from a codes app) for a coach who switches it on. Unset = nobody is asked and no app shows the row, also for a coach who has it on already.',
+  },
+  {
     name: 'SIGNUP_ROLE_CHOICE_ENABLED',
     values: ['true', 'false'],
     unsetIs: 'on',

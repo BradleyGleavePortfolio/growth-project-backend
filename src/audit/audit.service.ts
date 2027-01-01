@@ -45,6 +45,8 @@ export const AuditAction = {
   // the user enables this setting so the trail is queryable if an enrolled
   // device is later reported compromised.
   AUTH_BIOMETRIC_UNLOCK_SETUP: 'auth.biometric_unlock_setup',
+  // The second step at sign-in went on or off ({ on }). Never a code or a key.
+  AUTH_SECOND_STEP_CHANGED: 'auth.second_step_changed',
 
   // --- Coach actions ---
   COACH_PROFILE_CREATED: 'coach.profile_created',
