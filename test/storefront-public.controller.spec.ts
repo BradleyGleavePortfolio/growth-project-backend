@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { HttpException, HttpStatus, NotFoundException } from '@nestjs/common';
+import { HttpException, HttpStatus } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
 import { ThrottlerGuard } from '@nestjs/throttler';
@@ -78,7 +78,6 @@ function build(deps: {
   const recovery =
     deps.recovery ??
     ({
-      resumeFromCredentials: jest.fn(),
       sendRecoveryLink: jest.fn(),
       verifyToken: jest.fn(),
     } as Record<string, jest.Mock>);
@@ -113,11 +112,10 @@ describe('StorefrontPublicController — A276-P1-2 IP rate limiter on recovery r
         }),
       };
       const recovery = {
-        resumeFromCredentials: jest.fn().mockImplementation(async () => {
+        sendRecoveryLink: jest.fn().mockImplementation(async () => {
           order.push('service');
-          return { guest_checkout_id: 'gc_1', resumable: true };
+          return { sent: true };
         }),
-        sendRecoveryLink: jest.fn(),
         verifyToken: jest.fn(),
       };
       const { controller } = build({ ipLimiter, recovery });
@@ -146,7 +144,6 @@ describe('StorefrontPublicController — A276-P1-2 IP rate limiter on recovery r
         checkAndIncrement: jest.fn().mockResolvedValue(DENIED),
       };
       const recovery = {
-        resumeFromCredentials: jest.fn(),
         sendRecoveryLink: jest.fn(),
         verifyToken: jest.fn(),
       };
@@ -177,7 +174,7 @@ describe('StorefrontPublicController — A276-P1-2 IP rate limiter on recovery r
         );
       }
       expect(res._headers['Retry-After']).toBe('1234');
-      expect(recovery.resumeFromCredentials).not.toHaveBeenCalled();
+      expect(recovery.sendRecoveryLink).not.toHaveBeenCalled();
     });
   });
 
@@ -191,7 +188,6 @@ describe('StorefrontPublicController — A276-P1-2 IP rate limiter on recovery r
         }),
       };
       const recovery = {
-        resumeFromCredentials: jest.fn(),
         sendRecoveryLink: jest.fn().mockImplementation(async () => {
           order.push('service');
           return { sent: true };
@@ -213,7 +209,6 @@ describe('StorefrontPublicController — A276-P1-2 IP rate limiter on recovery r
         checkAndIncrement: jest.fn().mockResolvedValue(DENIED),
       };
       const recovery = {
-        resumeFromCredentials: jest.fn(),
         sendRecoveryLink: jest.fn(),
         verifyToken: jest.fn(),
       };
@@ -249,7 +244,6 @@ describe('StorefrontPublicController — A276-P1-2 IP rate limiter on recovery r
         }),
       };
       const recovery = {
-        resumeFromCredentials: jest.fn(),
         sendRecoveryLink: jest.fn(),
         verifyToken: jest.fn().mockImplementation(async () => {
           order.push('verify');
@@ -271,7 +265,6 @@ describe('StorefrontPublicController — A276-P1-2 IP rate limiter on recovery r
         checkAndIncrement: jest.fn().mockResolvedValue(DENIED),
       };
       const recovery = {
-        resumeFromCredentials: jest.fn(),
         sendRecoveryLink: jest.fn(),
         verifyToken: jest.fn(),
       };
@@ -301,7 +294,6 @@ describe('StorefrontPublicController — A276-P1-2 IP rate limiter on recovery r
 describe('StorefrontPublicController — A276-P1-3 (controller half) Referrer-Policy on resume redirect', () => {
   it('sets Referrer-Policy: no-referrer before redirecting', async () => {
     const recovery = {
-      resumeFromCredentials: jest.fn(),
       sendRecoveryLink: jest.fn(),
       verifyToken: jest.fn().mockResolvedValue({
         share_token: SHARE_TOKEN,
@@ -321,7 +313,6 @@ describe('StorefrontPublicController — A276-P1-3 (controller half) Referrer-Po
 
   it('issues a 302 redirect with the storefront URL (status preserved)', async () => {
     const recovery = {
-      resumeFromCredentials: jest.fn(),
       sendRecoveryLink: jest.fn(),
       verifyToken: jest.fn().mockResolvedValue({
         share_token: SHARE_TOKEN,
@@ -348,7 +339,6 @@ describe('StorefrontPublicController — A276-P1-3 (controller half) Referrer-Po
 
   it('does not include the JWT as a query param in the destination URL', async () => {
     const recovery = {
-      resumeFromCredentials: jest.fn(),
       sendRecoveryLink: jest.fn(),
       verifyToken: jest.fn().mockResolvedValue({
         share_token: SHARE_TOKEN,
@@ -425,9 +415,6 @@ describe('StorefrontPublicController — A276-F4-P2-G XFF array-header handling'
       }),
     };
     const recovery = {
-      resumeFromCredentials: jest
-        .fn()
-        .mockResolvedValue({ guest_checkout_id: 'gc_1', resumable: true }),
       sendRecoveryLink: jest.fn(),
       verifyToken: jest.fn(),
     };
@@ -456,9 +443,6 @@ describe('StorefrontPublicController — A276-F4-P2-G XFF array-header handling'
       }),
     };
     const recovery = {
-      resumeFromCredentials: jest
-        .fn()
-        .mockResolvedValue({ guest_checkout_id: 'gc_1', resumable: true }),
       sendRecoveryLink: jest.fn(),
       verifyToken: jest.fn(),
     };
@@ -484,9 +468,6 @@ describe('StorefrontPublicController — A276-F4-P2-G XFF array-header handling'
       }),
     };
     const recovery = {
-      resumeFromCredentials: jest
-        .fn()
-        .mockResolvedValue({ guest_checkout_id: 'gc_1', resumable: true }),
       sendRecoveryLink: jest.fn(),
       verifyToken: jest.fn(),
     };
@@ -513,9 +494,6 @@ describe('StorefrontPublicController — A276-F4-P2-G XFF array-header handling'
       }),
     };
     const recovery = {
-      resumeFromCredentials: jest
-        .fn()
-        .mockResolvedValue({ guest_checkout_id: 'gc_1', resumable: true }),
       sendRecoveryLink: jest.fn(),
       verifyToken: jest.fn(),
     };
@@ -1120,25 +1098,6 @@ describe('throttler storage fail-open (R2 P1) — Redis-down does not break the 
   });
 });
 
-describe('StorefrontPublicController — resume credential flow surfaces NotFound', () => {
-  it('returns 404 when recovery service finds nothing', async () => {
-    const recovery = {
-      resumeFromCredentials: jest.fn().mockResolvedValue(null),
-      sendRecoveryLink: jest.fn(),
-      verifyToken: jest.fn(),
-    };
-    const { controller } = build({ recovery });
-    await expect(
-      controller.resumeGuestCheckout(
-        SHARE_TOKEN,
-        { guest_email: 'unknown@example.com' } as never,
-        makeReq(),
-        makeRes() as never,
-      ),
-    ).rejects.toBeInstanceOf(NotFoundException);
-  });
-});
-
 // ---------------------------------------------------------------------------
 // A276-F4-P1-B — per-route IP rate-limit buckets.
 //
@@ -1172,9 +1131,6 @@ describe('StorefrontPublicController — A276-F4-P1-B per-route IP buckets', () 
         ),
     };
     const recovery = {
-      resumeFromCredentials: jest
-        .fn()
-        .mockResolvedValue({ guest_checkout_id: 'gc_1', resumable: true }),
       sendRecoveryLink: jest.fn().mockResolvedValue({ sent: true }),
       verifyToken: jest.fn().mockResolvedValue({
         share_token: SHARE_TOKEN,
@@ -1260,9 +1216,6 @@ describe('StorefrontPublicController — A276-F4-P1-B per-route IP buckets', () 
         ),
     };
     const recovery = {
-      resumeFromCredentials: jest
-        .fn()
-        .mockResolvedValue({ guest_checkout_id: 'gc_1', resumable: true }),
       sendRecoveryLink: jest.fn().mockResolvedValue({ sent: true }),
       verifyToken: jest.fn(),
     };
@@ -1304,7 +1257,7 @@ describe('StorefrontPublicController — A276-F4-P1-B per-route IP buckets', () 
         resumeRes as never,
       ),
     ).resolves.toBeDefined();
-    expect(recovery.resumeFromCredentials).toHaveBeenCalledTimes(1);
+    expect(recovery.sendRecoveryLink).toHaveBeenCalledTimes(4);
     expect(resumeRes._headers['Retry-After']).toBeUndefined();
     // The /resume bucket should hold exactly one increment — proof
     // that it is namespaced separately from /send-recovery-link.
@@ -1339,7 +1292,6 @@ describe('StorefrontPublicController — A276-F4-P1-B per-route IP buckets', () 
         ),
     };
     const recovery = {
-      resumeFromCredentials: jest.fn(),
       sendRecoveryLink: jest.fn().mockResolvedValue({ sent: true }),
       verifyToken: jest.fn(),
     };
@@ -1403,9 +1355,6 @@ describe('StorefrontPublicController — A276-F4-P3-K real-service cross-route i
     ipLimiter.resetForTests();
 
     const recovery = {
-      resumeFromCredentials: jest
-        .fn()
-        .mockResolvedValue({ guest_checkout_id: 'gc_1', resumable: true }),
       sendRecoveryLink: jest.fn().mockResolvedValue({ sent: true }),
       verifyToken: jest.fn(),
     };
@@ -1464,7 +1413,7 @@ describe('StorefrontPublicController — A276-F4-P3-K real-service cross-route i
       makeReq(),
       resumeRes as never,
     );
-    expect(recovery.resumeFromCredentials).toHaveBeenCalledTimes(1);
+    expect(recovery.sendRecoveryLink).toHaveBeenCalledTimes(4);
     expect(resumeRes._headers['Retry-After']).toBeUndefined();
 
     // /checkout (create-intent, limit=10) and /resume/:jwt (resume-jwt,
@@ -1500,9 +1449,6 @@ describe('StorefrontPublicController — A276-F4-P3-K real-service cross-route i
     ipLimiter.resetForTests();
 
     const recovery = {
-      resumeFromCredentials: jest
-        .fn()
-        .mockResolvedValue({ guest_checkout_id: 'gc_1', resumable: true }),
       sendRecoveryLink: jest.fn(),
       verifyToken: jest.fn(),
     };

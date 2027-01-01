@@ -205,19 +205,26 @@ export class CheckoutRecoveryService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Send a recovery link to the guest's email.  Returns { sent: true }
-   * even when there's no matching checkout — we never reveal that an
-   * email has (or hasn't) attempted a checkout.  Rate limit is enforced
-   * via EmailService's idempotency_key collision (returns 'skipped' on
-   * a duplicate), plus a Prisma read against EmailSendLog for the
-   * hourly cap.
+   * POST …/checkout/resume and POST …/checkout/send-recovery-link. The answer
+   * is the same for every address, at once; the link goes to the inbox of the
+   * address, behind the answer (as the code of checkBuyerEmail does).
    */
   async sendRecoveryLink(shareToken: string, email: string): Promise<{ sent: true }> {
-    if (!this.email) {
-      // Legacy boot without EmailModule — silently return success so
-      // we don't leak the configuration state.
-      return { sent: true };
-    }
+    void this.mailRecoveryLink(shareToken, email).catch((err) => {
+      this.logger.error(`recovery link crashed: ${describeFailure(err)}`);
+    });
+    return { sent: true };
+  }
+
+  /**
+   * Emails the link when this address has an open checkout for this package.
+   * Rate limit is enforced via EmailService's idempotency_key collision
+   * (returns 'skipped' on a duplicate), plus a Prisma read against
+   * EmailSendLog for the hourly cap.
+   */
+  async mailRecoveryLink(shareToken: string, email: string): Promise<void> {
+    // Legacy boot without EmailModule.
+    if (!this.email) return;
 
     // Find the most recent recoverable checkout for this (token, email).
     // We constrain to status='pending' AND expires_at > now so an
@@ -242,12 +249,7 @@ export class CheckoutRecoveryService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    if (!checkout) {
-      // No actionable checkout — silently succeed to avoid email
-      // enumeration. The audit team called this out as a P2 follow-up
-      // on a different PR; we honor it here from day one.
-      return { sent: true };
-    }
+    if (!checkout) return;
 
     // Enforce the 3/hr/email rate limit.  We count recovery emails
     // sent to this address in the last hour by reading EmailSendLog
@@ -266,7 +268,7 @@ export class CheckoutRecoveryService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(
         `recovery rate-limit hit for checkout=${checkout.id} (count=${recentCount})`,
       );
-      return { sent: true };
+      return;
     }
 
     const jwt = await this.mintJwt(shareToken, email, checkout.id);
@@ -292,15 +294,12 @@ export class CheckoutRecoveryService implements OnModuleInit, OnModuleDestroy {
         },
       });
     } catch (err) {
-      // Email failures are best-effort.  Returning { sent: true } is
-      // safe because the caller cannot distinguish between
-      // "we sent it but it bounced" and "we sent it successfully"
-      // anyway.
+      // Email failures are best-effort: the buyer can ask again, or open the
+      // coach's link.
       this.logger.error(
         `recovery email failed for checkout=${checkout.id}: ${describeFailure(err)}`,
       );
     }
-    return { sent: true };
   }
 
   /**
@@ -698,40 +697,6 @@ export class CheckoutRecoveryService implements OnModuleInit, OnModuleDestroy {
       error: 'RECOVERY_TOKEN_INVALID',
       message: 'This recovery link is no longer valid.',
     });
-  }
-
-  /**
-   * Resume endpoint logic.  Given (share_token, email), look up the
-   * most recent recoverable checkout and return its (id, PaymentIntent
-   * id, status) so the storefront can re-attach without re-confirming
-   * the form.  Returns null when nothing recoverable exists.
-   */
-  async resumeFromCredentials(
-    shareToken: string,
-    email: string,
-  ): Promise<{
-    guest_checkout_id: string;
-    payment_intent_id: string;
-    status: string;
-  } | null> {
-    const row = await this.prisma.guestCheckout.findFirst({
-      where: {
-        guest_email: email.toLowerCase(),
-        status: { in: ['pending', 'paid'] },
-        expires_at: { gt: new Date() },
-        package: { share_token: shareToken },
-      },
-      orderBy: { created_at: 'desc' },
-    });
-    if (!row) return null;
-    // Synthetic `pending_<key>` PI ids are not real Stripe intents —
-    // the storefront cannot confirm against them.  Treat as no resume.
-    if (row.stripe_payment_intent_id.startsWith('pending_')) return null;
-    return {
-      guest_checkout_id: row.id,
-      payment_intent_id: row.stripe_payment_intent_id,
-      status: row.status,
-    };
   }
 
   private async mintJwt(
