@@ -648,6 +648,45 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       expect((await fields(w)).plan_closed).toBe(false);
     });
 
+    it('ended by the payment service: the app is told which plan, since when and what stays; never to pay it', async () => {
+      const w = await world();
+      await unpaid(w, 14);
+      expect((await home(w)).ended_unpaid).toBeNull();
+      await ends(w.sub);
+      const told = {
+        ...{ purchase_id: w.plan, plan_name: PLAN, kept_plan_name: FREE, coach_name: 'Sam' },
+        ...{ amount_cents: 4900, currency: 'usd' },
+        failed_at: new Date(T0).toISOString(),
+        ended_at: expect.stringMatching(/^2026-10-19T/),
+      };
+      // An app that does not know the field goes on showing nothing: no card can bring this plan back.
+      const at = await home(w);
+      expect(at).toMatchObject({ state: 'none', purchase_id: null, plan_closed: false });
+      expect({ ...at.ended_unpaid, failed_at: told.failed_at }).toEqual(told);
+      expect(at.ended_unpaid.failed_at).toMatch(/^2026-10-05T/);
+      // A plan bought again from the same coach ends it, a free package does not.
+      await buy(w.sam, w.riley, await pack(w.sam, 'Another gift', []), null);
+      expect((await home(w)).ended_unpaid).toMatchObject({ kept_plan_name: 'Another gift' });
+      await buy(w.sam, w.riley, await pack(w.sam, PLAN, []), `sub_${randomUUID()}`);
+      expect((await home(w)).ended_unpaid).toBeNull();
+    });
+
+    it('ended by the client, or moved to another coach since: nothing is told', async () => {
+      const [w, gone] = [await world(), await world()];
+      await unpaid(w, 12);
+      await cancel(w);
+      expect((await home(w)).ended_unpaid).toBeNull();
+      jest.setSystemTime(Date.parse('2026-10-02T14:00:00Z'));
+      await unpaid(gone, 14);
+      await ends(gone.sub);
+      expect((await home(gone)).ended_unpaid).not.toBeNull();
+      await prisma.clientPurchase.update({
+        where: { id: gone.plan },
+        data: { moved_away_at: new Date() },
+      });
+      expect((await home(gone)).ended_unpaid).toBeNull();
+    });
+
     it('a plan that ended while it was locked stays closed, also without a date of its end', async () => {
       const w = await world();
       await unpaid(w, 14);
