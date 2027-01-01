@@ -72,8 +72,8 @@ const KINDS_MEANT = ['whey', 'bar', 'shake', 'bars', 'shakes'];
 /** Words on packs that are one letter from such a kind and no slip of it; our catalog does not know them. */
 const NO_KIND = new Set(
   (
-    'bag bags bai bao baos bap baps bara bard bari bark barks barm barms barq barqs baru btr ' +
-    'share snake snakes stake stakes whet'
+    'bac bad bae bag bags bai bam ban bans bao baos bap baps bara bard bari bark barks barm barms barq barqs ' +
+    'baru barz bat bats btr shaka share shave snake snakes stake stakes whet'
   ).split(' '),
 );
 /**
@@ -82,7 +82,8 @@ const NO_KIND = new Set(
  * a first word with more behind it than its protein: it may be a brand.
  */
 export function withKind(text: string, catalog: FoodVocabulary): string {
-  if (!new RegExp(`${PROTEIN}\\b`, 'i').test(text)) return text;
+  // "When Pigs Fly" is a baker, and its "when" no "whey".
+  if (!new RegExp(`${PROTEIN}\\b`, 'i').test(text) || /\bpigs fly\b/i.test(text)) return text;
   const isBrandFirst = !/^\S+\s+(?:\d|prot)/i.test(text);
   const meant = (word: string, at: number) => {
     const w = word.toLowerCase();
