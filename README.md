@@ -219,6 +219,13 @@ line of the file holds the other rules. A file that cannot be read never stops
 the server: the error log names the line, and the search goes on without the
 menus.
 
+The step-by-step menus (Chipotle, Subway, Chick-fil-A) are one file each in
+`prisma/data/chain-menus/`, read by `src/food/chain-menus.ts` and sent whole by
+`GET /foods/chains/:key`. Change a number in place: the version is made of the
+file, so every phone fetches it again. A part that is no longer sold gets
+`"off": true` and stays, because kept meals hold it. `test/chain-menus.spec.ts`
+refuses a file with a doubled key, a missing part or numbers that do not fit.
+
 ### Required env
 
 `USDA_API_KEY` is **boot-required** (was previously `optional` and
