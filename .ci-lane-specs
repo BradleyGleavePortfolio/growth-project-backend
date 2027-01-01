@@ -1,0 +1,4 @@
+test/coach-client-notes-stay-private.spec.ts
+test/k1-week.spec.ts
+test/account-deletion/erasure-manifest-coverage.spec.ts
+test/account-deletion/manifest-fk-order.spec.ts
