@@ -13,6 +13,7 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { AuthedRequest } from '../auth/auth-request';
+import { chainIndex, chainMenuFiles } from './chain-menus';
 import { FoodService } from './food.service';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -73,6 +74,20 @@ export class FoodController {
       }
       throw err;
     }
+  }
+
+  /** The chains a client can build a meal from, with the version of each menu. Before ':id', which takes any word. */
+  @Get('chains')
+  chains() {
+    return chainIndex();
+  }
+
+  /** One whole menu: the steps, the parts with the chain's own numbers and the rules (chain-menus.ts). */
+  @Get('chains/:key')
+  chain(@Param('key') key: string) {
+    const menu = chainMenuFiles().get(key);
+    if (!menu) throw new NotFoundException({ error: 'not_found', code: 'foods.chains.unknown' });
+    return menu;
   }
 
   @Get(':id')
