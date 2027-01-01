@@ -42,6 +42,8 @@ interface Weights {
   cooked?: Row;
   /** So many grams at most are weighed dry: "40 g oatmeal" are oats, "300 g oatmeal" is the cooked bowl. */
   dryTo?: number;
+  /** SEARCH-3: the word of the list for the one without alcohol. */
+  free?: string;
   /** A whole bottle, where one is a glass. */
   bottle?: number;
   /** The row that is counted, where the word alone is a dish of many ("2 hash browns"). */
@@ -57,7 +59,10 @@ const cut = (slice: number, whole: number, rest: Weights = {}): Weights => ({
   ...rest,
 });
 /** Of the weight of a fluid ounce: USDA's serving of wine has five, and a bottle of 750 ml holds five such glasses. */
-const wine = (ounce: number): Weights => ({ one: 5 * ounce, bare: 5 * ounce, bottle: 25 * ounce });
+const wine = (ounce: number): Weights => ({
+  ...{ one: 5 * ounce, bare: 5 * ounce, bottle: 25 * ounce },
+  free: 'non alcoholic wine',
+});
 const sizes = (small: number, medium: number, large: number, rest: Weights = {}): Weights => ({
   one: medium,
   small,
@@ -353,14 +358,14 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['hot chocolate, hot cocoa', 171277, piece(250)],
   ['cola', 174852, piece(370, { bare: 370 })],
   ['ginger ale', 174846, piece(366, { bare: 366 })],
-  ['beer', 168746, piece(356, { bare: 356 })],
-  ['light beer, lite beer', 168749, piece(354, { bare: 354 })],
-  ['non alcoholic beer, nonalcoholic beer, alcohol free beer', 174863, piece(355, { bare: 355 })],
+  ['beer', 168746, piece(356, { bare: 356, free: 'non alcoholic beer' })],
+  ['light beer, lite beer', 168749, piece(354, { bare: 354, free: 'non alcoholic beer' })],
+  ['non alcoholic beer', 174863, piece(355, { bare: 355 })],
   // Wine by its grape or kind. A kind that USDA has no row of is the plain red or white one.
   ['wine, table wine', 173185, wine(29.6)],
   ['red wine, dry red wine, malbec, tempranillo, chianti, bordeaux, rioja', 173190, wine(29.4)],
   ['white wine, dry white wine, sparkling wine, prosecco, champagne, cava', 174837, wine(29.4)],
-  ['rose, rose wine', 171908, wine(30.3)],
+  ['rose, rose wine, rosé, rosé wine', 171908, wine(30.3)],
   ['chardonnay', 174110, wine(29.3)],
   ['sauvignon blanc', 173201, wine(29.3)],
   ['riesling', 173200, wine(29.6)],
@@ -371,7 +376,7 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['cabernet, cabernet sauvignon', 174833, wine(29.4)],
   ['syrah, shiraz', 174836, wine(29.4)],
   ['zinfandel', 173192, wine(29.4)],
-  ['non alcoholic wine, nonalcoholic wine, alcohol free wine', 174157, wine(29)],
+  ['non alcoholic wine', 174157, wine(29)],
   // Fats, sweeteners and sauces
   ['olive oil', 'Olive oil, extra virgin'],
   ['coconut oil', 'Coconut oil'],
@@ -414,6 +419,22 @@ const byWord = new Map(
 // SEARCH-3: how a food is weighed, and no word of its name.
 const DRY_RE = /\b(?:dry|dried|uncooked|raw)\b/i;
 const COOKED_RE = /\bcooked\b/i;
+const FREE_RE =
+  /\b(?:non[\s-]?alcoholic|no[\s-]alcohol|(?:alcohol|zero)[\s-](?:free|removed|alcohol))\b/i;
+
+const foodOf = (words: string) => byWord.get(foldedWords(words).join(' '));
+
+/** SEARCH-3: the food of a word that says how it is weighed, or that it is without alcohol: "dry pasta", "alcohol free merlot". */
+function toldApart(word: string) {
+  const isDry = DRY_RE.test(word);
+  const free = foodOf(word.replace(FREE_RE, ''))?.weights.free;
+  if (free) return foodOf(free);
+  const food = foodOf(word.replace(DRY_RE, '').replace(COOKED_RE, ''));
+  const before = food?.weights.dry ?? food?.weights.weighed;
+  if (!food || !before) return undefined;
+  // The weights of the cooked food are none of the dry one.
+  return isDry ? { row: before, weights: {} } : food;
+}
 
 /** So much of one food is no portion. */
 const MOST_GRAMS = 5000;
@@ -429,22 +450,13 @@ const ASKED_RE =
  * read off the text before ("6 pieces", "2 slices").
  */
 export function plainFood(text: string, asked: Partial<ParsedFoodQuery> = {}): PlainFood | null {
-  const foodOf = (words: string) => byWord.get(foldedWords(words).join(' '));
   const [, number, typedSize, rest] = ASKED_RE.exec(text.trim()) ?? [];
   // "whole milk" and "whole wheat bread" are foods, "whole cheesecake" is all of one.
   const isName = typedSize && foodOf(`${typedSize} ${rest}`);
   const [size, word] = isName
     ? [undefined, `${typedSize} ${rest}`]
     : [typedSize?.toLowerCase(), rest];
-  let found = word ? foodOf(word) : undefined;
-  let isCooked = asked.vessel === 'plate';
-  if (!found && word && (DRY_RE.test(word) || COOKED_RE.test(word))) {
-    const food = foodOf(word.replace(DRY_RE, '').replace(COOKED_RE, ''));
-    const { dry } = food?.weights ?? {};
-    // "dry pasta": the weights of the cooked food are none of it.
-    if (food && dry) found = DRY_RE.test(word) ? { row: dry, weights: {} } : food;
-    isCooked = true;
-  }
+  const found = word ? (foodOf(word) ?? toldApart(word)) : undefined;
   if (!found) return null;
   const { row, weights } = found;
   const { unit, quantity = 1 } = asked;
@@ -477,7 +489,7 @@ export function plainFood(text: string, asked: Partial<ParsedFoodQuery> = {}): P
   if (!(count > 0) || (isCount && count > (weights.most ?? count)) || (grams ?? 0) > MOST_GRAMS)
     return null;
   const weight = unit === 'g' ? count : unit === 'oz' ? count * OUNCE : undefined;
-  const isMade = isCooked && weights.dry;
+  const isMade = COOKED_RE.test(word) || (asked.vessel === 'plate' && !!weights.dry);
   const mostDry = weights.dryTo ?? (isMade ? 0 : Infinity);
   const other = weight
     ? weight <= mostDry

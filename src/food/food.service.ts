@@ -1855,8 +1855,10 @@ export class FoodService implements OnModuleInit {
       const options = { isOffAsked, readsServed: false };
       const asNamed = await this.searchTyped(name, limit, viewerId, wish, options);
       if (asNamed.results.length) {
-        const portions = asNamed.parsed_quantity ? undefined : counted.portions;
-        // SEARCH-3: "2 bottles of powerade 20 oz" are 40 oz.
+        // SEARCH-3: "2 bottles of powerade 20 oz" are 40 oz, or two where the size is in the name of the package.
+        const portions = asNamed.parsed_quantity
+          ? undefined
+          : (counted.portions ?? counted.packages);
         const isSized = asNamed.parsed_quantity && asNamed.parsed_unit === counted.unit;
         return {
           ...asNamed,

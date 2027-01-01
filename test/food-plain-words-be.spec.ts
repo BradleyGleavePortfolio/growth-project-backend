@@ -401,6 +401,7 @@ describe('a number and a size', () => {
     ['100 g raw rice', 'Rice, white, long-grain, regular, raw', undefined, 100, 'g'],
     ['dry lentils 50 g', 'Lentils, raw', undefined, 50, 'g'],
     ['200 g cooked spaghetti', 'Pasta, cooked, plain', undefined, 200, 'g'],
+    ['chicken breast 150 g cooked', 'Chicken breast, cooked, roasted', undefined, 150, 'g'],
   ])('"%s": %s, portions %s, amount %s %s', async (typed, name, portions, quantity, unit) => {
     const answer = await search(typed);
     const [first] = answer.results;
@@ -503,7 +504,7 @@ describe('a number and a size', () => {
     ['cabernet', 'Alcoholic Beverage, wine, table, red, Cabernet Sauvignon', 83, 5],
     ['sauvignon blanc', 'Alcoholic beverage, wine, table, white, Sauvignon Blanc', 81, 5],
     ['riesling', 'Alcoholic beverage, wine, table, white, Riesling', 80, 5],
-    ['rose', 'Alcoholic beverages, wine, rose', 83, 5],
+    ['rosé', 'Alcoholic beverages, wine, rose', 83, 5],
     ['2 glasses of red wine', 'Alcoholic beverage, wine, table, red', 85, 10],
     ['glass of wine', 'Alcoholic beverage, wine, table, all', 83, 1],
     ['bottle of wine', 'Alcoholic beverage, wine, table, all', 83, 5],
@@ -512,6 +513,7 @@ describe('a number and a size', () => {
     ['champagne', 'Alcoholic beverage, wine, table, white', 82, 5],
     // Who asks for none gets none.
     ['glass of alcohol free wine', 'Beverages, Wine, non-alcoholic', 6, 5],
+    ['alcohol-free prosecco', 'Beverages, Wine, non-alcoholic', 6, 5],
     ['non-alcoholic beer', 'Malt beverage, includes non-alcoholic beer', 37, 12],
   ])('SEARCH-3: wine by its kind is ordinary wine: "%s"', async (typed, name, kcal, portions) => {
     const [first] = (await search(typed)).results;
@@ -532,6 +534,10 @@ describe('a number and a size', () => {
     const packed = ['Bottle of Powerade, fruit punch'];
     const { results, parsed_quantity } = await search('2 bottles of powerade 20 oz', { packed });
     expect([results[0].name, parsed_quantity]).toEqual([packed[0], 40]);
+    // Where the size is in its name it is two of them.
+    const named = ['Bottle of Powerade, 20 oz'];
+    const sized = await search('2 bottles of powerade 20 oz', { packed: named });
+    expect([sized.results[0].typed_servings, sized.parsed_quantity]).toEqual([2, undefined]);
   });
 
   it("SEARCH-2: a member's own food keeps the name it has", async () => {

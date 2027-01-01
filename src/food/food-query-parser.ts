@@ -27,6 +27,8 @@ export interface ParsedFoodQuery {
   portions?: number;
   /** SEARCH-3: "plate" also for a bowl and a serving: what is eaten cooked is weighed cooked there. A wine bottle is no glass. */
   vessel?: 'plate' | 'bottle';
+  /** SEARCH-3: how many packages `quantity` is the sum of: 2 for "2 cans of tuna 5 oz". Absent for one. */
+  packages?: number;
 }
 
 // Plural / synonym → canonical unit. Lowercased; longest forms first to
@@ -243,6 +245,7 @@ export function parseFoodQuery(
       ...weighed,
       quantity: Math.round(quantity * times * 100) / 100,
       ...(portion.vessel && { vessel: portion.vessel }),
+      ...(times !== 1 && { packages: times }),
     };
   }
 

@@ -15,7 +15,13 @@ import {
 // which let a client set arbitrary fields including `id`, `barcode`, or
 // `created_at`. FoodItem is a *shared* catalog, so writes reach every user.
 // See audit C4 and the "spammable shared catalog" note.
-const FOOD_CATEGORIES = ['generic', 'packaged', 'fast_food', 'restaurant', 'recipe_ingredient'] as const;
+const FOOD_CATEGORIES = [
+  'generic',
+  'packaged',
+  'fast_food',
+  'restaurant',
+  'recipe_ingredient',
+] as const;
 type FoodCategory = (typeof FOOD_CATEGORIES)[number];
 
 export class CreateFoodDto {
