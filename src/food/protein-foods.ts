@@ -112,12 +112,19 @@ export const isProteinMeant = (wish: ProteinWish, holding: FoodResult[]) =>
         !POWDER.test(wish.text) &&
         holding.filter(isProteinFood).length * 2 > holding.length)));
 
+/** Grams of a bar whose serving nobody knows are its weight only above this; no bar has more protein. */
+const MOST_IN_BAR = 30;
 /**
- * Whether the typed weight opens the food. Few grams beside a bar or a shake whose own portion is known are a protein no row
- * has ("quest bar 24g"): then it opens with that portion.
+ * Whether the typed weight opens the food. Few grams beside a bar or a shake are a protein no row has ("quest bar 24g"): then it
+ * opens with its own portion. Where the food found has none, a bar of 40 g and a whey, a powder by any name, are weighed.
  */
-export const opensByWeight = (wish: ProteinWish, first?: FoodResult) =>
-  !!first && !(KIND_TYPED.test(wish.text) && hasPortion(first) && wish.grams <= MOST_BARE);
+export function opensByWeight(wish: ProteinWish, first?: FoodResult): boolean {
+  if (!first || !KIND_TYPED.test(wish.text)) return !!first;
+  const isPowder = POWDER.test(wish.text) && !READY.test(wish.text);
+  const isDrink = DRINK_TYPED.test(wish.text);
+  if (hasPortion(first) || isDrink) return wish.grams > MOST_BARE;
+  return isPowder || wish.grams > MOST_IN_BAR;
+}
 
 const KIND_ALONE = new RegExp(`^(?:${KINDS}|bottles?|cartons?|rtd)$`, 'i');
 /** "shake", "bar", "powder": what kind of food is typed, and no food itself. */
