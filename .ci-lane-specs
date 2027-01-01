@@ -1,0 +1,4 @@
+test/community/challenges/community-challenges.service.spec.ts
+test/community/challenges/community-challenges-controller-guards.spec.ts
+test/community/challenges/community-challenges-param-validation.spec.ts
+test/community/challenges/community-challenges-cross-surface.spec.ts
