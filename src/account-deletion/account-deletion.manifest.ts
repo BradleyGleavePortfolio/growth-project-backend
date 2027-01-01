@@ -177,6 +177,8 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   // data export carries the same rows (food_favorites, saved_meals, saved_meal_items).
   { model: 'FoodFavorite', field: 'user_id', action: del },
   { model: 'SavedMeal', field: 'user_id', action: del },
+  // What a meal built from a restaurant's menu is made of; its food goes with the next step.
+  { model: 'BuiltMeal', field: 'user_id', action: del },
   { model: 'FoodItem', field: 'created_by_user_id', action: del },
   // ExerciseSet and HabitLog hold ON DELETE RESTRICT FKs to their parents
   // (baseline migration), so the children go first (A-608-3).
