@@ -1,0 +1,15 @@
+test/builder-note-be.spec.ts
+test/ci/delivery-artifact.spec.ts
+test/ci/gate-docs.spec.ts
+test/ci/house-seed-workflow.spec.ts
+test/ci/production-secrets-workflows.spec.ts
+test/fr-1211r1-unit-class.spec.ts
+test/lo-1211-b1-consultation-master-unit.spec.ts
+test/ls-1211-unit-copy.spec.ts
+test/onboarding-consultation-programs.spec.ts
+test/onboarding-program-rules.spec.ts
+test/onboarding.service.spec.ts
+test/plan-day-later-swap-back-more.spec.ts
+test/seed-consultation-programs.spec.ts
+test/seed-program-words.spec.ts
+test/timed-sets-be.spec.ts
