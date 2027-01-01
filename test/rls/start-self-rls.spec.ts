@@ -232,7 +232,9 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
     const programs: Record<string, number> = {};
     for (const { workout_plan: p } of days)
       programs[`${p.program?.name}`] = (programs[`${p.program?.name}`] ?? 0) + 1;
-    const food = (await meals.getTodayForClient(who)).assignments.map((a) => a.daily_meal_plan.name);
+    const food = (await meals.getTodayForClient(who)).assignments.map(
+      (a) => a.daily_meal_plan.name,
+    );
     const chat = await prisma.coachMessage.findMany({ where: { client_id: who } });
     return { programs, food, chat: chat.map((m) => m.body) };
   };
@@ -510,6 +512,41 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
       const { program: shown } = await consults(ivy, { P4: 'yes' });
       expect(shown.key).toBe('steady-foundations');
       expect(Object.keys((await has(ivy)).programs)).toHaveLength(2);
+    });
+
+    it('a yes among the health questions: the gentle program is alone, the welcome package starts after it', async () => {
+      const lee = await newCoach('Lee');
+      const welcome = await live(lee.id, 'Welcome');
+      const third = { cadence_kind: 'relative_to_purchase', cadence_payload: { offset_days: 2 } };
+      const more = { asset_type: 'workout_program', asset_id: await program(lee.id, 'More') };
+      await contents.attach(lee.id, lee.id, welcome, stub({ ...more, ...third }));
+      await packages.setWelcome(lee.id, welcome, true);
+      const ivy = await person('Ivy Ire');
+      expect(await join(ivy, lee.link)).toBe('granted: Welcome, created');
+      const coming = () =>
+        prisma.scheduledDrop.findFirstOrThrow({
+          where: { asset_id: more.asset_id, client_purchase: { client_user_id: ivy } },
+        });
+      const [joined, before] = [await first(ivy), await coming()];
+
+      const { program: shown } = await consults(ivy, { P4: 'yes', C1: day(inDays(1)) });
+      expect(shown.key).toBe('steady-foundations');
+      const rows = await prisma.clientWorkoutAssignment.findMany({
+        where: { client_id: ivy },
+        orderBy: { scheduled_for: 'asc' },
+        select: { scheduled_for: true, workout_plan: { select: { program: true } } },
+      });
+      const own = rows.map((r) => `${r.workout_plan.program?.name} ${day(r.scheduled_for)}`);
+      const gentle = own.filter((r) => r.startsWith(shown.name));
+      expect(gentle[0]).toBe(`${shown.name} ${day(inDays(1))}`);
+      // Four weeks of the gentle one, then the package's own, its days as far apart as the coach made them.
+      const after = [29, 31, 36, 38].map((n) => `Welcome program ${day(inDays(n))}`);
+      expect(own).toEqual([...gentle, ...after]);
+      // What the package had still to give waits as long.
+      const waits = (Date.parse(day(inDays(29))) - Date.parse(joined)) / DAY;
+      expect((+(await coming()).fire_at! - +before.fire_at!) / DAY).toBe(waits);
+      const { food, chat } = await has(ivy);
+      expect({ food, chat }).toEqual({ food: ['Welcome meals'], chat: [HELLO('Ivy')] });
     });
 
     it('a package without a program: the consultation gives its own, as before', async () => {
