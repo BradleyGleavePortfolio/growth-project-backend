@@ -300,6 +300,9 @@ describe('a number and a size', () => {
     ['meatballs 6 pieces', 'Meatballs, frozen, Italian style', undefined, 112, 'g'],
     ['2 slices of ham', 'Ham, sliced, regular (approximately 11% fat)', 1, undefined, undefined],
     ['2 slices of bread', 'Bread, white', undefined, 2, 'slice'],
+    // A slice of turkey is a slice of the sliced breast, 17 kcal, and not three ounces of a roasted one.
+    ['slice of turkey', 'Turkey breast, sliced, prepackaged', 1, undefined, undefined],
+    ['3 slices of turkey', 'Turkey breast, sliced, prepackaged', 3, undefined, undefined],
     ['2 cups of rice', 'Rice, white, long-grain, cooked', undefined, 2, 'cup'],
     [
       '6oz steak',
@@ -383,6 +386,18 @@ describe('a number and a size', () => {
     const bar = await search('formulated bar 20g', { status: 200 });
     expect([bar.results.length > 0, bar.parsed_quantity]).toEqual([true, undefined]);
   }, 30_000);
+
+  it.each([
+    ['a powder', 'protein powder 45g', [], 'Whey protein powder', 45],
+    ['a bar whose row has no serving', 'kind bar 40g', ['Kind bar'], 'Kind bar', 40],
+  ])('few grams are the amount of %s: "%s"', async (_what, typed, own, name, grams) => {
+    const answer = await search(typed, { status: 200, own });
+    expect([answer.results[0].name, answer.parsed_quantity, answer.parsed_unit]).toEqual([
+      name,
+      grams,
+      'g',
+    ]);
+  });
 
   it('two amounts and no food come to an end', async () => {
     const typed = ['177g 223g', '3 oz 85g', '4 oz 113g', '1 cup 240 g', '391 g 214 g'];
