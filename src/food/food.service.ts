@@ -83,7 +83,9 @@ import {
   proteinFirst,
   proteinWish,
   withoutKind,
+  withKind,
   withProtein,
+  withSpace,
   type ProteinWish,
 } from './protein-foods';
 
@@ -1564,13 +1566,15 @@ export class FoodService implements OnModuleInit {
     }
     const catalog = await this.foodVocabulary();
     // PROTEIN-SEARCH-BE: grams of protein leave the typed words; they order what those find (protein-foods.ts).
-    const said = withProtein(typed);
+    const spaced = withSpace(typed);
+    const grams = withProtein(spaced);
+    const said = withKind(grams, catalog);
     const asked = chainAnswer(typed) ? null : proteinWish(said, catalog);
     const wish = asked?.isSure || (asked && !plainFood(asked.text)) ? asked : null;
     const text = wish?.text ?? said;
     const isProtein = wish !== null || isProteinTyped(said);
     let spelled = isProtein || isKindTyped(text) ? await this.brandSpelled(text) : null;
-    if (said !== typed && isProteinTyped(text)) spelled ??= text;
+    if (said !== spaced && (said !== grams || isProteinTyped(text))) spelled ??= text;
     let { refused, ...found } = await this.searchTyped(spelled ?? text, limit, viewerId, wish);
     let known: string | null = null;
     if (isProtein && !(await this.holdsIt(found, spelled ?? text, wish))) {

@@ -10,7 +10,13 @@ import {
   type TypedBrands,
 } from './food-spelling';
 import type { FoodResult } from './food.service';
-import { asKnownBrand, isProteinBrandTyped, proteinBrandWords } from './protein-brands';
+import {
+  asKnownBrand,
+  isKnownBrand,
+  isKnownWord,
+  isProteinBrandTyped,
+  proteinBrandWords,
+} from './protein-brands';
 
 /** Grams of protein that were typed, and the words that are left to search for. */
 export interface ProteinWish {
@@ -45,6 +51,10 @@ const join = (...parts: string[]) =>
     .replace(/\s(?:with|of|and|,)$/i, '')
     .trim();
 
+/** The text with the space between the grams and "protein" that is easily missed on a phone: "fairlife 30gprotein". */
+export const withSpace = (text: string) =>
+  text.replace(/(\d\s*(?:g|gr|gms?|grams?))(?=prot)/gi, '$1 ');
+
 /** "protene", "protine", "proteen": as it sounds. "proteina" and "proteine" are the word of another language. */
 const SOUNDS_SO = /^prot(?:e|i|ee|ea|ie)ne?s?$/i;
 /**
@@ -57,6 +67,31 @@ export const withProtein = (text: string) =>
     const isSlip = oneEditApart(word.toLowerCase(), 'protein') && !/^protein[^n]/i.test(word);
     return isSlip || SOUNDS_SO.test(word) ? 'protein' : word;
   });
+
+const KINDS_MEANT = ['whey', 'bar', 'shake', 'bars', 'shakes'];
+/** Words on packs that are one letter from such a kind and no slip of it; our catalog does not know them. */
+const NO_KIND = new Set(
+  (
+    'bag bags bai bao baos bap baps bara bard bari bark barks barm barms barq barqs baru btr ' +
+    'share snake snakes stake stakes whet'
+  ).split(' '),
+);
+/**
+ * The text with "whey", "bar" and "shake" where a word nobody knows is one letter away from it, when protein is typed too:
+ * "clif baar 10g protein" is a bar of Clif. A word that our catalog or a brand has stays ("bran", "boar", "shank"), and so does
+ * a first word with more behind it than its protein: it may be a brand.
+ */
+export function withKind(text: string, catalog: FoodVocabulary): string {
+  if (!new RegExp(`${PROTEIN}\\b`, 'i').test(text)) return text;
+  const isBrandFirst = !/^\S+\s+(?:\d|prot)/i.test(text);
+  const meant = (word: string, at: number) => {
+    const w = word.toLowerCase();
+    if ((!at && isBrandFirst) || w.length < 3 || NO_KIND.has(w)) return word;
+    if (isKnownWord(w, catalog) || isKnownBrand(w, catalog)) return word;
+    return KINDS_MEANT.find((kind) => kind[0] === w[0] && oneEditApart(w, kind)) ?? word;
+  };
+  return text.replace(/\S+/g, meant);
+}
 
 /**
  * The typed grams of protein, or null: "30g almonds", "40g protein powder" and "chicken breast 150g" are amounts. So are bare
