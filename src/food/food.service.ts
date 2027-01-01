@@ -1597,8 +1597,18 @@ export class FoodService implements OnModuleInit {
           ? !isProtein && quantity <= 1000
           : typedUnit !== 'oz' || quantity <= mostOunces;
       const again = await this.search(isAmount ? inFront : foodName, limit, viewerId, false);
+      // Up to 30 g behind a bar, and any behind a shake, are its protein all the same; a whey is a powder by any name.
+      const mostProtein = /\bshakes?\b/i.test(foodName)
+        ? 50
+        : /^(?!.*\bbars?\b).*\bwhey\b/i.test(foodName)
+          ? 0
+          : 30;
       const isWeight =
-        typedUnit === 'g' && isProtein && again.results[0] && !hasPortion(again.results[0]);
+        typedUnit === 'g' &&
+        isProtein &&
+        quantity > mostProtein &&
+        again.results[0] &&
+        !hasPortion(again.results[0]);
       return {
         ...again,
         query: rawQ,
