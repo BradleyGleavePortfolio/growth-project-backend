@@ -31,9 +31,11 @@ import {
   CONSUMER_HEALTH_POLICY_PATH,
   DEIDENTIFIED_TEXT,
   DELETE_ACCOUNT_HELP_PATH,
+  NOT_FOR_EMERGENCIES_TEXT,
   ONE_WAY_CODE_TEXT,
   PRIVACY_POLICY_PATH,
   SIGN_IN_WITH_APPLE_DELETION_TEXT,
+  SUPPORT_ANSWER_TEXT,
   SUPPORT_EMAIL,
   policyFooterLinks,
   safeHref,
@@ -45,7 +47,7 @@ export { SUPPORT_EMAIL } from './trust-pages.html';
 
 // Last-reviewed date for the help copy. Bump on substantive edits so the
 // freshness signal at the top of each page reflects reality.
-export const HELP_LAST_REVIEWED = '2026-12-23';
+export const HELP_LAST_REVIEWED = '2026-12-30';
 
 // Token defaults align with the staging/production hostnames described in
 // docs/help/_tokens.md. The renderer never invents values that depend on
@@ -476,20 +478,17 @@ function supportContent(): HelpPageContent {
   return {
     title: 'What support covers — The Growth Project',
     headline: 'What support covers',
-    intro:
-      'This page is the contract between you and our support team. It is ' +
-      'written flatly so there is no ambiguity at the moment a coach is ' +
-      'deciding whether to write in.',
+    intro: 'This page says what support covers and how fast we answer.',
     sections: [
       {
         heading: 'In scope',
         paragraphs: ['We respond to, and own, the following:'],
         bullets: [
-          `The platform is down or returning errors. Confirm at ${STATUS_URL} first; if the status page is green and you are still seeing failures, write in.`,
+          'The platform is down or returning errors.',
           'A client cannot complete sign-up after tapping a valid invite link.',
           'A billing charge failed and Stripe is showing a state that does not match what your console shows.',
           'Data we hold is wrong (a client appears in the wrong roster, a message is missing, a profile field will not save).',
-          'A security or privacy concern of any kind. These get same-day attention.',
+          'A security or privacy concern of any kind.',
           'Account merge requests (you signed up with the wrong provider) and questions about a pending account deletion. A deletion can be cancelled in the app during its 14-day grace period; once it is complete it cannot be reversed.',
         ],
       },
@@ -509,21 +508,16 @@ function supportContent(): HelpPageContent {
       },
       {
         heading: 'How fast we respond',
-        paragraphs: ['Our response targets are deliberately narrow:'],
-        bullets: [
-          'Same business day for security, privacy, billing-blocked, and platform-down reports.',
-          'Within two business days for everything else in scope.',
-        ],
+        paragraphs: [`${SUPPORT_ANSWER_TEXT} ${NOT_FOR_EMERGENCIES_TEXT}`],
       },
       {
-        heading: 'When to use the status page instead of writing in',
+        heading: 'When something is down',
         paragraphs: [
-          `Before you write in for anything that smells like an outage — errors on every action, blank screens, slow loads across the board — check ${STATUS_URL}. If an incident is posted there, we are already aware. Writing in adds noise without speeding the fix. Writing in is the right move when the status page is green and you are still seeing the problem; that gap is information we want.`,
+          `Write to us about errors on every action, blank screens or slow loads across the board. You do not need to check ${STATUS_URL} first: that page is written by hand and does not change during an outage.`,
         ],
       },
     ],
-    footnote:
-      'We do not run a 24/7 desk. There is no on-call line. The status page is updated by an on-call engineer when an incident is open.',
+    footnote: 'We do not run a 24/7 desk. There is no on-call line.',
   };
 }
 
@@ -559,7 +553,7 @@ function contactContent(): HelpPageContent {
       {
         heading: 'Response expectations',
         paragraphs: [
-          'See the SLAs on What support covers. If you have not heard back within the stated window, reply to your own thread — do not open a second one. Replies bump priority; new threads start from the back.',
+          `${SUPPORT_ANSWER_TEXT} If you have not heard back by then, reply to your own email instead of sending a new one.`,
         ],
       },
     ],

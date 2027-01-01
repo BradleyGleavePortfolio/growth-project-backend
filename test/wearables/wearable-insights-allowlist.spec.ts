@@ -52,7 +52,8 @@ function build(
   capabilities: string,
   granted: string[],
   bucket: WearableMetricBucket = BUCKET,
-  samples: Sample[] = [],
+  // One night: without a sample the provider is not asked at all (HEALTH-EMPTY).
+  samples: Sample[] = [{ metric: 'SLEEP_TOTAL_MIN', value: 360, unit: 'min', start_at: new Date(), end_at: new Date() }],
 ) {
   process.env.AI_GATEWAY_CAPABILITIES = capabilities;
   // A schema-valid answer for each audience, so the service makes no repair call.

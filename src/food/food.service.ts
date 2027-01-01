@@ -28,7 +28,7 @@ import {
   zeroTyped,
 } from './food-brand-list';
 import { volumeWeightsFor } from './food-density';
-import { parseFoodQuery } from './food-query-parser';
+import { amountInFront, parseFoodQuery, servingsCounted } from './food-query-parser';
 import {
   COMPANY_WORDS,
   FoodVocabulary,
@@ -199,7 +199,8 @@ export interface FoodResult {
   label_serving?: boolean;
   /**
    * FOOD-PLAIN-WORDS-BE: how many of this row's own portions the typed words mean: 2 for "2 eggs" on "1 large (50g)", and
-   * 2 for "croissant" on "1 oz". Only on the first food of a plain everyday word (plain-foods.ts).
+   * 2 for "croissant" on "1 oz". Only on the first food of a plain everyday word (plain-foods.ts), and with a typed count
+   * of slices or pieces on the other foods that are counted by them.
    */
   typed_servings?: number;
 }
@@ -663,10 +664,14 @@ function rankFoodResults(
         plainest,
       })
     : scored;
-  const inOrder = zeroTyped(typed)
-    ? ranked
-    : zeroBehind(ranked, { typed, own, brandAlone: !plainest });
-  return oddBehind(inOrder, own, words(typed))
+  const withoutCaloriesBehind = (rows: Scored[]) =>
+    zeroTyped(typed) ? rows : zeroBehind(rows, { typed, own, brandAlone: !plainest });
+  const inOrder = withoutCaloriesBehind(ranked);
+  // FOOD-BRAND-ALONE-BE: only where neither a known food nor a brand word says what is typed.
+  const isRead = knownFood || brands.words.size > 0 || brands.stores.length > 0;
+  const ofBrand = isRead ? [] : withoutCaloriesBehind(brandFirst(inOrder, q, own, fromList));
+  const placed = [...ofBrand, ...inOrder.filter((s) => !ofBrand.includes(s))];
+  return oddBehind(placed, own, words(typed))
     .slice(0, limit)
     .map((s) => s.item);
 }
@@ -731,6 +736,92 @@ const NO_KCAL = 5;
 /** Words by which a food's name or brand says that it is the one without calories. */
 const WITHOUT_CALORIES =
   /\b(?:diet|zero|light|lite|max|(?:sugar|calorie)[- ]free|(?:no|low)[- ]calories?)\b/i;
+/** The words as they are typed, without the apostrophe: "French's" and "frenchs" are one, "french" is another. */
+const spoken = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/['\u2019]/g, '')
+    .replace(/&/g, ' and ')
+    .split(/[^\p{L}\p{N}%]+/u)
+    .filter(Boolean);
+/**
+ * FOOD-BRAND-ALONE-BE: a brand whose words are food words too ("old bay", "french's") is not read as a brand by the
+ * vocabulary, so another maker's product flavored with it can come first ("Old Bay Tuna", a pretzel named "French's
+ * Mustard", "Buffalo Hummus and Tostitos Tortilla Chips"). When what is typed starts with the whole name of a brand of two
+ * listed rows or more, or of one that ends in 's, these are the brand's own rows that go before such a first row, those
+ * with the fewest words that nobody typed first:
+ *  - the brand alone is typed ("old bay"; one word only if it ends in 's): those whose name starts with it;
+ *  - a food is typed beside it ("frenchs mustard"): those that hold every typed word. A row of our own list does not pass
+ *    a first row of a live source here. A first row whose name holds all that is typed as it is typed ("Reese's Puffs
+ *    Cereal") gives way only to one that says no more beside it.
+ * None when the first row is the member's own, or is of that brand or its company ("Heinz USA"), or is named for it by its
+ * owner or by nobody else ("Smucker's Strawberry Jam" of The J.M. Smucker Company); beside a brand without 's, also when it
+ * says no maker or starts with the brand.
+ */
+function brandFirst(
+  ranked: Scored[],
+  q: string,
+  own: ReadonlySet<string>,
+  fromList: ReadonlySet<string>,
+): Scored[] {
+  const typed = spoken(q);
+  const makerOf = ({ item }: Scored) => (item.brand_or_restaurant ?? '').split(',')[0].trim();
+  const isPossessive = (run: string[]) =>
+    ranked.some((s) => /['\u2019]s$/i.test(makerOf(s)) && sameWords(spoken(makerOf(s)), run));
+  const run = ranked
+    .map((s) => spoken(makerOf(s)))
+    .filter((maker) => maker.length > 0 && startsWithWords(typed, maker))
+    .sort((a, b) => b.length - a.length)
+    .find((maker, _, makers) => {
+      const isMany = makers.filter((other) => sameWords(other, maker)).length > 1;
+      if (maker.length < typed.length) return isMany || isPossessive(maker);
+      return isMany && (typed.length > 1 || isPossessive(maker));
+    });
+  if (!run) return [];
+  // USDA writes the brand as the first part of the name, too: "OLD BAY, SEASONING".
+  const isIts = (s: Scored) => {
+    const [start, ...rest] = s.item.name.split(',');
+    return [makerOf(s), rest.length ? start : ''].some((text) => sameWords(spoken(text), run));
+  };
+  const [top] = ranked;
+  const name = spoken(top.item.name);
+  const owners = words(makerOf(top).replace(/^the /i, ''));
+  const plainRun = words(run.join(' '));
+  const isNamedForIt = startsWithWords(name, run);
+  const isOwners = !owners.length || plainRun.some((w) => owners.includes(w));
+  if (own.has(top.item.id) || isIts(top) || startsWithWords(owners, plainRun)) return [];
+  if (isNamedForIt && isOwners) return [];
+  const isAlone = run.length === typed.length;
+  const isPlain = !isPossessive(run) && (isNamedForIt || !owners.length);
+  if (isAlone ? sameWords(name, typed) : isPlain) return [];
+  // "green giant green beans": the second "green" is to be in the name, not in the brand.
+  const twice = typed.slice(run.length).filter((w) => run.includes(w));
+  // A label says 0 for a spoon of mustard: that is no better number than the calories of the same food.
+  const hasLess = (s: Scored, called: string[]) =>
+    isZero(s.item) && !isZero(top.item) && !isNamedForIt && name.every((w) => called.includes(w));
+  // "Cream Soda" of A&W without calories, where another of that name has them: an empty row, or the diet one.
+  const isOtherZero = (s: Scored, called: string[]) =>
+    isZero(s.item) &&
+    !zeroTyped(q) &&
+    (WITHOUT_CALORIES.test(s.item.name) ||
+      ranked.some((o) => !isZero(o.item) && sameWords(spoken(o.item.name), called)));
+  const beside = (text: string[]) => text.filter((w) => !typed.includes(w)).length;
+  const isCalledSo = containsRun(name, typed);
+  const passes = (s: Scored) => {
+    const called = spoken(s.item.name);
+    if (isAlone) return startsWithWords(called, run);
+    return (
+      s.holdsAll > 0 &&
+      twice.every((w) => called.includes(w)) &&
+      !hasLess(s, called) &&
+      !isOtherZero(s, called) &&
+      (!fromList.has(s.item.id) || fromList.has(top.item.id)) &&
+      (!isCalledSo || beside(called) <= beside(name))
+    );
+  };
+  return ranked.filter((s) => isIts(s) && passes(s)).sort((a, b) => a.extra - b.extra);
+}
+
 /**
  * FOOD-RANK-BE: a packaged food of 0 kcal gives way to rows that hold all that is typed and have calories, in two cases:
  *  - it says that it is the one without calories, and what is typed does not ("coke": a Coke before Coke Zero);
@@ -1280,7 +1371,12 @@ export class FoodService implements OnModuleInit {
    * own custom foods, never another person's. The search cache holds shared
    * results only; the caller's own foods are read per request.
    */
-  async search(query: string, limit: number, viewerId: string): Promise<FoodSearchResponse> {
+  async search(
+    query: string,
+    limit: number,
+    viewerId: string,
+    isFirst = true,
+  ): Promise<FoodSearchResponse> {
     const rawQ = (query || '').trim();
     // FIX-1343-1: a limit that is not a number reads as the default, so no search is kept empty for everybody.
     if (!Number.isFinite(limit)) limit = SHARED_ANSWER_ROWS;
@@ -1314,10 +1410,16 @@ export class FoodService implements OnModuleInit {
     // 2) The caller's own custom foods: per request, never cached. FOOD-PORTION-WORDS-BE: a count behind the first word is
     //    read as an amount, unless a food of theirs is found with it ("Wings 10 pcs").
     // FOOD-PLAIN-WORDS-BE: so are a number and a size in front of a plain everyday food ("2 eggs", "1 medium banana").
-    const [typed, counted] = [parseFoodQuery(rawQ, false), parseFoodQuery(rawQ)];
+    const typed = parseFoodQuery(rawQ, false);
+    let counted = parseFoodQuery(rawQ);
     // CHAIN-FOODS-BE: a typed restaurant chain is answered from its own menu, and no outside service is asked.
     const chain = chainAnswer(rawQ);
-    const plain = chain ? null : plainFood(counted.foodName, counted);
+    let plain = chain ? null : plainFood(counted.foodName, counted);
+    // FOOD-WORDS-SMALL-BE: "steak 8oz", "eggs 2" and "two eggs" are read as "8oz steak" and "2 eggs".
+    const inFront = chain || plain ? null : amountInFront(rawQ);
+    const moved = inFront ? parseFoodQuery(inFront) : null;
+    if (moved) plain = plainFood(moved.foodName, moved);
+    if (moved && plain) counted = moved;
     const food = plain?.word ?? counted.foodName;
     const named =
       typed.foodName === food ? [] : await this.searchLocalDB(typed.foodName, 10, viewerId);
@@ -1384,9 +1486,9 @@ export class FoodService implements OnModuleInit {
       const ahead = at < 0 ? results : results.slice(0, at);
       // Their own food of that very name stands before it, wherever the order above has it.
       const theirs = own.filter((item) => nameOf(item.name) === nameOf(everyday.word));
-      const lead = [...theirs, ...ahead.filter((item) => !theirs.some((t) => t.id === item.id))];
+      let lead = [...theirs, ...ahead.filter((item) => !theirs.some((t) => t.id === item.id))];
       const placed = new Set([...lead.map((item) => item.id), first.id, `usda_${everyday.row}`]);
-      const rest = results.filter((item) => !placed.has(item.id));
+      let rest = results.filter((item) => !placed.has(item.id));
       const { grams = 0, counted: isCounted } = everyday;
       const portions = grams / Number(first.serving_size_grams);
       const near = Math.round(portions * 4) / 4;
@@ -1394,6 +1496,15 @@ export class FoodService implements OnModuleInit {
       if (grams && isCounted && /^(piece|slice)?$/.test(unit ?? '')) {
         // A typed number or size: so many portions of this food, or its weight where they are no whole or quarter ones.
         if (fits) first.typed_servings = near;
+        if (fits && unit) {
+          // The typed slices are the first food's weight now: each other food that is counted by the slice keeps them.
+          const [count, what] = [Number(quantity), unit];
+          const counts = (item: FoodResult) => ({
+            ...item,
+            typed_servings: servingsCounted(count, what, item.serving_description),
+          });
+          [lead, rest] = [lead.map(counts), rest.map(counts)];
+        }
         if (fits || !named.length) {
           quantity = fits ? undefined : Math.round(grams * 10) / 10;
           unit = fits ? undefined : 'g';
@@ -1403,6 +1514,28 @@ export class FoodService implements OnModuleInit {
         first.typed_servings = fits ? near : Math.round(portions * 100) / 100;
       }
       results.splice(0, results.length, ...[...lead, first, ...rest].slice(0, limit));
+    }
+    // FOOD-WORDS-SMALL-BE: any other food with such an amount and its unit is searched once more with it in front when
+    // the text as typed has no amount and finds nothing ("kirkland chicken breast 4 oz"). Few grams of a bar or a shake
+    // are its protein ("quest bar 20g"), and a large weight is the pack ("kirkland almonds 3 lb"): then the food opens
+    // with its own serving.
+    if (
+      isFirst &&
+      !results.length &&
+      inFront &&
+      moved?.unit &&
+      !plain &&
+      typed.quantity === undefined
+    ) {
+      const { quantity = 0, unit: typedUnit, foodName } = moved;
+      const isProtein = quantity <= 50 && /\b(protein|whey|bars?|shakes?)\b/i.test(foodName);
+      const mostOunces = /^[\d\s./]+(lb|pound)/i.test(inFront) ? 35 : 64;
+      const isAmount =
+        typedUnit === 'g'
+          ? !isProtein && quantity <= 1000
+          : typedUnit !== 'oz' || quantity <= mostOunces;
+      const again = await this.search(isAmount ? inFront : foodName, limit, viewerId, false);
+      return { ...again, query: rawQ };
     }
 
     return {
