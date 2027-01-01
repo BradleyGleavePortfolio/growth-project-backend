@@ -145,7 +145,7 @@ if (!DB_URL && process.env.CI === 'true') {
           coach_id,
         },
       });
-      await prisma.coachProfile.create({ data: { user_id: id, timezone: zone } });
+      await prisma.coachProfile.create({ data: { user_id: id, invite_code: id, timezone: zone } });
     }
     planId = (
       await prisma.workoutPlan.create({
