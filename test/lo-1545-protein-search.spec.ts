@@ -196,4 +196,12 @@ describe('LO-1545: a person finds the food of a brand by its protein', () => {
     expect((await s.search('gold standard whey 24g protein')).names).toEqual([SCOOP_24[0]]);
     expect((await s.search('gold standard wey 24g protein')).names).toEqual([SCOOP_24[0]]);
   });
+
+  const RAMEN: Serving = ['Protein Ramen', 'Ramen Bae', '1 pack (80 g)', 80, 320, 28];
+  it('"bae" is the brand Ramen Bae and no slip of "bar"', async () => {
+    const words = ['ramen bae', 'ramen bae protein', 'ramen bae protein ramen'];
+    const s = setup({ off: Object.fromEntries(words.map((w) => [w, [RAMEN]])) });
+    expect((await s.search('ramen bae 28g protein')).names).toEqual([RAMEN[0]]);
+    expect((await s.search('ramen bae protein ramen')).names).toEqual([RAMEN[0]]);
+  });
 });

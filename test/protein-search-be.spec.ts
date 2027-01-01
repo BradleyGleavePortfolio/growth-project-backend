@@ -589,7 +589,16 @@ describe('PROTEIN-SEARCH-BE: the food that is typed, and not another one', () =>
     },
   );
 
-  it.each(['bran', 'barley', 'shank', 'boar', 'wheat', 'bao', 'bark', 'stake'])(
+  it('"garbanzo bans 10g protein" is beans, and no bars', async () => {
+    const beans: Serving = ['Garbanzo Beans', 'Acme', '1 can (200 g)', 200, 240, 10];
+    const bars: Serving = ['Garbanzo Bars', 'Acme', '1 bar (50 g)', 50, 180, 10];
+    const s = setup({ list: { 'garbanzo beans': [beans], 'garbanzo bars': [bars] } });
+    expect((await s.search('garbanzo bans 10g protein')).names).toEqual([beans[0]]);
+  });
+
+  const ON_PACKS = 'bae barz bac bat bats bam bad ban shaka shave'.split(' ');
+  const FOODS = ['bran', 'barley', 'shank', 'boar', 'wheat', 'bao', 'bark', 'stake'];
+  it.each([...FOODS, ...ON_PACKS, 'when pigs fly'])(
     '"organic %s 10g protein" keeps its food: no bar, no whey and no shake',
     async (food) => {
       const row: Serving = [`Organic ${food}`, 'Acme', '1 serving (50 g)', 50, 180, 10];
