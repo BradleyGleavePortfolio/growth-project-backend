@@ -2,6 +2,7 @@
  * FOOD-SPEED-BE: a search whose first row is the typed food waits for Open Food Facts for a moment only, and four seconds when
  * USDA is slow or a word may be a mistake. What comes late is kept for the next search. A search without the typed food at
  * hand waits until the two services are through.
+ * FOOD-FAST-BE: with rows of our own brand list that fit what is typed, no outside service is waited for.
  *
  * The vocabulary is the release catalog (prisma/data). Every answer of the two services is a TEST ROW in the service's own
  * answer shape. No live call, no real key.
@@ -10,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../src/prisma.service';
+import type { BrandFood } from '../src/brand-foods/brand-foods.read';
 import { FoodSearchResponse, FoodService } from '../src/food/food.service';
 import { parseUsdaFoods, usdaFoodRow } from '../scripts/load-usda-foods';
 import { parseSeedFoods, seedFoodRow } from '../scripts/seed-built-in-foods';
@@ -52,6 +54,26 @@ const offRow = (product_name: string, brands: string): Json => ({
   },
 });
 
+/** TEST ROW: a food of our own brand list, from Open Food Facts' file or USDA's, numbers per 100 g. */
+const listRow = (from: 'off' | 'usda-branded', name: string, brand: string): BrandFood => ({
+  source_key: `${from}:${from === 'off' ? ++barcode : ++fdc}`,
+  barcode: null,
+  name,
+  brand,
+  category: 'Food',
+  calories: 300,
+  protein_g: 10,
+  carbs_g: 20,
+  fat_g: 20,
+  saturated_fat_g: null,
+  fiber_g: null,
+  sugar_g: null,
+  sodium_mg: null,
+  serving_description: '1 serving (30 g)',
+  serving_size_grams: 30,
+  source_file_date: '2026-10-29',
+});
+
 /** TEST ROW: a food a client saved, as the database holds it. */
 const OWN_ROW = {
   brand_or_restaurant: null,
@@ -82,6 +104,7 @@ function setup(
   own: string[] = [],
   usdaLate = 0,
   plain: object | null = null,
+  list: { [typed: string]: BrandFood[] } = {},
 ) {
   const asked = { usda: [] as string[], off: [] as string[], database: 0 };
   let answered = 0;
@@ -110,7 +133,15 @@ function setup(
   const prisma = {
     ...none,
     $queryRaw,
-    $transaction: async (run: (tx: typeof none) => unknown) => run(none),
+    // The brand list is read with the typed words as its first value, each with "&" between them.
+    $transaction: async (run: (tx: object) => unknown) =>
+      run({
+        ...none,
+        $queryRaw: async (_: TemplateStringsArray, sql: Prisma.Sql) => {
+          const words = String(sql.values[0]).replace(/ & /g, ' ').replace(':*', '');
+          return list[words] ?? [];
+        },
+      }),
     foodItem: { findMany: async () => release, findFirst: async () => plain },
   };
   const service = new FoodService(stub<PrismaService>(prisma));
@@ -405,5 +436,64 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
     const { answer, ms } = await timed(s.search('oat latte'));
     expect(answer?.names).toEqual(['Oat latte', 'OAT DRINK']);
     expect(ms).toBeLessThanOrEqual(700);
+  });
+
+  describe('FOOD-FAST-BE: with rows of our own brand list', () => {
+    const SKYR = [offRow('Skyr', 'Siggis')];
+    const ours = listRow('off', 'Oat Milk Creamer', 'Silk');
+    const broken = { ...ours, calories: 9000 };
+    const cottage = listRow('usda-branded', 'COTTAGE CHEESE', 'Dairy Farm');
+    /** Open Food Facts answers after nine seconds, USDA after `usdaLate`. */
+    const withList = (usda: Json[], usdaLate: number, list: { [typed: string]: BrandFood[] }) =>
+      setup(usda, SKYR, 9000, false, [], usdaLate, null, list);
+
+    it('a first row that holds every typed word goes out at once, whatever the services do', async () => {
+      const s = withList([drink], 8000, { 'silk oat milk': [ours] });
+      const { answer, ms } = await timed(s.search('silk oat milk'));
+      expect(answer?.names).toEqual(['Oat Milk Creamer']);
+      expect(ms).toBeLessThanOrEqual(100);
+      await isKept(s, 'silk oat milk');
+    });
+
+    it.each([
+      ['as it is typed', 'cottage chese', 300, 600],
+      ['only as it is corrected', 'cottage cheese', 300, 600],
+      ['and USDA takes longer', 'cottage cheese', 1500, 1500],
+    ])(
+      'a misspelled word is corrected as soon as USDA has answered: the list knows it %s',
+      async (_what, known, usdaLate, after) => {
+        const s = withList([cheese], usdaLate, { [known]: [cottage] });
+        const { answer, ms } = await timed(s.search('cottage chese'));
+        expect(answer?.answer.corrected_query).toBe('cottage cheese');
+        // USDA is asked for the corrected words too.
+        expect([ms >= after, ms <= after + usdaLate + 100]).toEqual([true, true]);
+        await isKept(s, 'cottage chese');
+      },
+    );
+
+    it("the list's rows of Open Food Facts' file stand where its own would: a misspelled word", async () => {
+      const row = { ...listRow('off', 'Greek Yogurt', 'Chobani'), serving_size_grams: 100 };
+      const list = { 'chobani greek yogurt': [{ ...row, serving_description: '100\u00a0g' }] };
+      const s = withList([usdaRow('GREEK YOGURT, VANILLA', 'Chobani, Inc.')], 0, list);
+      const { answer } = await timed(s.search('chobani greek yogrt'));
+      expect(answer?.names).toEqual(['Greek Yogurt', 'GREEK YOGURT, VANILLA']);
+    });
+
+    it('no row of ours can be shown: USDA is waited for, no longer', async () => {
+      const s = withList([creamer], 1500, { 'silk oat milk': [broken] });
+      const { answer, ms } = await timed(s.search('silk oat milk'));
+      expect(answer?.names[0]).toBe('OAT MILK CREAMER');
+      expect([ms, ms <= 1600]).toEqual([1500, true]);
+    });
+
+    it.each([
+      ['no row to show', [], ['Skyr']],
+      ['another food of the brand', [drink], ['OAT DRINK', 'Skyr']],
+    ])('the typed food is nowhere: the search waits as before: %s', async (_what, usda, names) => {
+      const s = withList(usda, 0, { 'silk oat milk': [broken] });
+      const { answer, ms } = await timed(s.search('silk oat milk'));
+      expect([...(answer?.names ?? ['none'])].sort()).toEqual(names);
+      expect(ms).toBeGreaterThanOrEqual(8950);
+    });
   });
 });
