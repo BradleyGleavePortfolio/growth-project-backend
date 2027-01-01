@@ -199,3 +199,32 @@ export function dayCounts(day: Day, workouts: readonly Workout[]): DayCounts {
     exercises_skipped: rows.filter((r) => r.asked_sets > 0 && r.done_sets === 0).length,
   };
 }
+
+/** CALL-PAGE: the exercises of a planned day whose time has come. */
+export interface DayMovements {
+  planned: number;
+  /** Every set that was asked for, in the exercise itself or in the one that stood in for it. */
+  done: number;
+  /** Some of the sets, not all. */
+  partly: number;
+}
+
+/**
+ * The same comparison, exercise by exercise. A day that was never finished and that no workout names was not done; one
+ * that was finished and that no workout names is not known, and so is one that cannot be compared.
+ */
+export function dayMovements(
+  day: Day,
+  workouts: readonly Workout[],
+  finished: boolean,
+): DayMovements | null {
+  const rows = finished && !workouts.length ? null : compared(day, workouts);
+  if (!rows) return null;
+  const asked = rows.filter((r) => r.asked_sets > 0);
+  const done = asked.filter((r) => r.done_sets >= r.asked_sets).length;
+  return {
+    planned: asked.length,
+    done,
+    partly: asked.filter((r) => r.done_sets > 0).length - done,
+  };
+}
