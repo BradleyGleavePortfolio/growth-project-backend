@@ -1951,9 +1951,10 @@ export class FoodService implements OnModuleInit {
       });
     }
 
-    // SEARCH-2: "2 glasses of milk" are two portions of whatever row is picked.
-    const { portions = 1 } = parsed;
-    if (portions !== 1)
+    // SEARCH-2: "2 glasses of milk" are two portions of whatever row is picked, and "a glass of milk" is one: a food that
+    // was logged before would open with its last portion.
+    const { portions } = parsed;
+    if (portions)
       for (const [i, item] of results.entries()) {
         const all = Math.round((item.typed_servings ?? 1) * portions * 100) / 100;
         results[i] = { ...item, typed_servings: all };

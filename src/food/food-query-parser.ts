@@ -114,6 +114,12 @@ function served(typed: string): ParsedFoodQuery | null {
   return { foodName, portions: portions || (parseNumeric(count) ?? 1) };
 }
 
+// SEARCH-2: "a couple slices of bread", "a couple of glasses of milk": the figure 2. "A couple of eggs" stays the unit above.
+const COUPLE_RE = new RegExp(
+  `^(?:an?\\s+)?couple\\s+(?:of\\s+)?(?=(?:${UNIT_ALTERNATION}|${VESSEL}|bottles?)\\s)`,
+  'i',
+);
+
 /** "1 lb 8 oz" as "24 oz", as a kitchen scale shows it. */
 const inOunces = (text: string) =>
   text.replace(
@@ -123,14 +129,15 @@ const inOunces = (text: string) =>
 
 /** The text with its amount in front and in figures, or null when there is no amount behind the food or in words. */
 export function amountInFront(q: string): string | null {
-  const text = inOunces(q.trim());
+  const typed = q.trim().replace(COUPLE_RE, '2 ');
+  const text = inOunces(typed);
   const counted = text.replace(UNIT_FIRST_RE, '1 $&');
   const inFigures = counted.replace(SPELLED_RE, (_, part?: string, word = '') => {
     if (part) return /half/i.test(part) ? '1/2 ' : '1/4 ';
     return `${NUMBER_WORDS.indexOf(word.toLowerCase()) + 1 || 1} `;
   });
   const front = inFigures === text ? text.replace(BEHIND_RE, '$2 $1') : inFigures;
-  return front === q.trim() ? null : front;
+  return front === typed ? null : front;
 }
 
 // "2 slices (16g)", "1 PAN FRIED SLICE", "4 PCS", and not "1 cup slices" or "1 inch slice".
@@ -166,12 +173,16 @@ export function parseNumeric(raw: string): number | null {
  * with no quantity/unit. Always safe — never throws. `readsPieces` false: a count behind the first word stays in the name.
  */
 export function parseFoodQuery(q: string, readsPieces = true): ParsedFoodQuery {
-  const trimmed = (q || '').trim();
-  if (!trimmed) return { foodName: '' };
+  const typedText = (q || '').trim();
+  if (!typedText) return { foodName: '' };
   // SEARCH-2
+  const trimmed = readsPieces ? typedText.replace(COUPLE_RE, '2 ') : typedText;
   if (readsPieces && /^pb ?(?:&|and|n)? ?j$/i.test(trimmed))
     return { foodName: 'peanut butter and jelly sandwich' };
   const portion = readsPieces ? served(trimmed) : null;
+  // "bowl of rice 200 g": the weight or the cup beside it is the amount.
+  const weighed = portion && parseFoodQuery(amountInFront(portion.foodName) ?? portion.foodName);
+  if (weighed?.unit) return weighed;
   if (portion) return portion;
 
   const match = QUERY_RE.exec(inOunces(trimmed));

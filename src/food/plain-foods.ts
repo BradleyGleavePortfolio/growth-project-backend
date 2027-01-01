@@ -129,7 +129,8 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['ground chicken', 171117, { kinds: true, weighed: 171116 }],
   // Of a bucket: a thigh is the piece nearest to the middle of the four.
   ['fried chicken', 170756, piece(136, { counted: 170359 })],
-  ['rotisserie chicken', 171123],
+  // One is the whole bird, weighed as `chicken` has it above; a piece is a thigh.
+  ['rotisserie chicken', 171123, piece(598, { counted: 171450, piece: 89 })],
   ['chicken nugget, nugget', 172112, piece(20)],
   ['chicken tender, chicken strip', 173321, piece(30)],
   ['orange chicken', 167679, piece(648, { piece: 21 })],
