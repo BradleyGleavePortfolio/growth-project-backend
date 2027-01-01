@@ -309,7 +309,7 @@
       ],
       "rule_4": [
         "Your training setting is home, limited equipment or a mix of locations.",
-        "This plan does not need gym machines or equipment you have not told us about.",
+        "This plan does not need gym machines or equipment you have not listed.",
         "We have kept the first month to {selected_days} sessions, with any third day staying light."
       ],
       "rule_5": [
@@ -366,7 +366,7 @@
               "reps_or_duration_seconds": 6,
               "weight_lbs": 0,
               "rest_seconds": 30,
-              "notes": "REPS. RPE 2. MOBILITY. At home this takes the place of the bike, in the warm-up and in the cool-down. Stand with something fixed to hold, round and arch your back gently, only a little, and breathe normally. In the warm-up, also do one very light practice set of 5 reps for each of the first two exercises that follow; take 5 to 8 minutes in all. Do not get down on the floor or force the movement to its end."
+              "notes": "REPS. RPE 2. MOBILITY. At home this takes the place of the bike, in the warm-up and in the cool-down. Stand with something fixed to hold, round and arch your back gently, only a little, and breathe normally. In the warm-up, also do one very light practice set of 5 reps for each of the first two exercises after the warm-up; take 5 to 8 minutes in all. Do not get down on the floor or force the movement to its end."
             },
             "leg-press": {
               "exercise_external_id": "front-squat",
@@ -408,7 +408,7 @@
               "reps_or_duration_seconds": 6,
               "weight_lbs": 0,
               "rest_seconds": 30,
-              "notes": "REPS. RPE 2. MOBILITY. At home this takes the place of the bike, in the warm-up and in the cool-down. Stand with something fixed to hold, round and arch your back gently, only a little, and breathe normally. In the warm-up, also do one very light practice set of 5 reps for each of the first two exercises that follow; take 5 to 8 minutes in all. Do not get down on the floor or force the movement to its end."
+              "notes": "REPS. RPE 2. MOBILITY. At home this takes the place of the bike, in the warm-up and in the cool-down. Stand with something fixed to hold, round and arch your back gently, only a little, and breathe normally. In the warm-up, also do one very light practice set of 5 reps for each of the first two exercises after the warm-up; take 5 to 8 minutes in all. Do not get down on the floor or force the movement to its end."
             },
             "leg-press": {
               "exercise_external_id": "front-squat",
@@ -450,7 +450,7 @@
               "reps_or_duration_seconds": 6,
               "weight_lbs": 0,
               "rest_seconds": 30,
-              "notes": "REPS. RPE 2. MOBILITY. At home this takes the place of the bike, in the warm-up and in the cool-down. Stand with something fixed to hold, round and arch your back gently, only a little, and breathe normally. In the warm-up, also do one very light practice set of 5 reps for each of the first two exercises that follow; take 5 to 8 minutes in all. Do not get down on the floor or force the movement to its end."
+              "notes": "REPS. RPE 2. MOBILITY. At home this takes the place of the bike, in the warm-up and in the cool-down. Stand with something fixed to hold, round and arch your back gently, only a little, and breathe normally. In the warm-up, also do one very light practice set of 5 reps for each of the first two exercises after the warm-up; take 5 to 8 minutes in all. Do not get down on the floor or force the movement to its end."
             },
             "leg-press": {
               "exercise_external_id": "front-squat",
@@ -492,7 +492,7 @@
               "reps_or_duration_seconds": 6,
               "weight_lbs": 0,
               "rest_seconds": 30,
-              "notes": "REPS. RPE 2. MOBILITY. At home this takes the place of the bike, in the warm-up and in the cool-down. Stand with something fixed to hold, round and arch your back gently, only a little, and breathe normally. In the warm-up, also do one very light practice set of 5 reps for each of the first two exercises that follow; take 5 to 8 minutes in all. Do not get down on the floor or force the movement to its end."
+              "notes": "REPS. RPE 2. MOBILITY. At home this takes the place of the bike, in the warm-up and in the cool-down. Stand with something fixed to hold, round and arch your back gently, only a little, and breathe normally. In the warm-up, also do one very light practice set of 5 reps for each of the first two exercises after the warm-up; take 5 to 8 minutes in all. Do not get down on the floor or force the movement to its end."
             },
             "leg-press": {
               "exercise_external_id": "front-squat",
@@ -814,7 +814,7 @@
       "fixture_key": "steady-foundations",
       "data": {
         "name": "Steady Foundations",
-        "description": "A quiet introduction to regular training. Short sessions, with a wall or a steady chair to hold, help you practise the basic movements at a comfortable effort. You need no special equipment.",
+        "description": "A quiet introduction to regular training. Short sessions, with a wall or a steady chair to hold, help you practice the basic movements at a comfortable effort. You need no special equipment.",
         "weeks": 4,
         "days_per_week": 2,
         "is_template": true,
@@ -2033,7 +2033,7 @@
               "weight_lbs": 0,
               "rest_seconds": 60,
               "superset_group_id": null,
-              "notes": "REPS. RPE 4-5. WORK. One set is the full number on each side. Reach out slowly and only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
+              "notes": "REPS. RPE 4-5. WORK. One set is the full number on each side. Reach out slowly with an arm and the opposite leg, only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
             },
             {
               "exercise_external_id": "stationary-bike",
@@ -2221,7 +2221,7 @@
               "weight_lbs": 0,
               "rest_seconds": 60,
               "superset_group_id": null,
-              "notes": "REPS. RPE 4-5. WORK. One set is the full number on each side. Reach out slowly and only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
+              "notes": "REPS. RPE 4-5. WORK. One set is the full number on each side. Reach out slowly with an arm and the opposite leg, only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
             },
             {
               "exercise_external_id": "stationary-bike",
@@ -2315,7 +2315,7 @@
               "weight_lbs": 0,
               "rest_seconds": 60,
               "superset_group_id": null,
-              "notes": "REPS. RPE 5. WORK. One set is the full number on each side. Reach out slowly and only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
+              "notes": "REPS. RPE 5. WORK. One set is the full number on each side. Reach out slowly with an arm and the opposite leg, only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
             },
             {
               "exercise_external_id": "stationary-bike",
@@ -2503,7 +2503,7 @@
               "weight_lbs": 0,
               "rest_seconds": 60,
               "superset_group_id": null,
-              "notes": "REPS. RPE 5. WORK. One set is the full number on each side. Reach out slowly and only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
+              "notes": "REPS. RPE 5. WORK. One set is the full number on each side. Reach out slowly with an arm and the opposite leg, only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
             },
             {
               "exercise_external_id": "stationary-bike",
@@ -2597,7 +2597,7 @@
               "weight_lbs": 0,
               "rest_seconds": 60,
               "superset_group_id": null,
-              "notes": "REPS. RPE 5-6. WORK. One set is the full number on each side. Reach out slowly and only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
+              "notes": "REPS. RPE 5-6. WORK. One set is the full number on each side. Reach out slowly with an arm and the opposite leg, only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
             },
             {
               "exercise_external_id": "stationary-bike",
@@ -2785,7 +2785,7 @@
               "weight_lbs": 0,
               "rest_seconds": 60,
               "superset_group_id": null,
-              "notes": "REPS. RPE 5-6. WORK. One set is the full number on each side. Reach out slowly and only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
+              "notes": "REPS. RPE 5-6. WORK. One set is the full number on each side. Reach out slowly with an arm and the opposite leg, only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
             },
             {
               "exercise_external_id": "stationary-bike",
@@ -2879,7 +2879,7 @@
               "weight_lbs": 0,
               "rest_seconds": 60,
               "superset_group_id": null,
-              "notes": "REPS. RPE 4. WORK. One set is the full number on each side. Reach out slowly and only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
+              "notes": "REPS. RPE 4. WORK. One set is the full number on each side. Reach out slowly with an arm and the opposite leg, only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
             },
             {
               "exercise_external_id": "stationary-bike",
@@ -3067,7 +3067,7 @@
               "weight_lbs": 0,
               "rest_seconds": 60,
               "superset_group_id": null,
-              "notes": "REPS. RPE 4. WORK. One set is the full number on each side. Reach out slowly and only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
+              "notes": "REPS. RPE 4. WORK. One set is the full number on each side. Reach out slowly with an arm and the opposite leg, only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
             },
             {
               "exercise_external_id": "stationary-bike",
@@ -3632,7 +3632,7 @@
               "weight_lbs": 0,
               "rest_seconds": 60,
               "superset_group_id": null,
-              "notes": "REPS. RPE 6. WORK. One set is the full number on each side. Reach out slowly and only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
+              "notes": "REPS. RPE 6. WORK. One set is the full number on each side. Reach out slowly with an arm and the opposite leg, only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
             },
             {
               "exercise_external_id": "stationary-bike",
@@ -4008,7 +4008,7 @@
               "weight_lbs": 0,
               "rest_seconds": 60,
               "superset_group_id": null,
-              "notes": "REPS. RPE 6. WORK. One set is the full number on each side. Reach out slowly and only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
+              "notes": "REPS. RPE 6. WORK. One set is the full number on each side. Reach out slowly with an arm and the opposite leg, only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
             },
             {
               "exercise_external_id": "stationary-bike",
@@ -4384,7 +4384,7 @@
               "weight_lbs": 0,
               "rest_seconds": 60,
               "superset_group_id": null,
-              "notes": "REPS. RPE 6-7. WORK. One set is the full number on each side. Reach out slowly and only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
+              "notes": "REPS. RPE 6-7. WORK. One set is the full number on each side. Reach out slowly with an arm and the opposite leg, only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
             },
             {
               "exercise_external_id": "stationary-bike",
@@ -4760,7 +4760,7 @@
               "weight_lbs": 0,
               "rest_seconds": 60,
               "superset_group_id": null,
-              "notes": "REPS. RPE 5. WORK. One set is the full number on each side. Reach out slowly and only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
+              "notes": "REPS. RPE 5. WORK. One set is the full number on each side. Reach out slowly with an arm and the opposite leg, only a little, and keep breathing. If your back arches, reach less far or bend your knees more. Skip it if getting down on the floor or the movement is uncomfortable."
             },
             {
               "exercise_external_id": "stationary-bike",
