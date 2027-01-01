@@ -291,6 +291,7 @@ jobs:
           esac
           [ "${DO}" = take-back ] || cmd+=" ${COPY}"
           rc=0
+          touch begun # the last step reads it: only a load that began may still run
           # In the background and in a group of its own (set -m), so that all of it can be ended.
           set -m
           { flyctl ssh console -a "${APP}" --machine "${MACHINE}" -C "${cmd}" 2>/dev/null | sed -u 's/\r$//' | { grep --line-buffered -E '^\[food list\] ' || true; } | tee lines; } &
@@ -351,7 +352,8 @@ jobs:
             { printf '### Food list (%s)\n\n```text\n' "${DO}"; cat lines; printf '```\n'; } >> "${GITHUB_STEP_SUMMARY}"
             say "This run was cancelled, or its 45 minutes were over."
           fi
-          if [ "${DO}" != load ] || [ "${STATUS}" = success ]; then
+          # Nothing runs any more when no load began, or when it said itself how it ended.
+          if [ "${DO}" != load ] || [ "${STATUS}" = success ] || [ ! -e begun ] || grep -Eqs '^\[food list\] (stopped|loaded)' lines; then
             [ "${gone}" = yes ] || echo "The copy could not be deleted. It goes with the next release of the server."
           elif [ "${gone}" = yes ]; then
             say "The copy of the list is deleted: a load that still ran on the live server ends by itself within about two minutes. What it has put in stays in."

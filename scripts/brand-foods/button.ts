@@ -151,12 +151,13 @@ async function load(
 ) {
   const n = { inserted: 0, updated: 0, read: 0 };
   let slow = 0;
+  /** A food of the part before this one. */
+  let last = '';
+  const find = (on: Db, key: string) =>
+    on.$queryRaw<unknown[]>`SELECT 1 FROM "brand_foods" WHERE "source_key" = ${key}`;
   /** One look-up of a food that this load has just written: is it slow? */
   const isSlow = async (key: string) => {
-    const { out, ms } = await timed(
-      db.$queryRaw<unknown[]>`SELECT 1 FROM "brand_foods" WHERE "source_key" = ${key}`,
-      pace.silent,
-    );
+    const { out, ms } = await timed(find(db, key), pace.silent);
     if (out.length === 0) throw new Stop('the list was taken out while it was loaded');
     return ms > pace.read;
   };
@@ -185,6 +186,9 @@ async function load(
           async (tx) => {
             await lock(tx, waits);
             await tx.$executeRaw`SET LOCAL statement_timeout = '30s'`;
+            // Asked under the lock, so a take-back between two parts is always seen.
+            if (last && (await find(tx, last)).length === 0)
+              throw new Stop('the list was taken out while it was loaded');
             const [r] = await tx.$queryRaw<{ inserted: number; updated: number }[]>(
               batchStatement(rows),
             );
@@ -197,6 +201,7 @@ async function load(
       n.inserted += done.inserted;
       n.updated += done.updated;
       n.read += rows.length;
+      last = rows[0].source_key;
       // Said while it runs, so that the line to the server is never still for long.
       if (n.read % 50_000 === 0) say(`${count(n.read)} of ${count(total)} so far`);
       if (done.inserted + done.updated > 0) await rest(rows[0].source_key, ms);
