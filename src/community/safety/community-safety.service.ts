@@ -21,6 +21,7 @@ import { checkCommunityText } from './community-content-filter';
 import { MEMBER_NAME_FALLBACK, memberFirstName } from '../member-display-name';
 import { SUPPORT_EMAIL } from '../../public-pages/trust-pages.html';
 import { winModerationWorkspaceId } from '../community-wins.policy';
+import { sharesCommunity } from '../shares-community';
 import { type RowPlace, rowsByAuthorsWhoStay } from '../community-space-access';
 import { type CommunitySafetyType, leadersOf } from '../space-safety-alerts';
 import { clientsAmong } from '../community-public-row';
@@ -533,10 +534,7 @@ export class CommunitySafetyService {
       throw new NotFoundException(BLOCK_NOT_FOUND);
     }
     const targetUserId = target.id;
-    if (
-      !(await this.sharesWorkspace(viewer.id, targetUserId)) &&
-      !(await this.sharesWinsCircle(viewer.id, targetUserId))
-    ) {
+    if (!(await sharesCommunity(this.prisma, viewer.id, targetUserId))) {
       throw new NotFoundException(BLOCK_NOT_FOUND);
     }
     const coachesViewer = await this.prisma.communityWorkspace.findFirst({
@@ -591,27 +589,6 @@ export class CommunitySafetyService {
     };
   }
 
-  /**
-   * B-610-1: true when the target's wins can appear in the viewer's wins
-   * feed (or the other way round): both are clients of the same coach, that
-   * coach runs a community workspace (the wins audience). Wins are shown without any cohort membership, so this is
-   * what lets a never-joined member block a teammate they can see.
-   */
-  private async sharesWinsCircle(a: string, b: string): Promise<boolean> {
-    const users = await this.prisma.user.findMany({
-      where: { id: { in: [a, b] } },
-      select: { id: true, role: true, coach_id: true, deleted_at: true },
-    });
-    const ua = users.find((u) => u.id === a);
-    const ub = users.find((u) => u.id === b);
-    if (!ua || !ub || ua.deleted_at || ub.deleted_at) return false;
-    if (ua.role !== 'student' || ub.role !== 'student') return false;
-    if (!ua.coach_id || ua.coach_id !== ub.coach_id) return false;
-    // Blocking only ever reduces contact, so a ban on either side does not
-    // take this safety control away.
-    return (await winModerationWorkspaceId(this.prisma, ua.coach_id)) !== null;
-  }
-
   // ── Moderation notices (B-610-4) ─────────────────────────────────────────
 
   /** The caller's own moderation notices, newest first (always readable). */
@@ -642,26 +619,6 @@ export class CommunitySafetyService {
     });
     if (res.count === 0) throw new NotFoundException(NOTICE_NOT_FOUND);
     return { id: noticeId, read: true };
-  }
-
-  /** True when both users hold (or own) a membership in a common workspace. */
-  private async sharesWorkspace(a: string, b: string): Promise<boolean> {
-    const workspacesOf = async (userId: string): Promise<Set<string>> => {
-      const [memberships, owned] = await Promise.all([
-        this.prisma.communityMembership.findMany({
-          where: { user_id: userId },
-          select: { workspace_id: true },
-        }),
-        this.prisma.communityWorkspace.findMany({
-          where: { coach_id: userId },
-          select: { id: true },
-        }),
-      ]);
-      return new Set([...memberships.map((m) => m.workspace_id), ...owned.map((w) => w.id)]);
-    };
-    const [wa, wb] = await Promise.all([workspacesOf(a), workspacesOf(b)]);
-    for (const w of wa) if (wb.has(w)) return true;
-    return false;
   }
 
   // ── Published contact path ───────────────────────────────────────────────
