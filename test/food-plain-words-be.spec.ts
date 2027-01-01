@@ -314,6 +314,31 @@ describe('a number and a size', () => {
       'oz',
     ],
     ['2 rice', 'Rice, white, long-grain, cooked', undefined, undefined, undefined],
+    // SEARCH-2
+    ['a dozen eggs', 'Egg, whole, raw', 12, undefined, undefined],
+    ['dozen eggs', 'Egg, whole, raw', 12, undefined, undefined],
+    ['half a dozen eggs', 'Egg, whole, raw', 6, undefined, undefined],
+    ['eggs 2 dozen', 'Egg, whole, raw', 24, undefined, undefined],
+    ['a couple of eggs', 'Egg, whole, raw', 2, undefined, undefined],
+    ['3 egg omelette', 'Egg, whole, cooked, omelet', 12.25, undefined, undefined],
+    ['2 sticks of butter', 'Butter, salted', 16.25, undefined, undefined],
+    ['a pat of butter', 'Butter, salted', undefined, 5, 'g'],
+    [
+      '6 piece fried chicken',
+      'Fast Foods, Fried Chicken, Thigh, meat and skin',
+      6,
+      undefined,
+      undefined,
+    ],
+    ['200g beans', 'Black beans, cooked', undefined, 200, 'g'],
+    [
+      '200g beef',
+      'Beef, top sirloin, steak, separable lean and fat, trimmed to 1/8" fat, all grades, raw',
+      undefined,
+      200,
+      'g',
+    ],
+    ['200g jasmine rice', 'Rice, white, long-grain, cooked', undefined, 200, 'g'],
   ])('"%s": %s, portions %s, amount %s %s', async (typed, name, portions, quantity, unit) => {
     const answer = await search(typed);
     const [first] = answer.results;
@@ -357,6 +382,34 @@ describe('a number and a size', () => {
     const { query: _same, ...expected } = await search(same);
     expect(lookups).toHaveBeenCalledTimes(2);
     expect(answer).toEqual(expected);
+  });
+
+  it.each([
+    ['a glass of milk', 'Milk, whole', undefined],
+    ['glass of orange juice', 'Orange juice', undefined],
+    ['2 glasses of milk', 'Milk, whole', 2],
+    ['half a glass of milk', 'Milk, whole', 0.5],
+    ['tuna 1 can', 'Tuna, canned in water, drained', undefined],
+    ['2 cans tuna', 'Tuna, canned in water, drained', 2],
+    ['can of black beans', 'Black beans, cooked', undefined],
+    ['two bowls of oatmeal', 'Cereals, oats', 2],
+    // A can of beer is twelve of the ounces USDA lists.
+    ['2 cans of beer', 'Alcoholic beverage, beer', 24],
+  ])('SEARCH-2: what a food is served in is no word of its name: "%s"', async (typed, name, n) => {
+    const { results, parsed_quantity, parsed_unit } = await search(typed);
+    expect(results[0].name.slice(0, name.length)).toBe(name);
+    expect([results[0].typed_servings, parsed_quantity, parsed_unit]).toEqual([
+      n,
+      undefined,
+      undefined,
+    ]);
+    // The next food, when it is picked, is as many portions.
+    if (n && results[1]) expect(results[1].typed_servings).toBe(n === 24 ? 2 : n);
+  });
+
+  it("SEARCH-2: a member's own food keeps the name it has", async () => {
+    const { results } = await search('bowl of chili', { own: ['Bowl of chili'], status: 200 });
+    expect([results[0].name, results[0].typed_servings]).toEqual(['Bowl of chili', undefined]);
   });
 
   it('a count of slices holds for each food that is counted by the slice', async () => {
@@ -472,14 +525,7 @@ describe('what stays as it was', () => {
       '5 pizza',
     ],
     ...['8 tortilla', '10 flour tortilla'],
-    ...[
-      'two good yogurt',
-      'one bar',
-      'five guys fries',
-      'eggs 2 dozen',
-      'milk 2%',
-      'whole almonds',
-    ],
+    ...['two good yogurt', 'one bar', 'five guys fries', 'milk 2%', 'whole almonds'],
     'big mac',
     'mcdonalds fries',
     'chick fil a nuggets',

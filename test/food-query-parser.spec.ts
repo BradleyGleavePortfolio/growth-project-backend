@@ -38,6 +38,24 @@ describe('amountInFront and servingsCounted', () => {
 });
 
 describe('parseFoodQuery', () => {
+  it.each([
+    ['a glass of milk', 'milk', 1],
+    ['2 Glasses of almond milk', 'almond milk', 2],
+    ['a half glass of milk', 'a half glass of milk', undefined],
+    ['half a can of tuna', 'tuna', 0.5],
+    ['1 can progresso soup', 'progresso soup', 1],
+    ['bottle of beer', 'beer', 1],
+    // The drink is meant and no powder; a noodle bowl; and no row of wine can be shown.
+    ['premier protein 1 bottle', 'premier protein 1 bottle', undefined],
+    ['1 bowl noodle soup', '1 bowl noodle soup', undefined],
+    ['glass of red wine', 'glass of red wine', undefined],
+    ['canned tuna', 'canned tuna', undefined],
+    ['pb&j', 'peanut butter and jelly sandwich', undefined],
+  ])('SEARCH-2: "%s" is %s, portions %s', (typed, foodName, portions) => {
+    expect(parseFoodQuery(typed)).toEqual(portions ? { foodName, portions } : { foodName });
+    expect(parseFoodQuery(typed, false).foodName).toBe(typed);
+  });
+
   it('parses "6oz chicken breast"', () => {
     expect(parseFoodQuery('6oz chicken breast')).toEqual({
       quantity: 6,
