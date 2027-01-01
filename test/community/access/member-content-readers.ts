@@ -259,6 +259,14 @@ const ROWS: RegisteredReader[] = [
     allNa("n/a: the coach side's own messages (a time, no words)"),
   ),
   r(
+    'coach/first-week.ts',
+    'firstWeekFacts',
+    ['CoachMessage'],
+    'metric',
+    "roster, a client's first seven days: the day the coach's side last wrote by hand",
+    allNa("n/a: the coach side's own messages (a day, no words)"),
+  ),
+  r(
     'v1/v1-coach.service.ts',
     'V1CoachService.listClients',
     ['CoachMessage'],
