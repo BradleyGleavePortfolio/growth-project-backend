@@ -407,6 +407,20 @@ describe('a number and a size', () => {
     if (n && results[1]) expect(results[1].typed_servings).toBe(n === 24 ? 2 : n);
   });
 
+  it.each([
+    ['bowl of rice 200g', 'Rice, white, long-grain, cooked', 200, 'g'],
+    ['serving of chicken breast 150g', 'Chicken breast, raw, skinless', 150, 'g'],
+    ['glass of milk 8 oz', 'Milk, whole', 8, 'oz'],
+    ['bowl of oatmeal 1 cup', 'Cereals, oats', 1, 'cup'],
+  ])('a weight behind a served food is read: "%s"', async (typed, name, quantity, unit) => {
+    const { results, parsed_quantity, parsed_unit } = await search(typed);
+    expect([results[0]?.name.slice(0, name.length), parsed_quantity, parsed_unit]).toEqual([
+      name,
+      quantity,
+      unit,
+    ]);
+  });
+
   it("SEARCH-2: a member's own food keeps the name it has", async () => {
     const { results } = await search('bowl of chili', { own: ['Bowl of chili'], status: 200 });
     expect([results[0].name, results[0].typed_servings]).toEqual(['Bowl of chili', undefined]);
