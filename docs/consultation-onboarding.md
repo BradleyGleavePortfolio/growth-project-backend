@@ -481,7 +481,8 @@ denial. The platform owner is the one documented difference (RLS admits it via
 ## Seeding the programs
 
 `scripts/seed-clinic-programs.ts` reads `seed/clinic-programs.v1.json`
-(owner-approved under decision 133-2; `production_seed_authorized: true`). It validates the fixture
+(v1 was owner-approved under decision 133-2; the words of v2 wait for the
+owner's yes: `production_seed_authorized: false`). It validates the fixture
 (three 4-week programs, slugs in the manifest, selection rules identical to
 the code rule table), checks every slug exists in `ExerciseCatalogItem`, and
 writes the masters, one community workspace with an "All members" cohort plus
