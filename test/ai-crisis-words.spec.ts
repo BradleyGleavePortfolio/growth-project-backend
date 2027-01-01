@@ -86,6 +86,10 @@ describe('ROMAN-CRISIS-WORDS-BE', () => {
       "i don't trust myself to ",
       'a',
       'when i lift ',
+      'all ',
+      'everything is going ',
+      'i ran into my ',
+      'i might just walk in front of ',
     ];
     for (const length of [4000, 20000]) {
       for (const piece of pieces) {
