@@ -185,8 +185,8 @@ it('14: a name that changes between two messages of one tick is read again', asy
 });
 
 it.each([
-  ['a message without a title', {}, 'a message'],
-  ['a check-in without a title', { asset_id: 'check_in' }, 'a check-in'],
+  ['a message without a title', {}, 'Message'],
+  ['a check-in without a title', { asset_id: 'check_in' }, 'Check-in'],
   ['pin: a message with a title', { display_title: 'Day three' }, 'Day three'],
 ])('25: %s that cannot be sent is told to the coach once', async (_what, piece, said) => {
   const w = world(piece);
@@ -197,5 +197,7 @@ it.each([
   w.rows.pop();
   await w.cron.runOnce();
   const told = w.rings.filter((r) => r.startsWith('kim'));
-  expect(told).toEqual([`kim: Drip drop failed to deliver to a buyer: "${said}". Please review.`]);
+  expect(told).toEqual([
+    `kim: One of your clients did not get "${said}" from their package. Open the client to give it to them.`,
+  ]);
 });

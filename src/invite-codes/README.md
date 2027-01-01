@@ -146,6 +146,12 @@ there; the result carries `join.status: 'checkout_required'` and the app sends `
 subscription-intent (`paidJoinAllowed`). The purchase's entitlement attaches the client (`attachPaidJoinTx`). Every
 result carries `join` (`invite_join` on the auth routes). Tests: `test/invite-grant.spec.ts` (B-PACKAGE-135 block).
 
+The coach can turn on one free, live package for everyone who joins without paying (START-SELF:
+`PUT /v1/coach/packages/:id/welcome` `{ on }`, `CoachPackage.welcome`, off at first). A free join for which nobody
+picked a package is then given that one (`welcomeInstead`); a join that is paid stays paid, and a code with its own
+package gives its own. Its program stays out while the client has a workout ahead, and its meal plan while one is in
+force (`src/packages/welcome-package.ts`). Proof: `test/rls/start-self-rls.spec.ts`.
+
 PAID-JOIN-INVITE-BE: the code a paid join was allowed with stays on the purchase (`grant_metadata.join_code` as
 stored, `join_invite_code_id` when it is an invite) and never with a `source`, which only free access has. The
 transaction that attaches the client then takes a place of the invite and writes the ledger row, with the package

@@ -7,6 +7,7 @@ import { NotificationKind } from '../notifications/notification-kind';
 import { PrismaService } from '../prisma.service';
 import { clientCadencePayload, clientClock, hasDay, isText, planPiece } from './drip-fire-at';
 import { SHIPPED_STATUSES } from './drop-status';
+import { runsAlready } from './welcome-package';
 import { isBlocked, leftToDispatcher } from './text-gate';
 import { attachPaidJoinTx, countPaidJoinTx } from '../invite-codes/join-package';
 import {
@@ -351,6 +352,8 @@ export class PurchaseFanoutService {
     const clock = contents.some((c) => hasDay(c.cadence_kind))
       ? await clientClock(tx, purchaseRow.client_user_id, purchaseRow.coach_user_id)
       : { zone: 'UTC', own: true };
+    // START-SELF: only the coach's welcome package asks it (its mark is in the grant, InviteGrantService).
+    const runs = await runsAlready(tx, purchaseRow);
     const seedRows = contents.flatMap((c) => {
       if (isText(c) && (fannedOutBefore || got.has(c.id))) return [];
       // The anchor is the BUYER'S purchase time, never `now`: that is a second reading of the clock and can
@@ -372,7 +375,7 @@ export class PurchaseFanoutService {
         display_title: c.display_title,
         display_caption: c.display_caption,
         fire_at: planned.fire_at,
-        status: 'pending',
+        ...(runs(c.asset_type) ?? { status: 'pending' }),
       };
     });
 
