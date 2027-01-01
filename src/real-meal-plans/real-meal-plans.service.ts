@@ -598,6 +598,11 @@ export class RealMealPlansService {
           where: { source_plan_slot_id: s.id, user_id: { in: clientIds } },
           data: { source_plan_slot_id: id },
         });
+        // SHOP-V1-BE-1: and what they ticked or took off on the shopping list.
+        await tx.shoppingPlanMark.updateMany({
+          where: { slot_id: s.id, user_id: { in: clientIds } },
+          data: { slot_id: id },
+        });
       }
       if (history.length > 0) {
         // A change keeps its time; its slot and meals point at the copy's rows (a slot since removed

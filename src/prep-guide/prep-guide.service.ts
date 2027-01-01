@@ -9,7 +9,7 @@ import {
 } from '../recipes/recipe-access';
 import { loadViewerAllergens } from '../recipes/allergens';
 import { dietRecipesWhere } from '../recipes/diets';
-import { readIngredientLine } from '../common/ingredient-line';
+import { isBought, readIngredientLine } from '../common/ingredient-line';
 
 export interface AggregatedIngredient {
   /** What to buy, with its size where one is known: "diced tomatoes, 28 oz". */
@@ -69,7 +69,7 @@ export class PrepGuideService {
       for (const rawIngredient of recipe.ingredients) {
         const line = readIngredientLine(rawIngredient);
         const name = line.name.toLowerCase();
-        if (NOT_BOUGHT.has(name)) continue;
+        if (!isBought(name)) continue;
         // A line without an amount counts as one.
         const quantity = line.quantity ?? 1;
         // A 28 oz can is not a 14.5 oz can: the row says the size, and only equal sizes are added.
@@ -187,9 +187,6 @@ function threeOfTheWeek<T>(fitting: readonly T[], weekStart: string): T[] {
   const apart = Math.floor(n / 3);
   return [0, 1, 2].map((k) => fitting[(first + k * apart) % n]);
 }
-
-/** At home already: nobody is sent to the shop for these (the whole name, in any case). */
-const NOT_BOUGHT = new Set(['water', 'ice cubes', 'cooking spray']);
 
 /** The same name for one and for many: "egg" and "eggs", "potato" and "potatoes". No other guess. */
 function oneAndMany(name: string): string[] {
