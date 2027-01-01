@@ -54,7 +54,7 @@ function fakeStore() {
   const assignments: Assignment[] = [];
   const reads: string[] = [];
   let n = 0;
-  // A row as Postgres returns it: every column, the new ones null unless written.
+  // A row as Postgres returns it: every column, the new ones null (a list: empty) unless written.
   const setRow = (workout_id: string, e: Record<string, unknown>): SetRow => {
     n += 1;
     return {
@@ -64,6 +64,7 @@ function fakeStore() {
       video_url: null,
       exercise_external_id: null,
       ...e,
+      seconds_per_set: e.seconds_per_set ?? [],
       id: `set-${n}`,
       workout_id,
     };
