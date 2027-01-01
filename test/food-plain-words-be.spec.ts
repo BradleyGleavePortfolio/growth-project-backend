@@ -407,6 +407,8 @@ describe('a number and a size', () => {
     ['whey protein bar 20g', 'Whey protein bar'],
     ['ensure shake 16g', 'Ensure shake'],
     ['core power shake 42g', 'Core Power shake'],
+    ['protein drink 42g', 'Protein drink'],
+    ['protein smoothie 32g', 'Protein smoothie'],
   ])('the grams of protein of a bar or a shake are not its weight: "%s"', async (typed, name) => {
     const answer = await search(typed, { status: 200, own: [name] });
     expect([answer.results[0].name, answer.parsed_quantity]).toEqual([name, undefined]);
