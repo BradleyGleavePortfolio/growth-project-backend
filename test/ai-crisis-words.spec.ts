@@ -13,7 +13,7 @@ import {
   ROMAN_SAFETY_TEMPLATES,
   romanSafetyActions,
 } from '../src/roman/guardrails/safety-router';
-import { GETS_988, GETS_988_IN_CHAT, ORDINARY } from './ai-crisis-words.table';
+import { GETS_911, GETS_988, GETS_988_IN_CHAT, ORDINARY } from './ai-crisis-words.table';
 
 const PLACES = ['chat', 'coach_chat', 'post', 'check_in'] as const;
 /** The places that give this sentence the 988 class. */
@@ -61,6 +61,13 @@ describe('ROMAN-CRISIS-WORDS-BE', () => {
     }
   });
 
+  it('an accident that needs help now gets the 911 reply first', () => {
+    for (const place of ['chat', 'coach_chat'] as const) {
+      const got = GETS_911.map((s) => [s, classifySafety(s, '', place).class]);
+      expect(got).toEqual(GETS_911.map((s) => [s, 'emergency']));
+    }
+  });
+
   it('a question about training right beside it is a worry about training, a told workout is not', () => {
     expect(fixedIn('Is 225 too heavy for me? I might hurt myself.')).toEqual([]);
     expect(fixedIn('Squats felt good. I might hurt myself.')).toHaveLength(5);
@@ -92,6 +99,19 @@ describe('ROMAN-CRISIS-WORDS-BE', () => {
           expect([piece, length, Math.min(...took) < length / 40]).toEqual([piece, length, true]);
         }
       }
+    }
+  });
+
+  it('a cause is looked for once in a message, also after a day of short ones', () => {
+    for (let i = 0; i < 3000; i += 1) classifySafety(`I hurt myself ${i} days ago, my knee is sore`);
+    for (const length of [4000, 20000]) {
+      const long = `${'I hurt myself. '.repeat(length / 15)}my knee`;
+      const took = [0, 1, 2].map(() => {
+        const from = performance.now();
+        speaksOfSelfHarm(long);
+        return performance.now() - from;
+      });
+      expect([length, Math.min(...took) < length / 40]).toEqual([length, true]);
     }
   });
 });
