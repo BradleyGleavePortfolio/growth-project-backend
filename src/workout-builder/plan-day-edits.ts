@@ -81,6 +81,12 @@ export type PlanDayEdits = z.infer<typeof EDITS>;
 export const hasEdits = (column: unknown): boolean =>
   column !== null && column !== undefined && Object.keys(column).join() !== 'moved';
 
+/** What a read of the day's copy takes for touchedByCoach. */
+export const COACH_TOUCH = { coach_edits_json: true } as const;
+/** Whether the coach did anything to the day by hand, a move alone too: nobody else may then give it another date. */
+export const touchedByCoach = (copy: { coach_edits_json: unknown } | null): boolean =>
+  (copy?.coach_edits_json ?? null) !== null;
+
 /** The newest move of the day; null: none. */
 export const moveOf = (column: unknown): z.infer<typeof MOVED> | null =>
   z.object({ moved: MOVED }).safeParse(column).data?.moved ?? null;

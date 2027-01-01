@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { planDay } from '../real-meal-plans/meal-plan-notice';
 import { packageProgramKey } from '../packages/drop-status';
+import { COACH_TOUCH, touchedByCoach } from '../workout-builder/plan-day-edits';
 
 const DAY_MS = 86_400_000;
 const dayOf = (moment: Date) => Math.floor(moment.getTime() / DAY_MS);
@@ -72,11 +73,11 @@ async function startLaterInTx(
     orderBy: { scheduled_for: 'asc' },
     select: {
       ...{ id: true, scheduled_for: true, started_at: true, completed_at: true, skipped_at: true },
-      snapshot: { select: { coach_edits_json: true } },
+      snapshot: { select: COACH_TOUCH },
     },
   });
   const touched = days.some(
-    (d) => d.started_at || d.completed_at || d.skipped_at || d.snapshot?.coach_edits_json,
+    (d) => d.started_at || d.completed_at || d.skipped_at || touchedByCoach(d.snapshot),
   );
   // With none given yet, what is to come is counted from today.
   const later = dayOf(from) - dayOf(days[0]?.scheduled_for ?? new Date());
