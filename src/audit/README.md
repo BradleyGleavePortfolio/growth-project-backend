@@ -58,6 +58,7 @@ Every action string follows the naming convention `<domain>.<event_past_tense>`.
 | `AUTH_LOGIN` | `auth.login` | Successful email/password login | `{ via: "email_password" }` |
 | `AUTH_LOGIN_FAILED` | `auth.login_failed` | Failed login attempt | `{ reason: "invalid_credentials" }` |
 | `AUTH_APPLE_SIGNIN` | `auth.apple_signin` | Successful Apple Sign-In | `{ is_new_user: boolean, invite_attached: boolean }` |
+| `AUTH_SECOND_STEP_CHANGED` | `auth.second_step_changed` | A coach's second step at sign-in went on or off | `{ on: boolean }` |
 | `AUTH_PASSWORD_CHANGE` | `auth.password_change` | User changes their password | `{}` (no values — only timestamp) |
 | `AUTH_BIOMETRIC_UNLOCK_SETUP` | `auth.biometric_unlock_setup` | User enables biometric unlock | `{ device_hint: string? }` |
 | `USER_ROLE_CHANGED` | `user.role_changed` | Admin promotes or demotes a user | `{ from: string, to: string, via: string }` |
