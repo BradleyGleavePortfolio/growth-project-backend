@@ -143,6 +143,7 @@ RUN node -e "['prisma/package.json','@prisma/client/package.json','@nestjs/core/
     && test -f prisma/schema.prisma \
     && test -f prisma/seed-diagnostic.json \
     && test -f prisma/data/chain-foods.jsonl \
+    && for c in chick-fil-a chipotle subway; do test -f "prisma/data/chain-menus/$c.json" || exit 1; done \
     && test -f scripts/release.sh \
     && test -f scripts/release-required-verifiers.txt \
     && echo "artifact check OK"
