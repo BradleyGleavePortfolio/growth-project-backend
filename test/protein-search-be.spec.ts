@@ -108,13 +108,21 @@ function setup({ list = {}, off = {}, usda = [], isRefused = false }: World) {
     return new Response(JSON.stringify({ products: offRows.get(words.toLowerCase()) ?? [] }));
   });
   const none = { $queryRaw: async () => [], $executeRawUnsafe: async () => 0 };
+  const reads = { all: 0, now: 0, most: 0 };
+  const counted = async <T>(answer: T) => {
+    reads.all++;
+    reads.most = Math.max(reads.most, ++reads.now);
+    await new Promise((done) => setImmediate(done));
+    reads.now--;
+    return answer;
+  };
   const prisma = {
     ...none,
     $transaction: async (run: (tx: object) => unknown) =>
       run({
         ...none,
         $queryRaw: async (_: TemplateStringsArray, sql: Prisma.Sql) =>
-          listRows.get(String(sql.values[0]).replace(/ & /g, ' ').replace(':*', '')) ?? [],
+          counted(listRows.get(String(sql.values[0]).replace(/ & /g, ' ').replace(':*', '')) ?? []),
       }),
     foodItem: { findMany: async () => release, findFirst: async () => null },
   };
@@ -123,7 +131,7 @@ function setup({ list = {}, off = {}, usda = [], isRefused = false }: World) {
     const answer = stub<FoodSearchResponse>(await service.search(typed, 25, MEMBER));
     return { answer, names: answer.results.map((r) => r.name) };
   };
-  return { asked, search };
+  return { asked, reads, search };
 }
 
 const env = process.env.USDA_API_KEY;
@@ -356,6 +364,18 @@ describe('PROTEIN-SEARCH-BE: a known brand never has an empty page', () => {
     const list = { core: [BOTTLE_42], elite: [BOTTLE_42], 'core elite': [BOTTLE_42] };
     const s = setup({ list });
     expect((await s.search('core powr elite 42g')).names).toEqual([BOTTLE_42[0]]);
+  });
+
+  it('a long text reads the list no more often than one of eight words, a few at once', async () => {
+    const readsFor = async (words: number) => {
+      const s = setup({});
+      const typed = Array.from({ length: words - 1 }, (_, i) => `zq${'abcdefghij'[i % 10]}${i}`);
+      await s.search(`${typed.join(' ')} protein`);
+      return s.reads;
+    };
+    const [eight, long] = [await readsFor(8), await readsFor(40)];
+    expect(long.all).toBeLessThanOrEqual(eight.all + 2);
+    expect(long.most).toBeLessThanOrEqual(8);
   });
 
   it('a brand with a wrong letter: "farlife"', async () => {
