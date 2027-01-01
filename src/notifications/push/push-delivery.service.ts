@@ -89,6 +89,9 @@ import {
 //     only if it is still that exact token. A clear that fails is never
 //     settled (B-693-2): the row keeps result_code token-cleanup-pending and
 //     the receipt sweep retries the clear (never the send) until it succeeds.
+//   - No token at all: the push is dropped (no-token). When the first token of a
+//     client arrives, one push goes out for an unread message of their coach
+//     that was dropped so (MSG-TIME-BE: NotificationsService.ringWaitingMessage).
 //   - Android without the FCM V1 key: Expo answers InvalidCredentials. The
 //     token is kept, the push is recorded as provider-not-configured (never
 //     as sent), and the operator gets one PUSH_PROVIDER_NOT_CONFIGURED line

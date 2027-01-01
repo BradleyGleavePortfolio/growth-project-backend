@@ -33,7 +33,8 @@ import {
 //   3. Per snapshot computes `fire_at` from the cadence:
 //        - immediate                   → fire_at = now; MATERIALISE INLINE
 //        - relative_to_purchase        → the client's own day, at 0:00 or a text's hour,
-//                                        never earlier than the purchase (planPiece)
+//                                        never earlier than the purchase (planPiece);
+//                                        a text with after_minutes: that many minutes later
 //        - fixed_calendar (future)     → fire_at = release_at
 //        - fixed_calendar (past)       → fire_at = now; MATERIALISE INLINE
 //        - fixed_calendar, a text      → its hour of that date where the client is; no row

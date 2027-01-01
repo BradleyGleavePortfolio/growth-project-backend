@@ -73,17 +73,16 @@ describe('computeFireAt (extracted PR-9 cadence math)', () => {
       expect(out!.toISOString()).toBe(anchor.toISOString());
     });
 
-    it('coerces a non-numeric / non-finite offset_days to 0', () => {
-      for (const bad of [
-        { offset_days: 'not a number' },
-        { offset_days: NaN },
-        { offset_days: Infinity },
-        {},
-        null,
-      ]) {
+    it('coerces a non-finite offset_days to 0', () => {
+      for (const bad of [{ offset_days: NaN }, { offset_days: Infinity }]) {
         const out = computeFireAt('relative_to_purchase', bad, anchor, now);
         expect(out!.toISOString()).toBe(anchor.toISOString());
       }
+    });
+
+    // MSG-TIME-BE: what names neither a day nor minutes is not Day 1. Attach and patch save none.
+    it.each([[{}], [null], [{ offset_days: 'not a number' }]])('%j has no moment', (payload) => {
+      expect(computeFireAt('relative_to_purchase', payload, anchor, now)).toBeNull();
     });
 
     it('does the millisecond arithmetic exactly (offset_days * 24 * 3600 * 1000)', () => {
