@@ -126,6 +126,8 @@ export type CodeBinding = {
   grant_mode: InviteGrantMode;
   /** The coach's own link, or one it replaced: for everybody, not made for one purpose. */
   coach_link: boolean;
+  /** START-SELF: the coach's welcome package: a program or meal plan that runs already is left alone. */
+  welcome?: boolean;
 };
 
 type GrantActor = { id: string; role: string; email?: string | null };
@@ -712,6 +714,7 @@ export class InviteGrantService implements OnModuleInit {
       code_kind: binding.kind,
       package_id: binding.package_id,
       grant_mode: binding.grant_mode,
+      ...(binding.welcome ? { welcome: true } : {}),
     };
   }
 

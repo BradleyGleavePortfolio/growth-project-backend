@@ -560,7 +560,7 @@ if (!DB_URL && process.env.CI === 'true') {
         `f1. Kim adds a day plan without meals | ${SENTENCE} | the package holds 2 pieces | Kim is told: nothing`,
         'f2. one meal later | added | the package holds 3 pieces | Kim is told: nothing',
         'g1. Kim archives it, Cleo buys | purchase stands, access yes | Cleo holds nothing | Kim is told: Cleo just bought Full week ($49.00)',
-        'g2. one tick | Cleo holds Run day, Welcome | the plan\'s row: failed | Kim is told: Drip drop failed to deliver to a buyer: "Rest day food". Please review.',
+        'g2. one tick | Cleo holds Run day, Welcome | the plan\'s row: failed | Kim is told: One of your clients did not get "Rest day food" from their package. Open the client to give it to them.',
         "g3. the purchase told again | purchase stands, access yes | Cleo holds Run day, Welcome | the plan's row: failed | Kim is told: nothing",
       ]);
     });
