@@ -589,6 +589,8 @@ model User {
   roman_message_reports RomanMessageReport[] @relation("RomanMessageReportReporter")
   // Roman v1.1 memory (R11-M1): notes, summaries and job state about this
   // client. Server only; erased with the account.
+  coach_notes_written    CoachClientNote[]    @relation("CoachClientNoteCoach")
+  coach_notes_about      CoachClientNote[]    @relation("CoachClientNoteClient")
   roman_client_notes     RomanClientNote[]    @relation("RomanClientNoteClient")
   roman_client_summaries RomanClientSummary[] @relation("RomanClientSummaryClient")
   roman_memory_state     RomanMemoryState?    @relation("RomanMemoryStateClient")
@@ -1186,6 +1188,28 @@ model WorkoutComment {
 
   @@unique([workout_id, coach_id])
   @@index([coach_id])
+}
+
+// CALL-PAGE: a coach's private notes on one client. Row rules: 20270502016200_coach_client_notes (the writer alone
+// reads them, and only while the client is theirs; only the server writes). No text a model reads, no log, no push and
+// no other person's download may take them: test/coach-client-notes-stay-private.spec.ts.
+model CoachClientNote {
+  // Made by the phone that wrote it, so a note sent twice stays one note.
+  id         String   @id
+  coach_id   String
+  coach      User     @relation("CoachClientNoteCoach", fields: [coach_id], references: [id], onDelete: Cascade)
+  client_id  String
+  client     User     @relation("CoachClientNoteClient", fields: [client_id], references: [id], onDelete: Cascade)
+  body       String
+  // What coach and client agreed on a call: the newest one stands on the page before the next call.
+  agreed     Boolean  @default(false)
+  // When it was written on the phone, which can be before it reached the server.
+  written_at DateTime
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  @@index([coach_id, client_id, written_at])
+  @@index([client_id])
 }
 
 model ExerciseSet {

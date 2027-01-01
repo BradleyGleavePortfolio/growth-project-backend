@@ -110,6 +110,8 @@ Every export is a single JSON file. The top-level object has the following keys:
 
 Not exported (owner C-3, coach-side data): Roman's workout-change proposals (`WorkoutAdjustmentProposal`, any status) and their events (`WorkoutAdjustmentEvent`). Approve writes its change into the assignment itself. Account deletion still erases them (`src/account-deletion/account-deletion.manifest.ts`).
 
+Not exported (CALL-PAGE): a coach's private notes on a client (`CoachClientNote`), neither to the client nor to the coach. Account deletion erases them with either account.
+
 ---
 
 ## Storage and download contract (B-608-12)
