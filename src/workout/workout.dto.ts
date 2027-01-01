@@ -5,6 +5,7 @@ import {
   IsNumber,
   IsInt,
   IsPositive,
+  IsRFC3339,
   IsIn,
   IsArray,
   ValidateNested,
@@ -56,6 +57,15 @@ export class CreateExerciseSetDto {
   @ArrayMaxSize(100)
   @IsNumber({}, { each: true })
   weight_per_set!: number[];
+
+  /** FREE-WORKOUT: the seconds each set was held (a plank of 45, then one of 30), in the order of its sets; 0: not timed. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(86_400, { each: true })
+  seconds_per_set?: number[] | null;
 
   /** FREE-WORKOUT: how long a run, walk, ride, row or swim took (up to a week), and how far it went. Either is enough. */
   @IsOptional()
@@ -140,6 +150,14 @@ export class CreateWorkoutDto {
   @IsOptional()
   @IsDateString()
   date?: string;
+
+  /**
+   * FREE-WORKOUT: when it began, with its offset from UTC. An instant that is later than now or not of the day it is
+   * saved under is left out, never a 400: the workout is saved with its day.
+   */
+  @IsOptional()
+  @IsRFC3339()
+  started_at?: string | null;
 
   @IsString()
   @MaxLength(200)
@@ -267,6 +285,14 @@ export class UpdateWorkoutDto {
   @IsOptional()
   @IsDateString()
   date?: string;
+
+  /**
+   * FREE-WORKOUT: when it began, with its offset from UTC. An instant that is later than now or not of the day it is
+   * saved under is left out, never a 400: the workout is saved with its day.
+   */
+  @IsOptional()
+  @IsRFC3339()
+  started_at?: string | null;
 
   @IsOptional()
   @IsString()

@@ -116,6 +116,59 @@ type TopSet = { weight_lbs: number; reps: number };
 const heavier = (a: TopSet, b: TopSet | null | undefined) =>
   !b || a.weight_lbs > b.weight_lbs || (a.weight_lbs === b.weight_lbs && a.reps > b.reps);
 
+const HOUR_MS = 3_600_000;
+/**
+ * FREE-WORKOUT: the instant a workout of this day began, or null for one that cannot be: later than now, or not of that
+ * day anywhere on earth (a day begins first at UTC+14 and ends last at UTC-12). So a workout that is moved to another
+ * day, or written down for a missed one, does not show the hour of a day it is not on.
+ */
+function beganOn(day: Date, at: string | Date | null | undefined): Date | null {
+  if (!at) return null;
+  const began = new Date(at);
+  const midnight = new Date(day).setUTCHours(0, 0, 0, 0);
+  const ofTheDay =
+    began.getTime() >= midnight - 14 * HOUR_MS && began.getTime() < midnight + 36 * HOUR_MS;
+  return ofTheDay && began.getTime() <= Date.now() ? began : null;
+}
+
+const MEASURES = {
+  exercise_name: true,
+  notes: true,
+  seconds_per_set: true,
+  duration_seconds: true,
+  distance_meters: true,
+} satisfies Prisma.ExerciseSetSelect;
+type Measured = Prisma.ExerciseSetGetPayload<{ select: typeof MEASURES }>;
+
+/**
+ * FREE-WORKOUT: the seconds, the time and the way of each of `exercises` on a PUT. A phone that does not know a field
+ * leaves it out: the exercise keeps what is stored under its name, of several (laps) the one with its note, else the
+ * first that is left; of the seconds of its sets no more than it has sets. Null takes them away.
+ */
+function keptMeasures(stored: Measured[], exercises: CreateExerciseSetDto[]) {
+  const left = [...stored];
+  const take = (e: CreateExerciseSetDto, byNote: boolean) => {
+    const at = left.findIndex(
+      (s) =>
+        s.exercise_name === e.exercise_name && (!byNote || (s.notes ?? '') === (e.notes ?? '')),
+    );
+    return at < 0 ? undefined : left.splice(at, 1)[0];
+  };
+  const noted = exercises.map((e) => take(e, true));
+  return exercises.map((e, i) => {
+    const was = noted[i] ?? take(e, false);
+    const { seconds_per_set, duration_seconds, distance_meters } = e;
+    return {
+      seconds_per_set:
+        seconds_per_set === undefined
+          ? was?.seconds_per_set.slice(0, e.sets_completed)
+          : (seconds_per_set ?? undefined),
+      duration_seconds: duration_seconds === undefined ? was?.duration_seconds : duration_seconds,
+      distance_meters: distance_meters === undefined ? was?.distance_meters : distance_meters,
+    };
+  });
+}
+
 @Injectable()
 export class WorkoutService {
   constructor(
@@ -155,13 +208,15 @@ export class WorkoutService {
     // let a client set `user_id`, `id`, etc. See audit C4/H10.
     // SET-ASKED-BE: what her plan asked for each set logged from a plan row (one read, none without a reference).
     const asked = await this.plannedAsks(this.prisma, userId, data.exercises);
+    const date = data.date ? new Date(data.date) : new Date();
     let created;
     try {
       created = await this.prisma.workoutSession.create({
         data: {
           ...(key !== undefined ? { client_key: key } : {}),
           user_id: userId,
-          date: data.date ? new Date(data.date) : new Date(),
+          date,
+          started_at: beganOn(date, data.started_at),
           workout_name: data.workout_name,
           workout_type: data.workout_type,
           duration_minutes: data.duration_minutes,
@@ -175,6 +230,7 @@ export class WorkoutService {
                   sets_completed: e.sets_completed,
                   reps_per_set: e.reps_per_set,
                   weight_per_set: e.weight_per_set,
+                  seconds_per_set: e.seconds_per_set ?? undefined,
                   duration_seconds: e.duration_seconds,
                   distance_meters: e.distance_meters,
                   rpe: e.rpe,
@@ -338,11 +394,16 @@ export class WorkoutService {
   async updateWorkout(userId: string, id: string, data: UpdateWorkoutDto) {
     const existing = await this.prisma.workoutSession.findUnique({
       where: { id },
-      select: { id: true, user_id: true },
+      select: {
+        ...{ id: true, user_id: true, date: true, started_at: true },
+        exercises: { select: MEASURES },
+      },
     });
     if (!existing || existing.user_id !== userId) {
       throw new NotFoundException('Workout not found');
     }
+    const date = data.date ? new Date(data.date) : undefined;
+    const began = data.started_at === undefined ? existing.started_at : data.started_at;
     // Replace-all on `exercises` so the mobile client can send the
     // corrected canonical list without per-row id bookkeeping. Wrapped
     // in a single transaction so a partial failure cannot leave the
@@ -351,7 +412,8 @@ export class WorkoutService {
       await tx.workoutSession.update({
         where: { id },
         data: {
-          date: data.date ? new Date(data.date) : undefined,
+          date,
+          started_at: beganOn(date ?? existing.date, began),
           workout_name: data.workout_name,
           workout_type: data.workout_type,
           duration_minutes: data.duration_minutes,
@@ -363,7 +425,7 @@ export class WorkoutService {
         // SET-ASKED-BE: a set sent again with the same plan row keeps the ask stored first (read
         // before the delete); a new reference copies a fresh ask; no reference stores none.
         const asked = await this.plannedAsks(tx, userId, data.exercises, id);
-        const ways = await this.keptWays(tx, id, data.exercises);
+        const measures = keptMeasures(existing.exercises, data.exercises);
         await tx.exerciseSet.deleteMany({ where: { workout_id: id } });
         if (data.exercises.length > 0) {
           await tx.exerciseSet.createMany({
@@ -374,7 +436,7 @@ export class WorkoutService {
               sets_completed: e.sets_completed,
               reps_per_set: e.reps_per_set,
               weight_per_set: e.weight_per_set,
-              ...ways[i],
+              ...measures[i],
               rpe: e.rpe,
               notes: e.notes,
               video_url: e.video_url,
@@ -391,50 +453,6 @@ export class WorkoutService {
     });
     await this.keepTrainedDays(userId, updated?.exercises);
     return updated;
-  }
-
-  /**
-   * FREE-WORKOUT: the time and the way of each of `exercises` on a PUT. A phone that does not know the two fields
-   * leaves them out: the exercise keeps what is stored under its name, of several (laps) the one with its note, else
-   * the first that is left. Null takes a number away. One read, and none when nothing but counted exercises is sent.
-   */
-  private async keptWays(
-    db: Prisma.TransactionClient,
-    workoutId: string,
-    exercises: CreateExerciseSetDto[],
-  ): Promise<Array<{ duration_seconds?: number | null; distance_meters?: number | null }>> {
-    const silent = exercises.some(
-      (e) =>
-        !e.reps_per_set.some((count) => count > 0) &&
-        (e.duration_seconds === undefined || e.distance_meters === undefined),
-    );
-    const stored = silent
-      ? await db.exerciseSet.findMany({
-          where: { workout_id: workoutId },
-          select: {
-            exercise_name: true,
-            notes: true,
-            duration_seconds: true,
-            distance_meters: true,
-          },
-        })
-      : [];
-    const take = (e: CreateExerciseSetDto, byNote: boolean) => {
-      const at = stored.findIndex(
-        (s) =>
-          s.exercise_name === e.exercise_name && (!byNote || (s.notes ?? '') === (e.notes ?? '')),
-      );
-      return at < 0 ? undefined : stored.splice(at, 1)[0];
-    };
-    const noted = exercises.map((e) => take(e, true));
-    return exercises.map((e, i) => {
-      const was = noted[i] ?? take(e, false);
-      return {
-        duration_seconds:
-          e.duration_seconds === undefined ? was?.duration_seconds : e.duration_seconds,
-        distance_meters: e.distance_meters === undefined ? was?.distance_meters : e.distance_meters,
-      };
-    });
   }
 
   /** PLAN-DAYS: a workout can arrive, or be corrected, after the finish of the day its sets name. */
