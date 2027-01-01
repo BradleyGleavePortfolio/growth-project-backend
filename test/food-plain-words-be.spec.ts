@@ -55,6 +55,8 @@ const words = PLAIN_FOODS.flatMap(([line, key]) => line.split(', ').map((w) => [
 
 interface Setup {
   own?: string[];
+  /** Packaged foods beside the catalog. */
+  packed?: string[];
   logged?: string[];
   change?: (found: Row) => Row | null;
   /** What both services answer: a refusal, or 200 without a food. */
@@ -62,17 +64,18 @@ interface Setup {
 }
 const lookups = jest.fn();
 async function search(typed: string, setup: Setup = {}) {
-  const { own = [], logged = [], change = (r: Row) => r, status = 503 } = setup;
+  const { own = [], packed = [], logged = [], change = (r: Row) => r, status = 503 } = setup;
   const empty = '{"foods":[],"products":[]}';
   jest.spyOn(global, 'fetch').mockImplementation(async () => new Response(empty, { status }));
   const mine = own.map((name) => row({ name, calories: 111 }, `own ${name}`, []));
+  const packages = packed.map((name) => ({ ...builtIn[0], name, id: `packed ${name}`, tags: [] }));
   const holds = (food: Row, text: string) =>
     text.split(' ').every((w) => food.name.toLowerCase().includes(w.replace(/s$/, '')));
   const prisma = {
     $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const bound = Prisma.sql(strings, ...values).values;
       const text = String(bound.find((v) => /^%.*%$/.test(String(v)))).slice(1, -1);
-      const foods = bound.includes('member') ? mine : catalog;
+      const foods = bound.includes('member') ? mine : [...packages, ...catalog];
       return foods.filter((food) => holds(food, text.toLowerCase())).slice(0, 40);
     },
     foodItem: {
@@ -454,6 +457,7 @@ describe('a number and a size', () => {
     ['two bowls of oatmeal', 'Cereals, oats', 2],
     // A can of beer is twelve of the ounces USDA lists.
     ['2 cans of beer', 'Alcoholic beverage, beer', 24],
+    ['1 can ginger ale', 'Beverages, carbonated, ginger ale', 12],
   ])('SEARCH-2: what a food is served in is no word of its name: "%s"', async (typed, name, n) => {
     const { results, parsed_quantity, parsed_unit } = await search(typed);
     expect(results[0].name.slice(0, name.length)).toBe(name);
@@ -469,6 +473,25 @@ describe('a number and a size', () => {
   it("SEARCH-2: a member's own food keeps the name it has", async () => {
     const { results } = await search('bowl of chili', { own: ['Bowl of chili'], status: 200 });
     expect([results[0].name, results[0].typed_servings]).toEqual(['Bowl of chili', undefined]);
+  });
+
+  it.each([
+    // Without its bowl this is the raw shoot of pokeberry.
+    ['bowl of poke', 'Bowl of poke, tofu', 1],
+    ['2 bowls of poke', 'Bowl of poke, tofu', 2],
+    ['bottle of powerade', 'Bottle of Powerade, fruit punch', 1],
+    ['a can of chili beans', 'Can of chili beans', 1],
+    // An everyday food is the plain one all the same.
+    ['bowl of rice', 'Rice, white, long-grain, cooked', 1],
+  ])('SEARCH-2: a package that is named like that comes first: "%s"', async (typed, name, n) => {
+    const packed = ['Bowl of poke, tofu', 'Bottle of Powerade, fruit punch', 'Can of chili beans'];
+    const { results, query } = await search(typed, { packed: [...packed, 'Rice bowl of beef'] });
+    expect([results[0].name, results[0].typed_servings, query]).toEqual([name, n, typed]);
+  });
+
+  it('SEARCH-2: and the food alone is searched when there is no such package', async () => {
+    const { results } = await search('bowl of poke', { status: 200 });
+    expect([results[0].name.slice(0, 9), results[0].typed_servings]).toEqual(['Pokeberry', 1]);
   });
 
   it('a count of slices holds for each food that is counted by the slice', async () => {
