@@ -1612,6 +1612,14 @@ export class FoodService implements OnModuleInit {
       tries.push(left.join(' '));
     }
     const read = (words: string) => readBrandList(this.prisma, words).catch(() => []);
+    if (isEmpty) {
+      // "core powr elite": first without the words that no food of our list has, then without any one of them, the last first.
+      const held = await Promise.all(all.map(read));
+      const real = all.filter((_, i) => held[i].length > 0).join(' ');
+      if (real && real !== food) tries.unshift(real);
+      if (all.length > 2)
+        tries.push(...all.map((_, at) => all.filter((_, i) => i !== at).join(' ')).reverse());
+    }
     const rows = await Promise.all(tries.map(read));
     const inList = tries.find((_, i) => rows[i].length > 0);
     if (inList) return { searches: [inList], isListed: true, isBrandKnown: true };
