@@ -52,11 +52,18 @@ async function inTime<T>(db: BrandListDb, read: (tx: BrandFoodsReader) => Promis
   }
 }
 
-/** The list's rows for the typed words and, when a store is typed, for its brand's words. A failed read throws. */
-export async function readBrandList(db: BrandListDb, typed: string): Promise<BrandFood[]> {
+/**
+ * The list's rows for the typed words and, when a store is typed, for its brand's words; with `protein`, those whose serving
+ * has about so many grams of it first. A failed read throws.
+ */
+export async function readBrandList(
+  db: BrandListDb,
+  typed: string,
+  protein?: number,
+): Promise<BrandFood[]> {
   const store = storeBrandQuery(typed);
   const reads = [typed, ...(store ? [store] : [])].map((words) =>
-    inTime(db, (tx) => searchBrandFoods(tx, words, BRAND_SEARCH_MAX_ROWS)),
+    inTime(db, (tx) => searchBrandFoods(tx, words, BRAND_SEARCH_MAX_ROWS, protein)),
   );
   return (await Promise.all(reads)).flat();
 }
