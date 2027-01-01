@@ -1113,7 +1113,13 @@ describe('CHAIN-FOODS-BE: the restaurant menus come with the release', () => {
     expect(runtime.indexOf('test -f prisma/data/chain-foods.jsonl')).toBeLessThan(
       runtime.indexOf('artifact check OK'),
     );
-    for (const entry of ['prisma/data/chain-foods.jsonl', '*.jsonl']) {
+    expect(runtime).toContain('test -f "prisma/data/chain-menus/$c.json"');
+    for (const entry of [
+      'prisma/data/chain-foods.jsonl',
+      '*.jsonl',
+      'prisma/data/chain-menus',
+      '*.json',
+    ]) {
       expect(read('.dockerignore').split('\n')).not.toContain(entry);
     }
   });
