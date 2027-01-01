@@ -24,10 +24,12 @@ const asked =
   (...args: unknown[]) =>
     supa[name](...args);
 jest.mock('@supabase/supabase-js', () => ({
+  GoTrueAdminApi: class {
+    mfa = { listFactors: asked('listFactors') };
+  },
   createClient: () => ({
     auth: {
       admin: {
-        mfa: { listFactors: asked('listFactors') },
         signOut: asked('signOut'),
         generateLink: asked('generateLink'),
         updateUserById: asked('updateUserById'),

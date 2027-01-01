@@ -1,6 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { WebSocket as WS } from 'ws';
+import { GoTrueAdminApi } from '@supabase/supabase-js';
 import type { PrismaService } from '../prisma.service';
 
 // The second step at sign-in (TWO-STEP-BE): six digits from a codes app, for a coach who switches it on. Supabase holds the
@@ -15,7 +14,7 @@ const ASK_TIMEOUT_MS = 5_000;
 
 const logger = new Logger('SecondStep');
 const thereUntil = new Map<string, number>();
-let admin: SupabaseClient | undefined;
+let admin: GoTrueAdminApi | undefined;
 
 /** The one switch. Off (unset): nobody is asked, and no app shows the row. */
 export function secondStepEnabled(): boolean {
@@ -37,19 +36,14 @@ export function passedSecondStep(claims: object | null | undefined): boolean {
 export async function supabaseHasSecondStep(supabaseId: string): Promise<boolean | null> {
   thereUntil.delete(supabaseId);
   try {
-    admin ??= createClient(
-      process.env.SUPABASE_URL || '',
-      process.env.SUPABASE_SERVICE_ROLE_KEY || '',
-      {
-        auth: { persistSession: false, autoRefreshToken: false },
-        realtime: { transport: WS as any },
-        global: {
-          fetch: (url, init) =>
-            fetch(url, { ...init, signal: AbortSignal.timeout(ASK_TIMEOUT_MS) }),
-        },
-      },
-    );
-    const { data, error } = await admin.auth.admin.mfa.listFactors({ userId: supabaseId });
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+    // Only the admin calls of supabase-js, with the same two headers: no session, no socket.
+    admin ??= new GoTrueAdminApi({
+      url: `${(process.env.SUPABASE_URL || '').replace(/\/+$/, '')}/auth/v1`,
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(ASK_TIMEOUT_MS) }),
+    });
+    const { data, error } = await admin.mfa.listFactors({ userId: supabaseId });
     const factors: unknown = data?.factors ?? [];
     if (error || !data || !Array.isArray(factors)) {
       logger.warn(
