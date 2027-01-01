@@ -2066,8 +2066,9 @@ model ListItem {
 
 // SHOP-V1-BE-1: what a client did on the one shopping list with the food of a planned meal. That food is worked out
 // from the plan at every read and never stored, so a row stands only where the client ticked something or took it off.
-// `part` is a short digest (src/lists/shopping-list.ts partOf): of one food with its amount, or of the whole meal. A
-// row belongs to one day and goes once that day is over.
+// `part` is a short digest (src/lists/shopping-list.ts partOf): of one food, or of the whole meal. So much of it
+// (checked_to) is bought, so much (off_to) is off the list, whatever the plan says by now; a food without an amount and
+// a meal are 1. A row belongs to one day and goes once that day is over.
 model ShoppingPlanMark {
   user_id    String
   user       User              @relation(fields: [user_id], references: [id], onDelete: Cascade)
@@ -2075,8 +2076,8 @@ model ShoppingPlanMark {
   slot_id    String
   slot       DailyMealPlanSlot @relation(fields: [slot_id], references: [id], onDelete: Cascade)
   part       String
-  is_checked Boolean           @default(false)
-  is_off     Boolean           @default(false)
+  checked_to Float             @default(0)
+  off_to     Float             @default(0)
 
   @@id([user_id, day, slot_id, part])
   @@index([slot_id])
