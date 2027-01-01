@@ -173,4 +173,27 @@ describe('LO-1545: a person finds the food of a brand by its protein', () => {
     });
     expect((await s.search('premier protene')).names).toEqual([DRINK[0]]);
   });
+
+  const BAR_10: Serving = ['Chocolate Chip', 'Clif Bar', '1 bar (68 g)', 68, 250, 10];
+  it('without the list a wrong letter in "bar" behind a brand typed right leaves no empty page', async () => {
+    const words = ['clif bar', 'clif bar protein', 'clif protein', 'clif'];
+    const s = setup({ off: Object.fromEntries(words.map((w) => [w, [BAR_10]])) });
+    expect((await s.search('clif bar 10g protein')).names).toEqual([BAR_10[0]]);
+    expect((await s.search('clif baar 10g protein')).names).toEqual([BAR_10[0]]);
+  });
+
+  const SCOOP_24: Serving = [
+    'Gold Standard Whey',
+    'Optimum Nutrition',
+    '1 scoop (31 g)',
+    31,
+    120,
+    24,
+  ];
+  it('without the list a wrong letter in "whey" behind a brand typed right leaves no empty page', async () => {
+    const words = ['gold standard whey', 'gold standard protein', 'gold standard'];
+    const s = setup({ off: Object.fromEntries(words.map((w) => [w, [SCOOP_24]])) });
+    expect((await s.search('gold standard whey 24g protein')).names).toEqual([SCOOP_24[0]]);
+    expect((await s.search('gold standard whay 24g protein')).names).toEqual([SCOOP_24[0]]);
+  });
 });
