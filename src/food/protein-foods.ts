@@ -12,6 +12,8 @@ export interface ProteinWish {
   text: string;
   /** False for bare grams ("fairlife 30g"): they are the protein only when a food found has about that much (isMet). */
   isSure: boolean;
+  /** Whether the outside services are asked for the words as they are (askedOutside). */
+  isAskedAsIs?: boolean;
 }
 
 const PROTEIN = 'prot(?:ei|ie|i)ns?';
@@ -162,7 +164,7 @@ export function isOfKind(typed: string, item: FoodResult): boolean {
  */
 export function askedOutside(text: string, wish: ProteinWish | null, brands: TypedBrands) {
   const words = foldedWords(text);
-  if (!wish) return { usda: text, off: text };
+  if (!wish || wish.isAskedAsIs) return { usda: text, off: text };
   if (words.every((w) => brands.words.has(w)))
     return { usda: `${text} protein`, off: `${text} protein` };
   const isAnyBrand = words.every((w) => isKindOfFood(w) || isProteinTyped(w));
@@ -290,5 +292,7 @@ const PROTEIN_VOCABULARY: FoodVocabulary = {
   foodWords: new Set(),
   brandWords: new Set(),
 };
+/** Whether a word is of a protein brand our catalog does not know ("fairlife"). */
+export const isProteinBrand = (word: string) => PROTEIN_VOCABULARY.counts.has(word.toLowerCase());
 /** The protein brand that a word nobody knows is one letter away from ("farlife", "orgian"), or null. */
 export const proteinBrandOf = (word: string) => correctWord(word.toLowerCase(), PROTEIN_VOCABULARY);

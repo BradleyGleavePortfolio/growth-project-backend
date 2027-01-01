@@ -130,7 +130,7 @@ describe('LO-1391 B1: a food that has 0 kcal for real is found first when it is 
           ],
         ],
       },
-      'MIO, FIT LIQUID WATER ENHANCER, ORANGE',
+      'Mio, Fit Liquid Water Enhancer, Orange',
     ],
     [
       'vlasic pickles',
@@ -172,7 +172,7 @@ describe('LO-1391 B1: a food that has 0 kcal for real is found first when it is 
           ],
         ],
       },
-      "FRENCH'S, CLASSIC YELLOW MUSTARD",
+      "French's, Classic Yellow Mustard",
     ],
   ])('"%s"', async (typed, given, expected) => {
     expect(await first(typed, given)).toBe(expected);

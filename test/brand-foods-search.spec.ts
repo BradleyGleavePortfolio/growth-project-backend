@@ -506,7 +506,7 @@ describe('BRAND-FOODS-BE: search reads our own brand list', () => {
     expect((await search(s, 'northpeak bar', 20)).results).toHaveLength(20);
     expect((await search(s, 'northpeak bar', 50)).results).toHaveLength(45);
     expect(s.requested).toHaveLength(2); // the second search was answered from the cache
-    expect(cacheKeys(s)).toEqual(['food:search:v9:northpeak bar']);
+    expect(cacheKeys(s)).toEqual(['food:search:v10:northpeak bar']);
   });
 
   it("the member's own food shows to its owner only; a list row never replaces it", async () => {

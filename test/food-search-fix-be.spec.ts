@@ -537,13 +537,13 @@ describe('FOOD-SEARCH-FIX-BE: W1 to W5 (red at e7bc67f1, green at the fix)', () 
     });
   });
 
-  it('W5: the shared answer is cached under food:search:v9:', async () => {
+  it('W5: the shared answer is cached under food:search:v10:', async () => {
     const s = setup({
       answers: { [usdaUrl('fairlife')]: { foods: [] }, [offUrl('fairlife')]: { products: [] } },
     });
     await search(s, 'fairlife');
     const keys = [...stub<{ memoryCache: Map<string, unknown> }>(s.service).memoryCache.keys()];
-    expect(keys).toEqual(['food:search:v9:fairlife']);
+    expect(keys).toEqual(['food:search:v10:fairlife']);
   });
 });
 

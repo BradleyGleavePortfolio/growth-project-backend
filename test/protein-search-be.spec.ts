@@ -302,10 +302,32 @@ describe('PROTEIN-SEARCH-BE: a known brand never has an empty page', () => {
     expect(s.asked.off).toEqual(['kirkland protein shake', 'kirkland protein']);
   });
 
-  it('a service that refuses is not asked again for other words', async () => {
+  it('a service that refuses is not asked again; the other one is, down to the brand alone', async () => {
     const s = setup({ isRefused: true });
     expect((await s.search('kirkland protein shake')).names).toEqual([]);
     expect(new Set(s.asked.off)).toEqual(new Set(['kirkland protein shake']));
+    const words = new Set(s.asked.usda.map((q) => q.toLowerCase()));
+    expect([...words].filter((q) => !q.includes('signature'))).toEqual([
+      'kirkland protein shake',
+      'kirkland protein',
+      'kirkland',
+    ]);
+  });
+
+  it('a brand with nothing called protein is asked for by its name alone', async () => {
+    const stick: Serving = ['Original Beef Stick', 'Chomps', '1 stick (32 g)', 32, 100, 10];
+    const other: Serving = ['Turkey Stick', 'Chomps', '1 stick (32 g)', 32, 80, 12];
+    const s = setup({ off: { chomps: [other, stick] } });
+    const { names, answer } = await s.search('chomps 10g protein');
+    expect([names[0], answer.corrected_query]).toEqual([stick[0], undefined]);
+  });
+
+  it("beside a taste the brand does not have, the brand's own come", async () => {
+    const bar: Serving = ['Protein Bar', 'Quest', '1 bar (60 g)', 60, 200, 21];
+    const { names } = await setup({ off: { quest: [bar] } }).search(
+      'quest lava cake bar 21g protein',
+    );
+    expect(names).toEqual([bar[0]]);
   });
 
   it('a search that finds its food, or that names no brand, has no second round', async () => {
@@ -322,6 +344,12 @@ describe('PROTEIN-SEARCH-BE: a known brand never has an empty page', () => {
       'kirkland protein shake',
     );
     expect([names, answer.query]).toEqual([[rows[0][0]], 'kirkland protein shake']);
+  });
+
+  it('a scoop in front is the serving of a powder, not a word of its name', async () => {
+    const powder: Serving = ['Gold Standard Whey', 'Optimum', '1 scoop (30 g)', 30, 120, 24];
+    const s = setup({ list: { 'gold standard whey': [powder] } });
+    expect((await s.search('1 scoop gold standard whey')).names).toEqual([powder[0]]);
   });
 
   it('a brand with a wrong letter: "farlife"', async () => {
