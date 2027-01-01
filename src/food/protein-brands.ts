@@ -217,7 +217,11 @@ export const isKnownWord = (word: string, { counts, folded }: FoodVocabulary) =>
   counts.has(word) || folded.has(foldWord(word)) || PACK_WORDS.has(word) || BRAND_WORDS.has(word);
 
 /** How often a word stands in our catalog's names when it is an everyday food's. */
-const EVERYDAY = 50;
+const EVERYDAY = 20;
+/** Whether a word is of a known brand and of no everyday food: "dannon", and not "greek". */
+export const isKnownBrand = (word: string, { counts }: FoodVocabulary) =>
+  KNOWN_VOCABULARY.counts.has(word) && (counts.get(word) ?? 0) < EVERYDAY;
+
 /** The everyday food that a word nobody knows is one letter away from: "chiken" is chicken, and no Chike. */
 export function everydayFood(word: string, catalog: FoodVocabulary): string | null {
   const food = correctWord(word, catalog);

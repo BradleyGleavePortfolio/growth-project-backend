@@ -457,7 +457,7 @@ describe('PROTEIN-SEARCH-BE: the food that is typed, and not another one', () =>
     [
       'balance oil 30g',
       ['Balance Oil', 'Zinzino', '1 tbsp (15 ml)', 15, 120, 0],
-      ['Balance Protein Bar Oil Free', 'Balance', '1 bar (70 g)', 70, 290, 30],
+      ['Protein Pack Balance Oil', 'Simply Fit', '1 pack (90 g)', 90, 290, 30],
     ],
     [
       'sports drink 30g',
@@ -470,6 +470,31 @@ describe('PROTEIN-SEARCH-BE: the food that is typed, and not another one', () =>
     const { answer, names } = await setup({ off: { [words]: rows } }).search(typed);
     const isOther = names[0] === other[0];
     expect([isOther, answer.parsed_quantity, answer.parsed_unit]).toEqual([false, 30, 'g']);
+  });
+
+  it('"legendary roll 20g": a word that is ordinary too is the brand that has so much', async () => {
+    const roll: Serving = ['Protein Sweet Roll', 'Legendary Foods', '1 roll (67 g)', 67, 190, 20];
+    const plain: Serving = ['Legendary Roll', 'Corner Bakery', '100 g', 100, 300, 8];
+    const { answer, names } = await setup({ off: { 'legendary roll': [plain, roll] } }).search(
+      'legendary roll 20g',
+    );
+    expect([names[0], answer.parsed_quantity]).toEqual([roll[0], undefined]);
+  });
+
+  it('chips are no cookie with chips in it', async () => {
+    const cookie: Serving = [
+      'Choc Chip Protein Cookie',
+      'Justines',
+      '1 cookie (64 g)',
+      64,
+      250,
+      20,
+    ];
+    const chips: Serving = ['Protein Chips', 'Quest', '1 bag (32 g)', 32, 140, 19];
+    const { names } = await setup({ off: { '20g protein chips': [cookie, chips] } }).search(
+      'protein chips 20g protein',
+    );
+    expect(names[0]).toBe(chips[0]);
   });
 
   it.each(['protien', 'protene', 'proteen', 'prtein'])('"%s" is protein', async (word) => {

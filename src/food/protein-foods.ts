@@ -148,6 +148,12 @@ export function isProteinMeant(wish: ProteinWish, holding: FoodResult[]): boolea
     (item) => hasPortion(item) && Math.abs(item.serving_size_grams - wish.grams) <= SAME_PROTEIN_G,
   );
   if (met && (wish.isOfBrand || ALWAYS_PROTEIN.test(wish.text))) return met >= weighing;
+  // "boost vanilla 20g": a word that is ordinary too is the brand when foods of that brand have so much.
+  const typed = proteinBrandWords(wish.text);
+  const isOfIt = (item: FoodResult) =>
+    [...proteinBrandWords(item.brand_or_restaurant ?? '')].some((w) => typed.has(w));
+  const metOfIt = most((item) => isMet(wish, item) && isOfIt(item));
+  if (metOfIt) return metOfIt >= weighing;
   if (met) return isMet(wish, holding[0]);
   const isServed = (item: FoodResult) =>
     isProteinFood(item) && KIND_SERVED.test(item.serving_description);
@@ -181,6 +187,9 @@ const TASTE =
 export function isOtherKind(typed: string, item: FoodResult): boolean {
   const snack = SNACK.exec(typed.trim())?.[1];
   if (!snack) return false;
+  // "Choc Chip Protein Cookie" is no chips; "Protein Oatmeal" is oats.
+  const named = SNACK.exec(item.name.trim())?.[1];
+  if (named && named.slice(0, 3).toLowerCase() !== snack.slice(0, 3).toLowerCase()) return true;
   const said = `${item.name} ${item.serving_description}`;
   const less = said.replace(TASTE, ' ');
   const words = new Set(foldedWords(less));
