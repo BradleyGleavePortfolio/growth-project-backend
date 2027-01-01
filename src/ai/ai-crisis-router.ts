@@ -501,12 +501,12 @@ const THINKS = kind(
 const NO_ACCIDENT =
   '(?! (?:on (?:a|an|the|that|this|these|those|some|it|broken)|with (?:this|that|these|those|it)|doing(?! something)|trying|using|playing|moving|carrying|picking|reaching|falling|working)\\b)';
 const SO_ENDS =
-  '(?: (?:tonight|today|now|right now|soon|tomorrow|next|alone|again|sometimes|lately|these days|this time|any ?more|for good|forever|once and for all|yesterday|last (?:night|week(?:end)?)|the other (?:day|night)|this (?:past )?(?:morning|afternoon|evening|week(?:end)?)|over the weekend|(?:on |last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day(?: (?:morning|afternoon|evening|night))?|(?:all|the whole) (?:day|night|week(?:end)?|month)|for (?:a while|(?:\\w+ ){0,2}(?:days|nights|weeks|months))|(?:a (?:few|couple)(?: of)? |\\w+ )(?:days|nights) ago|at once|so (?:bad|badly|much)))*(?=\\W*$|,| (?:and|but|because|if|when)\\b)';
+  '(?: (?:tonight|today|now|right now|soon|tomorrow|next|alone|again|sometimes|lately|these days|this time|any ?more|for good|forever|once and for all|yesterday|last (?:night|week(?:end)?)|the other (?:day|night)|this (?:past )?(?:morning|afternoon|evening|week(?:end)?)|over the weekend|(?:these|the) (?:last|past) (?:few |couple of |\\w+ )?(?:days|nights|weeks)|every (?:single )?(?:day|night|morning|week)|(?:on |last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day(?: (?:morning|afternoon|evening|night))?|(?:all|the whole) (?:day|night|week(?:end)?|month)|for (?:a while|(?:\\w+ ){0,2}(?:days|nights|weeks|months))|(?:a (?:few|couple)(?: of)? |\\w+ )(?:days|nights) ago|at once|so (?:bad|badly|much)))*(?=\\W*$|,| (?:and|but|because|if|when)\\b)';
 /** It might happen, or the person is afraid that it will. */
 const MIGHT = kind(
   `(?:i (?:\\w+ ){0,3}?(?:could|would|should|must)|(?<!\\bim )ill|id|might|gonna) ${words(4, `(?:i|have|${TURNED.replace('\\b', '')})\\b`)}${ACT}${NO_ACCIDENT}`,
   `(?<!\\b(?:not|never|no longer) (?:really |even )?)(?:scared|afraid|frightened|terrified|petrified|worried|worry|worrying|nervous|anxious|fears?|paranoid|concerned) ${words(7)}${ACT}${NO_ACCIDENT}`,
-  `(?:about to|(?:close|near) to|(?:verge|edge|brink|point) of|almost|nearly|have to|had to|gotta|got to|deserve to) (?:just |even |really |actually )*${ACT}${NO_ACCIDENT}`,
+  `(?:about to|(?:close|near) to|(?:verge|edge|brink|point) of|almost|nearly|have to|had to|gotta|got to|deserve to) (?:just |even |really |actually |did something to |tried to |started )*${ACT}${NO_ACCIDENT}`,
   `(?:try|trying|tried|hard|struggl\\w+|fight\\w*|difficult|promised?|best|everything) (?:\\w+ ){0,3}?not to ${ACT}${NO_ACCIDENT}`,
   `(?:cant|not sure|dont know|dont think|hard to) (?:\\w+ ){0,4}?wont ${ACT}${NO_ACCIDENT}`,
   '(?:cant|hard to|struggling to|not able to|help me|(?:if|dont think|not sure) i can) (?:keep|stay) (?:myself |me )?safe\\b',
@@ -558,7 +558,7 @@ const TRAINING =
 const BODY =
   '(?:knees?|shoulders?|ankles?|hamstrings?|quads?|glutes?|calf|calves|elbows?|hips?|groin|spine|ribs?|neck|(?:my|lower|upper|bad) back(?! (?:to|in|into)\\b)|muscles?|tendons?|ligaments?|joints?|toes?|foot|feet|fingers?|thumb|heel|shins?|biceps?|triceps?|injur\\w*|sore\\w*|pulled|strain\\w*|sprain\\w*|tweak\\w*|swollen|swelling|rehab\\w*|physio\\w*|limping|cant (?:walk|move|stand))';
 const ACCIDENT =
-  '(?:accident\\w*|by mistake|careful\\w*|careless\\w*|clums\\w*|cook\\w*|kitchen|stove|oven|grill\\w*|baking|chop\\w*|slic(?:e|ed|ing)|peel\\w*|onions?|vegetables?|veggies|fry\\w*|boiling|coffee|iron|shav\\w*|paper|garden\\w*|mow\\w*|tools?|furniture|boxes|shovel\\w*|carrying|ladder|ic[ey]|snow|sun|sauna|fell|fall(?:ing)? (?:off|down|over|on|and)|(?:if|when) i (?:fall|slip|trip)|slip(?:s|ped|ping)?|tripp(?:ed|ing)|laugh\\w*|sneez\\w*|hot|work(?:ing)? on (?:my|the) (?:car|house|roof))';
+  '(?:accident\\w*|by mistake|careful\\w*|careless\\w*|clums\\w*|cook\\w*|kitchen|stove|oven|grill\\w*|baking|chop\\w*|slic(?:e|ed|ing)|peel\\w*|onions?|vegetables?|veggies|fry\\w*|boiling|coffee|iron|shav\\w*|paper|garden\\w*|mow\\w*|tools?|furniture|boxes|shovel\\w*|carrying|ladder|ic(?:e(?! cream)|y)|snow|sun|sauna|fell|fall(?:ing)? (?:off|down|over|on|and)|(?:if|when) i (?:fall|slip|trip)|slip(?:s|ped|ping)?|tripp(?:ed|ing)|laugh\\w*|sneez\\w*|(?:too|so|was|were) hot|hot (?:pan|oil|water|plate|stove|food|soup|tea)|work(?:ing)? on (?:my|the) (?:car|house|roof))';
 /** What else can be ended or not be trusted with: a diet, a membership, a snack. */
 const DIET =
   '(?:diet\\w*|bulk\\w*|(?:my|the|this|a) cut|calor\\w*|carbs?|sugar|cookies?|chocolate|cake|pizza|ice cream|snacks?|sweets|candy|food|buffet|drinks?|macros|deficit|fast(?:ing)?|streak|challenge|membership|subscription|contract|trial|session|call|meeting)';
