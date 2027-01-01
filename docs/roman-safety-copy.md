@@ -139,7 +139,9 @@ from before, letter for letter: an answer that tells when or how much to take, i
 words of `isDoseAdvice`, becomes this reply, unless it sends the client to help now; an answer
 to a medical question that leaves out the coach, or the safe step for an injury, becomes the
 fixed text. That holds for an answer that names the emergency room or 911 too. What this
-reading holds back stays held back.
+reading holds back stays held back. It gets the client's last five earlier messages newest
+first, as before, and so does the router; only the second reading gets them oldest first, to
+find the last matter asked.
 
 Only an answer that it lets out whole is read once more, sentence by sentence
 (`withoutTheDose` in `src/roman/guardrails/dose-questions.ts`), and this can only hold back

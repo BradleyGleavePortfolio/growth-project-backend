@@ -196,7 +196,7 @@ const ASKS_OF_ELSE =
   /^(?=.*\?|\W*(?:can|could|should|do|does|is|are|am|will|would|what|which|when|how)\b).*\b(?:coffee|creatine|eat|food|snack|sleep|rest)\b/i;
 /**
  * The client told of a missed or changed dose, now or as the last matter of the earlier
- * messages, which roman.service.ts gives in one line, oldest first, joined by ". ". A
+ * messages. They come in one line, oldest first, joined by ". " (`clientWordsInOrder`). A
  * question about training in between ends the one about the dose. Each is read by itself.
  */
 const askedOfADose = (clientWords: string, now: string): boolean => {
