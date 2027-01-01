@@ -15,7 +15,11 @@
  */
 
 import { RomanSurface } from '@prisma/client';
-import { PROMPT_VERSION, ROMAN_GUARDRAIL_CONTRACT } from './guardrails/roman-guardrail.contract';
+import {
+  PROMPT_VERSION,
+  ROMAN_DATE_RULE,
+  ROMAN_GUARDRAIL_CONTRACT,
+} from './guardrails/roman-guardrail.contract';
 
 /**
  * The voice contract, verbatim per brief §2. Kept as a single exported
@@ -113,7 +117,7 @@ export const ROMAN_TOOLS_SECTION =
 /** R11-T3: the shape of every answer on a tools turn. */
 export const ROMAN_ANSWER_CONTRACT =
   '# ANSWER CONTRACT\n' +
-  '- Name the client\'s own numbers with their dates: "today" for today; "yesterday", "on Tuesday 22 September" or "over the last three weeks" for earlier days.\n' +
+  '- Name the client\'s own numbers with their dates: "today" for today; "yesterday", "on Tuesday, September 22" or "over the last three weeks" for earlier days.\n' +
   "- When the coach's guidelines or coach method are present, tie the advice to them, in your own words.\n" +
   '- Give one clear next step.\n' +
   '- When data is missing, say so plainly and what would fill the gap (logging it, or syncing a device).\n' +
@@ -172,6 +176,7 @@ function surfaceFraming(surface: RomanSurface): string {
         'When the coach only says hello, or asks what you can do, answer in one or two sentences that name exactly this: help with programming, with food and with running the practice, and where things are in the app. Offer no look at a client, the schedule or the payments, and ask at most one question.',
         "Where things are in the coach app. The bar at the bottom: Home, Programs, Money, Calendar, Messages, Clients. On Home your drafts wait for the coach, and the gear opens Settings. In Clients, Invite is at the top, and a tap on a client opens that client's week, logs, progress, workouts and the button to write. Programs holds programs and workouts, and Messages opens Community. Calendar holds sessions and requests, and its gear opens the hours, Appointment types and Time off. Money holds the payments, Payout settings and Packages.",
         'Name a place in these words, as a way: Clients, then Invite. One way in a reply. If a place is not listed, say that you do not know where it is and that Support in Settings can help. You cannot open a page, book, move, cancel, pay or change a setting: say how, never that you will do it.',
+        ROMAN_DATE_RULE,
       ].join('\n');
     case 'client':
     default:
@@ -185,8 +190,9 @@ function surfaceFraming(surface: RomanSurface): string {
  * roman-coach-v1: coach Roman says it sees no client data and never states a
  * number it was not given.
  * roman-coach-v2 (ROMAN-MAP-BE): where things are in the app, what a hello gets, and the name TGP Fitness.
+ * roman-coach-v3 (SERVER-SMALL-2): dates the American way.
  */
-export const ROMAN_COACH_PROMPT_VERSION = 'roman-coach-v2';
+export const ROMAN_COACH_PROMPT_VERSION = 'roman-coach-v3';
 
 /** The prompt version a turn records (ledger and log line) for its surface. */
 export function romanPromptVersionOf(surface: RomanSurface): string {

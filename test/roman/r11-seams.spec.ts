@@ -72,10 +72,11 @@ describe('R11-00 prompt seam', () => {
   // Re-pinned for C6-SERVER (owner rule C-6): one reworded tone sentence, roman-client-v5.
   // Re-pinned for ROMAN-MAP-BE, all four: the app's map and its name, TGP Fitness (roman-client-v6, roman-coach-v2).
   // Re-pinned for ROMAN-SYMPTOMS-BE, the three client ones: one line in the crisis section (roman-client-v7).
+  // Re-pinned for SERVER-SMALL-2, all four: dates the American way (roman-client-v8, roman-coach-v3).
   const MAIN = {
     client_plain: {
       input: { surface: 'client' as const, voice: v0 },
-      hash: '151fce236765072cbf30f088ad2a9b0452c391d0bc7db140fb6d12f2f6557ca6',
+      hash: '9db73dec1cc88dbd188845995a6f882ccb6273afc516d18f7302ce60286288ce',
     },
     coach_plain: {
       input: {
@@ -84,7 +85,7 @@ describe('R11-00 prompt seam', () => {
         subjectContext: 'Weekly brief for the coach.',
       },
       // Re-pinned for COACH-ROMAN-SURFACE-130 (coach framing: no client data, no invented numbers).
-      hash: '759b8e105988d16328acafc89ed3350ef7fe7136b93b793ebffacae12469919f',
+      hash: '4450c44f0cbc0cd8d0fbf8d8eead6beff56e87409a40d7efdf0d732d91ccd80c',
     },
     client_data: {
       input: {
@@ -93,11 +94,11 @@ describe('R11-00 prompt seam', () => {
         routerHint: 'Hint line.',
         clientData: CLIENT_DATA,
       },
-      hash: 'f62b7d264c6b542f4fe54671249cedfabaf0564d172a7e3c503a972287a5274f',
+      hash: '220d9b1b5e75edcaf7f207cd22b692f5e473ad1ddc4fc0ee993d88108344b6ee',
     },
     client_unavailable: {
       input: { surface: 'client' as const, voice: v1, clientDataUnavailable: true },
-      hash: 'dd2d87dd1dafc544002ffb60168b80d540d6b95cb7951ebeb51888840d7bbd95',
+      hash: 'a143f1af35ca56e982e2b2436265d08af874a0f063ca793566f3b8841c82bb3a',
     },
   };
 
