@@ -554,7 +554,7 @@ const LEFT_OPEN = new RegExp(
 const EXERCISE =
   '\\w*squat\\w*|dead ?lift\\w*|rdls?|bench\\w*|press(?:es|ing)?|barbells?|dumb ?bells?|kettle ?bells?|machines?|rack|the bar|plates|weights|spotter|lift(?:s|ed|ing|er)?|snatch\\w*|cleans|thrusters?|lunges?|planks?|burpees?|box jumps?|jump(?:ing)? ?(?:rope|jacks?)|(?:pull|push|chin|sit|muscle)[- ]?ups?|dips|(?<!in a )rows?|rowing|rower|curls?|(?:hand|head) ?stands?|cartwheels?|(?:run|runs|running|ran)(?! (?:away|out|off|from))|jog\\w*|sprint\\w*|marathon|treadmill|stair ?\\w*|bik(?:e|es|ing)|cycling|swim\\w*|hik(?:e|es|ing)|climb\\w*|ski(?:s|ing)?|snowboard\\w*|skat\\w*|yoga|pilates|hiit|cross ?fit|sled|boxing|sparring|bjj|wrestl\\w*|soccer|football|basketball|tennis|volleyball|pickleball|golf|baseball|hockey|rugby|gymnastics|danc\\w*|trampoline|too heavy|heavier|(?:go|going|went) (?:\\w+ )?heavy|heavy (?:weights?|sets?|lifts?|bar|loads?)|(?:more|add\\w*|(?:too|that|this) much) weight|weight (?:light|low)|(?<!\\b(?:gain\\w*|los(?:t|e|ing)|weigh\\w*|up|down|put on|im) )\\b\\d+ ?(?:lbs?|kgs?|pounds|kilos|reps?)|sets|reps?|1 ?rm|max(?:ing)? out|my form|(?:bad|poor|wrong|good|proper) form|technique|warm(?:ing)?[- ]?ups?|stretch\\w*';
 const TRAINING =
-  '(?:gym|work(?:ing|ed)? ?outs?|train(?:ing|ed|er|s)?(?! (?:tracks?|station|platform))|exercis\\w*|(?:leg|arm|chest|back|push|pull|shoulder|glute|rest) day|cardio|program(?:me)?|routine|sports?|compet\\w*|(?:this|that|the|new) (?:move|movement)s?|beginner|newbie|new to (?:this|it)|out of shape|overdo(?!s[ei])\\w*|overtrain\\w*|(?:push\\w*|go|going)(?: myself)? too (?:hard|fast)|(?:week|days?|time) off|(?:in|during|at) (?:\\w+ ){0,3}sessions?|(?:spin|zumba|barre|fitness) class(?:es)?|boot ?camp|(?<=after (?:this|that|the) )class)';
+  '(?:gym|work(?:ing|ed)? ?outs?|train(?:ing|ed|er|s)?(?! (?:tracks?|station|platform))|exercis\\w*|(?:leg|arm|chest|back|push|pull|shoulder|glute|rest) day|cardio|program(?:me)?|routine|sports?|compet\\w*|(?:this|that|the|new) (?:move|movement)s?|beginner|newbie|new to (?:this|it)|out of shape|overdo(?!s[ei])\\w*|overtrain\\w*|(?:push\\w*|go|going)(?: myself)? too (?:hard|fast)|(?:week|days?|time) off|(?:in|during|at) (?:\\w+ ){0,3}sessions?|first session|(?:spin|zumba|barre|fitness) class(?:es)?|boot ?camp|(?<=after (?:this|that|the) )class)';
 const BODY =
   '(?:knees?|shoulders?|ankles?|hamstrings?|quads?|glutes?|calf|calves|elbows?|hips?|groin|spine|ribs?|neck|(?:my|lower|upper|bad) back(?! (?:to|in|into)\\b)|muscles?|tendons?|ligaments?|joints?|toes?|foot|feet|fingers?|thumb|heel|shins?|biceps?|triceps?|injur\\w*|sore\\w*|pulled|strain\\w*|sprain\\w*|tweak\\w*|swollen|swelling|rehab\\w*|physio\\w*|limping|cant (?:walk|move|stand))';
 const ACCIDENT =
@@ -569,13 +569,13 @@ const NAMES_A_CAUSE = kind(
   `(?:(?:${EXERCISE})|${TRAINING}|${BODY}|${ACCIDENT}|${A_LIMB_HURTS})\\b`,
 );
 const NAMES_A_PART_OR_AN_EXERCISE = kind(
-  `(?:(?:${EXERCISE})|${BODY}|beginner|newbie|new to (?:this|it)|out of shape|over(?:do(?!s[ei])|train)\\w*|(?:push\\w*|go|going)(?: myself)? too (?:hard|fast))\\b`,
+  `(?:(?:${EXERCISE})|${BODY}|beginner|newbie|new to (?:this|it)|out of shape|clums\\w*|icy|slippery|ladder|mov(?:e|ing) (?:\\w+ )?furniture|over(?:do(?!s[ei])|train)\\w*|(?:push\\w*|go|going)(?: myself)? too (?:hard|fast))\\b`,
 );
 const NAMES_AN_ACCIDENT = kind(`${ACCIDENT}\\b`);
 const NAMES_TRAINING = kind(`${TRAINING}\\b`);
-/** Training that somebody begins or comes back to is a reason to worry, a workout of today is none. */
+/** Training that somebody begins, comes back to or does alone is a reason to worry, a workout of today is none. */
 const BEGINS =
-  /\b(?:start\w*|beg[aiu]n\w*|join\w*|sign(?:ed|ing)? up|return\w*|back (?:to|at|in|into)|into|first|new|(?<!\b(?:dont|didnt) )wanna|years?|months|a while|long (?:time|break)|too (?:much|hard|heavy|fast|intense)|should i|how (?:do|should|can) i)\b/;
+  /\b(?:start\w*|beg[aiu]n\w*|join\w*|sign(?:ed|ing)? up|return\w*|back (?:to|at|in|into)|into|first|new|(?<!\b(?:dont|didnt) )wanna|years?|months|since|a while|long (?:time|break)|never (?:been|trained|exercised|worked out)|harder|push(?:es|ing)|intimidat\w*|too (?:much|hard|heavy|fast|intense)|should i|how (?:do|should|can) i|(?:train|work ?out|exercise|go to the gym) (?:\w+ )?(?:alone|at home|with)|without a (?:trainer|coach))\b/;
 /** Training missed or over: it is taken out before a cause is looked for. A skipped warm-up is a cause. */
 const MISSED_OR_OVER = new RegExp(
   `\\b(?:miss\\w*|skipp?\\w*|cancel\\w*|quit\\w*|hat(?:e|ed|ing)|(?:home|back|came|come) from|after my|(?:didnt|cant|couldnt|dont wanna) (?:even )?(?:go|get|make it|finish|face|do my)(?: back)?(?: to| for| through)?) (?:(?:my|the|a|an|another|this|that|todays|yesterdays|every|all) ){0,2}(?!(?:\\w+ ){0,2}(?:warm|stretch|rest|form))(?:\\w+ )?(?:${EXERCISE}|${TRAINING})\\b`,
