@@ -1819,7 +1819,7 @@ export class FoodService implements OnModuleInit {
     const chain = chainAnswer(rawQ);
     let plain = chain ? null : plainFood(counted.foodName, counted);
     // FOOD-WORDS-SMALL-BE: "steak 8oz", "eggs 2" and "two eggs" are read as "8oz steak" and "2 eggs".
-    const inFront = chain || plain ? null : amountInFront(rawQ);
+    const inFront = chain || plain || counted.portions ? null : amountInFront(rawQ);
     const moved = inFront ? parseFoodQuery(inFront) : null;
     if (moved) plain = plainFood(moved.foodName, moved);
     if (moved && plain) counted = moved;
@@ -1921,7 +1921,11 @@ export class FoodService implements OnModuleInit {
           quantity = fits ? undefined : Math.round(grams * 10) / 10;
           unit = fits ? undefined : 'g';
         }
-      } else if (grams && !isCounted && !(await this.hasLogged(viewerId, first.id))) {
+      } else if (
+        grams &&
+        !isCounted &&
+        (parsed.portions || !(await this.hasLogged(viewerId, first.id)))
+      ) {
         // The word alone opens with one of it, unless the member logged this food before: then their last portion does.
         first.typed_servings = fits ? near : Math.round(portions * 100) / 100;
       }
@@ -1946,6 +1950,14 @@ export class FoodService implements OnModuleInit {
         isFirst: false,
       });
     }
+
+    // SEARCH-2: "2 glasses of milk" are two portions of whatever row is picked.
+    const { portions = 1 } = parsed;
+    if (portions !== 1)
+      for (const [i, item] of results.entries()) {
+        const all = Math.round((item.typed_servings ?? 1) * portions * 100) / 100;
+        results[i] = { ...item, typed_servings: all };
+      }
 
     return {
       results: results.map((item) =>

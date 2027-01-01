@@ -57,7 +57,10 @@ const sizes = (small: number, medium: number, large: number, rest: Weights = {})
 
 export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   // Grains
-  ['rice, white rice, cooked rice, steamed rice', 'Rice, white, long-grain, cooked'],
+  [
+    'rice, white rice, cooked rice, steamed rice, long grain rice, jasmine rice, basmati rice',
+    'Rice, white, long-grain, cooked',
+  ],
   ['brown rice', 'Rice, brown, long-grain, cooked'],
   ['fried rice', 167668],
   ['oatmeal, porridge', 171675, { weighed: 'Oats, rolled, dry', dryTo: 100 }],
@@ -66,6 +69,8 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['quinoa', 'Quinoa, cooked'],
   ['couscous', 169700, { weighed: 169699 }],
   ['grits', 171655],
+  // Corn flakes: a cup of cold cereal has about these calories, whichever it is.
+  ['cereal, breakfast cereal', 174648],
   [
     'pasta, spaghetti, macaroni, penne, linguine, fettuccine, rigatoni, ziti',
     'Pasta, cooked, plain',
@@ -97,7 +102,9 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['egg white', 'Egg white, raw', piece(33)],
   ['boiled egg, hard boiled egg', 173424, piece(50, { bare: 50 })],
   ['scrambled egg', 172187, piece(61)],
-  ['fried egg', 173423, piece(46)],
+  ['fried egg, egg over easy, over easy egg, sunny side up egg', 173423, piece(46)],
+  // The number in front counts the eggs: "3 egg omelet".
+  ['egg omelet, egg omelette', 172185, piece(61, { bare: 61 })],
   ['poached egg', 172186, piece(50)],
   // Meat
   [
@@ -120,7 +127,9 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['chicken wing, wing', 171523, piece(53, { weighed: 2727568 })],
   ['chicken drumstick, drumstick', 173612, piece(105, { weighed: 2727566 })],
   ['ground chicken', 171117, { kinds: true, weighed: 171116 }],
-  ['fried chicken', 170756, piece(203)],
+  // Of a bucket: a thigh is the piece nearest to the middle of the four.
+  ['fried chicken', 170756, piece(136, { counted: 170359 })],
+  ['rotisserie chicken', 171123],
   ['chicken nugget, nugget', 172112, piece(20)],
   ['chicken tender, chicken strip', 173321, piece(30)],
   ['orange chicken', 167679, piece(648, { piece: 21 })],
@@ -131,6 +140,9 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['ground beef, hamburger meat', 171799, { kinds: true, weighed: 'Ground beef, 80/20, raw' }],
   ['steak, beef steak, sirloin, sirloin steak', 168727, piece(85, { weighed: 168726 })],
   ['ribeye, ribeye steak, rib eye steak', 173392, piece(291, { weighed: 2646172 })],
+  // By weight: a lean piece as it is bought, neither tenderloin nor ground beef.
+  ['beef', 168727, { kinds: true, weighed: 168726 }],
+  ['corned beef', 170200],
   ['meatball', 171638, piece(56 / 3)],
   ['beef jerky, jerky', 167536],
   ['ham', 173864, piece(28, { slice: 28, most: 10 })],
@@ -179,6 +191,8 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['sour cream', 171257],
   ['half and half', 171255, { kinds: true }],
   ['butter', 'Butter, salted'],
+  ['stick of butter, butter stick', 'Butter, salted', piece(113, { bare: 113 })],
+  ['pat of butter, butter pat', 'Butter, salted', piece(5, { bare: 5 })],
   // Fruit
   ['banana', 'Banana, raw', sizes(101, 118, 136)],
   ['apple', 'Apple, raw, with skin', sizes(149, 182, 223)],
@@ -240,7 +254,8 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['edamame', 168411],
   ['pickle, dill pickle', 168558, piece(35)],
   // Beans, nuts and seeds
-  ['black bean', 'Black beans, cooked'],
+  // Cooked beans of any kind have nearly the same calories.
+  ['black bean, bean, cooked bean', 'Black beans, cooked'],
   ['kidney bean', 175242],
   ['pinto bean', 175200],
   ['baked bean', 175182],
@@ -302,6 +317,7 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['popcorn', 167959],
   ['cracker', 174982, piece(3.2)],
   ['saltine, saltine cracker', 172746, piece(3)],
+  ['trail mix', 167561, { bare: 28.35 }],
   ['granola', 171646],
   ['granola bar', 167542, piece(21)],
   // Drinks
@@ -310,6 +326,8 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['green tea', 171917, piece(245)],
   ['orange juice', 169098, piece(248)],
   ['apple juice', 173933, piece(248)],
+  // Eight of USDA's fluid ounces.
+  ['gatorade', 173660, piece(244, { bare: 244 })],
   ['lemonade', 173217, piece(247, { bare: 247 })],
   ['hot chocolate, hot cocoa', 171277, piece(250)],
   ['cola', 174852, piece(370, { bare: 370 })],
