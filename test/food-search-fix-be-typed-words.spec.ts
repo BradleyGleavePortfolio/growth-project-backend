@@ -20,6 +20,7 @@ import { FoodService, FoodResult, FoodSearchResponse } from '../src/food/food.se
 import type { PrismaService } from '../src/prisma.service';
 import { parseUsdaFoods, usdaFoodRow } from '../scripts/load-usda-foods';
 import { parseSeedFoods, seedFoodRow } from '../scripts/seed-built-in-foods';
+import { readableName } from '../src/food/food-names';
 
 const ROOT = join(__dirname, '..');
 const stub = <T>(v: unknown): T => v as T;
@@ -174,7 +175,7 @@ describe('FIX-1292-1 F1: a word a row holds is searched as typed (the kept table
         did_you_mean: false,
         usda: [typed],
         off: [typed],
-        first: food,
+        first: readableName(food),
       });
     },
   );
@@ -308,7 +309,7 @@ describe('FIX-1292-1 F1: a word a row holds is searched as typed (the kept table
     }).toEqual({
       corrected_query: undefined,
       branded: ['kirkland signature string cheese'],
-      first: ['STRING CHEESE', 'Kirkland Signature'],
+      first: ['String Cheese', 'Kirkland Signature'],
     });
   });
 });

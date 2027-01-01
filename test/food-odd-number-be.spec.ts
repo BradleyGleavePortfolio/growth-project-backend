@@ -186,7 +186,7 @@ describe('ODD-NUMBER-BE: a number that few or none can stand behind is not the f
       ],
     ];
     const [first] = await search('whole foods peas', [green, ...others], 'usda');
-    expect(first.name).toBe('GREEN PEAS');
+    expect(first.name).toBe('Green Peas');
   });
 
   it('a label is its own: cooked rice of 192 kcal does not give way to dry rice of 378', async () => {
