@@ -16,3 +16,5 @@ prod-switches.yml
 # enforced by the operator-keys drift test, so prettier must not reflow it —
 # reflowing the tables would make the committed file drift from generator output.
 OPERATOR_KEYS_NEEDED.md
+# The menus of the restaurant chains: one part on one line, so that a changed number is one changed line.
+prisma/data/chain-menus/
