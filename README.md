@@ -1491,7 +1491,7 @@ src/
   messaging/     Coach + client messaging, Realtime ping, read markers
   notifications/ User push-notification preferences
   nudges/        Coach-authored nudges
-  prep-guide/    Onboarding prep guide
+  prep-guide/    Recipes to cook ahead and their foods, one row a food: teaspoons, tablespoons and cups are added together
   profile/       User profile, macro math
   ptm/           Predictive Tracking Model: signal collection, scoring, recompute
   public-pages/  /download/*, /signup, /privacy, /terms, /security, /status
