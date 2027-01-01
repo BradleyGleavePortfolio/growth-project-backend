@@ -11,6 +11,7 @@ import { AssignableAssetResolverRegistry } from '../src/packages/asset-resolvers
 import { SubCoachOutOfScopeError } from '../src/packages/asset-resolvers/assignable-asset-resolver.errors';
 import { AutoMessageAssetResolver } from '../src/packages/asset-resolvers/auto-message.resolver';
 import { DripDispatcherCron } from '../src/packages/drip-dispatcher.cron';
+import { CoachPackageContentsController } from '../src/packages/package-contents.controller';
 import { PackageContentsService } from '../src/packages/package-contents.service';
 import { PackagePushService } from '../src/packages/package-push.service';
 import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
@@ -1139,4 +1140,192 @@ describe('fix round 1 of #1430', () => {
       expect(w.chat).toEqual([]);
     },
   );
+});
+
+// MSG-TIME-BE, the owner: "i want to be able to say have this message send 15 minutes AFTER they purchase".
+describe('so many minutes after the purchase', () => {
+  const relative = { cadence_kind: 'relative_to_purchase' };
+  const CHECK = { asset_id: 'check_in', ...relative };
+  const plus = (at: Date, minutes: number) => new Date(at.getTime() + minutes * 60_000);
+
+  it.each([
+    ['in New York at noon', NY, '01-04 12:00', '01-04 12:15'],
+    [
+      'in New York at 23:50, over midnight and in the quiet hours',
+      NY,
+      '01-04 23:50',
+      '01-05 00:05',
+    ],
+    ['with no zone known yet', null, '01-04 12:00', '01-04 09:15'],
+  ])('a message waits 15 minutes, not one less: %s', async (_where, zone, bought, comes) => {
+    const w = world();
+    w.zones.maya = zone;
+    const piece = w.piece({ after_minutes: 15 }, relative);
+    const at = on(NY, bought);
+    await w.buy('maya', at);
+    for (const minute of [0, 1, 14]) await w.tick(plus(at, minute));
+    expect([w.chat, w.rows.map((r) => r.cadence_payload)]).toEqual([[], [{ after_minutes: 15 }]]);
+    // The phone gives its zone while the message waits: it stays 15 minutes.
+    w.zones.maya = zone ?? HONOLULU;
+    await w.tick(plus(at, 15));
+    await w.tick(plus(at, 16));
+    expect(w.read('maya', zone ?? LA)).toEqual([`${comes} ${piece}`]);
+  });
+
+  it('two messages and a check-in, each at its minute', async () => {
+    const w = world();
+    w.piece({ after_minutes: 1440 }, relative);
+    w.piece({ after_minutes: 1 }, relative);
+    w.piece({ after_minutes: 60 }, CHECK);
+    await w.buy('maya', on(NY, '01-04 12:00'));
+    await w.until(END);
+    expect(w.read('maya')).toEqual([
+      '01-04 12:01 piece-2',
+      '01-04 13:00 piece-3',
+      '01-05 12:00 piece-1',
+    ]);
+  });
+
+  it('a payload without a day is never read as Day 1', async () => {
+    const w = world();
+    w.piece({}, relative);
+    await w.buy('maya', on(NY, '01-04 08:00'));
+    await w.until(END);
+    expect(w.chat).toEqual([]);
+  });
+
+  describe('added later, given by hand to who has the package', () => {
+    it.each([
+      ['for today, the minutes are over: within a minute', '01-12 00:00', '01-12 10:00'],
+      [
+        'for Friday: at 9:00 where the client is, as a message without an hour',
+        '01-15 09:00',
+        '01-15 09:00',
+      ],
+    ])('%s', async (_what, picked, comes) => {
+      const w = world();
+      await w.buy('maya', on(NY, '01-04 12:00'));
+      const piece = w.piece({ after_minutes: 15 }, relative);
+      jest.setSystemTime(on(NY, '01-12 10:00'));
+      await w.push(piece, on(NY, picked));
+      await w.until(END);
+      expect(w.read('maya')).toEqual([`${comes} ${piece}`]);
+    });
+
+    it('for today, bought five minutes ago: when the 15 are over', async () => {
+      const w = world();
+      await w.buy('maya', on(NY, '01-04 12:00'));
+      const piece = w.piece({ after_minutes: 15 }, relative);
+      jest.setSystemTime(on(NY, '01-04 12:05'));
+      await w.push(piece, on(NY, '01-04 00:00'));
+      await w.until(END);
+      expect(w.read('maya')).toEqual([`01-04 12:15 ${piece}`]);
+    });
+  });
+
+  it('push to existing: who still can get it at the new minute does, who is past it keeps the day', async () => {
+    const w = world();
+    w.piece({ offset_days: 2 });
+    await w.buy('maya', on(NY, '01-04 12:00'));
+    await w.buy('ana', on(NY, '01-05 11:30'));
+    Object.assign(w.pieces[0], { cadence_payload: { after_minutes: 45 }, display_caption: 'new' });
+    jest.setSystemTime(on(NY, '01-05 12:00'));
+    for (let i = 0; i < 2; i++)
+      await w.contents.pushToExisting('kim', 'pkg', 'piece-1', { push: true });
+    await w.until(END);
+    expect([w.read('maya'), w.read('ana')]).toEqual([['01-06 09:00 new'], ['01-05 12:15 new']]);
+  });
+
+  it('push to existing: the minutes run from the payment, not from the open checkout', async () => {
+    const w = world();
+    w.piece({ after_minutes: 60 }, relative);
+    await w.buy('maya', on(NY, '01-04 12:00'), {
+      created_at: on(NY, '01-04 11:40'),
+      fanout: { created_at: on(NY, '01-04 12:00') },
+    });
+    w.pieces[0].cadence_payload = { after_minutes: 15 };
+    jest.setSystemTime(on(NY, '01-04 12:05'));
+    await w.contents.pushToExisting('kim', 'pkg', 'piece-1', { push: true });
+    await w.until(END);
+    expect(w.read('maya')).toEqual(['01-04 12:15 piece-1']);
+  });
+
+  describe('what a coach may write', () => {
+    const both = async (piece: Row, cadence_payload: Row) => {
+      const w = world();
+      Object.assign(w.contents, { assertAssetOwnedByCoach: async () => undefined });
+      const id = w.piece({}, piece);
+      const body = { ...piece, ...relative, cadence_payload, display_caption: 'Hi.' };
+      const answer = (call: Promise<unknown>) =>
+        call.then(
+          (saved) => (saved as Row).cadence_payload,
+          (e: { getResponse?: () => Row }) => {
+            const { error, message } = e.getResponse?.() ?? { error: String(e) };
+            return `${error}: ${message}`;
+          },
+        );
+      return [
+        await answer(w.contents.attach('kim', 'kim', 'pkg', body)),
+        await answer(w.contents.patch('kim', 'pkg', id, { ...relative, cadence_payload })),
+      ];
+    };
+    const MESSAGE = { asset_type: 'auto_message', asset_id: 'message' };
+    const ASKS = { ask: ['mood'], own: [] };
+
+    it.each([
+      [MESSAGE, { after_minutes: 1 }],
+      [MESSAGE, { after_minutes: 1440 }],
+      [
+        { ...MESSAGE, asset_id: 'check_in' },
+        { after_minutes: 15, check_in: ASKS },
+      ],
+    ])('%j: %j is saved as it is', async (piece, payload) => {
+      expect(await both(piece, payload)).toEqual([payload, payload]);
+    });
+
+    const RANGE = 'Pick from 1 minute to 24 hours.';
+    const ALONE =
+      'This goes out some minutes after the client joins. Update the app to change this message.';
+    it.each([
+      [MESSAGE, { after_minutes: 0 }, RANGE],
+      [MESSAGE, { after_minutes: 1441 }, RANGE],
+      [MESSAGE, { after_minutes: 1.5 }, RANGE],
+      [MESSAGE, { after_minutes: '15' }, RANGE],
+      [MESSAGE, { after_minutes: 15, offset_days: 2 }, ALONE],
+      [MESSAGE, { after_minutes: 15, at: '09:00' }, ALONE],
+      [
+        { asset_type: 'workout_plan', asset_id: 'x' },
+        { after_minutes: 15 },
+        'Only messages and check-ins can wait some minutes.',
+      ],
+    ])('%j: %j is refused', async (piece, payload, words) => {
+      const refused = `CADENCE_INVALID: ${words}`;
+      expect(await both(piece, payload)).toEqual([refused, refused]);
+    });
+
+    it('neither a day nor minutes is refused, and minutes on Right away', async () => {
+      const w = world();
+      const id = w.piece();
+      for (const body of [
+        { ...relative, cadence_payload: {} },
+        { ...relative, cadence_payload: { at: '09:00' } },
+        { cadence_kind: 'immediate', cadence_payload: { after_minutes: 15 } },
+      ])
+        await expect(w.contents.patch('kim', 'pkg', id, body)).rejects.toMatchObject({
+          response: { error: 'CADENCE_INVALID' },
+        });
+    });
+
+    it('the list says that this server can do it', async () => {
+      const controller = new CoachPackageContentsController(
+        stub({ resolveEffectiveCoachId: async () => 'kim' }),
+        stub({ listForPackage: async () => [] }),
+        stub({}),
+      );
+      expect(await controller.list(stub({ user: { id: 'kim' } }), 'pkg')).toEqual({
+        contents: [],
+        after_minutes: { min: 1, max: 1440 },
+      });
+    });
+  });
 });

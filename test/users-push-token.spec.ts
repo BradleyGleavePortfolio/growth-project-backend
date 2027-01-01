@@ -6,6 +6,7 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { UpdatePushTokenDto } from '../src/users/dto/update-push-token.dto';
 import { UsersService } from '../src/users/users.service';
+import { stub } from './utils/trial-fakes';
 
 // The shape the app gets from Expo's getExpoPushTokenAsync.
 const PHONE = 'ExponentPushToken[abcdefghijklmnopqrstuv]';
@@ -31,12 +32,20 @@ function world(tokens: Record<string, string | null>) {
           where,
           data,
         }: {
-          where: { expo_push_token: string; id: { not: string } };
+          where: { expo_push_token: string | null; id: string | { not: string } };
           data: Data;
         }) => {
+          // MSG-TIME-BE: the one write that only the first address gets.
+          if (typeof where.id === 'string') {
+            if (tokens[where.id] !== where.expo_push_token) return { count: 0 };
+            calls.push(`set ${where.id}`);
+            tokens[where.id] = data.expo_push_token;
+            return { count: 1 };
+          }
+          const { not } = where.id;
           calls.push(`clear ${where.expo_push_token}`);
           const ids = Object.keys(tokens).filter(
-            (id) => tokens[id] === where.expo_push_token && id !== where.id.not,
+            (id) => tokens[id] === where.expo_push_token && id !== not,
           );
           for (const id of ids) tokens[id] = data.expo_push_token;
           return { count: ids.length };
@@ -49,7 +58,9 @@ function world(tokens: Record<string, string | null>) {
     },
   };
   const db = { $transaction: jest.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)) };
-  return { service: new UsersService(Object.create(db)), calls };
+  const asked: string[] = [];
+  const bell = { ringWaitingMessage: async (id: string) => void asked.push(id) };
+  return { service: new UsersService(Object.create(db), stub(bell)), calls, asked };
 }
 
 describe('UsersService.updatePushToken', () => {
@@ -87,6 +98,18 @@ describe('UsersService.updatePushToken', () => {
     await service.updatePushToken('a', null);
     expect(tokens).toEqual({ a: null, c: OTHER_PHONE });
     expect(calls).toEqual(['set a']);
+  });
+
+  // MSG-TIME-BE: only the step from no address to one looks for a message that never rang.
+  it.each([
+    ['the first address', null, PHONE, ['a']],
+    ['the same address at the next start', PHONE, PHONE, []],
+    ['a new address', PHONE, OTHER_PHONE, []],
+    ['a sign-out', PHONE, null, []],
+  ])('%s', async (_what, before, token, rings) => {
+    const { service, asked } = world({ a: before });
+    await service.updatePushToken('a', token);
+    expect(asked).toEqual(rings);
   });
 });
 

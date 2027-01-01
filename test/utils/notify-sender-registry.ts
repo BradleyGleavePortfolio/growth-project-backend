@@ -303,6 +303,11 @@ export const IMPORTS_WITHOUT_SEND: ImportWithoutSend[] = [
     name: 'NotificationsService',
     why: 'the digest unsubscribe link: updatePreferences only; it sends nothing',
   },
+  {
+    file: 'src/users/users.service.ts',
+    name: 'NotificationsService',
+    why: 'MSG-TIME-BE: tells ringWaitingMessage (src/notifications/notifications.service.ts, registered) that a first push address is there; that pushes',
+  },
 ];
 
 const BOOKING_KINDS = [
@@ -760,6 +765,35 @@ export const SENDERS: SenderRow[] = [
     driver: 'heldMessage',
     covered:
       'funnel table here; heldMessage driver here (a push held at 23:30, then a block, then the real outbox worker at 08:00 sends nothing); test/messaging/messaging-core-v2.spec.ts drives the thread mute and the send-path block',
+  },
+  {
+    file: 'src/notifications/notifications.service.ts',
+    fn: 'NotificationsService.ringWaitingMessage',
+    via: ['sendPush'],
+    kinds: ['message_received'],
+    sends:
+      'push (MSG-TIME-BE: one, when the first push address of a client arrives and a message of their coach was dropped for want of it; its inbox row is there already)',
+    muteAll: MUTE_CORE,
+    quietHours: QH_CORE,
+    mute: {
+      does: 'stops',
+      why: 'coachThread is passed: with messaging core v2 on, the worker drops it for a chat its reader muted (heldPushDropReason)',
+    },
+    blockBan: {
+      does: 'stops',
+      why: 'the author and the coach are passed (otherUserId, alsoUserId): the worker drops it for a block either way with one of them (heldPushDropReason)',
+    },
+    recipient: 'the client whose first push address it is, about the chat with their current coach',
+    funnel: [
+      {
+        kind: NotificationKind.MESSAGE_RECEIVED,
+        muteAll: 'stops',
+        quietHours: 'held',
+        note: 'not urgent',
+      },
+    ],
+    covered:
+      'funnel table here; test/rls/message-minutes-rls.spec.ts drives it live with each rule in turn',
   },
   // ── Coach tools ───────────────────────────────────────────────────────────────────────────────
   {
