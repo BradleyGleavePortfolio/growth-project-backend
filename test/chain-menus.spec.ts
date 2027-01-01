@@ -464,6 +464,24 @@ const WHOLE: Record<string, [string, string, string, string?][]> = {
       'provolone lettuce tomatoes cucumbers onions green-peppers spinach',
     ],
     ['subway-egg-cheese-sub-on-artisan-italian-footlong', 'footlong', 'italian egg american'],
+    [
+      'subway-spicy-italian-sub-6-inch',
+      '6-inch',
+      'italian pepperoni salami provolone lettuce tomatoes onions mayonnaise',
+    ],
+    [
+      'subway-spicy-italian-sub-footlong',
+      'footlong',
+      'italian pepperoni salami provolone lettuce tomatoes onions mayonnaise',
+    ],
+    [
+      'subway-spicy-italian-wrap',
+      'wrap',
+      'pepperoni salami provolone lettuce tomatoes onions mayonnaise',
+    ],
+    ['subway-b-l-t-sub-6-inch', '6-inch', 'italian bacon lettuce tomatoes mayonnaise'],
+    ['subway-b-l-t-sub-footlong', 'footlong', 'italian bacon lettuce tomatoes mayonnaise'],
+    ['subway-b-l-t-wrap', 'wrap', 'bacon lettuce tomatoes mayonnaise'],
   ],
   'chick-fil-a': [
     ['chick-fil-a-deluxe-sandwich-with-american-cheese', 'deluxe', ''],
