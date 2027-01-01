@@ -1250,6 +1250,8 @@ interface SearchReads {
   off(q: string, ask: () => Promise<FoodResult[]>): Promise<FoodResult[]>;
   /** Early answers are put together then, and the first with the typed food at hand goes out. */
   look(search: SearchLook): void;
+  /** Whether this is such an early answer. */
+  isEarly?: boolean;
 }
 /** What the time of an early answer hangs on: whether the brand list has rows for the search, and what kind of word is typed. */
 interface SearchLook {
@@ -1654,6 +1656,7 @@ export class FoodService implements OnModuleInit {
             isWaitedFor(question) ? Promise.race([once(question, ask), end.then(late)]) : late(),
           off: (text) => Promise.race([offAsked.get(text) ?? late(), late()]),
           look: () => {},
+          isEarly: true,
         });
         if (isOut || !(await isAtHand(answer, isListed))) return;
         isOut = true;
@@ -1838,9 +1841,9 @@ export class FoodService implements OnModuleInit {
 
     // Merge: local catalog first, then USDA (reliable nutrition, its Branded foods next), then OFF (images), then
     // our own brand list.
-    // FOOD-FAST-BE: while Open Food Facts is late or refuses, the list's rows of each source stand where that service's would:
-    // they are its own foods. Of rows with one name and brand, the one nearest the middle of their calories goes first.
-    if (offRefused && list.length) {
+    // FOOD-FAST-BE: in an early answer the list's rows of each source stand where that service's would: they are its own
+    // foods. Of rows with one name and brand, the one nearest the middle of their calories goes first.
+    if (reads.isEarly && list.length) {
       const rows = list.flatMap((row) => this.mapBrandFood(row) ?? []);
       const ordered = nearestMiddleFirst(rows, rows, (row) => row, true);
       const [listOff, listUsda] = [true, false].map((isOff) =>
