@@ -106,6 +106,7 @@ function setup(
   usdaLate = 0,
   plain: object | null = null,
   list: { [typed: string]: BrandFood[] } = {},
+  catalog: object[] = [],
 ) {
   const asked = { usda: [] as string[], off: [] as string[], database: 0 };
   let answered = 0;
@@ -125,10 +126,12 @@ function setup(
     return new Response(JSON.stringify({ products: off }));
   });
   const none = { $queryRaw: async () => [], $executeRawUnsafe: async () => 0 };
-  // The caller's own foods; every other question to the database finds nothing.
+  // The caller's own foods, and ours for the typed words; every other question to the database finds nothing.
   const $queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     asked.database++;
-    if (!Prisma.sql(strings, ...values).values.includes(MEMBER)) return [];
+    const question = Prisma.sql(strings, ...values);
+    if (!question.values.includes(MEMBER))
+      return question.sql.includes('AS word_match') ? catalog : [];
     return own.map((name) => ({ ...OWN_ROW, id: name, name }));
   };
   const prisma = {
@@ -485,6 +488,101 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
       const { answer } = await timed(s.search('chobani greek yogrt'));
       expect(answer?.names).toEqual(['Greek Yogurt', 'Greek Yogurt, Vanilla']);
     });
+
+    // Names, brands and numbers as the catalog and the two files have them.
+    const held = (usda: number, name: string, kcal: number, serving: string, grams: number) => ({
+      ...{ ...OWN_ROW, id: `00000000-0000-0000-0000-${usda}000000`, name, calories: kcal },
+      ...{ protein_g: 0, carbs_g: kcal / 10, fat_g: kcal / 15 },
+      ...{ serving_description: serving, serving_size_grams: grams },
+      tags: [`usda:${usda}`, 'basic-food'],
+    });
+    const named = (
+      from: 'off' | 'usda-branded',
+      name: string,
+      brand: string,
+      kcal: number,
+      serving = '100 g',
+      grams = 100,
+    ) => ({
+      ...{ ...listRow(from, name, brand), category: 'Water', calories: kcal },
+      ...{ protein_g: 0, carbs_g: kcal / 10, fat_g: kcal / 15 },
+      ...{ serving_description: serving, serving_size_grams: grams },
+    });
+    const SAUCE = held(171827, "Sauce, barbecue, SWEET BABY RAY'S, original", 192, '1 tbsp', 18);
+    const WATER = 'Beverages, The COCA-COLA company, DASANI, water, bottled, non-carbonated';
+    const DRINK = 'Fluid replacement, electrolyte solution (include PEDIALYTE)';
+    const SESAME = 'Seeds, sesame butter, tahini, from roasted and toasted kernels';
+    const DIP = held(171834, "Dip, FRITO'S, bean, original flavor", 119, '2 tbsp', 36);
+    it.each([
+      [
+        "another company's food",
+        'sweet baby rays',
+        SAUCE,
+        [named('off', "Sweet Baby Ray's Beef Jerky", 'Bridgford', 321)],
+        192,
+      ],
+      [
+        'a row of no brand that the others do not bear out',
+        'dasani',
+        held(175104, WATER, 0, '1 fl oz', 29.6),
+        [
+          named('off', 'DASANI', '', 200),
+          named('usda-branded', 'DASANI, PURIFIED WATER', 'Coca-Cola USA Operations', 0),
+          named('off', 'Dasani purified water', 'Coca-Cola', 0),
+        ],
+        0,
+      ],
+      [
+        "the brand's powder, where most rows are its drink",
+        'pedialyte',
+        held(169883, DRINK, 10, '1 fl oz', 31.2),
+        [
+          named('off', 'Pedialyte', 'Abbott', 294, '1 Packet (17 g)', 17),
+          named('usda-branded', 'PEDIALYTE GRAPE 1/33.8 FL OZ (1L) BOTTLE', 'Abbott Nutrition', 12),
+          named('usda-branded', 'PEDIALYTE UNFLAVORED 1 LITER BOTTLE', 'Abbott Nutrition', 11),
+        ],
+        10,
+      ],
+    ])(
+      "the typed brand's food of our catalog comes before %s, when Open Food Facts refuses at the next search too: %s",
+      async (_what, typed, food, rows, kcal) => {
+        const s = setup([], 503, 300, false, [], 600, null, { [typed]: rows }, [food]);
+        const first = await timed(s.search(typed));
+        await jest.advanceTimersByTimeAsync(20_000);
+        const next = await timed(s.search(typed));
+        expect([first, next].map(({ answer }) => answer?.answer.results[0].calories)).toEqual([
+          kcal,
+          kcal,
+        ]);
+      },
+    );
+
+    it.each([
+      [
+        "a dip with the brand's crisps",
+        'fritos',
+        DIP,
+        [
+          named('off', 'Fritos', '', 571),
+          named('usda-branded', 'Fritos Regular 10.25z', 'Pepsico Inc.', 571),
+        ],
+        'Fritos',
+      ],
+      [
+        'a food that names no brand',
+        'toast with butter',
+        held(170189, SESAME, 595, '1 tbsp', 15),
+        [named('off', 'Toast Butter', 'Kaufland', 279)],
+        'Toast Butter',
+      ],
+    ])(
+      'the food named as it is typed comes before another one of our catalog: %s, %s',
+      async (_what, typed, food, rows, name) => {
+        const s = setup([], 503, 300, false, [], 600, null, { [typed]: rows }, [food]);
+        const { answer } = await timed(s.search(typed));
+        expect(answer?.names[0]).toBe(name);
+      },
+    );
 
     it('no row of ours can be shown: USDA is waited for, no longer', async () => {
       const s = withList([creamer], 1500, { 'silk oat milk': [broken] });
