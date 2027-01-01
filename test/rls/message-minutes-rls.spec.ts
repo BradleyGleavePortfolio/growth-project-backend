@@ -289,6 +289,13 @@ const phone = () => `ExponentPushToken[${randomBytes(11).toString('hex')}]`;
   it.each<[string, (maya: string) => Promise<unknown>]>([
     ['she has read it', (maya) => messaging.markReadByClient(maya)],
     [
+      'she has read it and only her own answer is unread',
+      async (maya) => {
+        await messaging.markReadByClient(maya);
+        await messaging.sendAsClient(maya, { body: 'Thank you.' });
+      },
+    ],
+    [
       'it is from yesterday',
       (maya) =>
         prisma.coachMessage.updateMany({
