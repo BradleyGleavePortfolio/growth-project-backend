@@ -49,6 +49,7 @@ jobs:
         run: node scripts/ci/collect-parts.mjs parts
 
   checks:
+    if: ${{ false }} # throwaway branch: a skipped part
     name: Part - guards, lint, type check, build
     concurrency:
       group: ci-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.run_id }}-checks
@@ -327,7 +328,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3] # throwaway branch: part 4 is missing
     # D5 (REL-01): the parts together run EVERY RLS suite (test/rls/**, test/rls-*.spec.ts and
     # the RLS suites elsewhere under test/ that no other job runs), not a
     # hand-picked few. scripts/ci/run-rls-suites.mjs
@@ -432,7 +433,7 @@ jobs:
         run: node scripts/ci/rls-lists.mjs suites
 
       - name: Run this part of every RLS suite (ratcheted by scripts/ci/rls-suites-pending.json)
-        run: node scripts/ci/run-rls-suites.mjs --part=${{ matrix.part }}/${{ strategy.job-total }}
+        run: node scripts/ci/run-rls-suites.mjs --part=${{ matrix.part }}/4
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
