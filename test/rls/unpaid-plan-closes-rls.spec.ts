@@ -698,6 +698,98 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       expect(await sees(w)).toEqual(before);
     });
 
+    const latePaid = (sub: string, o: object = {}) =>
+      tell('invoice.paid', sub, {
+        ...{ ...invoice(sub), amount_paid: 4900, status: 'paid', charge: `ch_late_${sub}` },
+        ...o,
+      });
+    it('LS2: of two unpaid plans that ended only the paid one is told no more', async () => {
+      const w = await world();
+      const sub2 = `sub_${randomUUID()}`;
+      const two = await buy(w.sam, w.riley, await pack(w.sam, 'Second plan', []), sub2);
+      // The engine stamps created_at with the real clock, not the one of the test.
+      const bought = { id: two };
+      const row2 = await prisma.clientPurchase.findUniqueOrThrow({ where: bought });
+      process.stdout.write(`LS2 stamp purchase ${row2.created_at.toISOString()}\n`);
+      const created_at = new Date('2026-10-02T15:00:00Z');
+      await prisma.clientPurchase.update({ where: bought, data: { created_at } });
+      await unpaid(w, 0);
+      jest.setSystemTime(on(1));
+      await fail(sub2);
+      await until(14);
+      await ends(w.sub);
+      await ends(sub2);
+      expect((await home(w)).ended_unpaid).toMatchObject({ purchase_id: w.plan });
+      jest.setSystemTime(on(15));
+      await latePaid(w.sub);
+      expect((await home(w)).ended_unpaid).toMatchObject({ purchase_id: two });
+      await latePaid(sub2);
+      expect(await home(w)).toMatchObject({ state: 'none', ended_unpaid: null });
+    });
+    it('LS2: a payment of another client, and an invoice of nothing, silence nothing', async () => {
+      const [w, x] = [await world(), await world()];
+      await unpaid(w, 14);
+      await ends(w.sub);
+      jest.setSystemTime(Date.parse('2026-10-02T14:00:00Z'));
+      await unpaid(x, 14);
+      await ends(x.sub);
+      jest.setSystemTime(on(15));
+      await latePaid(x.sub);
+      expect((await home(x)).ended_unpaid).toBeNull();
+      expect((await home(w)).ended_unpaid).toMatchObject({ purchase_id: w.plan });
+      await latePaid(w.sub, { amount_paid: 0, charge: null });
+      expect((await home(w)).ended_unpaid).toMatchObject({ purchase_id: w.plan });
+    });
+    it('LS2: the charge cannot be read at first; the same event twice; a late failure after it', async () => {
+      const w = await world();
+      await unpaid(w, 14);
+      await ends(w.sub);
+      jest.setSystemTime(on(15));
+      const readCharge = pay.retrieveCharge;
+      pay.retrieveCharge = async () => {
+        throw new Error('unavailable');
+      };
+      try {
+        await latePaid(w.sub);
+      } finally {
+        pay.retrieveCharge = readCharge;
+      }
+      const receipts = { where: { purchase_id: w.plan } };
+      expect(await prisma.chargeSettlement.findMany(receipts)).toMatchObject([
+        { status: 'awaiting_fee' },
+      ]);
+      expect((await home(w)).ended_unpaid).toBeNull();
+      await latePaid(w.sub);
+      expect(await prisma.chargeSettlement.count(receipts)).toBe(1);
+      await fail(w.sub, 4);
+      await until(30);
+      expect(await home(w)).toMatchObject({ state: 'none', ended_unpaid: null });
+      expect((await sees(w)).content).toEqual(CLOSED.content);
+    });
+    it('LS2: paid once within the days, failed again and ended: the earlier payment does not hide it', async () => {
+      const w = await world();
+      await unpaid(w, 2);
+      subs.set(w.sub, 'active');
+      await latePaid(w.sub, { charge: `ch_first_${w.sub}` });
+      expect(await home(w)).toMatchObject({ state: 'none', ended_unpaid: null });
+      const receipt = await prisma.chargeSettlement.findFirstOrThrow({
+        where: { purchase_id: w.plan },
+      });
+      process.stdout.write(`LS2 stamp receipt ${receipt.created_at.toISOString()}\n`);
+      await prisma.chargeSettlement.update({ where: { id: receipt.id }, data: { created_at: on(2) } });
+      subs.set(w.sub, 'past_due');
+      jest.setSystemTime(on(5));
+      await fail(w.sub);
+      await until(20);
+      await ends(w.sub);
+      expect((await home(w)).ended_unpaid).toMatchObject({
+        purchase_id: w.plan,
+        failed_at: expect.stringMatching(/^2026-10-10T/),
+      });
+      await latePaid(w.sub);
+      expect((await home(w)).ended_unpaid).toBeNull();
+    });
+
     it('ended by the client, or moved to another coach since: nothing is told', async () => {
       const [w, gone] = [await world(), await world()];
       await unpaid(w, 12);
