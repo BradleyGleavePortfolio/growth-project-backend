@@ -43,8 +43,8 @@ function clock(day: string, time: string, tz: string): Date {
   for (const _ of [1, 2, 3]) t += want - Date.parse(`${shown(new Date(t), tz).replace(' ', 'T')}Z`);
   return new Date(t);
 }
-const GB = { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' } as const; // "Tue 13 Oct"
-const label = (day: string) => new Intl.DateTimeFormat('en-GB', GB).format(new Date(day));
+const US = { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' } as const; // "Tue, Oct 13"
+const label = (day: string) => new Intl.DateTimeFormat('en-US', US).format(new Date(day));
 
 type Row = Record<string, unknown>;
 type Workout = Row & { id: string; scheduled_for: Date; completed_at: Date | null };
@@ -216,10 +216,10 @@ describe('red on main: workouts saved as plain dates, for a client in the US', (
 
   it('5. New York: Tuesday\'s moved "to Wednesday 14" is on Wednesday 14 on the card and on the plan', async () => {
     const { listed, move } = await copilot([rows[1]], NY, clock(TUE, '09:00', NY));
-    expect(listed).toEqual([`S1: ${TUE}, Tue 13 Oct (${TUE})`]);
+    expect(listed).toEqual([`S1: ${TUE}, Tue, Oct 13 (${TUE})`]);
     const to = move(1, WED) ?? new Date(0);
     // The card writes the day in the client's own zone (the phone's shortDay); the coach's yes saves this very moment.
-    expect([label(dateIn(to, NY)), trainDay(to, NY)]).toEqual(['Wed 14 Oct', WED]);
+    expect([label(dateIn(to, NY)), trainDay(to, NY)]).toEqual(['Wed, Oct 14', WED]);
   });
 });
 
