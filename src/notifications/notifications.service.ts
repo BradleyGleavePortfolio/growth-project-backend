@@ -39,7 +39,6 @@ import {
 } from './push/lock-screen-copy';
 import { currentCoachInbox } from './current-coach-inbox';
 import { InboxBlockRule } from './inbox-block-rule';
-import { asHeldPushSource } from './push/held-push-source';
 import { resolveRecipientTimeZone } from './recipient-timezone';
 import {
   MUTE_ALL_PASS,
@@ -821,16 +820,15 @@ export class NotificationsService implements OnModuleInit {
   async ringWaitingMessage(userId: string): Promise<void> {
     try {
       const since = new Date(Date.now() - 24 * 60 * 60_000);
-      const kind = NotificationKind.MESSAGE_RECEIVED;
       const deep_link = `tgp://messages/${userId}`;
       const last = await this.prisma.pushOutbox.findFirst({
         where: {
           user_id: userId,
-          collapse_key: `${kind}:${deep_link}`,
+          collapse_key: `${NotificationKind.MESSAGE_RECEIVED}:${deep_link}`,
           created_at: { gte: since },
         },
         orderBy: { created_at: 'desc' },
-        select: { result_code: true, body: true, context: true },
+        select: { result_code: true, body: true },
       });
       if (last?.result_code !== 'no-token') return;
       const me = await this.prisma.user.findUnique({
@@ -838,26 +836,31 @@ export class NotificationsService implements OnModuleInit {
         select: { coach_id: true },
       });
       if (!me?.coach_id) return;
+      const thread = { coachId: me.coach_id, clientId: userId };
       const unread = await this.prisma.coachMessage.findFirst({
         where: {
           client_id: userId,
-          coach_id: me.coach_id,
+          coach_id: thread.coachId,
           sender_id: { not: userId },
           read_at: null,
           deleted_at: null,
           created_at: { gte: since },
         },
         orderBy: { created_at: 'desc' },
-        select: { id: true },
+        select: { sender_id: true },
       });
       if (!unread) return;
       await this.sendPush({
         user_id: userId,
-        kind,
+        kind: NotificationKind.MESSAGE_RECEIVED,
         body: last.body,
         deep_link,
-        // Who wrote it and the thread, so a block or a mute since then stops this one too.
-        context: asHeldPushSource((last.context ?? {}) as Record<string, unknown>),
+        // Who wrote it, the coach and the chat, so a block or a mute since then stops this one too.
+        context: {
+          otherUserId: unread.sender_id,
+          alsoUserId: thread.coachId,
+          coachThread: thread,
+        },
       });
     } catch (err) {
       this.logger.warn(`waiting message not rung: user=${userId} ${describeFailure(err)}`);

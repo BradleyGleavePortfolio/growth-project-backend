@@ -163,6 +163,8 @@ const phone = () => `ExponentPushToken[${randomBytes(11).toString('hex')}]`;
     await settled();
     await phones.drain();
   };
+  const writtenBy = (who: string, sender_id: string) =>
+    prisma.coachMessage.updateMany({ where: { client_id: who }, data: { sender_id } });
   /** The app of `who` sends this address; what rings then. */
   const arrives = async (who: string, token: string | null) => {
     const before = rung.length;
@@ -327,6 +329,21 @@ const phone = () => `ExponentPushToken[${randomBytes(11).toString('hex')}]`;
     [
       'she has blocked Kim',
       (maya) => prisma.userBlock.create({ data: { blocker_id: maya, blocked_id: kim } }),
+    ],
+    [
+      'a helper of Kim wrote it and she has blocked Kim',
+      async (maya) => {
+        await writtenBy(maya, await person('Lee'));
+        await prisma.userBlock.create({ data: { blocker_id: maya, blocked_id: kim } });
+      },
+    ],
+    [
+      'a helper of Kim wrote it and has blocked her',
+      async (maya) => {
+        const helper = await person('Lee');
+        await writtenBy(maya, helper);
+        await prisma.userBlock.create({ data: { blocker_id: helper, blocked_id: maya } });
+      },
     ],
     [
       'she has gone to another coach',
