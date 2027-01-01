@@ -52,9 +52,13 @@ async function inTime<T>(db: BrandListDb, read: (tx: BrandFoodsReader) => Promis
   }
 }
 
+/** A plant drink as its label names it: "365 almond milk" is sold as "Original Almond Non-Dairy Beverage". */
+const PLANT_MILK = /\b(almond|oat|soy|coconut|cashew|rice) ?milk\b/i;
+
 /**
- * The list's rows for the typed words and, when a store is typed, for its brand's words; with `protein`, those whose serving
- * has about so many grams of it first. A failed read throws.
+ * The list's rows for the typed words and, when a store is typed, for its brand's words; for a plant milk also those that
+ * are named a beverage (FOOD-FAST-BE). With `protein`, those whose serving has about so many grams of it first. A failed
+ * read throws.
  */
 export async function readBrandList(
   db: BrandListDb,
@@ -62,7 +66,11 @@ export async function readBrandList(
   protein?: number,
 ): Promise<BrandFood[]> {
   const store = storeBrandQuery(typed);
-  const reads = [typed, ...(store ? [store] : [])].map((words) =>
+  const searches = [typed, ...(store ? [store] : [])];
+  const drinks = searches
+    .filter((words) => PLANT_MILK.test(words))
+    .map((words) => words.replace(PLANT_MILK, '$1 beverage'));
+  const reads = [...searches, ...drinks].map((words) =>
     inTime(db, (tx) => searchBrandFoods(tx, words, BRAND_SEARCH_MAX_ROWS, protein)),
   );
   return (await Promise.all(reads)).flat();

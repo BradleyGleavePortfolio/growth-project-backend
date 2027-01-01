@@ -456,6 +456,13 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
       await isKept(s, 'silk oat milk');
     });
 
+    it('a plant milk is found by the name on its label, a beverage', async () => {
+      const row = listRow('off', 'Almond Non-Dairy Beverage', 'Silk');
+      const s = withList([drink], 8000, { 'silk almond beverage': [row] });
+      const { answer, ms } = await timed(s.search('silk almond milk'));
+      expect([answer?.names, ms <= 100]).toEqual([['Almond Non-Dairy Beverage'], true]);
+    });
+
     it.each([
       ['as it is typed', 'cottage chese', 300],
       ['as it is corrected', 'cottage cheese', 300],
