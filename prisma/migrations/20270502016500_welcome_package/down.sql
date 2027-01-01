@@ -1,4 +1,4 @@
--- Down for 20270502016300_welcome_package. Every coach's choice is gone; who joined keeps what they were given.
+-- Down for 20270502016500_welcome_package. Every coach's choice is gone; who joined keeps what they were given.
 -- Deploy the server without START-SELF-BE first.
 
 BEGIN;

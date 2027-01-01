@@ -4398,7 +4398,7 @@ model CoachPackage {
   first_published_at DateTime?
   // START-SELF: the coach gives this free package to everyone who joins without paying and for whom no package was
   // picked (welcomeInstead, join-package.ts). Off until the coach turns it on; at most one per coach, by a partial
-  // unique index Prisma cannot express (20270502016300).
+  // unique index Prisma cannot express (20270502016500).
   welcome            Boolean   @default(false)
 
   // PR-6 — operator decision #1 second-price config. A package can
