@@ -307,6 +307,9 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   { model: 'MacroTarget', field: 'coach_id', action: retain(FROZEN_PLAN) },
   { model: 'CoachGuideline', field: 'coach_id', action: del },
   { model: 'CoachGuideline', field: 'client_id', action: del },
+  // CALL-PAGE: a coach's private notes go with the coach who wrote them and with the client they are about.
+  { model: 'CoachClientNote', field: 'coach_id', action: del },
+  { model: 'CoachClientNote', field: 'client_id', action: del },
   { model: 'CoachNudge', field: 'coach_id', action: del },
   { model: 'CoachNudge', field: 'client_id', action: del },
 
