@@ -112,15 +112,13 @@ export class ShoppingListService {
     const recipes = await this.recipesOf(viewer, saved);
     return {
       date,
-      meals: shown.map(({ meal, id, off }) => ({
-        id,
-        day: meal.day,
-        slot_label: meal.slot_label,
-        name: meal.name,
-        recipe_id: meal.recipe_id,
-        servings: meal.servings,
-        off,
-      })),
+      meals: shown.map(
+        ({ meal: { foods: _foods, slot_id: _slot, part: _part, ...meal }, id, off }) => ({
+          id,
+          ...meal,
+          off,
+        }),
+      ),
       recipes: recipes.map(({ lines: _lines, ...recipe }) => recipe),
       items: [
         ...planFood,
