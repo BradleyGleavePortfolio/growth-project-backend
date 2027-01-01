@@ -1504,6 +1504,18 @@ function storedRowShows(row: FoodItemRow & { created_by_user_id?: string | null 
 }
 
 /**
+ * SEARCH-3: USDA's own row of a wine: its calories are alcohol, which the loaded list has no column for, so they do not add
+ * up. Only for a row that the list of plain foods names by its number; a log still asks USDA for the alcohol (heldUsable).
+ */
+function isAlcoholListed(row: FoodItemRow): boolean {
+  return (
+    (row.tags ?? []).includes(BASIC_TAG) &&
+    /^alcoholic beverages?,/i.test(row.name) &&
+    withinHardCaps(row)
+  );
+}
+
+/**
  * FIX-1222, FIX-1222R2: where a held row is read again. `read` gives what the source lists for it now (null when the
  * source has no such food); `listsAlcohol` when that source lists a food's alcohol (the only evidence that can make
  * failing stored numbers true: listed polyols only narrow the check).
@@ -1844,7 +1856,14 @@ export class FoodService implements OnModuleInit {
       const asNamed = await this.searchTyped(name, limit, viewerId, wish, options);
       if (asNamed.results.length) {
         const portions = asNamed.parsed_quantity ? undefined : counted.portions;
-        return { ...asNamed, query: rawQ, results: inPortions(asNamed.results, portions) };
+        // SEARCH-3: "2 bottles of powerade 20 oz" are 40 oz.
+        const isSized = asNamed.parsed_quantity && asNamed.parsed_unit === counted.unit;
+        return {
+          ...asNamed,
+          ...(isSized && { parsed_quantity: counted.quantity }),
+          query: rawQ,
+          results: inPortions(asNamed.results, portions),
+        };
       }
     }
     const parsed = named.length ? typed : { ...counted, foodName: food };
@@ -2388,7 +2407,8 @@ export class FoodService implements OnModuleInit {
     try {
       const where = { created_by_user_id: null, ...key };
       const found = await this.prisma.foodItem.findFirst({ where });
-      const shows = found && storedRowShows(found) && Number(found.calories) > 0;
+      const isTrue = found && (storedRowShows(found) || isAlcoholListed(found));
+      const shows = isTrue && Number(found.calories) > 0;
       return shows ? this.toResult(found) : null;
     } catch {
       // As searchLocalDB: a query the database refuses finds nothing rather than failing the search.

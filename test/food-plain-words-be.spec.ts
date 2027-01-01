@@ -120,9 +120,9 @@ describe('the list', () => {
       return !found || !(found.calories > 0) || found.serving_description === '100 g';
     });
     expect(wrong).toEqual([]);
-    const others = PLAIN_FOODS.flatMap(([, , w]) => [w?.weighed, w?.counted, w?.sliced]).filter(
-      (r) => r,
-    );
+    const others = PLAIN_FOODS.flatMap(([, , w]) => [
+      ...[w?.weighed, w?.counted, w?.sliced, w?.dry, w?.cooked],
+    ]).filter((r) => r);
     expect(others.filter((key) => !(Number(rowOf(key!)?.calories) > 0))).toEqual([]);
   });
 
@@ -390,7 +390,8 @@ describe('a number and a size', () => {
     ['bowl of pasta 200 g', 'Pasta, cooked, plain', undefined, 200, 'g'],
     ['serving of egg noodles 150 g', 'Noodles, egg, enriched, cooked', undefined, 150, 'g'],
     ['plate of couscous 200 g', 'Couscous, cooked', undefined, 200, 'g'],
-    ['bowl of oatmeal 80 g', 'Cereals, oats', undefined, 80, 'g'],
+    ['bowl of oatmeal 250 g', 'Cereals, oats', undefined, 250, 'g'],
+    ['bowl of oatmeal 40 g', 'Oats, rolled, dry', undefined, 40, 'g'],
     ['bowl of oats 250 g', 'Cereals, oats', undefined, 250, 'g'],
     ['plate of lentils 200 g', 'Lentils, cooked', undefined, 200, 'g'],
     ['spaghetti 100 g', 'Pasta, dry', undefined, 100, 'g'],
@@ -502,7 +503,7 @@ describe('a number and a size', () => {
     ['cabernet', 'Alcoholic Beverage, wine, table, red, Cabernet Sauvignon', 83, 5],
     ['sauvignon blanc', 'Alcoholic beverage, wine, table, white, Sauvignon Blanc', 81, 5],
     ['riesling', 'Alcoholic beverage, wine, table, white, Riesling', 80, 5],
-    ['rose', 'Alcoholic beverages, wine, rose', 83, 4.75],
+    ['rose', 'Alcoholic beverages, wine, rose', 83, 5],
     ['2 glasses of red wine', 'Alcoholic beverage, wine, table, red', 85, 10],
     ['glass of wine', 'Alcoholic beverage, wine, table, all', 83, 1],
     ['bottle of wine', 'Alcoholic beverage, wine, table, all', 83, 5],

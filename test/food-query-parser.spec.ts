@@ -61,7 +61,8 @@ describe('parseFoodQuery', () => {
     ['canned tuna', 'canned tuna', undefined],
     ['pb&j', 'peanut butter and jelly sandwich', undefined],
   ])('SEARCH-2: "%s" is %s, portions %s', (typed, foodName, portions) => {
-    expect(parseFoodQuery(typed)).toEqual(portions ? { foodName, portions } : { foodName });
+    const { vessel: _vessel, ...read } = parseFoodQuery(typed);
+    expect(read).toEqual(portions ? { foodName, portions } : { foodName });
     expect(parseFoodQuery(typed, false).foodName).toBe(typed);
   });
 

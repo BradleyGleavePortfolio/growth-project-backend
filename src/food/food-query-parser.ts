@@ -25,6 +25,8 @@ export interface ParsedFoodQuery {
   foodName: string;
   /** SEARCH-2: so many of the food's own portions: 1 for "a glass of milk", 2 for "2 cans tuna". */
   portions?: number;
+  /** SEARCH-3: "plate" also for a bowl and a serving: what is eaten cooked is weighed cooked there. A wine bottle is no glass. */
+  vessel?: 'plate' | 'bottle';
 }
 
 // Plural / synonym → canonical unit. Lowercased; longest forms first to
@@ -97,24 +99,48 @@ const UNIT_FIRST_RE = new RegExp(`^(?:(?:${UNIT_ALTERNATION})\\s+of|dozen|couple
 const COUNT = `${NUMBER}|half(?: an?)?|an?|${NUMBER_WORDS.join('|')}`;
 const VESSEL = '(?:glass(?:es)?|(?:bowl|mug|can|tin|plate|serving)s?)';
 const SERVED_RES = [
-  new RegExp(`^(?:(${COUNT}) )?(?:${VESSEL}|bottles?) of (.+)$`, 'i'),
-  new RegExp(`^(${COUNT}) (?:glass(?:es)?|cans?|tins?) (.+)$`, 'i'),
+  new RegExp(`^(?:(${COUNT}) )?(${VESSEL}|bottles?) of (.+)$`, 'i'),
+  new RegExp(`^(${COUNT}) (glass(?:es)?|cans?|tins?) (.+)$`, 'i'),
 ];
-const SERVED_BEHIND_RE = new RegExp(`^(.+) (${COUNT}) ${VESSEL}$`, 'i');
+const SERVED_BEHIND_RE = new RegExp(`^(.+) (${COUNT}) (${VESSEL})$`, 'i');
 
-/**
- * The food and how many of its portions were typed. Wine stays as typed: the search has no row of it to show. So does seltzer:
- * the word alone is the name of a sausage maker.
- */
-function served(typed: string): ParsedFoodQuery | null {
+// SEARCH-3: "2 x 5 oz cans of tuna", "two 12 oz cans coke". 1=the number, 2=the size, 3=the package, 4=the food.
+const SIZED_RE = new RegExp(
+  `^(${COUNT})(?:\\s*x\\s*|\\s+)(\\d+(?:\\.\\d+)?[\\s-]*(?:oz|ounces?|g|grams?))\\.?\\s+` +
+    '(glass(?:es)?|(?:mug|can|tin|bottle)s?)\\s+(?:of\\s+)?(.+)$',
+  'i',
+);
+// SEARCH-3: a word behind the amount: "2 cans of tuna 5 oz each", "spaghetti 100 g dry". 1=the food, 2=the amount, 3=the word.
+const AFTER_AMOUNT_RE = new RegExp(
+  `^(.*\\S)\\s+((?:${NUMBER})\\s*(?:${UNIT_ALTERNATION}))\\.?\\s+(each|dry|uncooked|raw|cooked)$`,
+  'i',
+);
+const amountLast = (text: string) =>
+  text.replace(AFTER_AMOUNT_RE, (_, food: string, amount: string, word: string) =>
+    /^each$/i.test(word) ? `${food} ${amount}` : `${food} ${word} ${amount}`,
+  );
+
+/** The food and how many of its portions were typed. Seltzer stays as typed: the word alone is the name of a sausage maker. */
+function served(typed: string): (ParsedFoodQuery & { isPackage: boolean }) | null {
   const text = typed.split(/\s+/).join(' ');
   const front = SERVED_RES.map((re) => re.exec(text)).find(Boolean);
   const behind = front ? null : SERVED_BEHIND_RE.exec(text);
-  const [count = 'a', foodName] = front ? front.slice(1) : behind ? [behind[2], behind[1]] : [];
-  if (!foodName || /\bwines?(?: \d.*)?$|^seltzers?$/i.test(foodName)) return null;
+  const [count = 'a', vessel, foodName] = front
+    ? front.slice(1)
+    : behind
+      ? [behind[2], behind[3], behind[1]]
+      : [];
+  if (!foodName || /^seltzers?$/i.test(foodName)) return null;
   const word = NUMBER_WORDS.indexOf(count.toLowerCase()) + 1;
   const portions = /^half/i.test(count) ? 1 / 2 : /^an?$/i.test(count) ? 1 : word;
-  return { foodName, portions: portions || (parseNumeric(count) ?? 1) };
+  const isPlate = /^(?:plate|bowl|serving)/i.test(vessel);
+  const kind = isPlate ? 'plate' : /^bottle/i.test(vessel) ? 'bottle' : undefined;
+  return {
+    foodName,
+    portions: portions || (parseNumeric(count) ?? 1),
+    ...(kind && { vessel: kind }),
+    isPackage: !isPlate,
+  };
 }
 
 const NAMED_RE = new RegExp(`^(?:(${COUNT}) )?((${VESSEL}|bottles?) of .+)$`, 'i');
@@ -147,7 +173,7 @@ const inOunces = (text: string) =>
 /** The text with its amount in front and in figures, or null when there is no amount behind the food or in words. */
 export function amountInFront(q: string): string | null {
   const typed = q.trim().replace(COUPLE_RE, '2 ');
-  const text = inOunces(typed);
+  const text = inOunces(amountLast(typed));
   const counted = text.replace(UNIT_FIRST_RE, '1 $&');
   const inFigures = counted.replace(SPELLED_RE, (_, part?: string, word = '') => {
     if (part) return /half/i.test(part) ? '1/2 ' : '1/4 ';
@@ -198,14 +224,27 @@ export function parseFoodQuery(
   const typedText = (q || '').trim();
   if (!typedText) return { foodName: '' };
   // SEARCH-2
-  const trimmed = readsPieces ? typedText.replace(COUPLE_RE, '2 ') : typedText;
+  const trimmed = readsPieces
+    ? amountLast(typedText.replace(COUPLE_RE, '2 ').replace(SIZED_RE, '$1 $3 of $4 $2'))
+    : typedText;
   if (readsPieces && /^pb ?(?:&|and|n)? ?j$/i.test(trimmed))
     return { foodName: 'peanut butter and jelly sandwich' };
-  const portion = readsServed ? served(trimmed) : null;
-  // "bowl of rice 200 g": the weight or the cup beside it is the amount.
-  const weighed = portion && parseFoodQuery(amountInFront(portion.foodName) ?? portion.foodName);
-  if (weighed?.unit) return weighed;
-  if (portion) return portion;
+  const inVessel = readsServed ? served(trimmed) : null;
+  if (inVessel) {
+    const { isPackage, ...portion } = inVessel;
+    // "bowl of rice 200 g": the weight or the cup beside it is the amount.
+    const weighed = parseFoodQuery(amountInFront(portion.foodName) ?? portion.foodName);
+    const { quantity, unit } = weighed;
+    if (!unit || !quantity) return portion;
+    // SEARCH-3: "2 cans of tuna 5 oz" are 10 oz: so many packages of that size.
+    const isSize = isPackage && /^(?:oz|g|cup)$/.test(unit);
+    const times = isSize ? (portion.portions ?? 1) : 1;
+    return {
+      ...weighed,
+      quantity: Math.round(quantity * times * 100) / 100,
+      ...(portion.vessel && { vessel: portion.vessel }),
+    };
+  }
 
   const match = QUERY_RE.exec(inOunces(trimmed));
   const pieces = match || !readsPieces ? null : PIECES_RE.exec(trimmed);
