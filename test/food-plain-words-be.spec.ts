@@ -117,7 +117,9 @@ describe('the list', () => {
       return !found || !(found.calories > 0) || found.serving_description === '100 g';
     });
     expect(wrong).toEqual([]);
-    const others = PLAIN_FOODS.flatMap(([, , w]) => [w?.weighed, w?.counted]).filter((r) => r);
+    const others = PLAIN_FOODS.flatMap(([, , w]) => [w?.weighed, w?.counted, w?.sliced]).filter(
+      (r) => r,
+    );
     expect(others.filter((key) => !(Number(rowOf(key!)?.calories) > 0))).toEqual([]);
   });
 
