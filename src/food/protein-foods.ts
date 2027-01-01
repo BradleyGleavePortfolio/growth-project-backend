@@ -47,9 +47,13 @@ const join = (...parts: string[]) =>
 
 /** "protene", "protine", "proteen": as it sounds. "proteina" and "proteine" are the word of another language. */
 const SOUNDS_SO = /^prot(?:e|i|ee|ea|ie)ne?s?$/i;
-/** The text with "protein" where it is typed with a slip: one letter away, or as it sounds. */
+/**
+ * The text with "protein" where it is typed with a slip: one letter away, or as it sounds. "protien" and "protin" are read as
+ * they are, and the spelling fix of the search knows them.
+ */
 export const withProtein = (text: string) =>
   text.replace(/\p{L}+/gu, (word) => {
+    if (new RegExp(`^${PROTEIN}$`, 'i').test(word)) return word;
     const isSlip = oneEditApart(word.toLowerCase(), 'protein') && !/^protein[^n]/i.test(word);
     return isSlip || SOUNDS_SO.test(word) ? 'protein' : word;
   });
@@ -81,7 +85,8 @@ export function proteinWish(typed: string, catalog?: FoodVocabulary): ProteinWis
   const isWish = isInFront
     ? READY.test(text)
     : proteinBrandWords(spelled).size > 0 || isOfBrand || (KIND_TYPED.test(text) && !isPowder);
-  const isSure = !!(sure ?? behind);
+  // "pea protein 60g": more than any serving has is a weight, but for a brand.
+  const isSure = !!sure || (!!behind && (isOfBrand || grams <= MOST_BARE));
   return isSure || isWish ? { grams, text, isSure, isOfBrand } : null;
 }
 
@@ -164,11 +169,11 @@ export function isProteinMeant(wish: ProteinWish, holding: FoodResult[]): boolea
 const MOST_IN_BAR = 30;
 /**
  * Whether the typed weight opens the food. Few grams beside a bar or a shake are a protein no row has ("quest bar 24g"): then it
- * opens with its own portion. Where the food found has none, a bar of 40 g and a whey are weighed. Any other food is: a yogurt,
- * a cookie, a powder that is called so.
+ * opens with its own portion, and so does a brand's whey. Where the food found has none, a bar of 40 g and a whey are weighed.
+ * Any other food is: a yogurt, a cookie, a whey of no brand, a powder that is called so.
  */
 export function opensByWeight(wish: ProteinWish, first?: FoodResult): boolean {
-  const isWhey = /\b(?:casein|whey|isolate)\b/i.test(wish.text);
+  const isWhey = wish.isOfBrand && /\b(?:casein|whey|isolate)\b/i.test(wish.text);
   // "sports drink 30g", "smoothie 30g": no drink that has protein.
   const isPlainDrink =
     DRINK_TYPED.test(wish.text) && !wish.isOfBrand && !ALWAYS_PROTEIN.test(wish.text);

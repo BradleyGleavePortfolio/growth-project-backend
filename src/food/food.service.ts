@@ -1557,6 +1557,10 @@ export class FoodService implements OnModuleInit {
    */
   async search(query: string, limit: number, viewerId: string): Promise<FoodSearchResponse> {
     const typed = (query || '').trim();
+    if (typed.length < 2) {
+      const { refused: _, ...list } = await this.searchTyped(typed, limit, viewerId, null);
+      return list;
+    }
     const catalog = await this.foodVocabulary();
     // PROTEIN-SEARCH-BE: grams of protein leave the typed words; they order what those find (protein-foods.ts).
     const said = withProtein(typed);
@@ -1567,15 +1571,20 @@ export class FoodService implements OnModuleInit {
     let spelled = isProtein || isKindTyped(text) ? await this.brandSpelled(text) : null;
     if (said !== typed && isProteinTyped(text)) spelled ??= text;
     let { refused, ...found } = await this.searchTyped(spelled ?? text, limit, viewerId, wish);
-    if (isProtein && !(await this.holdsIt(found, spelled ?? text, wish))) {
-      // Nothing holds the words: a known brand may be typed with a mistake ("carnaton"). The word of a brand found is none.
-      const ofFound = foldedWords(found.results.map((r) => r.brand_or_restaurant ?? '').join(' '));
-      const known = asKnownBrand(spelled ?? text, {
+    let known: string | null = null;
+    if (isProtein && !refused?.usda && !(await this.holdsIt(found, spelled ?? text, wish))) {
+      // Nothing holds the words: a known brand may be typed with a mistake ("carnaton"). What stands in a brand that was
+      // found is none ("body armor" of Bodyarmor), and a service that refused did not say that there is none.
+      const shown = found.results.map((r) => r.brand_or_restaurant ?? '').join(' ');
+      const words = found.corrected_query ?? spelled ?? text;
+      const ofFound = foldedWords(words).filter((w) => shown.toLowerCase().includes(w));
+      known = asKnownBrand(words, {
         ...catalog,
         folded: new Set([...catalog.folded, ...ofFound]),
       });
-      const others = known && (await this.searchTyped(known, limit, viewerId, wish));
-      if (others && (!found.results.length || (await this.holdsIt(others, known, wish)))) {
+      const others = known ? await this.searchTyped(known, limit, viewerId, wish) : null;
+      const isMore = !found.results.length && !!others?.results.length;
+      if (known && others && (isMore || (await this.holdsIt(others, known, wish)))) {
         spelled = known;
         ({ refused, ...found } = others);
       }
@@ -1585,20 +1594,14 @@ export class FoodService implements OnModuleInit {
       // only when that finds nothing.
       const { corrected_query, did_you_mean } = found;
       const words = corrected_query ?? spelled ?? text;
-      const fewer = await this.fewerWords(words, wish, !found.results.length);
       const by = wish && { ...wish, isAskedAsIs: true };
-      for (const less of refused?.usda && !fewer.isListed ? [] : fewer.searches) {
-        const { refused: _, ...others } = await this.searchTyped(less, limit, viewerId, by, {
-          isOffAsked: !refused?.off,
-        });
-        const isOfBrand = (item: FoodResult) =>
-          foldedWords(item.brand_or_restaurant ?? '')[0] === foldedWords(less)[0];
-        if (fewer.isBrandKnown ? others.results.length : others.results.some(isOfBrand)) {
-          found = { ...others, corrected_query, did_you_mean };
-          break;
-        }
+      const others = await this.ofBrand(words, limit, viewerId, by, found, refused);
+      if (others) found = { ...others, corrected_query, did_you_mean };
+      else if (known && !found.results.length) {
+        const ofKnown = await this.ofBrand(known, limit, viewerId, by, found, refused);
+        if (ofKnown) [found, spelled] = [ofKnown, known];
       }
-    } else if (wish?.isSure)
+    } else if (wish?.isSure || wish?.isOfBrand)
       found = await this.withNearOfBrand(found, spelled ?? text, wish, limit, viewerId, refused);
     return {
       ...found,
@@ -1607,6 +1610,28 @@ export class FoodService implements OnModuleInit {
         ? { did_you_mean: true, corrected_query: found.corrected_query ?? spelled.toLowerCase() }
         : {}),
     };
+  }
+
+  /** PROTEIN-SEARCH-BE: the brand's other foods, asked for with fewer of the words, or null when there are none. */
+  private async ofBrand(
+    words: string,
+    limit: number,
+    viewerId: string,
+    by: ProteinWish | null,
+    found: FoodSearchResponse,
+    refused: TypedAnswer['refused'],
+  ): Promise<FoodSearchResponse | null> {
+    const fewer = await this.fewerWords(words, by, !found.results.length);
+    for (const less of refused?.usda && !fewer.isListed ? [] : fewer.searches) {
+      const { refused: _, ...others } = await this.searchTyped(less, limit, viewerId, by, {
+        isOffAsked: !refused?.off,
+      });
+      const isOfBrand = (item: FoodResult) =>
+        foldedWords(item.brand_or_restaurant ?? '')[0] === foldedWords(less)[0];
+      if (fewer.isBrandKnown ? others.results.length : others.results.some(isOfBrand))
+        return others;
+    }
+    return null;
   }
 
   /**
@@ -1651,11 +1676,9 @@ export class FoodService implements OnModuleInit {
     const isOfBrand = (w: string) =>
       ofBrand.has(w) || isKnownBrand(w, catalog) || foldedWords(w).some((f) => brands.words.has(f));
     const brand = words.split(/\s+/).filter(isOfBrand).join(' ');
-    const nearOf = (rows: FoodResult[]) => {
-      const holds = holdsTypedFood(words, brands, rows, wish);
-      return rows.filter((item) => holds(item) && isMet(wish, item));
-    };
-    if (!brand || brands.stores.length || refused?.usda || nearOf(found.results).length)
+    const heldOf = (rows: FoodResult[]) => rows.filter(holdsTypedFood(words, brands, rows, wish));
+    const held = heldOf(found.results);
+    if (!brand || brands.stores.length || refused?.usda || held.some((item) => isMet(wish, item)))
       return found;
     if ((await readBrandList(this.prisma, brand).catch(() => [])).length) return found;
     const asIs = { ...wish, isAskedAsIs: true };
@@ -1663,9 +1686,13 @@ export class FoodService implements OnModuleInit {
     const others = await this.searchTyped(again, limit, viewerId, asIs, {
       isOffAsked: !refused?.off,
     });
-    const near = nearOf(others.results);
+    const near = heldOf(others.results).filter((item) => isMet(wish, item));
+    if (!near.length || !isProteinMeant(wish, [...near, ...held])) return found;
     const isNew = (item: FoodResult) => !near.some((n) => n.id === item.id);
-    return { ...found, results: [...near, ...found.results.filter(isNew)].slice(0, limit) };
+    const results = [...near, ...found.results.filter(isNew)].slice(0, limit);
+    // Bare grams were read as a weight when none of the foods had so much protein.
+    const amount = wish.isSure ? {} : { parsed_quantity: undefined, parsed_unit: undefined };
+    return { ...found, ...amount, results };
   }
 
   /** Whether a protein food was found: a row that holds every typed word, and where no brand is typed any row at all. */
