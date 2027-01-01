@@ -43,6 +43,7 @@ import { RealMealPlansService } from '../../src/real-meal-plans/real-meal-plans.
 import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
 import { SupabaseService } from '../../src/supabase/supabase.service';
 import { ProgramDeliveryService } from '../../src/workout-builder/program-delivery.service';
+import { plannedDay } from '../../src/workout/planned-day';
 import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 import { stub } from '../utils/trial-fakes';
@@ -232,7 +233,9 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
     const programs: Record<string, number> = {};
     for (const { workout_plan: p } of days)
       programs[`${p.program?.name}`] = (programs[`${p.program?.name}`] ?? 0) + 1;
-    const food = (await meals.getTodayForClient(who)).assignments.map((a) => a.daily_meal_plan.name);
+    const food = (await meals.getTodayForClient(who)).assignments.map(
+      (a) => a.daily_meal_plan.name,
+    );
     const chat = await prisma.coachMessage.findMany({ where: { client_id: who } });
     return { programs, food, chat: chat.map((m) => m.body) };
   };
@@ -510,6 +513,61 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
       const { program: shown } = await consults(ivy, { P4: 'yes' });
       expect(shown.key).toBe('steady-foundations');
       expect(Object.keys((await has(ivy)).programs)).toHaveLength(2);
+    });
+
+    it('LS B1: a yes among the health questions, welcome package: nothing else stands beside the gentle program', async () => {
+      const calendar = async (chosen: boolean) => {
+        const lee = await newCoach('Lee');
+        await live(lee.id, 'First package', {}, false);
+        const welcome = await live(lee.id, 'Welcome');
+        if (chosen) await packages.setWelcome(lee.id, welcome, true);
+        const who = await person('Ivy Ire');
+        await join(who, lee.link);
+        const { program: gentle } = await consults(who, { P4: 'yes', C1: day(inDays(1)) });
+        const rows = await prisma.clientWorkoutAssignment.findMany({
+          where: { client_id: who },
+          orderBy: { scheduled_for: 'asc' },
+          select: { scheduled_for: true, workout_plan: { select: { program: true } } },
+        });
+        const own = rows.map((r) => ({
+          on: day(r.scheduled_for),
+          name: r.workout_plan.program?.name,
+        }));
+        const last = own.filter((r) => r.name === gentle.name).pop()!.on;
+        return own.filter((r) => r.on <= last && r.name !== gentle.name);
+      };
+      expect(await calendar(false)).toEqual([]);
+      expect(await calendar(true)).toEqual([]);
+    });
+
+    it('LS C1: joined at 19:00 in Los Angeles: the first day on the phone is the one they picked', async () => {
+      const who = await joins('Eve Ebb');
+      const zone = 'America/Los_Angeles';
+      // The phone's rule (planned-day.ts): an exact UTC midnight is that day, any other moment the local day.
+      const seen = (at: Date) =>
+        plannedDay(at, (d) => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(d));
+      const where = { client_id: who };
+      const rows = await prisma.clientWorkoutAssignment.findMany({
+        where,
+        orderBy: { scheduled_for: 'asc' },
+      });
+      // The package gives its program at the minute of the join: 03:00 UTC is 19:00 of the day before there.
+      const at = new Date(`${day(inDays(1))}T03:00:00Z`);
+      for (const r of rows) {
+        const scheduled_for = new Date(+r.scheduled_for + +at - +rows[0].scheduled_for);
+        await prisma.clientWorkoutAssignment.update({
+          where: { id: r.id },
+          data: { scheduled_for },
+        });
+      }
+      const tomorrow = day(new Date(+new Date(seen(at)) + DAY));
+      const { program: shown } = await consults(who, { C1: tomorrow });
+      const now = await prisma.clientWorkoutAssignment.findFirstOrThrow({
+        where,
+        orderBy: { scheduled_for: 'asc' },
+      });
+      expect(shown.start_date).toBe(tomorrow);
+      expect(seen(now.scheduled_for)).toBe(tomorrow);
     });
 
     it('a package without a program: the consultation gives its own, as before', async () => {
