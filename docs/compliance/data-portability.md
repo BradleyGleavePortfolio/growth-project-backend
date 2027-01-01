@@ -34,6 +34,7 @@ Every top-level key in the export JSON maps to one Prisma model. The table below
 | `LoggedFoodEntry` | All | — |
 | `FoodFavorite` | All | The user's own favourite foods. |
 | `SavedMeal` | All | The user's own saved meals. |
+| `BuiltMeal` | All but the owner and a digest | What each meal built from a restaurant's menu is made of. |
 | `SavedMealItem` | All | The foods in those meals, in their order. |
 | `WorkoutSession` | All | — |
 | `FastingWindow` | All | — |
