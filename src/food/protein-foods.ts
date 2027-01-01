@@ -2,16 +2,25 @@
  * PROTEIN-SEARCH-BE: shakes, bars and powders are asked for by their protein. "fairlife 30g protein" names no food that
  * weighs 30 g and no word its name must hold: it is a wish for the one whose bottle has about 30 g of protein.
  */
-import { correctWord, foldedWords, type FoodVocabulary, type TypedBrands } from './food-spelling';
+import {
+  foldedWords,
+  oneEditApart,
+  typedBrandWords,
+  type FoodVocabulary,
+  type TypedBrands,
+} from './food-spelling';
 import type { FoodResult } from './food.service';
+import { asKnownBrand, isProteinBrandTyped, proteinBrandWords } from './protein-brands';
 
 /** Grams of protein that were typed, and the words that are left to search for. */
 export interface ProteinWish {
   grams: number;
   /** What is typed, without the grams and without a "protein" that only belongs to them. */
   text: string;
-  /** False for bare grams ("fairlife 30g"): they are the protein only when a food found has about that much (isMet). */
+  /** False for bare grams ("fairlife 30g"): they are the protein only when the foods found say so (isProteinMeant). */
   isSure: boolean;
+  /** Whether the brand of protein foods is typed beside them. */
+  isOfBrand: boolean;
   /** Whether the outside services are asked for the words as they are (askedOutside). */
   isAskedAsIs?: boolean;
 }
@@ -36,8 +45,21 @@ const join = (...parts: string[]) =>
     .replace(/\s(?:with|of|and|,)$/i, '')
     .trim();
 
-/** The typed grams of protein, or null: "30g almonds", "40g protein powder" and "chicken breast 150g" are amounts. */
-export function proteinWish(typed: string): ProteinWish | null {
+/** "protene", "protine", "proteen": as it sounds. "proteina" and "proteine" are the word of another language. */
+const SOUNDS_SO = /^prot(?:e|i|ee|ea|ie)ne?s?$/i;
+/** The text with "protein" where it is typed with a slip: one letter away, or as it sounds. */
+export const withProtein = (text: string) =>
+  text.replace(/\p{L}+/gu, (word) => {
+    const isSlip = oneEditApart(word.toLowerCase(), 'protein') && !/^protein[^n]/i.test(word);
+    return isSlip || SOUNDS_SO.test(word) ? 'protein' : word;
+  });
+
+/**
+ * The typed grams of protein, or null: "30g almonds", "40g protein powder" and "chicken breast 150g" are amounts. So are bare
+ * grams beside an everyday food ("trail mix 30g"): they are a wish only beside a kind of protein food or the brand of such
+ * foods, and beside a powder only with a brand, which is a word that is no food.
+ */
+export function proteinWish(typed: string, catalog?: FoodVocabulary): ProteinWish | null {
   const sure = SURE.exec(typed);
   const behind = sure ? null : SURE_BEHIND.exec(typed);
   const found = sure ?? behind ?? BARE.exec(typed);
@@ -50,9 +72,17 @@ export function proteinWish(typed: string): ProteinWish | null {
   if (sure && isInFront && POWDER.test(`${kind} ${after}`)) return null;
   const text = join(before, kind && `protein ${kind}`, behind?.[1] ?? '', after);
   if (!text || (behind && text === behind[1])) return null;
+  const isPowder = /\bpowders?\b/i.test(text);
+  const spelled = (catalog && asKnownBrand(text, catalog)) ?? text;
+  const isOfBrand =
+    isProteinBrandTyped(spelled) ||
+    (isPowder && !!catalog && typedBrandWords(text, catalog).size > 0);
   // Bare grams in front are the weight ("30g whey", "40g granola"), but for a bottle or a bar.
-  const isWeight = isInFront ? !READY.test(text) : /\bpowders?\b/i.test(text);
-  return sure || behind || !isWeight ? { grams, text, isSure: !!(sure ?? behind) } : null;
+  const isWish = isInFront
+    ? READY.test(text)
+    : proteinBrandWords(spelled).size > 0 || isOfBrand || (KIND_TYPED.test(text) && !isPowder);
+  const isSure = !!(sure ?? behind);
+  return isSure || isWish ? { grams, text, isSure, isOfBrand } : null;
 }
 
 /** The amount of one serving of a row. */
@@ -94,38 +124,70 @@ const isProteinFood = (item: FoodResult) =>
     servingProtein(item) >= 15 &&
     Number(item.protein_g) * 20 >= Number(item.calories));
 
-/** Whether bare grams are this food's protein: its serving has about so much, and it or what is typed is such a food. */
+/** Whether the typed grams are this food's protein: its serving has about so much, and it or what is typed is such a food. */
 export const isMet = (wish: ProteinWish, item: FoodResult) =>
   hasPortion(item) &&
   isNear(item, wish.grams) &&
-  (KIND_TYPED.test(wish.text) || isProteinFood(item));
+  (wish.isOfBrand || KIND_TYPED.test(wish.text) || isProteinFood(item));
 /** No bottle and no bar has more; larger bare grams are a weight when no food has that much protein. */
 const MOST_BARE = 50;
+/** What is bought for its protein under any brand. A bar, a drink or a yogurt is not: of those the first one is asked. */
+const ALWAYS_PROTEIN = /\b(?:protein|whey|casein|isolate|shakes?)\b/i;
 
 /**
- * Whether the typed grams are protein. Bare ones are when the first of the rows that hold the typed words has about so much,
- * or when those rows are protein foods that nobody weighs: then the nearest comes ("muscle milk pro 42g chocolate").
+ * Whether the typed grams are protein. `holding` are the rows that hold the typed words, in the order without the wish: in
+ * its own order one bar among fifty foods would take the weight from all of them. Bare grams are protein when one serving of
+ * the brand's foods has as much, unless more of them weigh as much ("protein powder 31g"). When none has, they are for foods
+ * that nobody weighs: then the nearest comes ("muscle milk pro 42g chocolate").
  */
-export const isProteinMeant = (wish: ProteinWish, holding: FoodResult[]) =>
-  wish.isSure ||
-  (holding.length > 0 &&
-    (isMet(wish, holding[0]) ||
-      (wish.grams <= MOST_BARE &&
-        !POWDER.test(wish.text) &&
-        holding.filter(isProteinFood).length * 2 > holding.length)));
+export function isProteinMeant(wish: ProteinWish, holding: FoodResult[]): boolean {
+  if (wish.isSure) return true;
+  const most = (is: (item: FoodResult) => boolean) => holding.filter(is).length;
+  const met = most((item) => isMet(wish, item));
+  const weighing = most(
+    (item) => hasPortion(item) && Math.abs(item.serving_size_grams - wish.grams) <= SAME_PROTEIN_G,
+  );
+  if (met && (wish.isOfBrand || ALWAYS_PROTEIN.test(wish.text))) return met >= weighing;
+  if (met) return isMet(wish, holding[0]);
+  const isServed = (item: FoodResult) =>
+    isProteinFood(item) && KIND_SERVED.test(item.serving_description);
+  return wish.grams <= MOST_BARE && !POWDER.test(wish.text) && most(isServed) * 2 > holding.length;
+}
 
 /** Grams of a bar whose serving nobody knows are its weight only above this; no bar has more protein. */
 const MOST_IN_BAR = 30;
 /**
  * Whether the typed weight opens the food. Few grams beside a bar or a shake are a protein no row has ("quest bar 24g"): then it
- * opens with its own portion. Where the food found has none, a bar of 40 g and a whey, a powder by any name, are weighed.
+ * opens with its own portion. Where the food found has none, a bar of 40 g and a whey are weighed. Any other food is: a yogurt,
+ * a cookie, a powder that is called so.
  */
 export function opensByWeight(wish: ProteinWish, first?: FoodResult): boolean {
-  if (!first || !KIND_TYPED.test(wish.text)) return !!first;
-  const isPowder = POWDER.test(wish.text) && !READY.test(wish.text);
-  const isDrink = DRINK_TYPED.test(wish.text);
-  if (hasPortion(first) || isDrink) return wish.grams > MOST_BARE;
-  return isPowder || wish.grams > MOST_IN_BAR;
+  const isWhey = /\b(?:casein|whey|isolate)\b/i.test(wish.text);
+  // "sports drink 30g", "smoothie 30g": no drink that has protein.
+  const isPlainDrink =
+    DRINK_TYPED.test(wish.text) && !wish.isOfBrand && !ALWAYS_PROTEIN.test(wish.text);
+  if (!first || isPlainDrink) return !!first;
+  if (/\bpowders?\b/i.test(wish.text) || !(isWhey || READY.test(wish.text))) return true;
+  if (hasPortion(first) || DRINK_TYPED.test(wish.text)) return wish.grams > MOST_BARE;
+  return !READY.test(wish.text) || wish.grams > MOST_IN_BAR;
+}
+
+/** A snack is the last word that is typed: "quest cookies and cream" is a taste. */
+const SNACK =
+  /\b(cookies?|chips|crisps|puffs|pancakes?|waffles?|cereal|oats|oatmeal|pudding|ice cream|balls|bites|pretzels|popcorn|brownies?|donuts?|muffins?|granola|bagels?|bread|wraps?|crackers|jerky)$/i;
+const TASTE =
+  /\b(?:choc\w*|mint|butterscotch|caramel|peanut butter) chips?\b|\bcookies?\s*(?:&|and|'?n'?)\s*cr[eè]a?me?\b|\bcookie dough\b/gi;
+/** Whether a snack is typed and the row is none: a bar, a shake or a powder, or a food that only tastes of it. */
+export function isOtherKind(typed: string, item: FoodResult): boolean {
+  const snack = SNACK.exec(typed.trim())?.[1];
+  if (!snack) return false;
+  const said = `${item.name} ${item.serving_description}`;
+  const less = said.replace(TASTE, ' ');
+  const words = new Set(foldedWords(less));
+  return (
+    /\b(?:bars?|shakes?|bottles?|cartons?|scoops?|powders?)\b/i.test(less) ||
+    (less !== said && !foldedWords(snack).every((w) => words.has(w)))
+  );
 }
 
 const KIND_ALONE = new RegExp(`^(?:${KINDS}|bottles?|cartons?|rtd)$`, 'i');
@@ -210,9 +272,13 @@ export function proteinFirst<T extends RankedRow>(
   const isNamedSo = ({ item }: T) =>
     [item.name, item.brand_or_restaurant ?? ''].some((text) => plain(text).includes(plain(typed)));
   const isSaid = /\b(?:protein|whey|casein|isolate)\b/i.test(typed);
-  // "g zero" is no "Zero Protein 20 G Shake": a name that is no kind of food stands in one of them as it is typed.
+  // "g zero" is no "Zero Protein 20 G Shake", and "trail mix" no "Protein Pack, Trail Mix": only the brand of such foods, or
+  // one that most of the rows are of, makes a name that is no kind of food one of them.
   const isSoldSo =
-    sayers.length * 2 >= sold.length && (KIND_TYPED.test(typed) || sayers.some(isNamedSo));
+    KIND_TYPED.test(typed) || isProteinBrandTyped(typed)
+      ? sayers.length * 2 >= sold.length
+      : sayers.length * 2 > sold.length &&
+        sayers.some(({ item }) => plain(item.brand_or_restaurant ?? '').includes(plain(typed)));
   if (!holding.length || (wish === null && !isSaid && !isSoldSo)) return ranked;
   const near = wish === null ? [] : sold.filter((s) => isNear(s.item, wish));
   const alike = near.length ? near : sold;
@@ -265,36 +331,3 @@ const plain = (text: string) =>
       .replace(/&/g, ' and ')
       .match(/[\p{L}\p{N}]+/gu) ?? []
   ).join(' ')} `;
-
-/**
- * Counted and not chosen, from USDA's Branded Foods of 2026-10-29 (public domain): the words of five letters or more in the
- * brands of five or more foods with 10 g of protein in a serving, a quarter of their calories or more from it, that are sold
- * as a protein food, a shake, a yogurt or a milk, and are a quarter or more of the brand's foods; without the words our own
- * catalog knows. Do not edit by hand.
- */
-const PROTEIN_BRANDS = (
-  'activia advant advantedge alani aloha alpina anabar ascent barebells bestself bipro bucked ' +
-  'builder builders built bulletproof carbmaster carbrite cellucor chike chilly chocorite ' +
-  'designer detour dymatize ehrmann ellenos equate essntl evolve fairlife finish fitcrunch ' +
-  'fitjoy fitness flourish formulas fortress foundation friendship fulfil genceutic genius ' +
-  'gevina ghost glucerna grenade helios hunger icelandic iconic ignite incogmeato integrated ' +
-  'iqbar isopure jarrow jocko kaged kalypso kiito killa labrada legendary lindora ' +
-  'lindoranutrition luckybar musclepharm muscletech myoplex natreve naturade naturi nitro nogii ' +
-  'norman nostimo nounos nutricost nutrisystem nutritionals oatmega ohyeah optimum orgain peaks ' +
-  'performix philos phorm pillars plantfusion plenti powerbar powerful premier prevention ' +
-  'probar proganics promax proteinplus proteins protes proyo puori purefit quest recover rlife ' +
-  'rockin shanti shared shrewd sidehill siggi simplyprotein sinfit slate slingshot smari ' +
-  'smashpack sport sports stronger stryve supplements swell syntha think thinkthin transformhq ' +
-  'trublend viking voskos wallaby wellness wunder'
-).split(' ');
-const PROTEIN_VOCABULARY: FoodVocabulary = {
-  rows: 1,
-  counts: new Map(PROTEIN_BRANDS.map((w) => [w, 2])),
-  folded: new Set(foldedWords(PROTEIN_BRANDS.join(' '))),
-  foodWords: new Set(),
-  brandWords: new Set(),
-};
-/** Whether a word is of a protein brand our catalog does not know ("fairlife"). */
-export const isProteinBrand = (word: string) => PROTEIN_VOCABULARY.counts.has(word.toLowerCase());
-/** The protein brand that a word nobody knows is one letter away from ("farlife", "orgian"), or null. */
-export const proteinBrandOf = (word: string) => correctWord(word.toLowerCase(), PROTEIN_VOCABULARY);

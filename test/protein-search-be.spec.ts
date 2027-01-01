@@ -169,7 +169,7 @@ describe('PROTEIN-SEARCH-BE: grams of protein are a wish, not a word', () => {
     ['30g shake', 'shake', 30, false],
     ['fairlife 30g', 'fairlife', 30, false],
   ])('"%s" searches for "%s"', (typed, text, grams, isSure) => {
-    expect(proteinWish(typed)).toEqual({ text, grams, isSure });
+    expect(proteinWish(typed)).toMatchObject({ text, grams, isSure });
   });
 
   it.each([
