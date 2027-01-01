@@ -519,6 +519,21 @@ describe('PROTEIN-SEARCH-BE: the food that is typed, and not another one', () =>
     ]);
   });
 
+  it('a word beside a brand is not corrected to another brand: "core power recovery"', async () => {
+    const shake: Serving = ['Core Power', 'Fairlife', '1 bottle (414 ml)', 414, 170, 26];
+    const other: Serving = [
+      'Whey Protein Powder',
+      'Gatorade Recover',
+      '1 scoop (43 g)',
+      43,
+      150,
+      20,
+    ];
+    const off = { 'core power': [shake], 'core power recover': [other] };
+    const { names, answer } = await setup({ off }).search('core power recovery 26g protein');
+    expect([names, answer.corrected_query]).toEqual([[shake[0]], undefined]);
+  });
+
   it('while both services refuse a wrong letter is corrected to what our list holds', async () => {
     const cakes: Serving = ['Power Cakes', 'Kodiak Cakes', '1/2 cup (53 g)', 53, 190, 14];
     const world = { isRefused: true, isUsdaRefused: true };
