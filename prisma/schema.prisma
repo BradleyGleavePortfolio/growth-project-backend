@@ -1125,6 +1125,8 @@ model WorkoutSession {
   user_id          String
   user             User          @relation(fields: [user_id], references: [id])
   date             DateTime      @db.Date
+  // FREE-WORKOUT: when it began, an instant of `date`. Null: only the day is known. created_at is when it was written down.
+  started_at       DateTime?
   workout_name     String
   workout_type     String
   duration_minutes Int?
@@ -1170,6 +1172,8 @@ model ExerciseSet {
   sets_completed Int
   reps_per_set   Int[]
   weight_per_set Float[]
+  // FREE-WORKOUT: the seconds each set was held (a plank), beside its counts and its pounds. Empty: not given.
+  seconds_per_set  Int[]  @default([])
   // FREE-WORKOUT: a run, a walk, a ride, a row or a swim has a time, a way, or both, and no count. Null: not given.
   duration_seconds Int?
   distance_meters  Float?

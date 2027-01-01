@@ -1,0 +1,5 @@
+test/rls/own-workout-numbers-rls.spec.ts
+test/rls/set-asked-rls.spec.ts
+test/rls/workout-history-rls.spec.ts
+test/rls/coach-sees-note-rls.spec.ts
+test/rls/workout-comments-history-rls.spec.ts
