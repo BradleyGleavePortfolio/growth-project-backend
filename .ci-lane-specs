@@ -1,0 +1,9 @@
+test/seed-program-words.spec.ts
+test/onboarding-consultation-programs.spec.ts
+test/onboarding-program-rules.spec.ts
+test/onboarding.service.spec.ts
+test/seed-consultation-programs.spec.ts
+test/timed-sets-be.spec.ts
+test/ci/house-seed-workflow.spec.ts
+test/fr-1211r1-unit-class.spec.ts
+test/clips/clipMap.spec.ts
