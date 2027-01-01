@@ -1,7 +1,7 @@
 /**
  * MSG-TIME-BE: a message of a package comes so many minutes after the purchase or the join, and it rings. Live on the
  * replayed migration chain with the real services end to end: coach Kim writes through PackageContentsService, Maya
- * pays (her row and the real fan-out, no Stripe) or joins with Kim's code (InviteCodesService), "a tick" is one run of
+ * pays (her row and the real fan-out, no Stripe), Ben joins with Lee's code (InviteCodesService), "a tick" is one run of
  * the real dispatcher, the message goes through MessagingService, its emitter, NotificationsService and
  * PushDeliveryService, and the address of a phone arrives through UsersService as the app sends it. Only the last
  * step, the service that rings the phones, is stood in for: it writes down what it was asked to ring. The clients give
@@ -55,7 +55,7 @@ const phone = () => `ExponentPushToken[${randomBytes(11).toString('hex')}]`;
     prisma,
     stub<never>({
       send: async (all: ExpoPushMessage[]) => {
-        rung.push(...all.map((m) => ({ to: m.to, title: m.title, link: m.data?.deep_link })));
+        rung.push(...all.map((m) => ({ to: m.to, title: m.title, link: m.data?.deepLink })));
         return all.map(() => ({ status: 'ok', id: randomUUID() }));
       },
       getReceipts: async () => ({}),
@@ -141,13 +141,13 @@ const phone = () => `ExponentPushToken[${randomBytes(11).toString('hex')}]`;
     await gives(id, hour);
     return id;
   };
-  const welcome = async (amount_cents: number, words: string) => {
-    const pkg = await packages.create(kim, { name: 'Week 1', amount_cents } as never);
-    await contents.attach(kim, kim, pkg.id, {
+  const welcome = async (coach: string, amount_cents: number, words: string) => {
+    const pkg = await packages.create(coach, { name: 'Week 1', amount_cents } as never);
+    await contents.attach(coach, coach, pkg.id, {
       ...{ asset_type: 'auto_message', asset_id: 'message', display_caption: words },
       ...{ cadence_kind: 'relative_to_purchase', cadence_payload: { after_minutes: 15 } },
     });
-    await packages.publish(kim, pkg.id);
+    await packages.publish(coach, pkg.id);
     return pkg.id;
   };
   const tick = async (at: Date) => {
@@ -170,6 +170,12 @@ const phone = () => `ExponentPushToken[${randomBytes(11).toString('hex')}]`;
     await phones.drain();
     return rung.slice(before);
   };
+  /** The last push of `who` is some minutes old: the next one in the same chat does not wait for it. */
+  const minutesLater = (who: string) =>
+    prisma.pushOutbox.updateMany({
+      where: { user_id: who, status: 'sent' },
+      data: { sent_at: new Date(Date.now() - 5 * MINUTE) },
+    });
   const ring = (who: string, to: string) => ({
     ...{ to, title: 'New message', link: `tgp://messages/${who}` },
   });
@@ -179,12 +185,11 @@ const phone = () => `ExponentPushToken[${randomBytes(11).toString('hex')}]`;
     for (const level of ['warn', 'log'] as const)
       jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined);
     kim = await person('Kim', { role: 'coach' });
-    await prisma.coachProfile.create({ data: { user_id: kim, invite_code: link } });
   });
   afterAll(() => prisma.$disconnect());
 
   it('Maya buys: 15 minutes later the message, then the address of her phone, and one push', async () => {
-    const pkg = await welcome(4900, 'Hi {first_name}, good to have you here.');
+    const pkg = await welcome(kim, 4900, 'Hi {first_name}, good to have you here.');
     const maya = await person('Maya Lopez', { coach_id: kim });
     const id = randomUUID();
     const paid = new Date();
@@ -227,8 +232,10 @@ const phone = () => `ExponentPushToken[${randomBytes(11).toString('hex')}]`;
     expect(await prisma.notification.count({ where: { user_id: maya } })).toBe(1);
   });
 
-  it('Ben joins with the code of Kim and pays nothing: the same', async () => {
-    await welcome(0, 'Welcome, {first_name}.');
+  it('Ben joins with the code of Lee and pays nothing: the same', async () => {
+    const lee = await person('Lee', { role: 'coach' });
+    await prisma.coachProfile.create({ data: { user_id: lee, invite_code: link } });
+    await welcome(lee, 0, 'Welcome, {first_name}.');
     const ben = await person('Ben Ito');
     await invites.attachUserToCoachByCode(ben, link);
     await settled();
@@ -248,10 +255,7 @@ const phone = () => `ExponentPushToken[${randomBytes(11).toString('hex')}]`;
     const hers = phone();
     expect(await arrives(maya, hers)).toEqual([ring(maya, hers)]);
     const before = rung.length;
-    await prisma.pushOutbox.updateMany({
-      where: { user_id: maya, status: 'sent' },
-      data: { sent_at: new Date(Date.now() - 5 * MINUTE) },
-    });
+    await minutesLater(maya);
     await writes(maya, 'Four.');
     expect(rung.slice(before)).toEqual([ring(maya, hers)]);
   });
@@ -261,6 +265,7 @@ const phone = () => `ExponentPushToken[${randomBytes(11).toString('hex')}]`;
     const hers = phone();
     await arrives(maya, hers);
     await writes(maya, 'It rang.');
+    await minutesLater(maya);
     await arrives(maya, null);
     expect(await arrives(maya, hers)).toEqual([]);
     await arrives(maya, null);

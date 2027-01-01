@@ -39,6 +39,7 @@ import {
 } from './push/lock-screen-copy';
 import { currentCoachInbox } from './current-coach-inbox';
 import { InboxBlockRule } from './inbox-block-rule';
+import { asHeldPushSource } from './push/held-push-source';
 import { resolveRecipientTimeZone } from './recipient-timezone';
 import {
   MUTE_ALL_PASS,
@@ -808,6 +809,60 @@ export class NotificationsService implements OnModuleInit {
         `sendPush skipped: user=${input.user_id} kind=${input.kind} error=${err instanceof Error ? err.name : 'unknown'}`,
       );
       return null;
+    }
+  }
+
+  /**
+   * MSG-TIME-BE: this person's phone has an address now and had none before. A message of their coach that came without
+   * one never rang, its push was dropped ('no-token'). If one from the last 24 hours is still unread, one push goes out,
+   * however many wait, through sendPush with all its rules. The last push of the chat decides: one that was sent, still
+   * waits or was stopped by a switch leaves everything as it is, and the dedupe key holds when two phones come at once.
+   * Never throws: the address is saved either way.
+   */
+  async ringWaitingMessage(userId: string): Promise<void> {
+    try {
+      const since = new Date(Date.now() - 24 * 60 * 60_000);
+      const kind = NotificationKind.MESSAGE_RECEIVED;
+      const deep_link = `tgp://messages/${userId}`;
+      const last = await this.prisma.pushOutbox.findFirst({
+        where: {
+          user_id: userId,
+          collapse_key: `${kind}:${deep_link}`,
+          created_at: { gte: since },
+        },
+        orderBy: { created_at: 'desc' },
+        select: { result_code: true, body: true, context: true },
+      });
+      if (last?.result_code !== 'no-token') return;
+      const me = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { coach_id: true },
+      });
+      if (!me?.coach_id) return;
+      const unread = await this.prisma.coachMessage.findFirst({
+        where: {
+          client_id: userId,
+          coach_id: me.coach_id,
+          sender_id: { not: userId },
+          read_at: null,
+          deleted_at: null,
+          created_at: { gte: since },
+        },
+        orderBy: { created_at: 'desc' },
+        select: { id: true },
+      });
+      if (!unread) return;
+      await this.sendPush({
+        user_id: userId,
+        kind,
+        body: last.body,
+        deep_link,
+        // Who wrote it and the thread, so a block or a mute since then stops this one too.
+        context: asHeldPushSource((last.context ?? {}) as Record<string, unknown>),
+        dedupe_key: `message_first_address:${unread.id}`,
+      });
+    } catch (err) {
+      this.logger.warn(`waiting message not rung: user=${userId} ${describeFailure(err)}`);
     }
   }
 

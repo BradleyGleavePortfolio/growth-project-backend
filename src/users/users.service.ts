@@ -2,14 +2,20 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { isAddressName, nameUpgrade } from '../common/person-name';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma.service';
 
 @Injectable()
 export class UsersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    // Optional for the thin unit tests that build the service by hand.
+    @Optional() private notifications?: NotificationsService,
+  ) {}
 
   async getFoundingNumber(userId: string): Promise<{
     rank: number;
@@ -141,7 +147,7 @@ export class UsersService {
   }
 
   async updatePushToken(userId: string, token: string | null): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+    const first = await this.prisma.$transaction(async (tx) => {
       // A phone has one Expo token, so it belongs to one account: the account
       // signed in before on this phone stops getting its notifications.
       if (token) {
@@ -153,10 +159,16 @@ export class UsersService {
           data: { expo_push_token: null },
         });
       }
+      const before =
+        token &&
+        (await tx.user.findUnique({ where: { id: userId }, select: { expo_push_token: true } }));
       await tx.user.update({
         where: { id: userId },
         data: { expo_push_token: token },
       });
+      return !!before && before.expo_push_token === null;
     });
+    // MSG-TIME-BE: a new client gives an address only after the questions; what came before then rings now, once.
+    if (first) await this.notifications?.ringWaitingMessage(userId);
   }
 }

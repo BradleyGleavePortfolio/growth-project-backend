@@ -28,6 +28,7 @@ import {
   computeFireAt as sharedComputeFireAt,
   hasDay,
   isText,
+  minutesAfter,
   planOf,
   plannedMoment,
   planPiece,
@@ -674,11 +675,13 @@ export class PackageContentsService {
       const purchaseIds = Array.from(new Set(drops.map((d) => d.client_purchase_id)));
       const purchases = await tx.clientPurchase.findMany({
         where: { id: { in: purchaseIds } },
-        select: { id: true, created_at: true },
+        select: { id: true, created_at: true, fanout: { select: { created_at: true } } },
       });
+      // MSG-TIME-BE: minutes run from the payment (the fan-out's row), not from the checkout that was opened before it.
+      const minutes = minutesAfter(liveContent.cadence_payload) !== null;
       const purchaseAnchor = new Map<string, Date>();
       for (const p of purchases) {
-        purchaseAnchor.set(p.id, p.created_at ?? now);
+        purchaseAnchor.set(p.id, (minutes ? p.fanout?.created_at : null) ?? p.created_at ?? now);
       }
       // The package as it is now, inside the lock: a row that becomes On
       // completion with this push waits for the piece before it here.
@@ -792,7 +795,7 @@ export class PackageContentsService {
     });
   }
 
-  /** PACKAGE-DAYS-BE: a waiting text's day and hour in push-to-existing; {} leaves the ones it has. */
+  /** PACKAGE-DAYS-BE: a waiting text's day and hour (or its minutes) in push-to-existing; {} leaves the ones it has. */
   private textSchedule(
     piece: CoachPackageContent,
     row: { cadence_payload: Prisma.JsonValue },
@@ -805,7 +808,8 @@ export class PackageContentsService {
     if (had?.hand) return {};
     if (!hasDay(piece.cadence_kind)) return otherwise;
     const next = planPiece(piece, purchase, now, clock, had?.day1);
-    if (!next?.plan || !next.fire_at) return {};
+    if (!next?.fire_at) return {};
+    if (!next.plan) return next.fire_at > now ? { ...otherwise, fire_at: next.fire_at } : {};
     const cadence_payload = {
       ...(piece.cadence_payload as Prisma.JsonObject),
       plan: { ...next.plan },
@@ -912,14 +916,15 @@ export class PackageContentsService {
   } {
     const parsed = CreateContentSchema.safeParse(body);
     if (!parsed.success) {
-      // An hour that is no hour, or on a kind without a day, is told by the same code as on patch, and so is what
-      // a check-in asks.
+      // An hour that is no hour, or on a kind without a day, is told by the same code as on patch, and so are the
+      // minutes after the purchase and what a check-in asks.
+      const told = new Set<unknown>(['at', 'after_minutes', 'check_in']);
       const cadence = parsed.error.issues.some(
         (i) =>
-          (i.path[0] === 'cadence_payload' && (i.path[1] === 'at' || i.path[1] === 'check_in')) ||
+          (i.path[0] === 'cadence_payload' && told.has(i.path[1])) ||
           (i.code === 'unrecognized_keys' &&
             i.path.join('.') === 'cadence_payload' &&
-            i.keys.some((key) => key === 'at' || key === 'check_in')),
+            i.keys.some((key) => told.has(key))),
       );
       throw this.zodToBadRequest(parsed.error, cadence ? 'CADENCE_INVALID' : 'CONTENT_INVALID');
     }
@@ -962,9 +967,16 @@ export class PackageContentsService {
     return parsed.data;
   }
 
-  // PACKAGE-DAYS-BE: only a text has an hour; every other piece is there at 0:00 of its day.
+  // PACKAGE-DAYS-BE: only a text has an hour; every other piece is there at 0:00 of its day. MSG-TIME-BE: nor can it
+  // wait some minutes.
   private assertHourOfText(asset_type: string, cadence_payload: unknown): void {
     if (asset_type === 'auto_message') return;
+    if (minutesAfter(cadence_payload) !== null) {
+      throw new BadRequestException({
+        error: 'CADENCE_INVALID',
+        message: 'Only messages and check-ins can wait some minutes.',
+      });
+    }
     if ((cadence_payload as { at?: string } | undefined)?.at === undefined) return;
     throw new BadRequestException({
       error: 'CADENCE_INVALID',

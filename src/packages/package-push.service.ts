@@ -16,7 +16,7 @@ import type { PushAudience, PushMode } from './package-contents.dto';
 import { REFUND_STOPS, SHIPPED_STATUSES } from './drop-status';
 import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
 import { closedPiecesOf, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
-import { clientClocks, coachZone, isText, planByHand } from './drip-fire-at';
+import { clientClocks, coachZone, isText, minutesAfter, planByHand } from './drip-fire-at';
 import { isBlocked, leftToDispatcher } from './text-gate';
 
 // PR-17 B2 — package PUSH / BACKFILL service (decision-set in
@@ -413,12 +413,15 @@ export class PackagePushService {
       alreadyOnProgram = plan.alreadyOnProgram;
       const targetSeqByPurchase = plan.seqByPurchase;
       if (targetSeqByPurchase.size === 0) return [];
+      const minutes = minutesAfter(content.cadence_payload) !== null;
       const seedRows = [...targetSeqByPurchase].map(([id, seq]) => {
         const row = this.buildSeedRow(id, content, cadencePayload, opts, seq);
-        const { client_user_id, created_at } = purchaseById.get(id)!;
+        const { client_user_id, created_at, fanout } = purchaseById.get(id)!;
         const clock = clocks?.get(client_user_id);
         if (!clock) return row;
-        return { ...row, ...planByHand(content, opts.fireAt, created_at, now, clock, pressed) };
+        // MSG-TIME-BE: minutes run from the payment, as in push-to-existing.
+        const bought = (minutes ? fanout?.created_at : null) ?? created_at;
+        return { ...row, ...planByHand(content, opts.fireAt, bought, now, clock, pressed) };
       });
 
       let total = 0;
@@ -690,7 +693,10 @@ export class PackagePushService {
     // plan that is not live (a resync can restore entitlement_active on a locked plan).
     const purchases = await this.prisma.clientPurchase.findMany({
       where,
-      include: { dunning: { select: { status: true, locked_out_at: true } } },
+      include: {
+        dunning: { select: { status: true, locked_out_at: true } },
+        fanout: { select: { created_at: true } },
+      },
     });
     return audience === 'active' ? purchases.filter((p) => !hasEnded(p)) : purchases;
   }
