@@ -145,6 +145,7 @@ function buildPrisma() {
   const withInclude = (p: Row, include: Row | undefined): Row =>
     include?.dunning ? { ...p, dunning: p.id === 'p1' ? dunning : null } : { ...p };
   return {
+    scheduledDrop: { findMany: jest.fn(async () => []) },
     clientPurchase: {
       findMany: jest.fn(async (args: { where?: Row; select?: Row; include?: Row }) =>
         purchases

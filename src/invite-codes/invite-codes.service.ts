@@ -36,6 +36,7 @@ import {
   isJoinOption,
   joinGrantMode,
   joinPackageView,
+  welcomeInstead,
   type JoinOutcome,
   type PaidJoinCode,
 } from './join-package';
@@ -1305,10 +1306,15 @@ export class InviteCodesService {
   private async planJoin(target: AttachTarget, buyerId: string): Promise<JoinPlan | null> {
     const coach = await joinCoachFor(this.prisma, target.coachId, buyerId);
     if (!coach) return null;
-    const picked = { package_id: target.packageId, grant_mode: target.grantMode };
-    const pkg =
+    const picked = {
+      package_id: target.packageId,
+      grant_mode: target.grantMode,
+      coach_link: target.coachLink,
+    };
+    const found =
       (await findJoinPackage(this.prisma, target.coachId, target.packageId)) ??
       (await createGettingStartedPackage(this.prisma, target.coachId));
+    const pkg = await welcomeInstead(this.prisma, found, picked);
     const mode = joinGrantMode(pkg, picked);
     return {
       pkg,
@@ -1321,6 +1327,7 @@ export class InviteCodesService {
         package_id: pkg.id,
         grant_mode: mode,
         coach_link: target.coachLink,
+        welcome: pkg.welcome && !givenOnPurpose(pkg, picked),
       },
       join: {
         status: mode === 'none' ? 'checkout_required' : 'granted',
