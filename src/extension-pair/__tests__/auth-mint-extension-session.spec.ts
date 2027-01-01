@@ -69,7 +69,15 @@ describe('AuthService.mintExtensionSessionForCoach', () => {
       where: { id: 'coach-1' },
       // role + deleted_at feed the mint-time revalidation — a coach demoted or
       // deleted between init and redeem must not receive a session.
-      select: { email: true, role: true, deleted_at: true },
+      // second_step_on (TWO-STEP-BE): a coach with the second step on gets no session here.
+      select: {
+        id: true,
+        supabase_id: true,
+        email: true,
+        role: true,
+        deleted_at: true,
+        second_step_on: true,
+      },
     });
     expect(generateLink).toHaveBeenCalledWith({ type: 'magiclink', email: 'coach@example.com' });
     expect(verifyOtp).toHaveBeenCalledWith({ token_hash: 'hash-1', type: 'email' });
