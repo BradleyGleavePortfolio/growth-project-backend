@@ -47,7 +47,7 @@ function runStep(
   try {
     for (const f of ['calls', 'summary', 'output', 'env']) writeFileSync(join(dir, f), '');
     for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
-    for (const tool of ['flyctl', 'gh']) {
+    for (const tool of ['flyctl', 'gh', 'curl']) {
       writeFileSync(
         join(dir, tool),
         `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${dir}/calls"\necho '${SECRET}' >&2\n${fly}\n`,
@@ -66,6 +66,7 @@ function runStep(
         APP: 'app',
         BUTTON,
         COPY,
+        EVERY: '1',
         ...env,
       },
     });
@@ -305,6 +306,7 @@ describe('food-list.yml: inside the live server', () => {
   const fly = (found: string, button: string, copy = `${SUM}  ${COPY}`) => `case "$*" in
     'machines list'*) echo '${found}' ;;
     *'sha256sum ${BUTTON}') echo '${button}' ;;
+    *'grep -c PACE ${BUTTON}') echo 3 ;;
     *'sha256sum ${COPY}') printf '%s\\r\\n' '${copy}' ;;
   esac`;
   const there = `${SUM}  ${BUTTON}`;
@@ -320,6 +322,7 @@ describe('food-list.yml: inside the live server', () => {
     expect(r.calls).toEqual([
       'machines list -a app --json',
       `ssh console ${at} -C sha256sum ${BUTTON}`,
+      `ssh console ${at} -C grep -c PACE ${BUTTON}`,
       `ssh sftp put ${at} brand-foods.jsonl.gz ${COPY}`,
       `ssh console ${at} -C sha256sum ${COPY}`,
     ]);
@@ -367,6 +370,32 @@ describe('food-list.yml: inside the live server', () => {
     expect(r.summary).toBe(`${why} Nothing was written.\n`);
   });
 
+  // LIST-LOAD-GENTLE-BE, seat LS: here the stand-in runs on this computer what it is asked to run on the machine, and the
+  // button that lies there is the one from before: the whole list in one piece, and no look at whether its file is gone.
+  it('stops when the live server still has the button from before the small parts', () => {
+    const r = runStep(
+      FIND,
+      {
+        DO: 'load',
+        SUM: createHash('sha256').update('list').digest('hex'),
+        BUTTON: './button.js',
+        COPY: './copy',
+      },
+      `case "$1 $2" in
+        'machines list') echo '${machines}' ;;
+        'ssh sftp') cp "\${@: -2:1}" "\${@: -1}" ;;
+        'ssh console') \${@: -1} ;;
+      esac`,
+      {
+        'button.js':
+          '// load <file>: it writes the list, all of it or nothing. A second load changes nothing\n',
+        'brand-foods.jsonl.gz': 'list',
+      },
+    );
+    expect(r.log).not.toContain('The live server is ready.');
+    expect(r.status).toBe(1);
+  });
+
   const say = (lines: string[], code = 0) =>
     `printf '%s\\r\\n' ${lines.map((l) => `'${l}'`).join(' ')}\nexit ${code}`;
   const asked = { MACHINE: 'started00001', LIST: `7:${SUM}` };
@@ -402,12 +431,71 @@ describe('food-list.yml: inside the live server', () => {
     expect(r.summary).not.toContain(SUM);
   });
 
+  // LIST-LOAD-GENTLE-BE: a load is watched from outside; the stand-in for curl gives its answers from the file "answers".
+  it.each([
+    ['two silent answers in a row stop it', 'no no', 1],
+    ['one silent answer does not', 'no yes no yes', 0],
+  ])('a load goes on only while the live server answers: %s', (_when, answers, status) => {
+    const r = runStep(
+      RUN,
+      { ...asked, DO: 'load' },
+      `case "$*" in
+        *https://app.fly.dev/readyz*) read -r now rest < answers; echo "$rest" > answers; [ "$now" != no ] || exit 22 ;;
+        *) echo '[food list] 50,000 of 878,154 so far'; for i in 1 2 3 4 5 6 7 8 9; do sleep 0.5; done; echo '[food list] loaded: 5 new' ;;
+      esac`,
+      { answers: `${answers}\n` },
+    );
+    expect(r.status).toBe(status);
+    expect(r.summary.includes('gave no answer twice')).toBe(status === 1);
+    expect(r.summary).not.toContain('stopped');
+    expect(r.summary.includes('[food list] loaded: 5 new')).toBe(status === 0);
+  });
+
+  const DELETE = { MACHINE: 'started00001', DO: 'load', TRIES: '4', EVERY: '0' };
   it('the copy is deleted, whatever happened before', () => {
     const step = bound.steps.find((s) => s.name === 'Delete the copy');
     expect(step?.if).toContain('always()');
-    expect(runStep('Delete the copy', { MACHINE: 'started00001' }).calls).toEqual([
-      `ssh console -a app --machine started00001 -C rm -f ${COPY}`,
+    const r = runStep('Delete the copy', { ...DELETE, STATUS: 'success' });
+    expect([r.calls, r.summary]).toEqual([
+      [`ssh console -a app --machine started00001 -C rm -f ${COPY}`],
+      '',
     ]);
+  });
+
+  it.each<[string, string, number, string]>([
+    ['works at the third try', '[ "$(wc -l < calls)" -ge 3 ]', 3, 'ends by itself'],
+    ['never works', 'exit 1', 4, 'THE LOAD MAY STILL BE RUNNING'],
+  ])(
+    'after a load that was cancelled the deletion is tried again, and %s: the page says what is so, and the lines of the load',
+    (_when, fly, calls, words) => {
+      const lines = '[food list] 50,000 of 878,154 so far\n';
+      const files = { lines, begun: '' };
+      const r = runStep('Delete the copy', { ...DELETE, STATUS: 'cancelled' }, fly, files);
+      expect(r.calls).toHaveLength(calls);
+      expect(r.summary).toContain(lines);
+      expect(r.summary).toContain('This run was cancelled');
+      expect(r.summary).toContain(words);
+    },
+  );
+
+  it('a load leaves its mark before the live server is asked to run it', () => {
+    const r = runStep(
+      RUN,
+      { ...asked, DO: 'load' },
+      "[ ! -e begun ] || echo '[food list] loaded: 5 new'",
+    );
+    expect([r.status, r.log]).toEqual([0, '[food list] loaded: 5 new\n']);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['never began', {}],
+    [
+      'said itself that it stopped',
+      { begun: '', told: '', lines: '[food list] stopped, nothing written: IT DOES NOT FIT\n' },
+    ],
+  ])('a load that %s is not called one that may still run', (_when, files) => {
+    const r = runStep('Delete the copy', { ...DELETE, STATUS: 'failure' }, 'exit 1', files);
+    expect([r.status, r.calls.length, r.summary]).toEqual([0, 4, '']);
   });
 });
 
