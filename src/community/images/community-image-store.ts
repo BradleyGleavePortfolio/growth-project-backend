@@ -49,13 +49,27 @@ const unavailable = () =>
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const KEY_RE = new RegExp(
-  `^([A-Za-z0-9-]{1,64})/(${UUID})-(\\d{13})-([0-9a-f]{16})-([0-9a-f]{32})(\\.sent)?\\.jpg$`,
+  `^([A-Za-z0-9-]{1,64})/(${UUID})-(\\d{13})-([0-9a-f]{16})-([0-9a-f]{32})(\\.sent|\\.face)?\\.jpg$`,
 );
 const UPLOAD_LINK_FALLBACK_MS = 24 * 3600 * 1000;
 const SWEEP_MARGIN_MS = 5 * 60 * 1000;
 
 /** FX-1139: the published copy of an upload. */
 export const sentImageKey = (uploadKey: string): string => uploadKey.replace(/\.jpg$/, '.sent.jpg');
+
+/**
+ * PROFILE-PICTURE-BE: the saved copy of a profile picture. A name of its own: only ProfilePictureService.save makes one,
+ * after the photo check, so no photo of a chat or a meal is ever somebody's picture.
+ */
+export const pictureCopyKey = (uploadKey: string): string =>
+  uploadKey.replace(/\.jpg$/, '.face.jpg');
+export const isPictureCopy = (key: string, ownerId: string): boolean =>
+  isImageStoreKey(key, ownerId) && key.endsWith('.face.jpg');
+/** What a saved picture leaves in storage: the copy and its upload. */
+export const pictureErasureTargets = (copyKey: string): VoiceErasureTarget[] => [
+  { kind: 'image_object', target: copyKey },
+  { kind: 'image_object', target: copyKey.replace(/\.face\.jpg$/, '.jpg') },
+];
 
 /** FX-1139 B2: a photo row is a message's own only if the message is a photo by its author, in its space. */
 export const isOwnImage = (
@@ -89,9 +103,10 @@ function sweepAfter(token: string | undefined, nowMs: number): Date {
 /**
  * MEAL-PHOTO-BE: 'img1' signs a space photo key, 'meal1' a meal photo key (its uuid is random, not a space),
  * CHAT-PHOTO-BE: 'chat1' a photo key of the coach and client chat (a random uuid too),
+ * PROFILE-PICTURE-BE: 'face1' a profile picture (a random uuid too),
  * so a key minted for one never verifies as the other.
  */
-type KeyDomain = 'img1' | 'meal1' | 'chat1';
+type KeyDomain = 'img1' | 'meal1' | 'chat1' | 'face1';
 
 function macFor(
   secret: Buffer,
@@ -177,6 +192,11 @@ export function isSendableChatKey(key: string, ownerId: string, nowMs = Date.now
   return keyProof(key, ownerId, nowMs, 'chat1');
 }
 
+/** PROFILE-PICTURE-BE: the same for a profile picture. */
+export function isOwnPictureUpload(key: string, ownerId: string, nowMs = Date.now()): boolean {
+  return keyProof(key, ownerId, nowMs, 'face1');
+}
+
 /** PHOTO-GPS: 'has_location' = the photo carries a location (image-location.ts); send refuses it. */
 export type ImageCheck =
   | 'ok'
@@ -218,6 +238,11 @@ export class CommunityImageStore extends VoiceUploadProvider {
   /** CHAT-PHOTO-BE: the same signed upload for a photo of the coach and client chat. */
   async signChatUpload(ownerId: string) {
     return this.signKey(mintImageKey(ownerId, randomUUID(), Date.now(), 'chat1'));
+  }
+
+  /** PROFILE-PICTURE-BE: the same signed upload for a profile picture. */
+  async signPictureUpload(ownerId: string) {
+    return this.signKey(mintImageKey(ownerId, randomUUID(), Date.now(), 'face1'));
   }
 
   /**
@@ -265,12 +290,12 @@ export class CommunityImageStore extends VoiceUploadProvider {
   }
 
   /** FX-1139: copy a checked upload to its sent key (storage refuses if that key exists); 503 on failure. */
-  async publish(uploadKey: string): Promise<void> {
+  async publish(uploadKey: string, copyKey = sentImageKey(uploadKey)): Promise<void> {
     try {
       const { error } = await this.supabase
         .getClient()
         .storage.from(this.bucket())
-        .copy(uploadKey, sentImageKey(uploadKey));
+        .copy(uploadKey, copyKey);
       if (!error) return;
     } catch {
       // storage down: refused below

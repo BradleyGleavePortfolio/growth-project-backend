@@ -210,7 +210,6 @@ export class CommunityRepository {
       select: {
         id: true,
         name: true,
-        profile: { select: { avatar_url: true } },
         coach_profile: { select: { business_name: true } },
       },
     });

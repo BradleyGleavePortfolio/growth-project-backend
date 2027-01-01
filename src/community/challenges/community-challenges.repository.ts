@@ -820,11 +820,11 @@ export class CommunityChallengesRepository {
     return new Map(rows.map((c) => [c.id, c.name]));
   }
 
-  /** CHALLENGE-LIST-BE: stored name and photo, by id, for the rows of a board. One read. */
+  /** CHALLENGE-LIST-BE: stored name, by id, for the rows of a board. One read. */
   async peopleById(ids: string[]) {
     const rows = await this.prisma.user.findMany({
       where: { id: { in: ids } },
-      select: { id: true, name: true, profile: { select: { avatar_url: true } } },
+      select: { id: true, name: true },
     });
     return new Map(rows.map((u) => [u.id, u]));
   }

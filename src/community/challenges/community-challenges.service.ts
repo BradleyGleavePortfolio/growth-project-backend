@@ -2,8 +2,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type {
@@ -58,6 +60,7 @@ import {
 import { CommunitySafetyService, crisisField } from '../safety/community-safety.service';
 import { z } from 'zod';
 import { RemovedKeys, removedByOf, type Removed } from '../posts/community-post-removal';
+import { ProfilePictureService } from '../../profile-picture/profile-picture.service';
 
 /** FR-1165R3: a comment as sent; a coach's removal is a placeholder (no words). The DTO file belongs to another lane. */
 const CommentRowSchema = ChallengeCommentSchema.extend({
@@ -113,6 +116,9 @@ const VALID_STATUSES: readonly CommunityChallengeStatus[] = [
  */
 @Injectable()
 export class CommunityChallengesService {
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
+
   constructor(
     private readonly access: CommunityAccessService,
     private readonly repo: CommunityChallengesRepository,
@@ -787,12 +793,17 @@ export class CommunityChallengesService {
     if (!withView) return LeaderboardResponseSchema.parse(answer);
 
     const space = challenge.cohort_id;
-    const [people, full] = await Promise.all([
+    const [people, full, pictures] = await Promise.all([
       this.repo.peopleById(rows.map((r) => r.user_id)),
       this.access.fullNamesFor(
         user.id,
         challenge.workspace_id,
         rows.map((r) => [space, r.user_id] as const),
+      ),
+      this.pictures?.linksFor(
+        user.id,
+        rows.map((r) => r.user_id),
+        true,
       ),
     ]);
     return LeaderboardViewSchema.parse({
@@ -801,7 +812,7 @@ export class CommunityChallengesService {
       rows: rows.map((r) => ({
         ...r,
         name: savedNameOrNull(people.get(r.user_id)?.name, full(space, r.user_id)),
-        avatar_url: people.get(r.user_id)?.profile?.avatar_url ?? null,
+        avatar_url: pictures?.get(r.user_id) ?? null,
       })),
     });
   }

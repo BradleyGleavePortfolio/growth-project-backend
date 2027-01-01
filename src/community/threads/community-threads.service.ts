@@ -9,7 +9,7 @@
  * thread turns new on the first day. A reply that stands in its thread only is not read by reading the space.
  * A thread is a chat message of a space with its replies, one level deep; its id is the first message's.
  */
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { type CommunityCohort, type CommunityMessage, Prisma, type User } from '@prisma/client';
 import { countedReactions } from '../../common/count-rule';
 import { PrismaService } from '../../prisma.service';
@@ -38,6 +38,7 @@ import {
   ThreadReadSchema,
   ThreadsQuerySchema,
 } from './community-threads.dto';
+import { ProfilePictureService } from '../../profile-picture/profile-picture.service';
 
 const NOT_FOUND = { error: 'not_found', code: 'community.message.not_found' } as const;
 
@@ -117,6 +118,9 @@ async function threadRows(
 
 @Injectable()
 export class CommunityThreadsService {
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: CommunityAccessService,
@@ -154,6 +158,7 @@ export class CommunityThreadsService {
       this.prisma,
       user.id,
       shown.flatMap((r) => [by(r, r.author_id), by(r, r.last_author_id)]),
+      this.pictures,
     );
     return ThreadListSchema.parse({
       threads: shown.map((r) => ({
