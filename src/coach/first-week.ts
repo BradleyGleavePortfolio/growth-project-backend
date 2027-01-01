@@ -162,9 +162,9 @@ export function firstWeekOf(
 function stuckAt(f: Facts, workout: boolean | null, meal: boolean | null): StuckAt | null {
   if (f.day < 2) return null;
   if (!f.signed_up) return 'sign_up';
-  if (f.yes && workout !== true) return null;
+
   if (!f.plan) return 'plan';
   if (f.day < 3) return null;
-  if (workout === false && f.dayGoneBy) return 'workout';
+  if (workout === false) return 'workout';
   return meal === false ? 'meal' : null;
 }
