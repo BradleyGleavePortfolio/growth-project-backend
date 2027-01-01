@@ -283,8 +283,8 @@ null, so the app names no source under them.
 
 ## From the coach's own collection
 
-From the coach's own collection, steps in the coach's own words. `source_name` and `source_page` are null, so the app
-names no source under them.
+These come from the coach's own collection. `source_name` and `source_page` are null, so the app names no source under
+them.
 
 - Cranberry Orange Chia Pudding
 - Tiramisu Chia Pudding
