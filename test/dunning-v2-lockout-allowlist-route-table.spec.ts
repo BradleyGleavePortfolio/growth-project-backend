@@ -293,6 +293,11 @@ const EXPECTED_BASIC_FUNCTIONS_WHILE_LOCKED: readonly string[] = [
   'PATCH me/foods/saved-meals/:id SavedFoodsController',
   'DELETE me/foods/saved-meals/:id SavedFoodsController',
   'POST me/foods/saved-meals/:id/log SavedFoodsController',
+  // A meal built from a restaurant's menu: food logging too.
+  'GET me/foods/built BuiltMealsController',
+  'GET me/foods/built/:fooditemid BuiltMealsController',
+  'POST me/foods/built BuiltMealsController',
+  'PUT me/foods/built/entries/:entryid BuiltMealsController',
   'GET meal-plans ClientMealPlansController',
   'GET meal-plans/:id ClientMealPlansController',
   'GET nutrition/water WaterController',
