@@ -52,7 +52,8 @@ export const BRAND_MIN_PREFIX = 3;
 export const BRAND_RANKED_ROWS = 1000;
 const DEFAULT_ROWS = 25;
 const MAX_TYPED = 200;
-const MAX_WORDS = 8;
+/** The words of a typed text that the list is read for. */
+export const MAX_WORDS = 8;
 
 const COLUMNS = Prisma.sql`b."source_key", b."barcode", b."name", b."brand", b."category", b."calories",
   b."protein_g", b."carbs_g", b."fat_g", b."saturated_fat_g", b."fiber_g", b."sugar_g", b."sodium_mg",

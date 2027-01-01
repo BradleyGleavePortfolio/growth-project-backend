@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { FoodItem, Prisma } from '@prisma/client';
 import { describeFailure } from '../observability/log-pii';
 import { PrismaService } from '../prisma.service';
-import { BRAND_MIN_PREFIX, type BrandFood } from '../brand-foods/brand-foods.read';
+import { BRAND_MIN_PREFIX, MAX_WORDS, type BrandFood } from '../brand-foods/brand-foods.read';
 import {
   CHAIN_ID_PREFIX,
   chainAnswer,
@@ -1590,7 +1590,8 @@ export class FoodService implements OnModuleInit {
   private async brandSpelled(text: string): Promise<string | null> {
     const { counts, folded } = await this.foodVocabulary();
     const fixed = await Promise.all(
-      text.split(/\s+/).map(async (word) => {
+      text.split(/\s+/).map(async (word, at) => {
+        if (at >= MAX_WORDS) return word;
         const w = word.toLowerCase();
         const isKnown =
           counts.has(w) || folded.has(foldWord(w)) || PACK_WORDS.has(w) || BRAND_WORDS.has(w);
@@ -1625,9 +1626,12 @@ export class FoodService implements OnModuleInit {
     wish: ProteinWish | null,
     isEmpty: boolean,
   ): Promise<{ searches: string[]; isListed: boolean; isBrandKnown: boolean }> {
-    // "1 scoop whey": a scoop is the serving.
-    const food = text.replace(/^(?:\d+|an?|one|two)\s+scoops?\s+(?:of\s+)?/i, '');
-    const all = food.split(/\s+/);
+    // "1 scoop whey": a scoop is the serving. Of a long text only the words that the list is read for.
+    const all = text
+      .replace(/^(?:\d+|an?|one|two)\s+scoops?\s+(?:of\s+)?/i, '')
+      .split(/\s+/)
+      .slice(0, MAX_WORDS);
+    const food = all.join(' ');
     const { words: known, storeWords } = typedBrands(text, await this.foodVocabulary());
     // Beside a protein brand another word is its taste ("quest lava cake bar"), whatever brand it also is.
     const isProtein = all.some(isProteinBrand);
@@ -1653,9 +1657,9 @@ export class FoodService implements OnModuleInit {
       if (all.length > 2)
         tries.push(...all.map((_, at) => all.filter((_, i) => i !== at).join(' ')).reverse());
     }
-    const rows = await Promise.all(tries.map(read));
-    const inList = tries.find((_, i) => rows[i].length > 0);
-    if (inList) return { searches: [inList], isListed: true, isBrandKnown: true };
+    for (const words of new Set(tries))
+      if ((await read(words)).length)
+        return { searches: [words], isListed: true, isBrandKnown: true };
     const upToProtein = all.slice(0, all.findIndex((w) => isProteinTyped(w)) + 1).join(' ');
     const brandAlone = ofBrand.join(' ');
     const mayBeBrand = isEmpty && !isKindOfFood(all[0]) && !isProteinTyped(all[0]);
