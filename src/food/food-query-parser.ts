@@ -108,7 +108,7 @@ function served(typed: string): ParsedFoodQuery | null {
   const front = SERVED_RES.map((re) => re.exec(text)).find(Boolean);
   const behind = front ? null : SERVED_BEHIND_RE.exec(text);
   const [count = 'a', foodName] = front ? front.slice(1) : behind ? [behind[2], behind[1]] : [];
-  if (!foodName || /\bwines?$/i.test(foodName)) return null;
+  if (!foodName || /\bwines?(?: \d.*)?$/i.test(foodName)) return null;
   const word = NUMBER_WORDS.indexOf(count.toLowerCase()) + 1;
   const portions = /^half/i.test(count) ? 1 / 2 : /^an?$/i.test(count) ? 1 : word;
   return { foodName, portions: portions || (parseNumeric(count) ?? 1) };
