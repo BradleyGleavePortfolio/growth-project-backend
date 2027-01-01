@@ -129,7 +129,13 @@ describe('FIX-1290-1 F4: text no one can see or store, and a day before 0001, ar
   it('a brand of "-" and a day in the year 0001 are admitted and handed to the writer', async () => {
     const r = await load({ brand: '-', source_file_date: '0001-01-01' });
     expect([r.code, r.connects, r.statements.length]).toEqual([0, 1, 1]);
-    expect(r.statements[0].values).toEqual(expect.arrayContaining(['usda-branded:9', '-']));
+    // The rows of one write are its one value (LIST-LOAD-GENTLE-BE).
+    const rows = JSON.parse(String(r.statements[0].values[0])) as Partial<BrandListRow>[];
+    expect(rows[rows.length - 1]).toMatchObject({
+      source_key: 'usda-branded:9',
+      brand: '-',
+      source_file_date: '0001-01-01',
+    });
     expect(r.lines.some((l) => l.startsWith('[brand-foods] FAILED'))).toBe(false);
   });
 });
