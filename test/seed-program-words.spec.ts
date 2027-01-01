@@ -85,4 +85,12 @@ describe('the words of the ready programs', () => {
     expect(day[1].notes).toContain('WARM-UP');
     expect(day[0].notes).toContain('each of the first two exercises after the warm-up');
   });
+
+  it('Dead Bug says that an arm and the opposite leg both move', () => {
+    const rows = plans
+      .flatMap((p) => p.exercises)
+      .filter((e) => e.exercise_external_id === 'dead-bug');
+    expect(rows).toHaveLength(12);
+    for (const { notes: note } of rows) expect(note).toContain('with an arm and the opposite leg');
+  });
 });
