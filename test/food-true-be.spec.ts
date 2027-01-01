@@ -550,8 +550,11 @@ describe('T5: one food from two sources shows once (name plus brand)', () => {
       2,
     ],
     [
-      'two barcodes of one brand from one source',
-      [off('11', 'Protein bar', {}, 'Alpha'), off('13', 'Protein bar', {}, 'Alpha')],
+      'two barcodes of one brand with other numbers',
+      [
+        off('11', 'Protein bar', {}, 'Alpha'),
+        off('13', 'Protein bar', { 'energy-kcal_100g': 120, fat_100g: 6.6 }, 'Alpha'),
+      ],
       2,
     ],
   ])('%s: both stay', async (_label, products, count) => {

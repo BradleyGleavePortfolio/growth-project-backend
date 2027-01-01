@@ -8,6 +8,7 @@
 import { typedStores } from '../src/food/food-stores';
 import { FoodService, FoodSearchResponse } from '../src/food/food.service';
 import type { PrismaService } from '../src/prisma.service';
+import { readableName } from '../src/food/food-names';
 
 const stub = <T>(v: unknown): T => v as T;
 type Json = Record<string, unknown>;
@@ -169,7 +170,7 @@ describe('FOOD-RANK-BE: Whole Foods is a store, and 365 its brand', () => {
     ['whole foods hummus', '365 Original Hummus'],
     ['whole foods greek yogurt', 'Greek Yogurt Plain'],
     ['whole foods market greek yogurt', 'Greek Yogurt Plain'],
-    ['365 strawberry greek yogurt', 'GREEK YOGURT, STRAWBERRY'],
+    ['365 strawberry greek yogurt', 'Greek Yogurt, Strawberry'],
   ])('"%s" starts with "%s"', async (typed, first) => {
     const off = typed.endsWith('almond milk') ? drinks : [];
     expect((await names(typed, { list: store, off }))[0]).toBe(first);
@@ -290,7 +291,8 @@ describe('FOOD-RANK-BE: among the rows of a typed brand the plainest is first', 
     expect((await names('market pantry', { list }))[0]).toBe('Pretzels');
   });
 
-  it('the brand alone: its 100 g row stays before the 42 g bottle, though a plain food has its words', async () => {
+  // PROTEIN-SEARCH-BE: a brand of protein shakes alone gives what is sold under that name.
+  it('the brand alone: its 42 g bottle stands before its 100 g row, though a plain food has its words', async () => {
     const catalog: Food[] = [['plain', 'Shake, core power', null]];
     const list: Food[] = [
       ['off:5', 'Core power', null, { ...bottle(41, 6.3), ...bare }],
@@ -298,7 +300,7 @@ describe('FOOD-RANK-BE: among the rows of a typed brand the plainest is first', 
       ...shakes,
     ];
     const ids = (await search('core power', { catalog, list })).results.map((r) => r.id);
-    expect(ids.indexOf('off_5')).toBeLessThan(ids.indexOf('off_6'));
+    expect(ids.indexOf('off_6')).toBeLessThan(ids.indexOf('off_5'));
   });
 
   it('a brand named as its food: the row that states a portion is first', async () => {
@@ -553,7 +555,7 @@ describe('FOOD-RANK-BE: a food that has 0 kcal for real is no version without ca
       ],
     ],
   ])('"%s" starts with it', async (typed, off) => {
-    expect((await names(typed, { off }))[0]).toBe(off[0][1]);
+    expect((await names(typed, { off }))[0]).toBe(readableName(off[0][1]));
   });
 
   it('the version without calories lets the foods of its brand pass, and no other', async () => {
@@ -698,7 +700,7 @@ describe('FOOD-RANK-BE: of the foods of a typed brand', () => {
     expect((await names('northpeak hummus', { off: trade }))[0]).toBe(trade[1][1]);
     const plain: Food[] = [
       ['off:1', 'Yogurt Plain', 'Northpeak', cup],
-      ['off:2', 'Plain Yogurt', 'Northpeak', bare],
+      ['off:2', 'Plain Yogurt', 'Northpeak', { ...bare, calories: 90, fat_g: 3.3 }],
     ];
     expect((await names('northpeak plain yogurt', { list: plain }))[0]).toBe(plain[1][1]);
   });

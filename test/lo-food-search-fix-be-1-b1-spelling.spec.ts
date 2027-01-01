@@ -19,6 +19,7 @@ import { FoodService, FoodSearchResponse } from '../src/food/food.service';
 import type { PrismaService } from '../src/prisma.service';
 import { parseUsdaFoods, usdaFoodRow } from '../scripts/load-usda-foods';
 import { parseSeedFoods, seedFoodRow } from '../scripts/seed-built-in-foods';
+import { readableName } from '../src/food/food-names';
 
 const ROOT = join(__dirname, '..');
 const stub = <T>(v: unknown): T => v as T;
@@ -126,6 +127,6 @@ describe('LO-FOOD-SEARCH-FIX-BE-1 B1: a food word typed right is searched as typ
     expect(a.corrected_query).toBeUndefined();
     expect(a.did_you_mean).toBe(false);
     expect(requested).toEqual(expect.arrayContaining([usdaUrl(typed), offUrl(typed)]));
-    expect(a.results[0]?.name).toBe(food);
+    expect(a.results[0]?.name).toBe(readableName(food));
   });
 });

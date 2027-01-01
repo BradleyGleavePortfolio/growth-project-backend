@@ -140,7 +140,7 @@ describe('LS-1292-3 B2: a store brand typed right stays as typed while Open Food
     expect(a.corrected_query).toBeUndefined();
     expect(a.did_you_mean).toBe(false);
     expect(s.requested.filter((url) => url.includes('pastry'))).toEqual([]);
-    expect(listed(a)).toContain('MARKET PANTRY, OLIVE OIL [Target Stores]');
+    expect(listed(a)).toContain('Market Pantry, Olive Oil [Target Stores]');
   });
 
   it('"Market Pantry" alone, USDA and Open Food Facts answering as recorded: as typed, a Market Pantry row first', async () => {
