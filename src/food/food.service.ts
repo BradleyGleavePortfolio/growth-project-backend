@@ -65,6 +65,7 @@ import {
   isKnownBrand,
   isKnownWord,
   isProteinBrand,
+  isProteinBrandTyped,
   proteinBrandOf,
   proteinBrandWords,
 } from './protein-brands';
@@ -776,7 +777,7 @@ function holdsTypedFood(
   wish: ProteinWish | null,
 ): (item: FoodResult) => boolean {
   const holds = holdsEveryWord(typed, brands, rows);
-  if (!wish && !isProteinTyped(typed)) return holds;
+  if (!wish && !isProteinTyped(typed) && !isProteinBrandTyped(typed)) return holds;
   const less = withoutKind(typed, brands);
   const holdsLess = less ? holdsEveryWord(less, brands, rows) : () => false;
   return (item) =>
@@ -1572,9 +1573,9 @@ export class FoodService implements OnModuleInit {
     if (said !== typed && isProteinTyped(text)) spelled ??= text;
     let { refused, ...found } = await this.searchTyped(spelled ?? text, limit, viewerId, wish);
     let known: string | null = null;
-    if (isProtein && !refused?.usda && !(await this.holdsIt(found, spelled ?? text, wish))) {
+    if (isProtein && !(await this.holdsIt(found, spelled ?? text, wish))) {
       // Nothing holds the words: a known brand may be typed with a mistake ("carnaton"). What stands in a brand that was
-      // found is none ("body armor" of Bodyarmor), and a service that refused did not say that there is none.
+      // found is none ("body armor" of Bodyarmor). USDA that refused did not say that there is none: then our list does.
       const shown = found.results.map((r) => r.brand_or_restaurant ?? '').join(' ');
       const words = found.corrected_query ?? spelled ?? text;
       const ofFound = foldedWords(words).filter((w) => shown.toLowerCase().includes(w));
@@ -1582,7 +1583,8 @@ export class FoodService implements OnModuleInit {
         ...catalog,
         folded: new Set([...catalog.folded, ...ofFound]),
       });
-      const others = known ? await this.searchTyped(known, limit, viewerId, wish) : null;
+      const isAsked = !!known && (!refused?.usda || (await this.isListed(known)));
+      const others = known && isAsked ? await this.searchTyped(known, limit, viewerId, wish) : null;
       const isMore = !found.results.length && !!others?.results.length;
       if (known && others && (isMore || (await this.holdsIt(others, known, wish)))) {
         spelled = known;
@@ -1610,6 +1612,11 @@ export class FoodService implements OnModuleInit {
         ? { did_you_mean: true, corrected_query: found.corrected_query ?? spelled.toLowerCase() }
         : {}),
     };
+  }
+
+  /** PROTEIN-SEARCH-BE: whether our own list holds these words. */
+  private async isListed(words: string): Promise<boolean> {
+    return (await readBrandList(this.prisma, words).catch(() => [])).length > 0;
   }
 
   /** PROTEIN-SEARCH-BE: the brand's other foods, asked for with fewer of the words, or null when there are none. */
@@ -1680,7 +1687,7 @@ export class FoodService implements OnModuleInit {
     const held = heldOf(found.results);
     if (!brand || brands.stores.length || refused?.usda || held.some((item) => isMet(wish, item)))
       return found;
-    if ((await readBrandList(this.prisma, brand).catch(() => [])).length) return found;
+    if (await this.isListed(brand)) return found;
     const asIs = { ...wish, isAskedAsIs: true };
     const again = askedOutside(words, wish, brands).usda === brand ? `${brand} protein` : brand;
     const others = await this.searchTyped(again, limit, viewerId, asIs, {

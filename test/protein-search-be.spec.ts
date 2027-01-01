@@ -91,8 +91,16 @@ interface World {
   usda?: Json[];
   /** Open Food Facts refuses every question. */
   isRefused?: boolean;
+  /** USDA does. */
+  isUsdaRefused?: boolean;
 }
-function setup({ list = {}, off = {}, usda = [], isRefused = false }: World) {
+function setup({
+  list = {},
+  off = {},
+  usda = [],
+  isRefused = false,
+  isUsdaRefused = false,
+}: World) {
   const asked = { usda: [] as string[], off: [] as string[] };
   const listRows = new Map(Object.entries(list).map(([k, rows]) => [k, rows.map(listRow)]));
   const offRows = new Map(Object.entries(off).map(([k, rows]) => [k, rows.map(offRow)]));
@@ -100,6 +108,7 @@ function setup({ list = {}, off = {}, usda = [], isRefused = false }: World) {
     const url = new URL(String(input));
     if (url.hostname === 'api.nal.usda.gov') {
       asked.usda.push(url.searchParams.get('query') ?? '');
+      if (isUsdaRefused) return new Response('', { status: 429 });
       return new Response(JSON.stringify({ foods: usda }));
     }
     const words = url.searchParams.get('search_terms') ?? '';
@@ -443,10 +452,9 @@ describe('PROTEIN-SEARCH-BE: the food that is typed, and not another one', () =>
       250,
       16,
     ];
-    const { names } = await setup({ off: { 'quest protein cookie': [bar, cookie] } }).search(
-      'quest protein cookie 15g protein',
-    );
-    expect(names[0]).toBe(cookie[0]);
+    const off = { 'quest protein cookie': [bar, cookie], 'quest cookies': [bar, cookie] };
+    for (const typed of ['quest protein cookie 15g protein', 'quest cookies'])
+      expect((await setup({ off }).search(typed)).names[0]).toBe(cookie[0]);
   });
 
   const sizeOf = ([, , ...size]: Serving) => size;
@@ -509,6 +517,17 @@ describe('PROTEIN-SEARCH-BE: the food that is typed, and not another one', () =>
       [[drink[0]], undefined],
       [[shake[0]], 'body fortress whey'],
     ]);
+  });
+
+  it('while both services refuse a wrong letter is corrected to what our list holds', async () => {
+    const cakes: Serving = ['Power Cakes', 'Kodiak Cakes', '1/2 cup (53 g)', 53, 190, 14];
+    const world = { isRefused: true, isUsdaRefused: true };
+    const typed = 'kodiac cakes 14g protein';
+    const s = setup({ ...world, list: { 'kodiak cakes': [cakes] } });
+    expect((await s.search(typed)).names).toEqual([cakes[0]]);
+    const none = setup(world);
+    await none.search(typed);
+    expect(none.asked.usda).toEqual(['kodiac cakes']);
   });
 
   it('"legendary roll 20g": a word that is ordinary too is the brand that has so much', async () => {
