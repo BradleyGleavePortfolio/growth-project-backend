@@ -38,8 +38,6 @@ const DAY_MS = 86_400_000;
 /** pg_advisory_xact_lock namespace, one change of a client's list at a time: ASCII 'shop'. */
 const LOCK_NS_SHOPPING_LIST = 0x73686f70;
 
-/** A row a phone saved from a planned meal was bought for that meal: a recipe the client chooses does not count it. */
-const OPEN_OF_RECIPE = { is_checked: false, source_plan_slot_id: null };
 const RECIPE_FIELDS = { id: true, title: true, servings: true, ingredients: true } as const;
 
 /** `part`: what a mark of the meal, or of one of its foods, is for. */
@@ -186,7 +184,7 @@ export class ShoppingListService {
     return this.prisma.$transaction(async (tx) => {
       await this.begin(tx, viewer.id);
       const open = await tx.listItem.findMany({
-        where: { user_id: viewer.id, source_recipe_id: id, off_at: null, ...OPEN_OF_RECIPE },
+        where: { user_id: viewer.id, source_recipe_id: id, off_at: null, is_checked: false },
       });
       // The lines as they stand, as a phone of today saves them: it can read and show them too.
       const { count } = await tx.listItem.createMany({
@@ -348,9 +346,7 @@ export class ShoppingListService {
       select: RECIPE_FIELDS,
     });
     return ids.map((id) => {
-      const open = rows.filter(
-        (row) => row.source_recipe_id === id && !row.is_checked && row.source_plan_slot_id === null,
-      );
+      const open = rows.filter((row) => row.source_recipe_id === id && !row.is_checked);
       const recipe = found.find((one) => one.id === id);
       if (!recipe) {
         return { id, title: null, servings: null, foods: null, open: open.length, lines: [] };

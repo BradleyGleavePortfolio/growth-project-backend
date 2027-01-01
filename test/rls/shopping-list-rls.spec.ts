@@ -661,6 +661,12 @@ const CHILI = [
       expect(sum(await list(k))).toEqual([630, 0]);
       await change(k, { ids: open.map((i) => i.id), is_checked: false });
       expect(sum(await list(k))).toEqual([560, 70]);
+      // One line on the phone is both parts: they come in one call, in any order.
+      const both = [...open.map((i) => i.id), ...ids(first)];
+      await change(k, { ids: both, is_checked: false });
+      expect(sum(await list(k))).toEqual([0, 630]);
+      await change(k, { ids: both, is_checked: true });
+      expect(sum(await list(k))).toEqual([630, 0]);
     });
 
     it('what was bought and cleared does not come back either, and its Undo brings back what it cleared', async () => {

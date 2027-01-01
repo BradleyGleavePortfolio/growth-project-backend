@@ -288,6 +288,10 @@ describe('what a client did with a planned food', () => {
     expect(see(of(90), rest)).toEqual([[10, true]]);
     expect(see(of(70), rest)).toEqual([]);
     expect(see(of(90), twice(rest, A, { off: false }))).toEqual([[90, true]]);
+    // Taken off without being bought, and then the coach adds some.
+    const away = twice(UNTOUCHED, A, { off: true });
+    expect(see(of(90), away)).toEqual([[10, false]]);
+    expect(see(of(90), twice(away, B, { is_checked: true }))).toEqual([[10, true]]);
     // The phone unticked the 80 and ticked the 10 without a signal.
     const late = twice(twice(a, A, { is_checked: false }), B, { is_checked: true });
     expect(see(of(90), late)).toEqual([
