@@ -76,7 +76,11 @@ function makeStore() {
         const k = where.user_id_client_key;
         const s = k ? sessions.find((r) => r.user_id === k.user_id && r.client_key === k.client_key) : sessions.find((r) => r.id === where.id);
         if (!s) return null;
-        if (select) return { id: s.id, user_id: s.user_id };
+        // As Postgres answers the update's read: its columns, and its sets always a list (an unset list column: empty).
+        if (select) {
+          const exercises = full(s).exercises.map((e) => ({ ...e, seconds_per_set: e.seconds_per_set ?? [] }));
+          return { id: s.id, user_id: s.user_id, date: s.date, started_at: s.started_at ?? null, exercises };
+        }
         return include ? full(s) : { ...s };
       }),
       create: jest.fn(async ({ data }: { data: Row & { exercises?: { create: Row[] } } }) => {
