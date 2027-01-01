@@ -39,6 +39,7 @@
 | `PackagesController` | `src/packages/packages.controller.ts` | `POST /v1/coach/packages` | `free` | ❌ | **MUST stay free** — package creation enables client payments and rev-cut earnings. |
 | `PackagesController` | `src/packages/packages.controller.ts` | `PATCH /v1/coach/packages/:id` | `free` | ❌ | **MUST stay free** — package editing is part of the core free coaching flow. |
 | `PackagesController` | `src/packages/packages.controller.ts` | `DELETE /v1/coach/packages/:id` | `free` | ❌ | **MUST stay free** — package management is core free functionality. |
+| `PackagesController` | `src/packages/packages.controller.ts` | `PUT /v1/coach/packages/:id/welcome` | `free` | ❌ | **MUST stay free** — the free package a coach gives to everyone who joins. |
 | `V1CoachController` | `src/v1/v1-coach.controller.ts` | `POST /v1/coach/me/threads/:clientId/messages` | `free` | ❌ | Messaging is core free functionality — coaches need to communicate with clients at any tier. |
 | `V1CoachController` | `src/v1/v1-coach.controller.ts` | `POST /v1/coach/me/threads/:clientId/draft` | `free` | ❌ | Message draft saving is free — write-heavy autosave; blocking would degrade UX for free coaches. |
 | `WorkoutBuilderController` | `src/workout-builder/workout-builder.controller.ts` | `GET /workout-plans` | `free` | ❌ | Workout plan management is a core free feature (not AI-generated; hand-crafted by the coach). |
