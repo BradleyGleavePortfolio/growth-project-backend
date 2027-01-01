@@ -698,6 +698,59 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       expect(await sees(w)).toEqual(before);
     });
 
+    it('LO a: an earlier failure was paid on day 3, a later one never: the later one is told, until it is paid', async () => {
+      const w = await world();
+      await unpaid(w, 3);
+      subs.set(w.sub, 'active');
+      const bill = { ...invoice(w.sub), amount_paid: 4900, status: 'paid' };
+      await tell('invoice.paid', w.sub, { ...bill, charge: `ch_first_${w.plan}` });
+      expect(await home(w)).toMatchObject({ state: 'none', ended_unpaid: null });
+      const first = await prisma.chargeSettlement.updateMany({
+        where: { stripe_charge_id: `ch_first_${w.plan}` },
+        data: { created_at: on(3) },
+      });
+      expect(first.count).toBe(1);
+      jest.setSystemTime(on(30));
+      subs.set(w.sub, 'past_due');
+      const next = invoice(w.sub); // the stub names this one as the newest invoice
+      await tell('invoice.payment_failed', w.sub, { ...next, attempt_count: 1, status: 'open' });
+      expect((await home(w)).state).toBe('past_due');
+      await until(44);
+      await ends(w.sub);
+      const told = (await home(w)).ended_unpaid;
+      expect(told).toMatchObject({ purchase_id: w.plan });
+      expect(told.failed_at).toMatch(/^2026-11-04T/);
+      expect(await sees(w)).toEqual(CLOSED);
+      jest.setSystemTime(on(45));
+      await tell('invoice.paid', w.sub, {
+        ...{ ...next, amount_paid: 4900, status: 'paid', charge: `ch_second_${w.plan}` },
+      });
+      expect((await home(w)).ended_unpaid).toBeNull();
+      expect(await sees(w)).toEqual(CLOSED);
+    });
+
+    it('LO b: two plans ended unpaid, one bill paid: the other one is still told', async () => {
+      const w = await world();
+      const sub2 = `sub_${randomUUID()}`;
+      const two = await buy(w.sam, w.riley, await pack(w.sam, 'Running', []), sub2);
+      // The row's own clock is not the held one: bought on day -3, as the first plan.
+      await prisma.clientPurchase.update({ where: { id: two }, data: { created_at: new Date() } });
+      jest.setSystemTime(on(0));
+      await fail(w.sub);
+      jest.setSystemTime(on(1));
+      await fail(sub2);
+      await until(15);
+      await ends(w.sub);
+      await ends(sub2);
+      expect((await home(w)).ended_unpaid).toMatchObject({ purchase_id: w.plan });
+      const paid = { ...invoice(w.sub), amount_paid: 4900, status: 'paid' };
+      await tell('invoice.paid', w.sub, { ...paid, charge: `ch_late_${w.plan}` });
+      expect((await home(w)).ended_unpaid).toMatchObject({ purchase_id: two, plan_name: 'Running' });
+      const paid2 = { ...invoice(sub2), amount_paid: 4900, status: 'paid' };
+      await tell('invoice.paid', sub2, { ...paid2, charge: `ch_late_${two}` });
+      expect((await home(w)).ended_unpaid).toBeNull();
+    });
+
     it('ended by the client, or moved to another coach since: nothing is told', async () => {
       const [w, gone] = [await world(), await world()];
       await unpaid(w, 12);
