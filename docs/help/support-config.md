@@ -43,19 +43,20 @@ are publish-time config, sourced as documented in `_tokens.md`.
    Zendesk — operator's choice).
 3. Tag routing on the `category` field from the intake schema in
    [`contact-support.md`](./contact-support.md):
-   - `outage`, `security` → on-call engineer queue, paged.
-   - `billing` → billing queue, daytime SLA.
-   - `client_signup`, `data`, `account_merge`, `other` → general
-     queue, two-business-day SLA.
+   - `outage`, `security`, `billing` → read first.
+   - `client_signup`, `data`, `account_merge`, `other` → after those.
+
+   The pages publish one answer time for all of them
+   ([`support-boundaries.md`](./support-boundaries.md)).
 
 The intake form on the help site populates `category` directly;
 inbound email without the field defaults to `other`.
 
 ## Status page
 
-`${STATUS_URL}` is owned and operated by the on-call engineer. The
-help content is not the place to announce incidents — when the
-platform is degraded, update the status page, not these files.
+`${STATUS_URL}` is written by hand and changes with a release, not
+during an incident. The help content is not the place to announce
+incidents either.
 
 The help content links to `${STATUS_URL}` exactly once, in
 [`support-boundaries.md`](./support-boundaries.md), so coaches know
@@ -83,14 +84,14 @@ for. See the index in that folder for the trigger graph.
 
 ## What lives where
 
-| Concern | Source of truth |
-| --- | --- |
-| Public coach help | `docs/help/*.md` (this folder) |
-| Onboarding emails | `docs/emails/onboarding/*.md` |
-| Operator runbooks | `docs/*.md` (parent folder, e.g. `deploy-runbook.md`) |
-| Module-level engineering docs | `src/<module>/README.md` |
-| Platform-wide env vars and contracts | root `README.md` |
-| Status and incidents | `${STATUS_URL}` |
+| Concern                              | Source of truth                                       |
+| ------------------------------------ | ----------------------------------------------------- |
+| Public coach help                    | `docs/help/*.md` (this folder)                        |
+| Onboarding emails                    | `docs/emails/onboarding/*.md`                         |
+| Operator runbooks                    | `docs/*.md` (parent folder, e.g. `deploy-runbook.md`) |
+| Module-level engineering docs        | `src/<module>/README.md`                              |
+| Platform-wide env vars and contracts | root `README.md`                                      |
+| Status and incidents                 | `${STATUS_URL}`                                       |
 
 If a piece of information could go in two of those places, prefer
 the one closer to the audience that needs it most.

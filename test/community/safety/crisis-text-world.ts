@@ -181,6 +181,7 @@ export function world(opts: WorldOptions = {}) {
     ),
     user: {
       findUnique: jest.fn(async (a: unknown) => table('user').findUnique(a)),
+      findMany: jest.fn(async () => []), // NAMES-OPT-IN: nobody said yes to the full name
     },
     communityWin: {
       create: jest.fn(async (a: { data: Row }) => ({

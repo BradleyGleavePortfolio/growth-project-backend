@@ -177,6 +177,23 @@ describe('WearableInsightsService', () => {
     });
   });
 
+  // HEALTH-EMPTY: with nothing to read there is nothing to say. The gateway is the one place that spends the
+  // coach's AI budget, so a call that never reaches it counts nothing.
+  describe('no samples in the window', () => {
+    it.each([
+      ['coach', (svc: WearableInsightsService) => svc.generateForCoach(COACH, CLIENT, BUCKET)],
+      ['client', (svc: WearableInsightsService) => svc.generateForClient(CLIENT, BUCKET)],
+    ])('%s: the "not enough data" answer, and Roman is not asked', async (_side, ask) => {
+      const mocks = makeMocks();
+      mocks.prisma.wearableSample.findMany.mockResolvedValue([]);
+      mocks.gateway.invoke.mockResolvedValue(gatewayReply(validCoachJson()));
+
+      await expect(ask(build(mocks))).resolves.toEqual(emptyInsight());
+      expect(mocks.gateway.invoke).not.toHaveBeenCalled();
+      expect(mocks.cache.set).not.toHaveBeenCalled();
+    });
+  });
+
   describe('cache miss', () => {
     it('calls the LLM, validates output, writes cache (audit via gateway)', async () => {
       const mocks = makeMocks();

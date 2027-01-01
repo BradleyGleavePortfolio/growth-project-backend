@@ -207,12 +207,6 @@ export class CommunityCohortWriteRepository {
     });
   }
 
-  /**
-   * Soft-archive a cohort and cascade its memberships to `removed`. Done in a
-   * single transaction so a cohort is never left half-archived with live
-   * members. Messages and posts are intentionally left intact (still readable);
-   * only membership status changes. Sets archived_at + status='archived'.
-   */
   /** How many of `ids` are live packages of this coach (C6-ACCESS: not archived, not switched off). */
   async coachPackageCount(coachId: string, ids: string[]): Promise<number> {
     return this.prisma.coachPackage.count({
@@ -220,20 +214,39 @@ export class CommunityCohortWriteRepository {
     });
   }
 
+  /**
+   * Soft-archive a cohort and cascade its memberships to `removed`. Done in a
+   * single transaction so a cohort is never left half-archived with live
+   * members. Messages and posts are intentionally left intact (still readable);
+   * only membership status changes. Sets archived_at + status='archived' (archiveOnce).
+   */
   async archive(cohortId: string): Promise<CohortWithPackages> {
+    return this.prisma.$transaction((tx) => this.archiveOnce(tx, cohortId));
+  }
+
+  /**
+   * One moment on the space and on the rows it closes: who took part is read from the two being equal
+   * (community-challenge-people.ts). So only the one who finds archived_at empty writes it. A second request at the same
+   * moment waits for the first (the row of the space), finds the date and closes nothing.
+   */
+  private async archiveOnce(tx: Tx, cohortId: string): Promise<CohortWithPackages> {
     const now = new Date();
-    const [cohort] = await this.prisma.$transaction([
-      this.prisma.communityCohort.update({
-        where: { id: cohortId },
-        data: { status: 'archived', archived_at: now },
-        include: PACKAGES,
-      }),
-      this.prisma.communityMembership.updateMany({
+    const { count } = await tx.communityCohort.updateMany({
+      where: { id: cohortId, archived_at: null },
+      data: { status: 'archived', archived_at: now },
+    });
+    if (count > 0) {
+      await tx.communityMembership.updateMany({
         where: { cohort_id: cohortId, status: { not: 'removed' } },
         data: { status: 'removed', removed_at: now },
-      }),
-    ]);
-    return cohort;
+      });
+    }
+    // Also the space whose status a change at the same moment set back: archived again, under its first date.
+    return tx.communityCohort.update({
+      where: { id: cohortId },
+      data: { status: 'archived' },
+      include: PACKAGES,
+    });
   }
 
   /** COMMUNITY-LAYERS-BE: archive a section as archive() does, and in the same transaction move the spaces inside it
@@ -248,16 +261,7 @@ export class CommunityCohortWriteRepository {
           data: { parent_id: r.parent_id, sort_order: r.sort_order },
         });
       }
-      const now = new Date();
-      await tx.communityMembership.updateMany({
-        where: { cohort_id: section.id, status: { not: 'removed' } },
-        data: { status: 'removed', removed_at: now },
-      });
-      return tx.communityCohort.update({
-        where: { id: section.id },
-        data: { status: 'archived', archived_at: now },
-        include: PACKAGES,
-      });
+      return this.archiveOnce(tx, section.id);
     });
   }
 }

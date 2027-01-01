@@ -39,13 +39,16 @@ type RepoMock = {
   createChallenge: jest.Mock;
   findChallengeById: jest.Mock;
   listChallenges: jest.Mock;
-  updateChallenge: jest.Mock;
+  updateRunning: jest.Mock;
+  lapsedYes: jest.Mock;
   archiveChallenge: jest.Mock;
   findParticipation: jest.Mock;
   createParticipation: jest.Mock;
   updateParticipation: jest.Mock;
   applyProgressAtomically: jest.Mock;
   listParticipationsByProgress: jest.Mock;
+  sharers: jest.Mock;
+  takingPart: jest.Mock;
   findOptIn: jest.Mock;
   setOptIn: jest.Mock;
   clearOptIn: jest.Mock;
@@ -140,13 +143,16 @@ describe('CommunityChallengesService', () => {
       createChallenge: jest.fn(),
       findChallengeById: jest.fn(),
       listChallenges: jest.fn(),
-      updateChallenge: jest.fn(),
+      updateRunning: jest.fn(),
+      lapsedYes: jest.fn().mockResolvedValue([PEER_ID]),
       archiveChallenge: jest.fn(),
       findParticipation: jest.fn(),
       createParticipation: jest.fn(),
       updateParticipation: jest.fn(),
       applyProgressAtomically: jest.fn(),
       listParticipationsByProgress: jest.fn(),
+      sharers: jest.fn().mockResolvedValue({ count: 2, place: 1 }),
+      takingPart: jest.fn(async (_challenge: unknown, ids: string[]) => new Set(ids)), // everybody, unless a case says
       findOptIn: jest.fn(),
       setOptIn: jest.fn(),
       clearOptIn: jest.fn(),
@@ -441,7 +447,46 @@ describe('CommunityChallengesService', () => {
       // returned NOR become a public cursor token (Failure #5 IDOR / #21 / #23).
       const call = repo.listParticipationsByProgress.mock.calls[0][0];
       expect(call.challengeId).toBe(CH_A);
-      expect(call.consent).toEqual({ workspaceId: WS_A });
+      expect(call.consent).toEqual({ workspaceId: WS_A, lapsed: [PEER_ID] });
+    });
+
+    it('a later page goes on from the place of its first row, as this caller sees the board', async () => {
+      const FIRST = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+      repo.findChallengeById.mockResolvedValue(challenge({ leaderboard_enabled: true }));
+      access.canAccessWorkspace.mockResolvedValue(true);
+      repo.findOptIn.mockResolvedValue(optInRow());
+      repo.listParticipationsByProgress.mockResolvedValue({
+        items: [participation({ id: FIRST, user_id: PEER_ID }), participation()],
+        nextCursor: null,
+      });
+      repo.sharers.mockResolvedValue({ count: 45, place: 21 });
+
+      const res = await service.getLeaderboard(member, CH_A, { cursor: PART_ID });
+
+      expect(res.rows.map((r) => [r.rank, r.is_self])).toEqual([
+        [21, false],
+        [22, true],
+      ]);
+      expect(repo.sharers).toHaveBeenCalledWith(MEMBER_ID, expect.anything(), FIRST);
+    });
+
+    it('the places are counted from the first row that is shown: who no longer takes part has none', async () => {
+      const GONE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+      repo.findChallengeById.mockResolvedValue(challenge({ leaderboard_enabled: true }));
+      access.canAccessWorkspace.mockResolvedValue(true);
+      repo.findOptIn.mockResolvedValue(optInRow());
+      repo.listParticipationsByProgress.mockResolvedValue({
+        items: [participation({ id: GONE, user_id: PEER_ID }), participation()],
+        nextCursor: GONE,
+      });
+      repo.takingPart.mockResolvedValue(new Set([MEMBER_ID]));
+      repo.sharers.mockResolvedValue({ count: 1, place: 1 });
+
+      const res = await service.getLeaderboard(member, CH_A);
+
+      expect(res.rows.map((r) => [r.rank, r.user_id])).toEqual([[1, MEMBER_ID]]);
+      expect(res.next_cursor).toBe(GONE); // the page goes on where the whole one ended
+      expect(repo.sharers).toHaveBeenCalledWith(MEMBER_ID, expect.anything(), PART_ID);
     });
   });
 
@@ -468,6 +513,16 @@ describe('CommunityChallengesService', () => {
       const outRes = await service.setLeaderboardOptIn(member, CH_A, false);
       expect(repo.clearOptIn).toHaveBeenCalledTimes(1);
       expect(outRes.participation.leaderboard_opted_in).toBe(false);
+    });
+
+    it('whoever joined can stop sharing when the space is closed to them, and not start again', async () => {
+      access.canAccessWorkspace.mockResolvedValue(false);
+      repo.findParticipation.mockResolvedValue(participation());
+      await service.setLeaderboardOptIn(member, CH_A, false);
+      expect(repo.clearOptIn).toHaveBeenCalledWith(CH_A, MEMBER_ID);
+      const start = service.setLeaderboardOptIn(member, CH_A, true);
+      await expect(start).rejects.toBeInstanceOf(NotFoundException);
+      expect(repo.setOptIn).not.toHaveBeenCalled();
     });
   });
 

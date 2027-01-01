@@ -40,10 +40,11 @@ export const spaceAccessKey = (spaceId: string, personId: string): string =>
 
 /** The one rule for a full name (the owner, 12-30: a client's only when they agreed to show it). In a space open to
  * all of the coach's clients, with the viewer let in by the rule and the person on its roster, the coach reads
- * everybody's full name and everybody reads the coach's. Another client reads a first name, their own included:
- * what they read of themselves is what others see. A [space, person] of a space (its roster, posts, comments and
- * chat) asks that space; null asks the coach-wide surfaces (the Hall, wins, the leaderboard): any such space.
- * At most three round trips; one when the workspace has no such space. */
+ * everybody's full name and everybody reads the coach's. Another client reads a first name, or the full name of a
+ * person who said yes for this coach (full-name-choice.ts), their own included: what they read of themselves is what
+ * others see. A [space, person] of a space (its roster, posts, comments and chat) asks that space; null asks the
+ * coach-wide surfaces (the Hall, wins, the leaderboard): any such space.
+ * At most three round trips one after the other; one when the workspace has no such space. */
 export async function fullNamesFor(
   prisma: PrismaService,
   viewerId: string,
@@ -58,11 +59,24 @@ export async function fullNamesFor(
         })
       : [];
   const coachId = spaces[0]?.workspace.coach_id;
-  const mayRead = (person: string) => viewerId === coachId || person === coachId;
-  const mine = await spacesOpenTo(
-    prisma,
-    spaces.map((c) => [c.id, viewerId] as const),
-  );
+  const [mine, agreed] = await Promise.all([
+    spacesOpenTo(
+      prisma,
+      spaces.map((c) => [c.id, viewerId] as const),
+    ),
+    coachId && viewerId !== coachId
+      ? prisma.user.findMany({
+          where: {
+            id: { in: [...new Set(named.map(([, person]) => person))] },
+            full_name_shown: true,
+            full_name_coach_id: coachId,
+          },
+          select: { id: true },
+        })
+      : [],
+  ]);
+  const yes = new Set(agreed.map((u) => u.id));
+  const mayRead = (person: string) => viewerId === coachId || person === coachId || yes.has(person);
   const shared = spaces.map((c) => c.id).filter((c) => mine.has(spaceAccessKey(c, viewerId)));
   const within = (space: string | null) => (space ? shared.filter((c) => c === space) : shared);
   const pairs = named

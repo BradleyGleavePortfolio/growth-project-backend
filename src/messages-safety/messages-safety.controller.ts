@@ -11,12 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -84,7 +79,7 @@ export class MessagesSafetyController {
   @ApiOperation({
     summary: 'Block a user',
     description:
-      'Adds the target user to the caller\'s blocklist. Idempotent. The blocked user is never informed; messaging list, unread counts, and push fanout all suppress them server-side.',
+      "Adds the target user to the caller's blocklist. Idempotent. The blocked user is never informed; messaging list, unread counts, and push fanout all suppress them server-side.",
   })
   @ApiResponse({
     status: 201,
@@ -109,7 +104,7 @@ export class MessagesSafetyController {
   @ApiOperation({
     summary: 'Unblock a user',
     description:
-      'Removes the target from the caller\'s blocklist. Idempotent — returns 200 even when no row existed.',
+      "Removes the target from the caller's blocklist. Idempotent — returns 200 even when no row existed.",
   })
   @ApiResponse({
     status: 200,
@@ -124,7 +119,8 @@ export class MessagesSafetyController {
   @Delete('users/:id/block')
   unblockUser(
     @Request() req: AuthedRequest,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    // A user id, or the key of a row of the board as the list gave it (version 8).
+    @Param('id', new ParseUUIDPipe()) id: string,
   ): Promise<{ blockedUserId: string; unblocked: true }> {
     return this.safety.unblockUser(req.user.id, id);
   }
@@ -132,7 +128,7 @@ export class MessagesSafetyController {
   @ApiOperation({
     summary: 'List blocked users',
     description:
-      'Returns the caller\'s current blocklist for the mobile Settings → Blocked Users screen.',
+      "Returns the caller's current blocklist for the mobile Settings → Blocked Users screen.",
   })
   @ApiResponse({
     status: 200,
@@ -142,9 +138,9 @@ export class MessagesSafetyController {
   // read another user's blocks. Any logged-in role.
   @Roles('student', 'coach', 'owner')
   @Get('users/blocks')
-  listBlocks(@Request() req: AuthedRequest): Promise<
-    Array<{ blockedId: string; displayName: string; blockedAt: string }>
-  > {
+  listBlocks(
+    @Request() req: AuthedRequest,
+  ): Promise<Array<{ blockedId: string; displayName: string; blockedAt: string }>> {
     return this.safety.listBlocks(req.user.id);
   }
 }
