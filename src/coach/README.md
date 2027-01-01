@@ -47,6 +47,26 @@ coach's own roster.
 | `POST` | `/coach/guidelines/:client_id`                | coach / owner                                            | `:client_id`, body                             | Upsert guideline                                                                                                                                                                                                                                                                      |
 | `GET`  | `/coach/alerts`                               | coach / owner                                            | `?acknowledged=true\|false&limit=&before=`     | Alert inbox                                                                                                                                                                                                                                                                           |
 
+### The page before the call (CALL-PAGE)
+
+`GET /coach/clients/:id/call-page` gives a coach everything to read before the weekly call in one answer: the next
+session, the coach's own notes, macro targets and averages, movements, weight and the last check-in. `GET`, `PUT` and
+`DELETE /coach/clients/:id/notes(/:noteId)` read, write and remove the notes (2,000 letters at most). All of them: 404
+unless the client is the caller's now.
+
+- **Notes are private to their writer.** Another coach, the client, a sub-coach, the platform's owner and Roman never
+  read one; after a move the old coach reads none and the new coach is not told that there were any. They are in
+  nobody's download and in no log (`test/coach-client-notes-stay-private.spec.ts`).
+- **The phone makes the id of a note**, so a note that is sent twice is one note.
+- **Seven days** means the seven days before today in the client's own days; `period` names the first and the last.
+- **Movements** are exercises: `planned` counts those with at least one set asked for, on every planned day of the
+  seven, whoever planned it; `done` those with every set done, in the exercise itself or in the one that stood in for
+  it, on whatever day; `partly` those with some. A day closed for want of payment does not count unless it was done. A
+  finished day that cannot be held against its plan is in `days_not_known` and nowhere else.
+- **Macros** are the average of the days with food on them, against the target in force today.
+- A part the client does not share is null, and `shares` says so. `call_page: true` in the week answer tells the phone
+  that this server has the page.
+
 ### `/coach/clients/risk-board` — detail
 
 **Route ordering note:** This static route (`/coach/clients/risk-board`)
