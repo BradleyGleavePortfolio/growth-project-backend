@@ -456,17 +456,16 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
     });
 
     it.each([
-      ['as it is typed', 'cottage chese', 300, 600],
-      ['only as it is corrected', 'cottage cheese', 300, 600],
-      ['and USDA takes longer', 'cottage cheese', 1500, 1500],
+      ['as it is typed', 'cottage chese', 300],
+      ['as it is corrected', 'cottage cheese', 300],
+      ['as it is corrected, and USDA is slow', 'cottage cheese', 1500],
     ])(
       'a misspelled word is corrected as soon as USDA has answered: the list knows it %s',
-      async (_what, known, usdaLate, after) => {
+      async (_what, known, usdaLate) => {
         const s = withList([cheese], usdaLate, { [known]: [cottage] });
         const { answer, ms } = await timed(s.search('cottage chese'));
         expect(answer?.answer.corrected_query).toBe('cottage cheese');
-        // USDA is asked for the corrected words too.
-        expect([ms >= after, ms <= after + usdaLate + 100]).toEqual([true, true]);
+        expect([ms >= usdaLate, ms <= usdaLate + 100]).toEqual([true, true]);
         await isKept(s, 'cottage chese');
       },
     );

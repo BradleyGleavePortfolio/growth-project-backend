@@ -1612,8 +1612,8 @@ export class FoodService implements OnModuleInit {
    * is kept for the next search; what goes wrong in it then reaches nobody. An early answer is put together as if the outside
    * services had refused.
    * FOOD-FAST-BE: with rows of our own brand list, which holds the packaged foods of both services, the answer goes out at once
-   * when its first row holds every typed word, and no service is waited for. Else it goes out when USDA is in: only USDA says
-   * whether a word is a mistake.
+   * when its first row holds every typed word, and no service is waited for. Only USDA says whether a word is a mistake: such a
+   * search waits for that one answer. What our own foods do not hold goes out when USDA is in.
    */
   private firstAnswer(
     q: string,
@@ -1645,13 +1645,13 @@ export class FoodService implements OnModuleInit {
     return new Promise((resolve, reject) => {
       let isOut = false;
       const end = pause(LATEST_LOOK_MS);
-      /** An early answer with what USDA says until the latest look, or with our own foods alone. */
-      const answerNow = async (isListed: boolean, isUsdaAsked: boolean) => {
+      /** An early answer out of our own foods and what USDA says, until the latest look, to what it is waited for. */
+      const answerNow = async (isListed: boolean, isWaitedFor: (question: string) => boolean) => {
         if (isOut) return;
         const answer = await this.searchShared(q, limit, null, vocabulary, own, {
           once,
           usda: (question, ask) =>
-            isUsdaAsked ? Promise.race([once(question, ask), end.then(late)]) : late(),
+            isWaitedFor(question) ? Promise.race([once(question, ask), end.then(late)]) : late(),
           off: (text) => Promise.race([offAsked.get(text) ?? late(), late()]),
           look: () => {},
         });
@@ -1662,9 +1662,10 @@ export class FoodService implements OnModuleInit {
       const lookAt = async ({ listed, isDoubted, isCorrected }: SearchLook) => {
         const [short, long] = [OFF_SHORT_WAIT_MS, LATEST_LOOK_MS - CORRECTED_SEARCH_MS].map(pause);
         const isListed = await listed;
-        if (isListed && !isDoubted && !isCorrected) await answerNow(true, false);
+        if (isListed && !isCorrected)
+          await answerNow(true, (question) => isDoubted && question === `usda ${q}`);
         await (isDoubted && !isListed ? long : short);
-        await answerNow(isListed, true);
+        await answerNow(isListed, () => true);
       };
       const look = (search: SearchLook) =>
         void lookAt(search).catch((err) => {
