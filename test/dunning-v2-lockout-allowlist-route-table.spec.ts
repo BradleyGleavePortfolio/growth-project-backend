@@ -256,6 +256,8 @@ const EXPECTED_BASIC_FUNCTIONS_WHILE_LOCKED: readonly string[] = [
   'DELETE workouts/:id WorkoutController',
   'GET foods/:id FoodController',
   'GET foods/barcode/:upc FoodController',
+  'GET foods/chains FoodController',
+  'GET foods/chains/:key FoodController',
   'GET foods/search FoodController',
   'GET assignments/:assignmentid AssignmentController',
   'GET assignments/me AssignmentController',
