@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { FoodItem, Prisma } from '@prisma/client';
 import { describeFailure } from '../observability/log-pii';
 import { PrismaService } from '../prisma.service';
-import { BRAND_MIN_PREFIX, MAX_WORDS, type BrandFood } from '../brand-foods/brand-foods.read';
+import { BRAND_MIN_PREFIX, type BrandFood } from '../brand-foods/brand-foods.read';
 import {
   CHAIN_ID_PREFIX,
   chainAnswer,
@@ -42,6 +42,7 @@ import {
   foldedWords,
   typedBrands,
 } from './food-spelling';
+import { MAX_WORDS } from '../brand-foods/brand-foods.read';
 import { oneOfEach, packBrand, readable } from './food-names';
 import { brandOfTypedStore, storeBrandQuery, storeOwnWords } from './food-stores';
 import {
