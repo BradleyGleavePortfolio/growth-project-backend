@@ -138,6 +138,10 @@ Admin: any state ──POST /admin/users/:id/delete──► DELETED
    (`community_voice_erasures`) the folder of the person's own photos (space,
    meals, coaching chat) and every photo a coach sent them in the coaching
    chat. Nothing external happens yet.
+   The person's sessions ahead (asked for or booked) are cancelled, with every
+   coach, so no coach keeps a booked time without a client; past and finished
+   ones stay. After commit each one is audited without the person and its
+   calendar entry and meeting are cancelled. Nobody is told.
 2. Tombstone the `User` row: email `deleted-<id>@tombstone.invalid`, name
    "Deleted user", phone, coach link, push token, leaderboard name, signup
    ref and payout method cleared, `deleted_at` set.
