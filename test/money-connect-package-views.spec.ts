@@ -74,6 +74,7 @@ function setup(
       findFirst: jest.fn(async ({ where }) => packages.find((p) => matches(p, where)) ?? null),
       update: jest.fn(async ({ where, data }) => ({ ...packages.find((p) => p.id === where.id), ...data })),
     },
+    scheduledDrop: { findMany: jest.fn(async () => []) },
     coachPackageContent: { count: jest.fn(async () => 2) },
     clientPurchase: {
       count: jest.fn(async ({ where }) => purchases.filter((p) => matches(p, where)).length),

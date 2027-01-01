@@ -12,6 +12,8 @@ import { isFreeOffer } from '../packages/packages.service';
 // checkout, coachless until the purchase's entitlement attaches them.
 // JOIN-LINK-FREE-BE: nobody chose the package of step 3, so in step 2 it is the
 // default only while the coach has no other usable one (isAutomatic).
+// START-SELF: a free join for which nobody picked a package is given the coach's welcome package, if one is chosen
+// (welcomeInstead). It never turns a paid join into a free one.
 // #ALM-E109: a paid join also lists the coach's other usable paid packages (`options`) to pick.
 
 export const GETTING_STARTED_PACKAGE_NAME = 'Getting started';
@@ -168,6 +170,27 @@ export function givenOnPurpose(
   code: { package_id: string | null; coach_link: boolean },
 ): boolean {
   return pkg.id === code.package_id && !(code.coach_link && isFreeOffer(pkg));
+}
+
+/**
+ * START-SELF: the package a join is given in the place of `pkg`: the coach's welcome package, when the join is free
+ * and nobody picked `pkg` for it. A package to pay for, a free code for one, and a coach who chose none stay as is.
+ */
+export async function welcomeInstead(
+  db: PackageDb,
+  pkg: CoachPackage,
+  code: { package_id: string | null; grant_mode: InviteGrantMode; coach_link: boolean },
+): Promise<CoachPackage> {
+  if (joinGrantMode(pkg, code) !== 'free' || givenOnPurpose(pkg, code)) return pkg;
+  const chosen = await db.coachPackage.findFirst({
+    where: { coach_id: pkg.coach_id, welcome: true },
+  });
+  return canWelcome(chosen, pkg.coach_id) ? chosen : pkg;
+}
+
+/** START-SELF: a package a coach may give to everyone who joins: usable, and nothing to charge. */
+export function canWelcome(pkg: CoachPackage | null, coachId: string): pkg is CoachPackage {
+  return usable(pkg, coachId) && isFreeOffer(pkg);
 }
 
 export function joinPackageView(pkg: CoachPackage, mode: InviteGrantMode): JoinPackageView {

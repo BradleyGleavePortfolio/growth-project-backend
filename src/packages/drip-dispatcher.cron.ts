@@ -2,12 +2,12 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import type { Prisma, ScheduledDrop } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { CHECK_IN } from './asset-resolvers/assignable-asset-resolver.interface';
 import { isSourceGone } from './asset-resolvers/assignable-asset-resolver.errors';
 import { AssignableAssetResolverRegistry } from './asset-resolvers/assignable-asset-resolver.registry';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { REFUND_STOPS } from './drop-status';
+import { pieceName } from './given-pieces';
 import { heldForHour, nobodyToSendTo, textToSend, type TextStop } from './text-gate';
 import { isLiveAccess, liveAccessWhere } from '../checkout/dunning-v2/dunning-grace';
 
@@ -685,10 +685,7 @@ export class DripDispatcherCron {
       );
       return;
     }
-    const message = drop.asset_id === CHECK_IN ? 'a check-in' : 'a message';
-    const title =
-      drop.display_title ?? (drop.asset_type === 'auto_message' ? message : drop.asset_type);
-    const body = `Drip drop failed to deliver to a buyer: "${title}". Please review.`;
+    const body = `One of your clients did not get "${pieceName(drop)}" from their package. Open the client to give it to them.`;
     try {
       await this.notifications.createNotification({
         user_id: purchase.coach_user_id,
