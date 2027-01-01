@@ -333,7 +333,7 @@ describe('locked dependency compatibility', () => {
         effect: { 3: '3.22.1' },
         multer: { 2: '2.5.0' },
         qs: { 6: '6.16.0' },
-        'js-yaml': { 3: '3.15.2', 4: '4.3.2' },
+        'js-yaml': { 3: '3.15.3', 4: '4.3.3' },
         minimatch: {
           3: '3.1.3', 4: '4.2.4', 5: '5.1.7', 6: '6.2.1',
           7: '7.4.7', 8: '8.0.5', 9: '9.0.6', 10: '10.2.1'
@@ -401,7 +401,7 @@ describe('locked dependency compatibility', () => {
       }, {
         effect: '3.22.1',
         deepmerge: '8.0.0', multer: '2.5.0', expressQs: '6.16.0',
-        bodyParserQs: '6.16.0', swaggerYaml: '4.3.2', diff: '9.0.0'
+        bodyParserQs: '6.16.0', swaggerYaml: '4.3.3', diff: '9.0.0'
       });
     `);
   });
