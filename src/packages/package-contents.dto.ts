@@ -45,16 +45,40 @@ const hour = z
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'at must be an hour from 00:00 to 23:59, written HH:MM')
   .optional();
 
+// MSG-TIME-BE: a message or a check-in can go out so many minutes after the purchase or the join instead of on a day,
+// { after_minutes } and nothing beside it but check_in (the service refuses it on any other piece). The list of a
+// package's pieces says that this server knows it, in these two numbers: an app offers it only when they are there.
+export const AFTER_MINUTES = { min: 1, max: 1440 } as const;
+const MINUTES = 'Pick from 1 minute to 24 hours.';
+/** Read on a phone that does not know the minutes yet: it sends a day beside them, also when only the words changed. */
+const MINUTES_ALONE =
+  'This goes out some minutes after the client joins. Update the app to change this message.';
+
 const RelativeToPurchasePayload = z
   .object({
     // Days of the client: 0 is Day 1, the calendar day of the purchase where the
     // client is. A text goes out at its hour of that day, any other piece at 0:00,
     // and nothing earlier than the purchase; integer ≥ 0.
-    offset_days: z.number().int().min(0),
+    offset_days: z.number().int().min(0).optional(),
     at: hour,
+    after_minutes: z
+      .number(MINUTES)
+      .int(MINUTES)
+      .min(AFTER_MINUTES.min, MINUTES)
+      .max(AFTER_MINUTES.max, MINUTES)
+      .optional(),
     check_in: CheckInAsks,
   })
-  .strict();
+  .strict()
+  .superRefine(({ offset_days, at, after_minutes }, ctx) => {
+    const refuse = (field: string, message: string) =>
+      ctx.addIssue({ code: 'custom', path: [field], message });
+    if (after_minutes === undefined) {
+      if (offset_days === undefined) refuse('offset_days', 'Pick the day it goes out.');
+    } else if (offset_days !== undefined || at !== undefined) {
+      refuse('after_minutes', MINUTES_ALONE);
+    }
+  });
 
 const FixedCalendarPayload = z
   .object({

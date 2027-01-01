@@ -625,6 +625,21 @@ const ROWS: RegisteredReader[] = [
     },
   ),
   r(
+    'notifications/notifications.service.ts',
+    'NotificationsService.ringWaitingMessage',
+    ['CoachMessage'],
+    'push',
+    'the one push for a message that came before the first push address of a client (MSG-TIME-BE): who wrote the newest unread one; no words are read, the lock screen line is fixed',
+    {
+      block:
+        'the author and the coach go with the push (otherUserId, alsoUserId): heldPushDropReason drops it for a block either way with one of them',
+      ban: NA_1TO1_BAN,
+      removed: 'deleted_at null',
+      departed: CURRENT_COACH,
+    },
+    { covered: 'test/rls/message-minutes-rls.spec.ts (live, each rule in turn)' },
+  ),
+  r(
     'notifications/digest.service.ts',
     'DigestService._buildCoachDigestData',
     ['CoachMessage'],
