@@ -159,14 +159,12 @@ export class UsersService {
           data: { expo_push_token: null },
         });
       }
-      const before =
-        token &&
-        (await tx.user.findUnique({ where: { id: userId }, select: { expo_push_token: true } }));
-      await tx.user.update({
-        where: { id: userId },
-        data: { expo_push_token: token },
-      });
-      return !!before && before.expo_push_token === null;
+      const data = { expo_push_token: token };
+      // Of two addresses at the same moment only one finds none before it.
+      const none = { id: userId, expo_push_token: null };
+      if (token && (await tx.user.updateMany({ where: none, data })).count > 0) return true;
+      await tx.user.update({ where: { id: userId }, data });
+      return false;
     });
     // MSG-TIME-BE: a new client gives an address only after the questions; what came before then rings now, once.
     if (first) await this.notifications?.ringWaitingMessage(userId);

@@ -336,6 +336,23 @@ const phone = () => `ExponentPushToken[${randomBytes(11).toString('hex')}]`;
     expect(await arrives(maya, phone())).toEqual([]);
   });
 
+  it('nothing rings when she has muted this chat since', async () => {
+    process.env.FEATURE_MESSAGING_CORE_V2 = 'true';
+    try {
+      const maya = await client('Maya Lopez');
+      await writes(maya, 'Hello.');
+      await prisma.coachThreadState.create({
+        data: {
+          ...{ user_id: maya, coach_id: kim, client_id: maya },
+          muted_until: new Date(Date.now() + 60 * MINUTE),
+        },
+      });
+      expect(await arrives(maya, phone())).toEqual([]);
+    } finally {
+      delete process.env.FEATURE_MESSAGING_CORE_V2;
+    }
+  });
+
   it('at night it waits for eight in the morning', async () => {
     const maya = await client('Maya Lopez', 23);
     await writes(maya, 'Hello.');
@@ -344,6 +361,8 @@ const phone = () => `ExponentPushToken[${randomBytes(11).toString('hex')}]`;
       data: { status: 'dropped', result_code: 'no-token' },
     });
     expect(await arrives(maya, phone())).toEqual([]);
+    // One more message in the night: still one push in the morning.
+    await writes(maya, 'And one more.');
     const waits = await prisma.pushOutbox.findMany({ where: { user_id: maya, status: 'pending' } });
     expect(waits).toMatchObject([{ deferred_reason: 'quiet_hours' }]);
   });

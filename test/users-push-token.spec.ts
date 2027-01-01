@@ -27,20 +27,25 @@ function world(tokens: Record<string, string | null>) {
       return 1;
     }),
     user: {
-      findUnique: async ({ where }: { where: { id: string } }) => ({
-        expo_push_token: tokens[where.id],
-      }),
       updateMany: jest.fn(
         async ({
           where,
           data,
         }: {
-          where: { expo_push_token: string; id: { not: string } };
+          where: { expo_push_token: string | null; id: string | { not: string } };
           data: Data;
         }) => {
+          // MSG-TIME-BE: the one write that only the first address gets.
+          if (typeof where.id === 'string') {
+            if (tokens[where.id] !== where.expo_push_token) return { count: 0 };
+            calls.push(`set ${where.id}`);
+            tokens[where.id] = data.expo_push_token;
+            return { count: 1 };
+          }
+          const { not } = where.id;
           calls.push(`clear ${where.expo_push_token}`);
           const ids = Object.keys(tokens).filter(
-            (id) => tokens[id] === where.expo_push_token && id !== where.id.not,
+            (id) => tokens[id] === where.expo_push_token && id !== not,
           );
           for (const id of ids) tokens[id] = data.expo_push_token;
           return { count: ids.length };

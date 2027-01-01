@@ -816,8 +816,7 @@ export class NotificationsService implements OnModuleInit {
    * MSG-TIME-BE: this person's phone has an address now and had none before. A message of their coach that came without
    * one never rang, its push was dropped ('no-token'). If one from the last 24 hours is still unread, one push goes out,
    * however many wait, through sendPush with all its rules. The last push of the chat decides: one that was sent, still
-   * waits or was stopped by a switch leaves everything as it is, and the dedupe key holds when two phones come at once.
-   * Never throws: the address is saved either way.
+   * waits or was stopped by a switch leaves everything as it is. Never throws: the address is saved either way.
    */
   async ringWaitingMessage(userId: string): Promise<void> {
     try {
@@ -859,7 +858,6 @@ export class NotificationsService implements OnModuleInit {
         deep_link,
         // Who wrote it and the thread, so a block or a mute since then stops this one too.
         context: asHeldPushSource((last.context ?? {}) as Record<string, unknown>),
-        dedupe_key: `message_first_address:${unread.id}`,
       });
     } catch (err) {
       this.logger.warn(`waiting message not rung: user=${userId} ${describeFailure(err)}`);
