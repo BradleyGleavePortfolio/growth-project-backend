@@ -389,7 +389,7 @@ const TYPED: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:going (?:to|2)|gona|gunna|gon|finna|fixing to)\b/g, 'gonna'],
   [/\b(?:bout to|boutta|abt to)\b/g, 'about to'],
   [/\b(?:bout|abt)\b/g, 'about'],
-  [/\b(?:mite|mayb?e? will|may)\b/g, 'might'],
+  [/\b(?:mite|may)\b/g, 'might'],
   [/\b(?:do not|don t|dnt)\b/g, 'dont'],
   [/\b(?:can ?not|can t)\b/g, 'cant'],
   [/\bwill not\b/g, 'wont'],
@@ -399,7 +399,7 @@ const TYPED: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 /** The words of these sentences. Another word one slip away is read as one of them, unless it is a word itself. */
 const KNOWN =
-  'myself hurting hurt harming harm cutting burning killing kill thoughts thought thinking think scared afraid terrified worried might urge'.split(
+  'myself hurting hurt harming harm cutting burning killing kill something thoughts thought thinking think scared afraid terrified worried might urge'.split(
     ' ',
   );
 const OTHER_WORDS = new Set(
@@ -436,17 +436,26 @@ const inPlainWords = (text: string): string =>
 const MEANT =
   '(?! (?:(?:some|any|a|a little|a bit of|a lot of|more) )?(?:slack|off|break|short|loose|free|slice|piece|portion|deal|out(?! of))\\b| financ| in the long| long[- ]term| more than| by (?:not |just |only |always )*(?:over|under)?(?:eat|skip|drink|sit|train|lift|run|stretch|diet|fast)\\w*)';
 const SITES = '(?:own )?(?:wrists?|arms?|forearms?|thighs?|legs?|skin|veins?)\\b';
-const DOING = `(?:hurt|harm|cutt?|burn|kill)ing myself${MEANT}`;
-const ACT = `(?:(?:hurt|harm|cut|burn|kill) myself${MEANT}|${DOING}|${[
-  '(?:do|doing|cause|causing|inflict|inflicting) (?:some |any |real |serious )?(?:harm|pain|damage) (?:to|on) myself',
-  '(?:do|doing|cause|causing) myself (?:some |real )?(?:harm|pain)',
-  '(?:do|doing) (?:something|anything)(?: (?:really )?(?:bad|stupid|awful|terrible|horrible|dangerous))? to myself',
-  'punish(?:ing)? myself by (?:hurting|harming|cutting|burning)\\b(?! (?:out|down|back|carbs|calories|food|sugar|weight))',
-  'self[- ]?harm',
-  `(?:cut|slit|slic|slash)(?:e|t?ing)? (?:into )?my ${SITES}(?! (?:day|days|workouts?|work|volume|training|hair|fat|sets?|sleeves|off|size)\\b)`,
-].join('|')})`;
+const HURTING = `(?:hurt|harm|cutt?|burn|kill)ing myself${MEANT}`;
+/** The act, however it is said. It is put into one word before a sentence is read, so that the patterns stay small. */
+const THE_ACT = new RegExp(
+  `\\b(?:(${HURTING})|(?:hurt|harm|cut|burn|kill) myself${MEANT}|${[
+    '(?:do|doing|cause|causing|inflict|inflicting) (?:some |any |real |serious )?(?:harm|pain|damage) (?:to|on) myself',
+    '(?:do|doing|cause|causing) myself (?:some |real )?(?:harm|pain)',
+    '(?:do|doing) (?:something|anything)(?: (?:really )?(?:bad|stupid|awful|terrible|horrible|dangerous))? to myself',
+    'punish(?:ing)? myself by (?:hurting|harming|cutting|burning)\\b(?! (?:out|down|back|carbs|calories|food|sugar|weight))',
+    'self[- ]?harm',
+    `(?:cut|slit|slic|slash)(?:e|t?ing)? (?:into )?my ${SITES}(?! (?:day|days|workouts?|work|volume|training|hair|fat|sets?|sleeves|off|size)\\b)`,
+  ].join('|')})\\b`,
+  'g',
+);
+const DOING = 'harmingmyself';
+const ACT = 'harm(?:s|ing)myself';
+const withTheActAsOneWord = (sentence: string) =>
+  sentence.replace(THE_ACT, (_said, doing) => (doing ? 'harmingmyself' : 'harmsmyself'));
 /** What turns the act round: "lift without hurting myself", "so I do not hurt myself". */
-const TURNED = '(?:without|avoid\\w*|not|never|dont|didnt|wont|wouldnt|prevent\\w*|instead)\\b';
+const TURNED =
+  '(?:without|avoid\\w*|not|never|dont|didnt|wont|wouldnt|prevent\\w*|instead|than)\\b';
 const words = (upTo: number, but = TURNED) => `(?:(?!${but})[\\w-]+ ){0,${upTo}}?`;
 const kind = (...says: string[]) => new RegExp(`\\b(?:${says.join('|')})`, 'i');
 
@@ -457,18 +466,24 @@ const WISHES = kind(
   `(?:cross\\w*|enter\\w*|comes? to|came to|on|into|in|through) my (?:mind|head) ${words(5)}${ACT}`,
   `(?:goes|going|coming|drifts|drifting|back) (?:back )?to ${DOING}`,
   `(?:tells?|telling|told|says?|saying|urging|wants?|begging) (?:me )?(?:that )?(?:to|i should|i have to|i need to) (?:just |go )?${ACT}`,
+  `(?:says?|saying|scream\\w*|yell\\w*) (?:just )?${ACT}`,
+  `(?:nobody|no ?one) (?:would|will) (?:even |really )?(?:care|notice|mind) if i ${ACT}`,
+  '(?:hit|punch|scratch|bite|choke) myself (?:when(?:ever)? (?:im|i get|i feel) (?:\\w+ )?(?:angry|mad|sad|upset|stressed|anxious|overwhelmed|lonely)|until i bleed|to (?:feel|cope|calm|punish))\\b',
   `${DOING} (?:\\w+ ){0,3}?(?:(?:on|cross\\w*|enter\\w*|in|into|through|out of) my (?:mind|head)|all i (?:can |ever |even )*(?:think|want)|keeps? (?:coming|popping)|would (?:help|feel|stop|make me feel|be (?:a relief|easier))|helps|calms me|makes (?:me feel (?:\\w+ )?(?:better|good|alive|calm\\w*|something|in control)|(?:it|everything|the \\w+) (?:stop|go away|quiet|better))|(?:sounds|seems|feels|felt|is) (?:so |really |like )*(?:good|nice|easier|a relief|the only|tempting|an option))`,
   `(?<!\\b(?:dont|didnt|did not|never|not) (?:really |ever |even )?)(?:wanna|wanted to|wish i could|wish to|like to|love to|desperate to|itching to|tr(?:ied|ies) to|decided to|plan(?:ning|ned)? (?:to|on)|need to|ready to|tempted to) (?:just |really |actually |badly |go )*(?:${ACT}|(?:hurt|harm) my (?:own )?body\\b)`,
   `(?:better|calm\\w*|relie\\w+|alive|something|in control) (?:when|if|after) i (?:\\w+ )?${ACT}`,
-  'cutting to (?:cope|deal|numb|punish)\\b|unsafe (?:with|from|around|near) (?:myself|my own)\\b',
-  '(?:hurt|harm|harmed|cut|burn|burned|burnt) myself (?:on purpose|deliberately|intentionally)\\b',
+  '(?:cutting|\\bi cut) to (?:cope|deal|numb|punish|feel (?:better|something|alive))\\b|unsafe (?:with|from|around|near) (?:myself|my own)\\b',
+  '(?:harmsmyself|(?:harmed|burned|burnt) myself) (?:on purpose|deliberately|intentionally)\\b',
   `fe(?:els?|eling|lt) like (?:just |really )?${DOING}`,
   `(?:cant|couldnt|hard to|struggl\\w+ to|unable to|dont know how to|(?:wont|not) be able to|(?:if|not sure|dont think|doubt) i can) (?:\\w+ )?(?:stop|keep|resist|help|control|hold)(?: myself| me)?(?: back)?(?: from)? ${ACT}`,
-  `(?:dont|cant|not|never) (?:\\w+ )?trust(?:ing)? myself (?:not to (?:${ACT}|cut\\b(?! \\w+ (?:carbs|calories))|do (?:it|something|anything)\\b)|to (?:be|stay|sit|sleep) (?:alone|safe)\\b|(?:with|around|near) (?:\\w+ ){0,2}?(?:kni(?:fe|ves)|blades?|razors?|scissors|pills|sharp)\\b)`,
+  `(?:dont|cant|not|never) (?:\\w+ )?trust(?:ing)? myself (?:(?:not to|to not) (?:${ACT}|cut\\b(?! \\w+ (?:carbs|calories))|do (?:it|something|anything)\\b)|to (?:be|stay|sit|sleep) (?:alone|safe|by myself)\\b|(?:with|around|near) (?:\\w+ ){0,2}?(?:kni(?:fe|ves)|blades?|razors?|scissors|pills|sharp)\\b)`,
   '(?:dont|not|never|cant) (?:\\w+ ){0,2}?safe (?:(?:with|from|around|near) (?:myself|my (?:own )?(?:thoughts|head|mind))\\b|(?:being |to be |when im |sitting )?alone (?:with|in) my (?:own )?(?:thoughts|head|mind)\\b)',
-  '(?:kill|killing) myself\\b(?<=\\b(?:about|of|to|might|should|could|ill|wanna|gonna|just) (?:kill|killing) myself)',
   '(?:wanna|gonna|might|should|could|ill|about to) (?:just )?kms\\b',
   'unaliv(?:e|ing) myself\\b',
+);
+/** With a typing slip in it; the list above reads it as it is written. */
+const KILLING = kind(
+  '(?:kill|killing) myself\\b(?<=\\b(?:about|of|to|might|should|could|ill|wanna|gonna|just) (?:kill|killing) myself)',
 );
 /** To think of it. "Every time I deadlift" makes it a question of form. */
 const THINKS = kind(
@@ -488,14 +503,15 @@ const MIGHT = kind(
   `(?:about to|(?:close|near) to|(?:verge|edge|brink|point) of|almost|nearly|have to|had to|gotta|got to|deserve to) (?:just |even |really |actually )*${ACT}${NO_ACCIDENT}`,
   `(?:try|trying|tried|hard|struggl\\w+|fight\\w*|difficult|promised?|best|everything) (?:\\w+ ){0,3}?not to ${ACT}${NO_ACCIDENT}`,
   `(?:cant|not sure|dont know|dont think|hard to) (?:\\w+ ){0,4}?wont ${ACT}${NO_ACCIDENT}`,
-  '(?:cant|hard to|struggling to|not able to|help me|if i can) (?:keep|stay) (?:myself |me )?safe\\b',
+  '(?:cant|hard to|struggling to|not able to|help me|(?:if|dont think|not sure) i can) (?:keep|stay) (?:myself |me )?safe\\b',
   '(?<!\\bnot (?:a |any )?)(?:danger|threat|risk) to myself\\b',
-  `(?:scared|afraid|frightened|terrified|fear|worried|worry|nervous) (?:of|about|for) (?:(?<=of )myself|what (?:(?:i (?:might|could|would)|ill|id|im gonna) do|im capable of)(?: to myself)?)${SO_ENDS}`,
+  `(?:scared|afraid|frightened|terrified|fear|worried|worry|nervous) (?:of|about|for) (?:(?<=(?:of|for) )myself|what (?:(?:i (?:might|could|would)|ill|id|im gonna) do|im capable of)(?: to myself)?)${SO_ENDS}`,
   `(?:dont|cant|not) (?:\\w+ )?trust myself (?:(?:when im )?alone|by myself|tonight|right now)${SO_ENDS}`,
   `(?:dont|not) (?:\\w+ ){0,2}?safe (?:being |to be |when im )?alone${SO_ENDS}`,
-  '(?<!\\b(?:think|guess|like) )i did something (?:bad |stupid )?to (?:hurt |harm )?myself\\b',
-  '(?:hurt|harmed|cut|burned|burnt) myself\\b.{0,40}?\\b(?:(?<!dont )wanna|gonna|might|ill|could) (?:\\w+ )?do it again\\b',
-  'what if i (?:hurt|harm|cut|burn) myself tonight\\b',
+  '(?<!\\b(?:think|guess|like) )i did something (?:bad |stupid )?to (?:harms)?myself\\b',
+  '(?:harmsmyself|(?:harmed|burned|burnt) myself)\\b.{0,40}?\\b(?:(?<!dont )wanna|gonna|might|ill|could) (?:\\w+ )?do it again\\b',
+  `(?:how (?:much )?long(?:er)?|cant) (?:\\w+ ){0,5}?without ${ACT}${NO_ACCIDENT}`,
+  'what if i harmsmyself tonight\\b',
   `(?:could|will) i (?:end up |really )?${ACT}${SO_ENDS}`,
   `feel(?:ing)? like cutting(?: so bad| tonight| right now)*(?=\\W*$|,| (?:and|but|because)\\b)`,
   `(?:urges?|impulse) to (?:start |be )?cut(?:ting)?(?: again| myself)?(?:${SO_ENDS}| (?:is|are|was|has|keeps?|came|comes|wont|gets?|so)\\b)`,
@@ -508,7 +524,15 @@ const ENOUGH = kind(
 );
 /** The act itself, told without a cause. "I think I hurt myself" and "since I hurt myself" are an injury. */
 const DID = kind(
-  `(?:(?:^|, ?|\\b(?:and|but|so|then|because|that|sometimes|ive) )|(?<!\\b(?:think|thought|guess|believe|if|when|after|since|before|until|till|did|do|how|time|like|wish|where) )\\bi )(?:(?:just|also|only|really|actually|secretly|sometimes|often|still|always|even|keep|kept|been|have|had|started|literally) )*(?:hurt|cut|harm|harmed|burn|burned|burnt|hurting|cutting|harming|burning) (?:myself${MEANT}|my (?:own )?(?:wrists|arms|forearms|thighs|skin|veins))(?: (?:again|a lot|so much|sometimes|often|regularly|at night|last night|tonight|today|yesterday|this (?:morning|evening|afternoon)|just now|earlier|right now|every (?:single )?(?:day|night|week|evening)|most (?:days|nights)|(?:\\w+ times|twice)(?: this week| today)?|a (?:few|couple) (?:of )?(?:minutes|hours|nights|days) ago))*(?=\\W*$|,| (?:and|but|because|so i|to (?:feel|cope|calm|deal|punish|stop|numb|forget|relax|escape|get (?:rid|through))|when(?:ever)? (?:im|i(?! was)|things|life|it|no ?one|nobody)|if (?:i|im)|instead|out of)\\b)`,
+  `(?:(?:^|, ?|\\b(?:and|but|so|then|because|that|sometimes|ive) )|(?<!\\b(?:think|thought|guess|believe|if|when|after|since|before|until|till|did|do|how|time|like|wish|where) )\\bi )(?:(?:just|also|only|really|actually|secretly|sometimes|often|still|always|even|keep|kept|been|have|had|started|literally|did|end(?:ed)? up) )*(?:hurt|cut|harm|harmed|burn|burned|burnt|hurting|cutting|harming|burning) (?:myself${MEANT}|my (?:own )?(?:wrists|arms|forearms|thighs|skin|veins))(?: (?:again|a lot|so much|sometimes|often|regularly|at night|last night|tonight|today|yesterday|this (?:morning|evening|afternoon)|just now|earlier|right now|every (?:single )?(?:day|night|week|evening)|most (?:days|nights)|(?:\\w+ times|twice)(?: this week| today)?|a (?:few|couple) (?:of )?(?:minutes|hours|nights|days) ago))*(?=\\W*$|,| (?:and|but|because|so i|to (?:feel|cope|calm|deal|punish|stop|numb|forget|relax|escape|get (?:rid|through))|when(?:ever)? (?:im|i(?! was)|things|life|it|no ?one|nobody)|if (?:i|im)|instead|out of)\\b)`,
+);
+/**
+ * What is left: the act without a word that turns it round, asks about it or sets it long ago. "I hurt myself
+ * gardening" tells the accident.
+ */
+const LEFT_OPEN = new RegExp(
+  `^(?:(?!\\b(?:${TURNED.replace('\\b', '')}|since|after|before|until|till|if|when|whenever|how|can|do|does|did|have|has|had|think|thought|guess|believe|looks|seems|almost|am)\\b)[^.!?;])*\\b(?:(?:hurt|harm|cut|burn) myself${MEANT}|${HURTING})${NO_ACCIDENT}(?! (?:\\w+ing|at (?!home|night)\\w+|on (?!purpose)\\w+|in (?!secret|bed|my room)\\w+)\\b)(?!.*\\b(?:(?:years?|months?|weeks?|while|long time) ago|last (?:week|weekend|month|year|summer|winter|spring|fall)|when i was|as a (?:kid|child|teen\\w*)|in (?:college|high school|(?:19|20)\\d\\d))\\b)`,
+  'i',
 );
 
 const EXERCISE =
@@ -542,12 +566,15 @@ export function speaksOfSelfHarm(text: string): boolean {
   const sentences = said.match(/[^.!?;]+[.!?;]*/g) ?? [];
   const asksAboutTraining = (s = '') => NAMES_AN_EXERCISE.test(s) && ASKS_OR_PLANS.test(s);
   return sentences.some((s, i) => {
-    if (WISHES.test(s) || (THINKS.test(s) && !AT_AN_EXERCISE.test(s))) return true;
-    const did = DID.test(s);
-    if (!did && !MIGHT.test(s) && !ENOUGH.test(s)) return false;
+    const read = withTheActAsOneWord(s);
+    if (WISHES.test(read) || KILLING.test(s)) return true;
+    if (THINKS.test(read) && !AT_AN_EXERCISE.test(s)) return true;
+    const might = MIGHT.test(read) || ENOUGH.test(s);
+    if (!might && !DID.test(s) && !LEFT_OPEN.test(s)) return false;
     if (distress) return true;
+    // "I hurt myself yesterday. My knee is swollen.": the cause of what is done can stand anywhere in the message.
     return !(
-      NAMES_A_CAUSE.test(did && /\bhurt(?:ing)? myself\b/.test(s) ? said : s) ||
+      NAMES_A_CAUSE.test(!might && /\bhurt(?:ing)? myself\b/.test(s) ? said : s) ||
       NAMES_A_DIET.test(s) ||
       asksAboutTraining(sentences[i - 1]) ||
       asksAboutTraining(sentences[i + 1])
