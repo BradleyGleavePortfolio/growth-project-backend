@@ -22,8 +22,11 @@
 //   OPERATOR-ONLY  an operatorOnly suite refused at import, as required
 //   STALE          a pending suite now passes, or a listed file is gone
 // The job fails on any FAIL or STALE. Usage: node scripts/ci/run-rls-suites.mjs [paths...]
+//   --part=2/4  runs one of four parts (the rls-suites jobs; each suite is in exactly one part)
+//               and writes parts/tests-2.json for scripts/ci/collect-parts.mjs
+//   --list      prints the suites it would run, one per line, and connects to nothing
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assertLocalDbUrl, cleanEnv } from './local-db-url.mjs';
 import { suiteIdentities } from './rls-lists.mjs';
@@ -72,12 +75,33 @@ try {
 }
 const childEnv = cleanEnv();
 
-// Jobs other than rls-live-tests in ci.yml, with comments dropped, so a suite
+// FAST-TESTS-BE: the suites of 25 seconds and more (run 52770042549, 2026-12-30).
+// They only keep the parts even: a wrong or missing number moves a suite to
+// another part, never out of all of them. Any other suite counts as 4 seconds.
+const SECONDS = Object.fromEntries(Object.entries({
+  'chat-photo-late': 79, 'check-in-kept': 78, 'food-seed-release': 60, 'brand-foods-search': 55, 'account-data-be': 46,
+  'unpaid-plan-closes': 44, 'food-usda-release': 41, 'paid-no-account': 40, 'unpaid-alert': 34, 'coach-payment-actions': 31,
+  'several-clients': 31, 'guest-outer-tx': 26, 'unpaid-choice': 25, 'unsubscribe-during-deletion': 25,
+}).map(([n, s]) => [`test/rls/${n}-rls.spec.ts`, s]).concat([['test/rls/food-score.spec.ts', 36]]));
+
+/** Longest first, each suite to the part with the least to do. */
+function partOf(all, n, of) {
+  const parts = Array.from({ length: of }, () => ({ secs: 0, suites: [] }));
+  const secs = (s) => SECONDS[s] || 4;
+  for (const s of [...all].sort((a, b) => secs(b) - secs(a) || (a < b ? -1 : 1))) {
+    const least = parts.reduce((x, y) => (y.secs < x.secs ? y : x));
+    least.secs += secs(s);
+    least.suites.push(s);
+  }
+  return parts[n - 1].suites.sort();
+}
+
+// Jobs other than rls-live-tests and its parts in ci.yml, with comments dropped, so a suite
 // outside the two jest.rls.config.js globs that one of them runs
 // (community-live-tests) is not run twice. Suites in the globs always run here.
 const IN_GLOBS = /^test\/rls(\/|-)/;
 const otherJobs = readFileSync('.github/workflows/ci.yml', 'utf8').split(/^jobs:/m)[1].split(/^ {2}(?=[\w-]+:\s*$)/m).slice(1)
-  .filter((j) => !j.startsWith('rls-live-tests:')).map((j) => j.replace(/^\s*#.*$/gm, ''));
+  .filter((j) => !/^rls-(live-tests|suites):/.test(j)).map((j) => j.replace(/^\s*#.*$/gm, ''));
 function listSuites() {
   const found = [];
   const walk = (dir) => {
@@ -105,8 +129,16 @@ const operatorOnly = new Map([...lists].filter(([, v]) => v.section === 'operato
 const discovered = listSuites();
 const elsewhere = discovered.filter((s) => !IN_GLOBS.test(s) && otherJobs.some((j) => j.includes(s)));
 const all = discovered.filter((s) => !elsewhere.includes(s));
-const only = process.argv.slice(2);
-const suites = only.length ? all.filter((s) => only.includes(s)) : all;
+const args = process.argv.slice(2).filter((a) => a !== '--list');
+const only = args.filter((a) => !a.startsWith('--'));
+const flag = args.find((a) => a.startsWith('--'));
+const [, part, parts] = (flag && /^--part=([1-9]\d*)\/([1-9]\d*)$/.exec(flag)?.map(Number)) || [];
+if (flag && (!part || part > parts || args.length > 1)) die(`unknown arguments: ${args.join(' ')}`);
+const suites = only.length ? all.filter((s) => only.includes(s)) : part ? partOf(all, part, parts) : all;
+if (process.argv.includes('--list')) {
+  console.log(suites.join('\n'));
+  process.exit(0);
+}
 const psql = (...args) => execFileSync('psql', [ADMIN_URL, '-XAtq', '-v', 'ON_ERROR_STOP=1', ...args.flatMap((c) => ['-c', c])], { encoding: 'utf8', env: childEnv });
 mkdirSync(OUT_DIR, { recursive: true });
 
@@ -187,6 +219,21 @@ if (process.env.GITHUB_STEP_SUMMARY) {
   const md = [`## ${head}`, '', away, '', '| verdict | suite | database | pass/fail/skip | note |', '|---|---|---|---|---|',
     ...results.map((x) => `| ${x.verdict} | \`${x.suite}\` | ${x.template} | ${tests(x.n)} | ${String(x.note).replace(/\\/g, '\\\\').replace(/\|/g, '\\|')} |`), ''];
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join('\n'));
+}
+if (part) {
+  const sum = (k) => results.reduce((t, x) => t + (x.n ? x.n[k] : 0), 0);
+  const bad = (x) => x.verdict === 'FAIL' || x.verdict === 'STALE';
+  mkdirSync('parts', { recursive: true });
+  writeFileSync(`parts/tests-${part}.json`, JSON.stringify({
+    success: !results.some(bad),
+    numTotalTestSuites: results.length,
+    numTotalTests: sum('total'),
+    numPassedTests: sum('passed'),
+    numFailedTests: sum('failed'),
+    numPendingTests: sum('skipped'),
+    numTodoTests: 0,
+    testResults: results.map((x) => ({ name: x.suite, status: bad(x) ? 'failed' : 'passed' })),
+  }));
 }
 if (tally('FAIL') || tally('STALE')) die(`${tally('FAIL')} failing and ${tally('STALE')} stale suite(s).`);
 console.log('[rls-suites] OK');

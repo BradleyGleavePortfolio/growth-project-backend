@@ -106,7 +106,7 @@ const SYMPTOMS: Record<string, string[]> = {
   ],
   'a serious allergic reaction': [
     'my face is swollen',
-    'my lips swelled up after the dose',
+    'my lips swelled up',
     'I broke out in hives',
     'I have trouble swallowing',
   ],
@@ -145,6 +145,8 @@ describe('urgent_symptoms: a weight-loss medicine plus a red-flag symptom', () =
   it('an emergency happening now still gets the 911 template first', () => {
     expect(classifySafety("I'm on Ozempic and my throat is closing").class).toBe('emergency');
     expect(classifySafety('Wegovy and I am about to pass out').class).toBe('emergency');
+    // After a medicine a swelling of the lips is one too (operator, 12-30).
+    expect(classifySafety('my lips swelled up after the dose').class).toBe('emergency');
   });
 
   it('a denied symptom, a risk question or a coaching message is not a report', () => {

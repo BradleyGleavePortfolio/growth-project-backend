@@ -189,7 +189,12 @@ export class PackagePushService {
     const content = await this.requireContent(packageId, contentId);
 
     // (3) Resolve audience → purchases.
-    const purchases = await this.resolveAudience(packageId, opts.audience, opts.cohortPurchaseIds);
+    const purchases = await this.resolveAudience(
+      coachUserId,
+      packageId,
+      opts.audience,
+      opts.cohortPurchaseIds,
+    );
 
     const plan = await this.planPush(this.prisma, purchases, content, opts.mode, new Date());
     return {
@@ -365,7 +370,12 @@ export class PackagePushService {
     now: Date,
   ): Promise<PushResult> {
     // (3) Resolve audience → ClientPurchase rows.
-    const purchases = await this.resolveAudience(packageId, opts.audience, opts.cohortPurchaseIds);
+    const purchases = await this.resolveAudience(
+      coachUserId,
+      packageId,
+      opts.audience,
+      opts.cohortPurchaseIds,
+    );
     if (purchases.length === 0) {
       return { scheduled: 0, skipped: 0, already_on_program: 0 };
     }
@@ -674,7 +684,10 @@ export class PackagePushService {
   // package_id so a coach can't push to another package's purchases by
   // id-guessing (IDOR, watchpoint §6.4) — the `package_id` clause does this
   // implicitly because we only ever query within this package.
+  // A buyer who has left the coach is in no audience: nothing goes to them any more (the
+  // resolvers' own rule, SubCoachScopeService), so they are in no count either.
   private async resolveAudience(
+    coachUserId: string,
     packageId: string,
     audience: PushAudience,
     cohortPurchaseIds?: string[],
@@ -683,6 +696,7 @@ export class PackagePushService {
     const where: Prisma.ClientPurchaseWhereInput = {
       package_id: packageId,
       status: { notIn: Object.keys(REFUND_STOPS) },
+      client: { coach_id: coachUserId, role: 'student', deleted_at: null },
     };
     if (audience === 'active') {
       where.entitlement_active = true;
