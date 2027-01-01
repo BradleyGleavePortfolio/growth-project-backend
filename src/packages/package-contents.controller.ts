@@ -24,7 +24,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { PackagesService } from './packages.service';
 import { PackageContentsService } from './package-contents.service';
 import { IDEMPOTENCY_KEY_UUID_RE, PackagePushService } from './package-push.service';
-import { PushPreviewQuerySchema, PushRequestSchema } from './package-contents.dto';
+import { AFTER_MINUTES, PushPreviewQuerySchema, PushRequestSchema } from './package-contents.dto';
 
 // PR-8 — Coach package CONTENTS authoring endpoints.
 //
@@ -58,7 +58,7 @@ export class CoachPackageContentsController {
   async list(@Request() req: AuthedRequest, @Param('id') packageId: string) {
     const coachId = await this.packages.resolveEffectiveCoachId(req.user.id);
     const rows = await this.contents.listForPackage(coachId, packageId);
-    return { contents: rows };
+    return { contents: rows, after_minutes: AFTER_MINUTES };
   }
 
   // PR-18 B2 (#5) — pass BOTH the raw actor id AND the resolved tenant

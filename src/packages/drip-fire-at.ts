@@ -14,6 +14,8 @@
 //     PACKAGE-DAYS-BE: at a purchase it counts the CLIENT'S OWN days (planPiece below), Day 1 being the day
 //     of the purchase where the client is. computeFireAt itself knows no zone and counts 24 hours a day; it
 //     is left for the pieces that are not texts in push-to-existing.
+//     MSG-TIME-BE: a text with `after_minutes` has no day: it goes out that many minutes after the anchor, whatever
+//     the zone, known or not.
 //   - `fixed_calendar` ignores the anchor and uses payload.release_at.
 //   - `immediate` and a past `fixed_calendar` both return `now` so a
 //     downstream materialiser/dispatcher picks them up at the next tick.
@@ -47,8 +49,10 @@ export function computeFireAt(
     case 'immediate':
       return now;
     case 'relative_to_purchase': {
+      const minutes = minutesAfter(payload);
+      if (minutes !== null) return new Date(anchor.getTime() + minutes * 60_000);
       const offset = readOffsetDays(payload);
-      return new Date(anchor.getTime() + offset * 24 * 3600 * 1000);
+      return offset === null ? null : new Date(anchor.getTime() + offset * 24 * 3600 * 1000);
     }
     case 'fixed_calendar': {
       const releaseAt = readReleaseAt(payload);
@@ -88,7 +92,14 @@ export function clientCadencePayload(
   return before?.asset_type === 'workout_plan' ? { depends_on_content_id: before.id } : own;
 }
 
-function readOffsetDays(payload: unknown): number {
+/** MSG-TIME-BE: how many minutes after the purchase a text goes out; null for a piece that has a day, or none. */
+export function minutesAfter(payload: unknown): number | null {
+  const minutes = (payload as { after_minutes?: unknown } | null | undefined)?.after_minutes;
+  return typeof minutes === 'number' ? minutes : null;
+}
+
+/** Null when the piece names no day: that is never Day 1. */
+function readOffsetDays(payload: unknown): number | null {
   if (
     payload &&
     typeof payload === 'object' &&
@@ -97,7 +108,7 @@ function readOffsetDays(payload: unknown): number {
     const v = (payload as { offset_days: number }).offset_days;
     return Number.isFinite(v) && v >= 0 ? v : 0;
   }
-  return 0;
+  return null;
 }
 
 function readReleaseAt(payload: unknown): Date | null {
@@ -230,7 +241,8 @@ function firstLook(date: string, at: string, { zone, own }: Clock): Date {
 /**
  * When a piece goes out to a client who bought at `purchase`, and for a text on a day or a date its plan. Null: a
  * text whose date was over before the purchase, which is not planned at all. Nothing is earlier than the purchase.
- * `now` counts only for the kinds without a day and for a date of a piece that is not a text, as before.
+ * `now` counts only for the kinds without a day and for a date of a piece that is not a text, as before. A text that
+ * waits some minutes has no day and no plan, so no zone moves it.
  */
 export function planPiece(
   piece: Timed,
@@ -242,12 +254,11 @@ export function planPiece(
   const { cadence_kind: kind, cadence_payload: payload } = piece;
   const { zone, own } = clock;
   const text = isText(piece);
-  if (kind !== 'relative_to_purchase' && !(text && kind === 'fixed_calendar'))
+  const days = kind === 'relative_to_purchase' ? readOffsetDays(payload) : null;
+  if (days === null && !(text && kind === 'fixed_calendar'))
     return { fire_at: computeFireAt(kind, payload, purchase, now) };
   const on =
-    kind === 'relative_to_purchase'
-      ? daysAfter(day1, readOffsetDays(payload))
-      : localDate(readReleaseAt(payload) ?? purchase, zone);
+    days !== null ? daysAfter(day1, days) : localDate(readReleaseAt(payload) ?? purchase, zone);
   if (!text) return { fire_at: later(moment(on, '00:00', zone), purchase) };
   if (on < day1) return null;
   const at = fields(payload).at ?? FIRST_HOUR;
@@ -259,7 +270,8 @@ export function planPiece(
  * The same for a text whose day a person picked: that calendar day where the client is, at the piece's hour. The day is
  * read on the clock of the coach who picked it (the phone names a day by its midnight there), or on the client's when
  * the coach has none. "Right away" picked for today goes out now, and the row carries the date and the hour it is where
- * the client is, so that no gate holds it back.
+ * the client is, so that no gate holds it back. So many minutes after the purchase, picked for today, goes out now too,
+ * or when the minutes of a client who has just bought are over; for a later day it has no hour, so it comes at 9:00.
  */
 export function planByHand(
   piece: Timed,
@@ -276,7 +288,12 @@ export function planByHand(
     ...{ day1: localDate(purchase, zone), on, hand: true },
     ...(!clock.own && { early: true }),
   });
-  if (piece.cadence_kind === 'immediate' && day <= localDate(now, pressed ?? zone)) {
+  const today = day <= localDate(now, pressed ?? zone);
+  if (today && minutesAfter(own) !== null) {
+    const due = computeFireAt(piece.cadence_kind, own, purchase, now);
+    return { fire_at: due ? later(due, now) : now, cadence_payload: own };
+  }
+  if (today && piece.cadence_kind === 'immediate') {
     const { hour, minute } = zonedParts(now, zone);
     const at = `${pad(hour)}:${pad(minute)}`;
     return { fire_at: now, cadence_payload: { ...own, at, plan: plan(localDate(now, zone)) } };
