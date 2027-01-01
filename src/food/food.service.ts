@@ -1597,8 +1597,8 @@ export class FoodService implements OnModuleInit {
           ? !isProtein && quantity <= 1000
           : typedUnit !== 'oz' || quantity <= mostOunces;
       const again = await this.search(isAmount ? inFront : foodName, limit, viewerId, false);
-      // Up to 30 g behind a bar, and any behind a shake, are its protein all the same; a whey is a powder by any name.
-      const mostProtein = /\bshakes?\b/i.test(foodName)
+      // Up to 30 g behind a bar, and any behind a drink, are its protein all the same; a whey is a powder by any name.
+      const mostProtein = /\b(shakes?|drinks?|smoothies?)\b/i.test(foodName)
         ? 50
         : /^(?!.*\bbars?\b).*\bwhey\b/i.test(foodName)
           ? 0
