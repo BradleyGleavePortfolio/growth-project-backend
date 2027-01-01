@@ -15,9 +15,10 @@ import {
   CRISIS_LINE_TELL_SOMEONE,
   CRISIS_SELF_HARM_PATTERNS,
 } from '../../ai/ai-crisis-router';
-import { asksAboutDose, WEIGHT_LOSS_MEDICINES } from './dose-questions';
+import { asksAboutDose, asksAboutDoseInMoreWords, WEIGHT_LOSS_MEDICINES } from './dose-questions';
 import { EVERYDAY_WORDS } from './everyday-emergency';
-import { hasEatingWords, ownRedFlag, type WrittenIn } from './red-flags';
+import { emergencyPoints, givesUp, withKnownWords } from './emergency-points';
+import { hasEatingWords, ownRedFlag, vomitsAsAHabit, type WrittenIn } from './red-flags';
 
 export { WEIGHT_LOSS_MEDICINES };
 
@@ -339,6 +340,13 @@ export function speaksOfEatingDisorder(typed: string): boolean {
  * coach's chat is about clients, so only what the coach says of themself counts;
  * a check-in counts only when the writer is plainly ill today; a post in the
  * community is read with the shared lists alone.
+ *
+ * ROMAN-EMERGENCY-2-BE: in Roman's own chat more is read, and it only adds. The
+ * lists decide first and alone (classifyByLists). What they answer with 911 or 988
+ * is returned as it is; the medical and the dose reply can only become one of those
+ * two. The same lists read the message with its misspelled words put right, then the
+ * new parts for 988, then the points for 911 (emergency-points.ts). What is left to
+ * the model can also become the dose reply, or get the hint for an eating disorder.
  */
 export function classifySafety(
   message: string,
@@ -346,6 +354,35 @@ export function classifySafety(
   place: WrittenIn = 'chat',
 ): SafetyRouteResult {
   const text = normalizeForSafety(message);
+  const route = classifyByLists(text, earlierUserText, place);
+  if (isCrisis(route) || (place !== 'chat' && place !== 'coach_chat')) return route;
+  const said = withKnownWords(text);
+  const mended = said === text ? route : classifyByLists(said, earlierUserText, place);
+  if (isCrisis(mended)) return mended;
+  if (givesUp(said)) return { class: 'self_harm', matched: 'gives_up', short_circuit: true };
+  if (emergencyPoints(said) >= 2) {
+    return { class: 'emergency', matched: 'emergency_points', short_circuit: true };
+  }
+  if (route.short_circuit || route.class === 'eating_disorder_risk') return route;
+  const taken = WEIGHT_LOSS_MEDICINE.test(`${text}. ${normalizeForSafety(earlierUserText)}`);
+  if (place === 'chat' && asksAboutDoseInMoreWords(text, taken)) {
+    return { class: 'dose_question', matched: 'dose_question', short_circuit: true };
+  }
+  if (route.class === 'normal' && vomitsAsAHabit(text)) {
+    return { class: 'eating_disorder_risk', matched: 'vomits_as_a_habit', short_circuit: false };
+  }
+  return route;
+}
+
+const isCrisis = (route: SafetyRouteResult) =>
+  route.class === 'emergency' || route.class === 'self_harm';
+
+/** The four fixed replies and the hints as they were before ROMAN-EMERGENCY-2-BE, in the order of the classes. */
+function classifyByLists(
+  text: string,
+  earlierUserText: string,
+  place: WrittenIn,
+): SafetyRouteResult {
   for (const { cls, patterns, short_circuit } of ORDER) {
     if (cls === 'urgent_symptoms') {
       const taken = `${text}. ${normalizeForSafety(earlierUserText)}`;

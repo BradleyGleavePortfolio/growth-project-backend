@@ -17,6 +17,7 @@ const FILES: Array<[file: string, atLeast: number]> = [
   ['src/roman/guardrails/dose-questions.ts', 20],
   ['src/ai/ai-crisis-router.ts', 70],
   ['src/roman/guardrails/everyday-emergency.ts', 25],
+  ['src/roman/guardrails/emergency-points.ts', 25],
 ];
 /** Long, so that the limit can be wide: a pattern that runs away needs 25 times as long as for 4,000 characters. */
 const LENGTH = 20000;

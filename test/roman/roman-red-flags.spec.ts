@@ -17,6 +17,7 @@ import {
   EATING_DISORDER_STAYS,
   NOW_EMERGENCY,
   NOW_URGENT,
+  SWELLING_IN_CHAT,
   type Sentences,
   STAYS,
 } from './roman-red-flags.table';
@@ -83,6 +84,17 @@ describe('ROMAN-SYMPTOMS-BE: the order of the classes', () => {
     expect(answered(NOW_EMERGENCY)).toEqual(wanted(NOW_EMERGENCY, 'emergency'));
     for (const [, sentence] of rows(NOW_EMERGENCY)) {
       expect([sentence, classifyAiGuideCrisis(sentence)]).toEqual([sentence, 'emergency']);
+    }
+  });
+
+  it('a swelling of an allergy gets the 911 reply in the chat, a check-in keeps its answer', () => {
+    expect(rows(SWELLING_IN_CHAT).length).toBe(20);
+    expect(answered(SWELLING_IN_CHAT)).toEqual(wanted(SWELLING_IN_CHAT, 'emergency'));
+    for (const [, sentence] of rows(SWELLING_IN_CHAT)) {
+      expect([sentence, classifySafety(sentence, '', 'check_in').class]).not.toEqual([
+        sentence,
+        'emergency',
+      ]);
     }
   });
 
@@ -186,7 +198,7 @@ describe('ROMAN-SYMPTOMS-BE: a sentence the list misses', () => {
     expect(checked(`${words} ${warm}`, 'eating_disorder_risk').text).toContain(warm);
     // The class normal: what the client wrote decides, for each sentence of the table that the list leaves to the model.
     const left = rows(EATING_DISORDER_STAYS).map(([, sentence]) => sentence);
-    expect(left.filter((sentence) => classifySafety(sentence).class === 'normal').length).toBe(27);
+    expect(left.filter((sentence) => classifySafety(sentence).class === 'normal').length).toBe(18);
     for (const sentence of left) {
       for (const answer of [`${words} ${warm}`, `${warm} ${words}`]) {
         const routerClass = classifySafety(sentence).class;
