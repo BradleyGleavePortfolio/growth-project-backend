@@ -152,7 +152,7 @@ describe('CommunityCohortMembersService', () => {
 
     it('PROFILE-PICTURE-BE: each person has their picture or null, for a member as for the coach', async () => {
       const face = 'https://s.test/sam';
-      const { service: shown, linksFor } = withPictures(service, { [sam.id]: face });
+      const { linksFor } = withPictures(service, { [sam.id]: face });
       access.findCohort.mockResolvedValue(space());
       access.canAccessCohort.mockResolvedValue(true);
       repo.people.mockResolvedValue([jane, sam]);
@@ -161,7 +161,7 @@ describe('CommunityCohortMembersService', () => {
         [coachA, true],
       ] as const) {
         access.isWorkspaceCoach.mockResolvedValue(isCoach);
-        const res = await shown.list(viewer, COHORT_A, {});
+        const res = await service.list(viewer, COHORT_A, {});
         expect(res.members.map((m) => m.avatar_url)).toEqual([null, face]);
         expect(linksFor).toHaveBeenLastCalledWith(viewer.id, [jane.id, sam.id], true);
       }

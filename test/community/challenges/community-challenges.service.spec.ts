@@ -577,14 +577,14 @@ describe('CommunityChallengesService', () => {
 
     it('PROFILE-PICTURE-BE: the writers have their pictures, only for a phone that asks', async () => {
       const face = 'https://s.test/peer';
-      const { service: shown, linksFor } = withPictures(blocked, { [PEER_ID]: face });
+      const { linksFor } = withPictures(blocked, { [PEER_ID]: face });
       // The apps people have refuse a key they do not know.
-      for (const c of (await shown.listComments(member, CH_A)).comments) {
+      for (const c of (await blocked.listComments(member, CH_A)).comments) {
         expect(c).not.toHaveProperty('avatar_url');
       }
       expect(linksFor).not.toHaveBeenCalled();
       for (const withRemoved of [false, true]) {
-        const { comments } = await shown.listComments(member, CH_A, {}, withRemoved, true);
+        const { comments } = await blocked.listComments(member, CH_A, {}, withRemoved, true);
         expect(comments).toEqual([
           expect.objectContaining({ id: MSG_ID, avatar_url: null }),
           expect.objectContaining({ id: PEER_MSG, avatar_url: face }),
