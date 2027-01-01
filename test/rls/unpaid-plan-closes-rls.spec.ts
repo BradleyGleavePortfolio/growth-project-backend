@@ -714,6 +714,66 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       expect((await home(gone)).ended_unpaid).toBeNull();
     });
 
+    it('LS: a real move to another coach, and back, tells nothing; a stranger hears nothing', async () => {
+      const w = await world();
+      const other = await person('coach', 'Kim');
+      await unpaid(w, 14);
+      await ends(w.sub);
+      expect((await home(w)).ended_unpaid).not.toBeNull();
+      const stranger = await world();
+      jest.setSystemTime(on(14));
+      expect((await home(stranger)).ended_unpaid).toBeNull();
+      for (const coach_id of [other, w.sam]) {
+        await prisma.user.update({ where: { id: w.riley }, data: { coach_id } });
+        expect((await home(w)).ended_unpaid).toBeNull();
+      }
+    });
+    it('LS: the coach ends it on day 12: what is told', async () => {
+      const w = await world();
+      await unpaid(w, 12);
+      await coachEnds(w);
+      console.log('LS-COACH-ENDS ' + JSON.stringify((await home(w)).ended_unpaid));
+    });
+    it('LS: without a free package: locked, then ended, told and nothing kept', async () => {
+      const w = await world({ free: false });
+      await unpaid(w, 14);
+      expect(await home(w)).toMatchObject({ state: 'locked', ended_unpaid: null });
+      await ends(w.sub);
+      expect(await home(w)).toMatchObject({
+        state: 'none',
+        ended_unpaid: { purchase_id: w.plan, kept_plan_name: null },
+      });
+    });
+    it('LS: the event of the end twice, late failures after it, and paid in full after all', async () => {
+      const w = await world();
+      await unpaid(w, 14);
+      await ends(w.sub);
+      const first = (await home(w)).ended_unpaid;
+      jest.setSystemTime(on(15));
+      await ends(w.sub);
+      await fail(w.sub, 4).catch(() => undefined);
+      const again = await home(w);
+      expect(again.state).toBe('none');
+      expect(again.ended_unpaid).toMatchObject({ purchase_id: first.purchase_id, failed_at: first.failed_at });
+      const late = await settle(w.sub).then(() => 'taken', (e: Error) => e.message);
+      const row = await prisma.clientPurchase.findUniqueOrThrow({
+        where: { id: w.plan },
+        select: { status: true, entitlement_active: true, canceled_at: true, dunning: { select: { status: true, resolved_at: true, client_canceled_at: true } } },
+      });
+      console.log('LS-ROW ' + late + JSON.stringify(row));
+      console.log('LS-PAID-AFTER ' + JSON.stringify(await home(w)));
+    });
+    it('LS: ended on day 5 is told nothing; switched off nothing', async () => {
+      const w = await world();
+      await unpaid(w, 5);
+      await ends(w.sub);
+      expect((await home(w)).ended_unpaid).toBeNull();
+      const v = await world();
+      await unpaid(v, 14);
+      await ends(v.sub);
+      await switchedOff(async () => expect((await home(v)).ended_unpaid).toBeNull());
+    });
+
     it('a plan that ended while it was locked stays closed, also without a date of its end', async () => {
       const w = await world();
       await unpaid(w, 14);
