@@ -163,7 +163,7 @@ export class AccountDeletionController {
   // Self-scoped, any authenticated role (B-608-7).
   @Get('me/delete-account/confirm')
   @AllowDeletionScheduled()
-  confirmDeletion(@Query('token') token: string) {
+  confirmDeletion(@Query('token') token: unknown) {
     return this.deletionService.confirmDeletion(token);
   }
 

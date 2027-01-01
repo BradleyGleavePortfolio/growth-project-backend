@@ -35,6 +35,7 @@ const RELATIONS: Record<
   clientPurchase: {
     dunning: { model: 'dunningState', local: 'id', foreign: 'purchase_id' },
     billing_lease: { model: 'clientBillingLease', local: 'id', foreign: 'purchase_id' },
+    client: { model: 'user', local: 'client_user_id', foreign: 'id' },
     package: {
       ...{ model: 'coachPackage', local: 'package_id', foreign: 'id' },
       absent: { name: 'Coaching' },

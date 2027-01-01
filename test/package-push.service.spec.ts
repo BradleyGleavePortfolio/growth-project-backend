@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { SubCoachOutOfScopeError } from '../src/packages/asset-resolvers/assignable-asset-resolver.errors';
 import { PackagesService } from '../src/packages/packages.service';
 import { CoachPackageContentsController } from '../src/packages/package-contents.controller';
 import {
@@ -56,7 +57,8 @@ function makePrismaStub() {
       if ('not' in cond) return rowVal !== cond.not;
       if ('lte' in cond) return rowVal != null && rowVal <= cond.lte;
       if ('gte' in cond) return rowVal != null && rowVal >= cond.gte;
-      return false;
+      // A filter on a related row (ClientPurchase.client).
+      return rowVal != null && filterMatch(rowVal, cond);
     }
     return rowVal === cond;
   }
@@ -309,6 +311,7 @@ function seedPurchase(
     coach_user_id?: string;
     entitlement_active?: boolean;
     status?: string;
+    client?: { coach_id: string };
   },
 ) {
   prisma._purchases.push({
@@ -319,6 +322,7 @@ function seedPurchase(
     entitlement_active: p.entitlement_active ?? true,
     status: p.status ?? 'active',
     created_at: new Date('2026-01-01T00:00:00Z'),
+    client: { role: 'student', deleted_at: null, coach_id: 'coach-1', ...p.client },
   });
 }
 function seedDrop(
@@ -391,7 +395,10 @@ describe('PackagePushService', () => {
       // customer.subscription.updated has restored the bit, but no invoice
       // was paid and the persisted Day-10 lock remains authoritative.
       const store = new FakePrisma();
-      for (const p of prisma._purchases) store.seed('clientPurchase', p);
+      for (const { client, ...p } of prisma._purchases) {
+        store.seed('clientPurchase', p);
+        store.seed('user', { id: p.client_user_id, ...client });
+      }
       store.seed('dunningState', {
         id: 'locked-cycle',
         purchase_id: 'locked-plan',
@@ -425,6 +432,27 @@ describe('PackagePushService', () => {
   });
 
   // ── IDOR / content existence ─────────────────────────────────────────
+  it('a buyer who has left the coach is in no count and holds up nobody', async () => {
+    const client = { coach_id: 'coach-2' };
+    seedPurchase(prisma, { id: 'left', package_id: 'pkg-1', client });
+    seedPurchase(prisma, { id: 'stays', package_id: 'pkg-1' });
+    resolvers.materialise.mockImplementation(async (_type, { coachId, clientId }) => {
+      if (clientId === 'client-left') throw new SubCoachOutOfScopeError(coachId, clientId);
+      return { materialisedRef: 'ref' };
+    });
+    const how = { audience: 'all', mode: 'push_existing' } as const;
+    await expect(svc.previewPush('coach-1', 'pkg-1', 'content-1', how)).resolves.toMatchObject({
+      count: 1,
+    });
+    const press = { ...how, fireAt: new Date(), notify: false };
+    await expect(
+      svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', press),
+    ).resolves.toEqual({ scheduled: 1, skipped: 0, already_on_program: 0 });
+    expect(prisma._drops.map((d: any) => [d.client_purchase_id, d.status])).toEqual([
+      ['stays', 'fired'],
+    ]);
+  });
+
   it("rejects a push to another coach's package (IDOR)", async () => {
     seedPackage(prisma, { id: 'pkg-2', coach_id: 'coach-2' });
     seedContent(prisma, { id: 'content-2', package_id: 'pkg-2' });
