@@ -23,6 +23,8 @@ export interface ParsedFoodQuery {
   unit?: CanonicalUnit;
   /** Remaining food noun phrase, trimmed, to send to upstream search. */
   foodName: string;
+  /** SEARCH-2: so many of the food's own portions: 1 for "a glass of milk", 2 for "2 cans tuna". */
+  portions?: number;
 }
 
 // Plural / synonym → canonical unit. Lowercased; longest forms first to
@@ -54,6 +56,8 @@ const LARGE_UNITS: Record<string, readonly [CanonicalUnit, number]> = {
   ...{ lb: ['oz', 16], lbs: ['oz', 16], pound: ['oz', 16], pounds: ['oz', 16] },
   ...{ kg: ['g', 1000], kgs: ['g', 1000], kilo: ['g', 1000], kilos: ['g', 1000] },
   ...{ kilogram: ['g', 1000], kilograms: ['g', 1000] },
+  // SEARCH-2: "2 dozen eggs", "a couple of eggs".
+  ...{ dozen: ['piece', 12], couple: ['piece', 2] },
 };
 
 // Sorted longest-first to anchor regex greedily on multi-letter units.
@@ -86,7 +90,29 @@ const SPELLED_RE = new RegExp(
 );
 
 // "slice of pizza": one of it.
-const UNIT_FIRST_RE = new RegExp(`^(?:${UNIT_ALTERNATION})\\s+of\\s`, 'i');
+const UNIT_FIRST_RE = new RegExp(`^(?:(?:${UNIT_ALTERNATION})\\s+of|dozen|couple)\\s`, 'i');
+
+// SEARCH-2: what a food is served in: "a glass of milk", "2 cans tuna", "tuna 1 can". A bottle only with "of": "premier
+// protein 1 bottle" asks for the drink. 1=the number, 2=the food; behind the food the other way round.
+const COUNT = `${NUMBER}|half(?: an?)?|an?|${NUMBER_WORDS.join('|')}`;
+const VESSEL = '(?:glass(?:es)?|(?:bowl|mug|can|tin|plate|serving)s?)';
+const SERVED_RES = [
+  new RegExp(`^(?:(${COUNT}) )?(?:${VESSEL}|bottles?) of (.+)$`, 'i'),
+  new RegExp(`^(${COUNT}) (?:glass(?:es)?|cans?|tins?) (.+)$`, 'i'),
+];
+const SERVED_BEHIND_RE = new RegExp(`^(.+) (${COUNT}) ${VESSEL}$`, 'i');
+
+/** The food and how many of its portions were typed. Wine stays as typed: the search has no row of it to show. */
+function served(typed: string): ParsedFoodQuery | null {
+  const text = typed.split(/\s+/).join(' ');
+  const front = SERVED_RES.map((re) => re.exec(text)).find(Boolean);
+  const behind = front ? null : SERVED_BEHIND_RE.exec(text);
+  const [count = 'a', foodName] = front ? front.slice(1) : behind ? [behind[2], behind[1]] : [];
+  if (!foodName || /\bwines?$/i.test(foodName)) return null;
+  const word = NUMBER_WORDS.indexOf(count.toLowerCase()) + 1;
+  const portions = /^half/i.test(count) ? 1 / 2 : /^an?$/i.test(count) ? 1 : word;
+  return { foodName, portions: portions || (parseNumeric(count) ?? 1) };
+}
 
 /** "1 lb 8 oz" as "24 oz", as a kitchen scale shows it. */
 const inOunces = (text: string) =>
@@ -142,6 +168,11 @@ export function parseNumeric(raw: string): number | null {
 export function parseFoodQuery(q: string, readsPieces = true): ParsedFoodQuery {
   const trimmed = (q || '').trim();
   if (!trimmed) return { foodName: '' };
+  // SEARCH-2
+  if (readsPieces && /^pb ?(?:&|and|n)? ?j$/i.test(trimmed))
+    return { foodName: 'peanut butter and jelly sandwich' };
+  const portion = readsPieces ? served(trimmed) : null;
+  if (portion) return portion;
 
   const match = QUERY_RE.exec(inOunces(trimmed));
   const pieces = match || !readsPieces ? null : PIECES_RE.exec(trimmed);
