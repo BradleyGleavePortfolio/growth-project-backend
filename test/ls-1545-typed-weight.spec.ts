@@ -43,7 +43,15 @@ const row = (
 const FOODS: { [words: string]: BrandFood[] } = {
   'trail mix': [
     row('1', 'Trail Mix', 'Kirkland', '1 oz (28 g)', 28, 140, 4),
-    row('2', 'Protein Pack, Cheese, Egg and Trail Mix', 'Meijer', '1 package (204 g)', 204, 530, 29),
+    row(
+      '2',
+      'Protein Pack, Cheese, Egg and Trail Mix',
+      'Meijer',
+      '1 package (204 g)',
+      204,
+      530,
+      29,
+    ),
   ],
   'quaker oats': [
     row('3', 'Oats', 'Quaker Oats', '0.5 cup (40 g)', 40, 150, 5),
