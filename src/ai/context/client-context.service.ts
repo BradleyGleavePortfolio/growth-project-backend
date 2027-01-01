@@ -13,6 +13,11 @@ import {
 } from './client-context.types';
 import { notInBlockWith } from '../../messaging/block-pair';
 import { authorReadableBy } from '../../common/count-rule';
+import {
+  countNotKnown,
+  foodsWithoutNumber,
+  type FoodsWithoutNumber,
+} from '../../food/food-not-known';
 import { sorenessForModel } from '../../check-ins/soreness';
 import { WEIGH_INS_OLDEST_FIRST } from '../../weight/weight-order';
 import { clientWeek } from '../../coach/client-week';
@@ -284,6 +289,7 @@ export class ClientContextService {
         protein_g: Math.round(todayTotals.protein_g),
         carbs_g: Math.round(todayTotals.carbs_g),
         fat_g: Math.round(todayTotals.fat_g),
+        ...foodsWithoutNumber(foodEntriesToday),
         remaining_calories: remainingCal != null ? Math.round(remainingCal) : null,
         remaining_protein_g: remainingProtein != null ? Math.round(remainingProtein) : null,
         pct_calories: pctCal,
@@ -330,7 +336,12 @@ export class ClientContextService {
 
   private totalsOf(
     entries: Array<{
-      food_item: { calories: number; protein_g: number; carbs_g: number; fat_g: number };
+      food_item: {
+        calories: number;
+        protein_g: number;
+        carbs_g: number | null;
+        fat_g: number | null;
+      };
       quantity_multiplier: number;
     }>,
   ): { calories: number; protein_g: number; carbs_g: number; fat_g: number } {
@@ -341,8 +352,8 @@ export class ClientContextService {
     for (const e of entries) {
       cal += e.food_item.calories * e.quantity_multiplier;
       pro += e.food_item.protein_g * e.quantity_multiplier;
-      carb += e.food_item.carbs_g * e.quantity_multiplier;
-      fat += e.food_item.fat_g * e.quantity_multiplier;
+      carb += (e.food_item.carbs_g ?? 0) * e.quantity_multiplier;
+      fat += (e.food_item.fat_g ?? 0) * e.quantity_multiplier;
     }
     return { calories: cal, protein_g: pro, carbs_g: carb, fat_g: fat };
   }
@@ -350,13 +361,19 @@ export class ClientContextService {
   private average7d(
     entries: Array<{
       date: Date;
-      food_item: { calories: number; protein_g: number; carbs_g: number; fat_g: number };
+      food_item: {
+        calories: number;
+        protein_g: number;
+        carbs_g: number | null;
+        fat_g: number | null;
+      };
       quantity_multiplier: number;
     }>,
     from: Date,
     to: Date,
   ): ClientContextFoodLogTotals {
     const byDay = new Map<string, { cal: number; pro: number; carb: number; fat: number }>();
+    const withoutNumber: { foods_without_number?: FoodsWithoutNumber } = {};
     for (const e of entries) {
       const t = e.date.getTime();
       if (t < from.getTime() || t >= to.getTime()) continue;
@@ -364,8 +381,9 @@ export class ClientContextService {
       const cur = byDay.get(k) ?? { cal: 0, pro: 0, carb: 0, fat: 0 };
       cur.cal += e.food_item.calories * e.quantity_multiplier;
       cur.pro += e.food_item.protein_g * e.quantity_multiplier;
-      cur.carb += e.food_item.carbs_g * e.quantity_multiplier;
-      cur.fat += e.food_item.fat_g * e.quantity_multiplier;
+      cur.carb += (e.food_item.carbs_g ?? 0) * e.quantity_multiplier;
+      cur.fat += (e.food_item.fat_g ?? 0) * e.quantity_multiplier;
+      countNotKnown(withoutNumber, e.food_item);
       byDay.set(k, cur);
     }
     const days = byDay.size;
@@ -388,6 +406,7 @@ export class ClientContextService {
       avg_protein_g: Math.round(pro / days),
       avg_carbs_g: Math.round(carb / days),
       avg_fat_g: Math.round(fat / days),
+      ...withoutNumber,
     };
   }
 

@@ -988,8 +988,9 @@ model FoodItem {
   serving_size_grams  Float
   calories            Float
   protein_g           Float
-  carbs_g             Float
-  fat_g               Float
+  // QUICK-ADD: null when the person who typed the food did not know it, never 0 (src/food/food-not-known.ts).
+  carbs_g             Float?
+  fat_g               Float?
   saturated_fat_g     Float?
   mono_fat_g          Float?
   poly_fat_g          Float?
