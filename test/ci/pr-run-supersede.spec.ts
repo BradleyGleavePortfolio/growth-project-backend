@@ -27,6 +27,11 @@
 // edited run takes a group of its own run id too: a title edit must never
 // cancel the labelling run of a new commit.
 //
+// FAST-TESTS-BE: ci.yml carries the same rule on each of its jobs instead of on the
+// whole workflow. Its two collecting jobs always run, so a block for the workflow
+// would hold the new run until the old collecting jobs had a machine. onEachJob()
+// reads the rule back as one block, so everything below holds for ci.yml too.
+//
 // Nine workflows had a group before this change; each is pinned exactly as it
 // is, so a later edit to any of them is seen here.
 //
@@ -113,7 +118,29 @@ const workflowFiles = () =>
   readdirSync(DIR)
     .filter((f) => /\.ya?ml$/.test(f))
     .sort();
-const readWorkflow = (f: string) => parseYaml(readFileSync(join(DIR, f), 'utf8')) as Workflow;
+const parseWorkflow = (f: string) => parseYaml(readFileSync(join(DIR, f), 'utf8')) as Workflow;
+const ALWAYS = '${{ always() }}';
+/** The jobs of ci.yml that only collect the parts; they have no group. */
+const COLLECTING = ['build-and-test', 'rls-live-tests'];
+/** The one block that every other job carries, its own id (and part) at the end of the group. */
+function onEachJob(jobs: Record<string, Job>): unknown {
+  const blocks = Object.entries(jobs)
+    .filter(([id]) => !COLLECTING.includes(id))
+    .map(([id, j]) => {
+      const { group = '', ...rest } = (j.concurrency ?? {}) as { group?: string };
+      const tail = j.strategy ? `-${id}-\${{ matrix.part }}` : `-${id}`;
+      return group.endsWith(tail)
+        ? JSON.stringify({ group: group.slice(0, -tail.length), ...rest })
+        : 'none';
+    });
+  return new Set(blocks).size === 1 && blocks[0] !== 'none' ? JSON.parse(blocks[0]) : undefined;
+}
+const readWorkflow = (f: string): Workflow => {
+  const wf = parseWorkflow(f);
+  if (f !== 'ci.yml') return wf;
+  const { jobs = {}, ...head } = wf;
+  return { ...head, concurrency: onEachJob(jobs), jobs };
+};
 const triggers = (wf: Workflow): Record<string, unknown> => {
   const on = wf.on ?? wf.true;
   if (typeof on === 'string') return { [on]: null };
@@ -313,6 +340,9 @@ describe('a newer commit cancels the older runs of its pull request, a newer pus
     );
     expect(got).toEqual(SUPERSEDED);
     for (const f of Object.keys(SUPERSEDED)) expect(prWorkflows).toContain(f);
+    const ci = parseWorkflow('ci.yml');
+    expect(ci.concurrency).toBeUndefined();
+    for (const id of COLLECTING) expect(ci.jobs?.[id].concurrency).toBeUndefined();
   });
 
   it('every pull_request workflow not pinned below follows the rule (PR number, main for a first push, run_id fallback, no github.ref, cancel only on pull_request and push)', () => {
@@ -454,7 +484,7 @@ describe('a newer commit cancels the older runs of its pull request, a newer pus
     });
   });
 
-  it('no workflow, job or check is renamed, and no job gains an if:', () => {
+  it('no workflow, required job or check is renamed, and no job but the two that collect has an if:', () => {
     const shape = (f: string) => {
       const wf = readWorkflow(f);
       return {
@@ -465,9 +495,12 @@ describe('a newer commit cancels the older runs of its pull request, a newer pus
     expect(shape('ci.yml')).toEqual({
       name: 'CI',
       jobs: [
-        ['build-and-test', null, null],
+        ['build-and-test', null, ALWAYS],
+        ['checks', 'Part - guards, lint, type check, build', null],
+        ['tests', 'Part - tests ${{ matrix.part }}', null],
         ['rls-floor-guard', null, null],
-        ['rls-live-tests', null, null],
+        ['rls-live-tests', null, ALWAYS],
+        ['rls-suites', 'Part - live database ${{ matrix.part }}', null],
         ['community-live-tests', null, null],
         ['mwb-3-live-tests', null, null],
       ],
@@ -538,13 +571,23 @@ describe('a newer commit cancels the older runs of its pull request, a newer pus
 // ---- the five checks that are not required (CI-OPTIONAL-BE) ------------------
 
 const OPTIONAL = 'optional-checks.yml';
-const REQUIRED_IN_CI = [
+const IN_CI = [
   'build-and-test',
+  'Part - guards, lint, type check, build',
+  'Part - tests 1',
+  'Part - tests 2',
+  'Part - tests 3',
   'rls-floor-guard',
   'rls-live-tests',
+  'Part - live database 1',
+  'Part - live database 2',
+  'Part - live database 3',
+  'Part - live database 4',
   'community-live-tests',
   'mwb-3-live-tests',
 ];
+const PARTS = IN_CI.filter((c) => c.startsWith('Part - '));
+const REQUIRED_IN_CI = IN_CI.filter((c) => !PARTS.includes(c));
 const NOT_REQUIRED = [
   'Speed test, 45 clients (not required)',
   'All switches on (not required) (1/4)',
@@ -584,6 +627,7 @@ function starts(f: string, e: Event): string[] {
     .filter(
       ([, j]) =>
         j.if === undefined ||
+        j.if === ALWAYS ||
         cancelValue(`\${{ ${String(j.if).replace(/^\$\{\{|\}\}$/g, '')} }}`, ctx),
     )
     .flatMap(([id, j]) => checkNames(id, j));
@@ -599,17 +643,17 @@ function requiredOnMain(): string[] {
 describe('the five checks that are not required run once, when a pull request is ready (CI-OPTIONAL-BE)', () => {
   const pr = (action: string, draft: boolean): Event => ({ event: 'pull_request', action, draft });
   it.each<[string, Event, string[], string[]]>([
-    ['a draft PR is opened', pr('opened', true), REQUIRED_IN_CI, []],
-    ['a draft PR gets a new push', pr('synchronize', true), REQUIRED_IN_CI, []],
-    ['a draft PR is reopened', pr('reopened', true), REQUIRED_IN_CI, []],
+    ['a draft PR is opened', pr('opened', true), IN_CI, []],
+    ['a draft PR gets a new push', pr('synchronize', true), IN_CI, []],
+    ['a draft PR is reopened', pr('reopened', true), IN_CI, []],
     ['a PR is marked ready for review', pr('ready_for_review', false), [], NOT_REQUIRED],
-    ['a ready PR gets a new push', pr('synchronize', false), REQUIRED_IN_CI, []],
-    ['a PR is opened ready', pr('opened', false), REQUIRED_IN_CI, NOT_REQUIRED],
-    ['a ready PR is reopened', pr('reopened', false), REQUIRED_IN_CI, NOT_REQUIRED],
+    ['a ready PR gets a new push', pr('synchronize', false), IN_CI, []],
+    ['a PR is opened ready', pr('opened', false), IN_CI, NOT_REQUIRED],
+    ['a ready PR is reopened', pr('reopened', false), IN_CI, NOT_REQUIRED],
     ['a ready PR goes back to draft', pr('converted_to_draft', true), [], []],
-    ['a push to main', { event: 'push' }, REQUIRED_IN_CI, NOT_REQUIRED],
+    ['a push to main', { event: 'push' }, IN_CI, NOT_REQUIRED],
     ['a push to another branch', { event: 'push', branch: 'feature/x' }, [], []],
-    ['a run by hand', { event: 'workflow_dispatch' }, REQUIRED_IN_CI, NOT_REQUIRED],
+    ['a run by hand', { event: 'workflow_dispatch' }, IN_CI, NOT_REQUIRED],
   ])('%s: exactly these checks start', (_what, event, required, optional) => {
     expect({ ci: starts('ci.yml', event), optional: starts(OPTIONAL, event) }).toEqual({
       ci: required,
@@ -685,10 +729,10 @@ describe('the five checks that are not required run once, when a pull request is
     });
   });
 
-  it('every check ci.yml reports is required on main, and none that optional-checks.yml reports is', () => {
+  it('every check ci.yml reports but its parts is required on main, and none that optional-checks.yml reports is', () => {
     const required = requiredOnMain();
     expect(required).toHaveLength(11);
-    expect(allChecks('ci.yml').filter((c) => !required.includes(c))).toEqual([]);
+    expect(allChecks('ci.yml').filter((c) => !required.includes(c))).toEqual(PARTS);
     expect(allChecks(OPTIONAL)).toEqual(NOT_REQUIRED);
     const taken = [...required, ...REQUIRED_IN_CI];
     const ids = Object.keys(readWorkflow(OPTIONAL).jobs ?? {});

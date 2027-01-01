@@ -99,7 +99,7 @@ describe('R75 conformance: standing lint', () => {
   });
 
   it('wires exactly the zero-warning control command without a fail-open suffix', () => {
-    const job = ci.jobs['build-and-test'];
+    const job = ci.jobs.checks; // a part of build-and-test (ci-parts.spec.ts)
     const steps = job.steps.filter((step) => step.name === 'Lint control sources');
     expect(steps).toHaveLength(1);
     expect(steps[0].run?.trim().replace(/\s+/g, ' ')).toBe(expectedCommand);
