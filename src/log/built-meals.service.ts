@@ -19,6 +19,9 @@ import { PrismaService } from '../prisma.service';
 import type { BuiltMealDto, LogBuiltMealDto } from './built-meals.dto';
 import { LogService } from './log.service';
 
+/** pg_advisory_xact_lock namespace, one save at a time per client, so that two at once share one row: ASCII 'bilt'. */
+const LOCK_NS_BUILT_MEAL = 0x62696c74;
+
 const LINE = { food_item: { include: { built_meal: true } } } as const;
 type Line = Prisma.LoggedFoodEntryGetPayload<{ include: typeof LINE }>;
 type Built = BuiltMeal & { food_item: FoodItem };
@@ -125,56 +128,51 @@ export class BuiltMealsService {
     const same_as = createHash('sha256')
       .update(JSON.stringify([menu.key, start.key, start.line, count, parts]))
       .digest('hex');
-    const save = () =>
-      this.prisma.$transaction(async (tx) => {
-        const key = { user_id_same_as: { user_id: userId, same_as } };
-        const row =
-          (await tx.builtMeal.findUnique({ where: key })) ??
-          (await tx.builtMeal.create({
-            data: {
-              user: { connect: { id: userId } },
-              food_item: {
-                create: {
-                  name: start.line,
-                  brand_or_restaurant: menu.name,
-                  category: 'restaurant',
-                  serving_description: meal.words,
-                  serving_size_grams: totals.grams ?? 0,
-                  nutrient_basis: 'PER_SERVING',
-                  calories: totals.kcal,
-                  protein_g: totals.protein_g,
-                  carbs_g: totals.carbs_g,
-                  fat_g: totals.fat_g,
-                  fiber_g: totals.fiber_g,
-                  sugar_g: totals.sugar_g,
-                  saturated_fat_g: totals.saturated_fat_g,
-                  sodium_mg: totals.sodium_mg,
-                  tags: [BUILT_TAG, `${BUILT_TAG}:${menu.key}`],
-                  created_by: { connect: { id: userId } },
-                },
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_BUILT_MEAL}::int4, hashtext(${userId}))`;
+      const key = { user_id_same_as: { user_id: userId, same_as } };
+      const row =
+        (await tx.builtMeal.findUnique({ where: key })) ??
+        (await tx.builtMeal.create({
+          data: {
+            user: { connect: { id: userId } },
+            food_item: {
+              create: {
+                name: start.line,
+                brand_or_restaurant: menu.name,
+                category: 'restaurant',
+                serving_description: meal.words,
+                serving_size_grams: totals.grams ?? 0,
+                nutrient_basis: 'PER_SERVING',
+                calories: totals.kcal,
+                protein_g: totals.protein_g,
+                carbs_g: totals.carbs_g,
+                fat_g: totals.fat_g,
+                fiber_g: totals.fiber_g,
+                sugar_g: totals.sugar_g,
+                saturated_fat_g: totals.saturated_fat_g,
+                sodium_mg: totals.sodium_mg,
+                tags: [BUILT_TAG, `${BUILT_TAG}:${menu.key}`],
+                search_aliases: [],
+                created_by: { connect: { id: userId } },
               },
-              chain: menu.key,
-              menu_version: menu.version,
-              same_as,
-              start: start.key,
-              count,
-              picks,
-              parts,
             },
-          }));
-        // The first meal at a chain is its usual, and so is the next one when no line of the usual is left.
-        const at = { user_id: userId, chain: menu.key, usual: true };
-        const logged = { food_item: { log_entries: { some: { user_id: userId } } } };
-        const other = { ...at, id: { not: row.id }, ...(data.usual ? {} : logged) };
-        if (row.usual || (!data.usual && (await tx.builtMeal.count({ where: other })))) return row;
-        await tx.builtMeal.updateMany({ where: at, data: { usual: false } });
-        return tx.builtMeal.update({ where: { id: row.id }, data: { usual: true } });
-      });
-    // Two saves at once: the one that comes second meets a row that now stands there, and reads it.
-    return save().catch((err: unknown) => {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')
-        return save();
-      throw err;
+            chain: menu.key,
+            menu_version: menu.version,
+            same_as,
+            start: start.key,
+            count,
+            picks,
+            parts,
+          },
+        }));
+      // The first meal at a chain is its usual, and so is the next one when no line of the usual is left.
+      const at = { user_id: userId, chain: menu.key, usual: true };
+      const logged = { food_item: { log_entries: { some: { user_id: userId } } } };
+      const other = { ...at, id: { not: row.id }, ...(data.usual ? {} : logged) };
+      if (row.usual || (!data.usual && (await tx.builtMeal.count({ where: other })))) return row;
+      await tx.builtMeal.updateMany({ where: at, data: { usual: false } });
+      return tx.builtMeal.update({ where: { id: row.id }, data: { usual: true } });
     });
   }
 

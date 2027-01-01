@@ -154,11 +154,14 @@ const SUB: BuiltMealDto = {
     expect(day.total_calories).toBe(225);
   });
 
-  it('two first meals at once are two lines and one usual', async () => {
-    const more = { ...BOWL, picks: [{ part: 'carnitas' }] };
-    await Promise.all([built.add(b, asLog(BOWL)), built.add(b, asLog(more))]);
-    expect(await counts(b)).toEqual([2, 2, 2]);
-    expect((await built.usuals(b)).usuals).toHaveLength(1);
+  it('saves at once of one new meal share its food, and of two new ones leave one usual', async () => {
+    // Eight different keys: eight lines. One save at a time makes the food, the others find it.
+    await Promise.all(Array.from({ length: 8 }, () => built.add(b, asLog(BOWL))));
+    expect(await counts(b)).toEqual([8, 1, 1]);
+    const other = (part: string) => built.add(b, asLog({ ...SUB, picks: [{ part }] }));
+    await Promise.all(['italian', 'multigrain', 'flatbread'].map(other));
+    expect(await counts(b)).toEqual([11, 4, 4]);
+    expect((await built.usuals(b)).usuals.map((u) => u.chain)).toEqual(['chipotle', 'subway']);
   });
 
   it('a change rewrites the one line and no other day, and the usual moves only when asked', async () => {
@@ -208,7 +211,7 @@ const SUB: BuiltMealDto = {
     await expect(
       built.add(b, asLog(SUB, { client_uuid: mine.client_uuid ?? '' })),
     ).rejects.toMatchObject(missing);
-    expect((await built.usuals(b)).usuals.map((u) => u.chain)).toEqual(['chipotle']);
+    expect((await built.usuals(b)).usuals).toHaveLength(2);
 
     const rows = await prisma.builtMeal.count({ where: { user_id: a } });
     expect(rows).toBe(3);
@@ -287,7 +290,7 @@ const SUB: BuiltMealDto = {
     expect(mine.custom_foods.map((f) => f.id)).toEqual(
       expect.arrayContaining(mine.built_meals.map((m) => m.food_item_id)),
     );
-    expect((await download(b)).built_meals).toHaveLength(2);
+    expect((await download(b)).built_meals).toHaveLength(4);
     const steps = ERASURE_MANIFEST.filter((e) =>
       ['LoggedFoodEntry', 'BuiltMeal', 'FoodItem'].includes(e.model),
     );
@@ -304,6 +307,6 @@ const SUB: BuiltMealDto = {
       ),
     );
     expect(await counts(a)).toEqual([0, 0, 0]);
-    expect(await counts(b)).toEqual([2, 2, 2]);
+    expect(await counts(b)).toEqual([11, 4, 4]);
   });
 });
