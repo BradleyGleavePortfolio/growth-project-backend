@@ -42,6 +42,7 @@ import { PrismaService } from '../../src/prisma.service';
 import { RealMealPlansService } from '../../src/real-meal-plans/real-meal-plans.service';
 import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
 import { SupabaseService } from '../../src/supabase/supabase.service';
+import { PlanDaysService } from '../../src/workout-builder/plan-days.service';
 import { ProgramDeliveryService } from '../../src/workout-builder/program-delivery.service';
 import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -77,6 +78,7 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
   const safety = new MessagesSafetyService(prisma, q1, q2);
   const messaging = new MessagingService(prisma, supabase, q1, q2, q3, q4, q5, safety, scope);
   const workouts = new WorkoutBuilderService(prisma, undefined, scope);
+  const planDays = new PlanDaysService(prisma, workouts, q1);
   const registry = new AssignableAssetResolverRegistry([
     new WorkoutAssetResolver(workouts, rscope, new ProgramDeliveryService(prisma)),
     new MealPlanAssetResolver(prisma, rscope),
@@ -506,6 +508,34 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
       await consults(hal);
       expect(await first(hal)).toBe(day(one.scheduled_for));
       expect(Object.keys((await has(hal)).programs)).toEqual(['Start program']);
+    });
+
+    it('a day the coach only moved by hand stays where the coach put it, and no day comes twice', async () => {
+      const mia = await newCoach('Mia');
+      await live(mia.id, 'Start');
+      const ned = await person('Ned Nye');
+      await join(ned, mia.link);
+      const days = async () => {
+        const rows = await prisma.clientWorkoutAssignment.findMany({
+          where: { client_id: ned },
+          orderBy: { id: 'asc' },
+          select: { id: true, scheduled_for: true },
+        });
+        return rows.map((d) => ({ id: d.id, day: day(d.scheduled_for) }));
+      };
+      const [one] = (await days()).sort((a, b) => a.day.localeCompare(b.day));
+      const to = day(new Date(Date.parse(one.day) + DAY));
+      const caller = { id: mia.id, role: 'coach' };
+      const move = { id: one.id, from: one.day, to };
+      await planDays.move(stub(caller), ned, move, randomUUID(), stub({}));
+      const put = await days();
+      expect(put).toHaveLength(4);
+      expect(put).toContainEqual({ id: one.id, day: to });
+
+      const { program: shown } = await consults(ned);
+      expect(shown.name).toBe('Start program');
+      expect(await days()).toEqual(put);
+      expect(await has(ned)).toEqual(whole('Start', 'Ned'));
     });
 
     it('a yes among the health questions: the gentle program comes as before', async () => {
