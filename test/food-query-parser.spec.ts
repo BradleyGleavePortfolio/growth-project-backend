@@ -53,17 +53,28 @@ describe('parseFoodQuery', () => {
     ['couple of bottles of beer', 'beer', 2],
     ['1 can progresso soup', 'progresso soup', 1],
     ['bottle of beer', 'beer', 1],
-    // The drink is meant and no powder; a noodle bowl; and no row of wine can be shown.
+    // The drink is meant and no powder, and a noodle bowl.
     ['premier protein 1 bottle', 'premier protein 1 bottle', undefined],
     ['1 bowl noodle soup', '1 bowl noodle soup', undefined],
-    ['glass of red wine', 'glass of red wine', undefined],
-    ['glass of wine 5 oz', 'glass of wine 5 oz', undefined],
+    ['glass of red wine', 'red wine', 1],
     ['1 can seltzer', '1 can seltzer', undefined],
     ['canned tuna', 'canned tuna', undefined],
     ['pb&j', 'peanut butter and jelly sandwich', undefined],
   ])('SEARCH-2: "%s" is %s, portions %s', (typed, foodName, portions) => {
     expect(parseFoodQuery(typed)).toEqual(portions ? { foodName, portions } : { foodName });
     expect(parseFoodQuery(typed, false).foodName).toBe(typed);
+  });
+
+  it.each([
+    ['2 cans of coke 12 oz', 24, 'oz', 'coke'],
+    ['two 12 oz cans of coke', 24, 'oz', 'coke'],
+    ['2 x 12oz cans coke', 24, 'oz', 'coke'],
+    ['half a can of coke 12 oz', 6, 'oz', 'coke'],
+    ['can of coke 12 oz', 12, 'oz', 'coke'],
+    // A plate is no package: its weight is the whole amount.
+    ['2 bowls of chili 300 g', 300, 'g', 'chili'],
+  ])('SEARCH-3: "%s" is %s %s', (typed, quantity, unit, foodName) => {
+    expect(parseFoodQuery(typed)).toMatchObject({ quantity, unit, foodName });
   });
 
   it('parses "6oz chicken breast"', () => {
