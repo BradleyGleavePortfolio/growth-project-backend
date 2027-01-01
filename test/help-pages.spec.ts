@@ -88,6 +88,11 @@ describe('PublicPagesController help pages', () => {
     expect(HELP_LAST_REVIEWED).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it('carries the day its changed words go live: not before the new year', () => {
+    expect(HELP_LAST_REVIEWED >= '2027-01-01').toBe(true);
+    expect(renderHelpPage('support')).toContain(`Last reviewed ${HELP_LAST_REVIEWED}`);
+  });
+
   it('reuses the operator-confirmed support email from trust-pages', () => {
     // Help and trust pages must agree on the single mailbox so a future
     // operator change happens in one place.

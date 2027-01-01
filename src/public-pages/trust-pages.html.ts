@@ -40,7 +40,7 @@ export const NOT_FOR_EMERGENCIES_TEXT = 'The app is not for emergencies: call 91
 // live. If the release slips, move it first. A page carries no note about how
 // its own words were drafted (test/public-pages-legal-note.spec.ts).
 // Format ISO-8601 (UTC) so it sorts and renders consistently.
-export const POLICY_LAST_REVIEWED = '2026-12-30';
+export const POLICY_LAST_REVIEWED = '2027-01-02';
 
 // WEAR-AI (owner 161-1 op 1, wording WEAR-AI-03 / WEAR-AI-04 approved): the
 // Health and Sleep insight notes, in /privacy "Roman and AI" and
