@@ -218,6 +218,7 @@ model User {
   custom_foods                   FoodItem[]               @relation("FoodItemCreator")
   food_favorites                 FoodFavorite[]
   saved_meals                    SavedMeal[]
+  built_meals                    BuiltMeal[]
   workouts                       WorkoutSession[]
   workout_comments               WorkoutComment[]
   fasting_windows                FastingWindow[]
@@ -1006,6 +1007,7 @@ model FoodItem {
   log_entries         LoggedFoodEntry[]
   favorites           FoodFavorite[]
   saved_meal_items    SavedMealItem[]
+  built_meal          BuiltMeal?
   // UX-FOOD-PRIV-124: the person who typed this food in (POST /foods only).
   // A custom food is private to its creator; null is the shared catalog
   // (seeded, USDA and OpenFoodFacts imports, rows created before 20270403).
@@ -1093,6 +1095,32 @@ model FoodFavorite {
   created_at   DateTime @default(now())
 
   @@unique([user_id, food_item_id])
+}
+
+// A meal a client built step by step from a chain's menu (src/food/chain-menus.ts). Its food is the client's own FoodItem,
+// so the day, the week, the coach and Roman read one line as with every food; this row holds what it is made of, with the
+// numbers of that day. The same picks with the same numbers are the same row, however often it is logged. A changed line
+// takes another row; this one stays for the other days. `usual` is at most one for each client and chain (a partial
+// unique index in 20270502016100_built_meals, which Prisma does not model).
+model BuiltMeal {
+  id           String   @id @default(uuid())
+  user_id      String
+  user         User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  food_item_id String   @unique
+  food_item    FoodItem @relation(fields: [food_item_id], references: [id], onDelete: Cascade)
+  chain        String
+  menu_version String
+  // A digest of the chain, the picks and their numbers.
+  same_as      String
+  start        String
+  count        Int?
+  picks        Json
+  parts        Json
+  usual        Boolean  @default(false)
+  created_at   DateTime @default(now())
+
+  @@unique([user_id, same_as])
+  @@map("built_meals")
 }
 
 model SavedMeal {

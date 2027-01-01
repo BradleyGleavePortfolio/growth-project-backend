@@ -177,6 +177,20 @@ const CUSTOM_FOOD_EXPORT_SELECT: Record<string, true> = {
   created_at: true,
 };
 
+/** Built meals: all but the owner, who is the user, and the digest that finds the same picks again. */
+const BUILT_MEAL_EXPORT_SELECT: Record<string, true> = {
+  id: true,
+  food_item_id: true,
+  chain: true,
+  menu_version: true,
+  start: true,
+  count: true,
+  picks: true,
+  parts: true,
+  usual: true,
+  created_at: true,
+};
+
 /** Recipe columns exported for recipes the user created. */
 const RECIPE_EXPORT_SELECT: Record<string, true> = {
   id: true,
@@ -1494,6 +1508,7 @@ export class DataExportService {
       foodFavorites,
       savedMeals,
       savedMealItems,
+      builtMeals,
       workouts,
       fastingWindows,
       waterLogs,
@@ -1585,6 +1600,12 @@ export class DataExportService {
         'savedMealItem',
         { saved_meal: { user_id: userId } },
         { orderBy: [{ saved_meal_id: 'asc' }, { position: 'asc' }] },
+      ),
+      // What each meal built from a restaurant's menu is made of (its food is among the custom foods).
+      this._streamAll(
+        'builtMeal',
+        { user_id: userId },
+        { select: BUILT_MEAL_EXPORT_SELECT, orderBy: CHRONOLOGICAL },
       ),
       this._streamAll('workoutSession', { user_id: userId }),
       this._streamAll('fastingWindow', { user_id: userId }),
@@ -1784,6 +1805,7 @@ export class DataExportService {
       food_favorites: foodFavorites,
       saved_meals: savedMeals,
       saved_meal_items: savedMealItems,
+      built_meals: builtMeals,
       workout_sessions: workouts,
       fasting_windows: fastingWindows,
       water_logs: waterLogs,
