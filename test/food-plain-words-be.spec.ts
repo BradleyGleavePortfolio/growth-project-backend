@@ -392,6 +392,7 @@ describe('a number and a size', () => {
   it.each([
     ['a powder', 'protein powder 45g', [], 'Whey protein powder', 45],
     ['a bar whose row has no serving', 'kind bar 40g', ['Kind bar'], 'Kind bar', 40],
+    ['a whey without a serving', 'gold whey 24g', ['Gold whey'], 'Gold whey', 24],
   ])('few grams are the amount of %s: "%s"', async (_what, typed, own, name, grams) => {
     const answer = await search(typed, { status: 200, own });
     expect([answer.results[0].name, answer.parsed_quantity, answer.parsed_unit]).toEqual([
@@ -399,6 +400,16 @@ describe('a number and a size', () => {
       grams,
       'g',
     ]);
+  });
+
+  it.each([
+    ['perfect bar 17g', 'Perfect bar'],
+    ['whey protein bar 20g', 'Whey protein bar'],
+    ['ensure shake 16g', 'Ensure shake'],
+    ['core power shake 42g', 'Core Power shake'],
+  ])('the grams of protein of a bar or a shake are not its weight: "%s"', async (typed, name) => {
+    const answer = await search(typed, { status: 200, own: [name] });
+    expect([answer.results[0].name, answer.parsed_quantity]).toEqual([name, undefined]);
   });
 
   it('two amounts and no food come to an end', async () => {
