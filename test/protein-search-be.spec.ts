@@ -408,6 +408,79 @@ describe('PROTEIN-SEARCH-BE: a known brand never has an empty page', () => {
   });
 });
 
+describe('PROTEIN-SEARCH-BE: the food that is typed, and not another one', () => {
+  const cup: Serving = ['Greek Yogurt Vanilla', 'Chobani', '1 container (150 g)', 150, 130, 15];
+  const shake: Serving = ['Nutrition Shake', 'Fairlife', '1 bottle (340 ml)', 340, 150, 30];
+  const milk: Serving = ['Milk', 'Chobani, Fairlife', '1 cup (240 ml)', 240, 100, 9];
+
+  it.each([
+    ['fairlife 30g protein', ['fairlife protein', 'fairlife']],
+    ['chobani 15g protein', ['chobani', 'chobani protein']],
+  ])(
+    '"%s": without the list a brand that showed none so is asked for once more',
+    async (typed, asked) => {
+      const s = setup({ off: { [asked[0]]: [milk], [asked[1]]: [milk, cup, shake] } });
+      const { names } = await s.search(typed);
+      expect([names[0], s.asked.off]).toEqual([(/15/.test(typed) ? cup : shake)[0], asked]);
+    },
+  );
+
+  it('a brand whose food has so much protein is asked for once', async () => {
+    const s = setup({ off: { 'fairlife protein': [milk, shake] } });
+    const { names } = await s.search('fairlife 30g protein');
+    expect([names[0], s.asked.off]).toEqual([shake[0], ['fairlife protein']]);
+  });
+
+  it('a cookie is no bar that tastes of it', async () => {
+    const bar: Serving = ['Cookies & Cream Protein Bar', 'Quest', '60 g', 60, 190, 15];
+    const cookie: Serving = [
+      'Chocolate Chip Protein Cookie',
+      'Quest',
+      '1 cookie (59 g)',
+      59,
+      250,
+      16,
+    ];
+    const { names } = await setup({ off: { 'quest protein cookie': [bar, cookie] } }).search(
+      'quest protein cookie 15g protein',
+    );
+    expect(names[0]).toBe(cookie[0]);
+  });
+
+  const sizeOf = ([, , ...size]: Serving) => size;
+  it.each<[string, Serving, Serving]>([
+    [
+      'chiken breast 30g',
+      ['Chicken Breast', 'Market Farms', '4 oz (112 g)', 112, 120, 26],
+      ['Chike Iced Coffee', 'Chike', '1 scoop (33 g)', 33, 120, 20],
+    ],
+    [
+      'balance oil 30g',
+      ['Balance Oil', 'Zinzino', '1 tbsp (15 ml)', 15, 120, 0],
+      ['Balance Protein Bar Oil Free', 'Balance', '1 bar (70 g)', 70, 290, 30],
+    ],
+    [
+      'sports drink 30g',
+      ['Sports Drink', 'Citra', '12 fl oz (360 ml)', 360, 80, 0],
+      ['Sports Protein Drink', 'Gains', '1 bottle (330 ml)', 330, 160, 30],
+    ],
+  ])('"%s" is a weight of that food', async (typed, food, other) => {
+    const words = typed.replace('chiken', 'chicken').replace(' 30g', '');
+    const rows: Serving[] = [other, food, [`${food[0]} Classic`, 'Any Farms', ...sizeOf(food)]];
+    const { answer, names } = await setup({ off: { [words]: rows } }).search(typed);
+    const isOther = names[0] === other[0];
+    expect([isOther, answer.parsed_quantity, answer.parsed_unit]).toEqual([false, 30, 'g']);
+  });
+
+  it.each(['protien', 'protene', 'proteen', 'prtein'])('"%s" is protein', async (word) => {
+    const bottle: Serving = ['Protein Shake', 'Fairlife', '1 bottle (340 ml)', 340, 150, 30];
+    const { names } = await setup({ off: { 'fairlife protein': [bottle] } }).search(
+      `fairlife 30g ${word}`,
+    );
+    expect(names).toEqual([bottle[0]]);
+  });
+});
+
 describe('PROTEIN-SEARCH-BE: what is sold under a name stands first', () => {
   const powder: Serving = [
     'Protein Powder Vanilla',

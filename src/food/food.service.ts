@@ -1633,7 +1633,7 @@ export class FoodService implements OnModuleInit {
   /**
    * PROTEIN-SEARCH-BE: what was found, behind the brand's foods with so much protein when none of it has. Each service gives
    * twenty rows, and those for "dannon protein" may hold none of Dannon's cups with 15 g: so they are asked for the brand as
-   * it is. Our own list gave the nearest already.
+   * it is, and for its protein where they were asked so. Our own list gave the nearest already.
    */
   private async withNearOfBrand(
     found: FoodSearchResponse,
@@ -1657,7 +1657,8 @@ export class FoodService implements OnModuleInit {
       return found;
     if ((await readBrandList(this.prisma, brand).catch(() => [])).length) return found;
     const asIs = { ...wish, isAskedAsIs: true };
-    const others = await this.searchTyped(brand, limit, viewerId, asIs, {
+    const again = askedOutside(words, wish, brands).usda === brand ? `${brand} protein` : brand;
+    const others = await this.searchTyped(again, limit, viewerId, asIs, {
       isOffAsked: !refused?.off,
     });
     const near = nearOf(others.results);
