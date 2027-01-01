@@ -1,0 +1,12 @@
+test/rls/profile-picture-rls.spec.ts
+test/rls/churned-clients-rls.spec.ts
+test/rls/community-public-preview-rls.spec.ts
+test/rls/community-space-settings-rls.spec.ts
+test/rls/community-activity-rls.spec.ts
+test/rls/community-threads-rls.spec.ts
+test/rls/community-text-replies-rls.spec.ts
+test/rls/chat-photo-erase-rls.spec.ts
+test/rls/chat-photos-rls.spec.ts
+test/rls/goal-moves-rls.spec.ts
+test/rls/food-body-rls.spec.ts
+test/rls/account-data-be-rls.spec.ts
