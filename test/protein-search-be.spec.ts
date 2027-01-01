@@ -416,12 +416,14 @@ describe('PROTEIN-SEARCH-BE: the food that is typed, and not another one', () =>
   it.each([
     ['fairlife 30g protein', ['fairlife protein', 'fairlife']],
     ['chobani 15g protein', ['chobani', 'chobani protein']],
+    ['chobani 15g', ['chobani', 'chobani protein']],
   ])(
     '"%s": without the list a brand that showed none so is asked for once more',
     async (typed, asked) => {
       const s = setup({ off: { [asked[0]]: [milk], [asked[1]]: [milk, cup, shake] } });
-      const { names } = await s.search(typed);
+      const { answer, names } = await s.search(typed);
       expect([names[0], s.asked.off]).toEqual([(/15/.test(typed) ? cup : shake)[0], asked]);
+      expect(answer.parsed_quantity).toBeUndefined();
     },
   );
 
@@ -460,16 +462,53 @@ describe('PROTEIN-SEARCH-BE: the food that is typed, and not another one', () =>
       ['Protein Pack Balance Oil', 'Simply Fit', '1 pack (90 g)', 90, 290, 30],
     ],
     [
+      'pea protein 60g',
+      ['Pea Protein', 'Fields', '1 scoop (30 g)', 30, 110, 24],
+      ['Split Pea Bowl', 'Fields', '1 bowl (400 g)', 400, 600, 60],
+    ],
+    [
+      'casein 40g',
+      ['Casein', 'Fields', '1 scoop (34 g)', 34, 120, 24],
+      ['Milk', 'Fields', '1 cup (240 ml)', 240, 100, 8],
+    ],
+    [
       'sports drink 30g',
       ['Sports Drink', 'Citra', '12 fl oz (360 ml)', 360, 80, 0],
       ['Sports Protein Drink', 'Gains', '1 bottle (330 ml)', 330, 160, 30],
     ],
   ])('"%s" is a weight of that food', async (typed, food, other) => {
-    const words = typed.replace('chiken', 'chicken').replace(' 30g', '');
+    const [words, grams] = [
+      typed.replace('chiken', 'chicken').replace(/ \d+g/, ''),
+      /\d+/.exec(typed),
+    ];
     const rows: Serving[] = [other, food, [`${food[0]} Classic`, 'Any Farms', ...sizeOf(food)]];
     const { answer, names } = await setup({ off: { [words]: rows } }).search(typed);
     const isOther = names[0] === other[0];
-    expect([isOther, answer.parsed_quantity, answer.parsed_unit]).toEqual([false, 30, 'g']);
+    expect([isOther, answer.parsed_quantity, answer.parsed_unit]).toEqual([
+      false,
+      Number(grams),
+      'g',
+    ]);
+  });
+
+  it('a brand typed without its space is found', async () => {
+    const scoop: Serving = ['Whey Protein', 'Body Fortress', '1 scoop (43 g)', 43, 170, 30];
+    const { answer, names } = await setup({ off: { 'body fortress whey': [scoop] } }).search(
+      'bodyfortress whey 30g',
+    );
+    expect([names, answer.corrected_query]).toEqual([[scoop[0]], 'body fortress whey']);
+  });
+
+  it("a word nobody knows is corrected only when that finds more: else the brand's own foods come", async () => {
+    const drink: Serving = ['Sports Drink', 'Body Armor', '12 fl oz (355 ml)', 355, 70, 0];
+    const shake: Serving = ['Shake', 'Body Fortress', '11 fl oz (325 ml)', 325, 180, 40];
+    const s = setup({ off: { 'body armor': [drink], fortress: [shake] } });
+    const typed = ['body armor 20g protein', 'bodyfortress whey 30g'];
+    const answers = [await s.search(typed[0]), await s.search(typed[1])];
+    expect(answers.map(({ names, answer }) => [names, answer.corrected_query])).toEqual([
+      [[drink[0]], undefined],
+      [[shake[0]], 'body fortress whey'],
+    ]);
   });
 
   it('"legendary roll 20g": a word that is ordinary too is the brand that has so much', async () => {

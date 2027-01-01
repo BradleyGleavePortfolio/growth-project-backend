@@ -228,6 +228,15 @@ export function everydayFood(word: string, catalog: FoodVocabulary): string | nu
   return food && (catalog.counts.get(food) ?? 0) >= EVERYDAY ? food : null;
 }
 
+/** "bodyfortress", "questbar": a protein brand typed in one with the word before or behind it, with the space between them. */
+function inTwo(word: string): string | null {
+  for (let at = 3; at <= word.length - 3; at++) {
+    const two = [word.slice(0, at), word.slice(at)];
+    if (two.some(isProteinBrand)) return two.join(' ');
+  }
+  return null;
+}
+
 /**
  * The text with each word that nobody knows as the known brand or food one letter away ("carnaton", "kodiac"), and a brand that
  * is typed in one word as it is written ("metrx"), or null when there is none.
@@ -236,9 +245,9 @@ export function asKnownBrand(text: string, catalog: FoodVocabulary): string | nu
   const words = text.split(/\s+/);
   const fixed = words.map((word) => {
     const w = word.toLowerCase();
-    if (isKnownWord(w, catalog)) return word;
+    if (isKnownWord(w, catalog) || KNOWN_VOCABULARY.counts.has(w)) return word;
     const known = IN_ONE.get(w) ?? everydayFood(w, catalog) ?? correctWord(w, KNOWN_VOCABULARY);
-    return known ?? correctWord(w, catalog) ?? word;
+    return known ?? inTwo(w) ?? correctWord(w, catalog) ?? word;
   });
   return fixed.some((w, i) => w !== words[i]) ? fixed.join(' ') : null;
 }
