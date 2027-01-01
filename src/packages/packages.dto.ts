@@ -178,3 +178,9 @@ export class UpdatePackageDto {
   @IsBoolean()
   is_active?: boolean;
 }
+
+/** START-SELF: PUT /v1/coach/packages/:id/welcome. */
+export class WelcomePackageDto {
+  @IsBoolean()
+  on!: boolean;
+}

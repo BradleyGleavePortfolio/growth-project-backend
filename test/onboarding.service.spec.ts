@@ -246,6 +246,8 @@ function makeWorld() {
       ),
     },
     clientWorkoutAssignment: {
+      // START-SELF: no program of a package here (test/rls/start-self-rls.spec.ts has them).
+      findFirst: jest.fn(async () => null),
       findMany: jest.fn(async ({ where }: { where: Row & { workout_plan: { program: Row } } }) => {
         const { workout_plan: wp, ...flat } = where;
         return workoutAssignments

@@ -4396,6 +4396,10 @@ model CoachPackage {
   // unchanged grandfathered price can be republished, while a new price or a
   // first publication must meet the $19.99 floor.
   first_published_at DateTime?
+  // START-SELF: the coach gives this free package to everyone who joins without paying and for whom no package was
+  // picked (welcomeInstead, join-package.ts). Off until the coach turns it on; at most one per coach, by a partial
+  // unique index Prisma cannot express (20270502016300).
+  welcome            Boolean   @default(false)
 
   // PR-6 — operator decision #1 second-price config. A package can
   // have a one-time price (the existing amount_cents/billing_type
