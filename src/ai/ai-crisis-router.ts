@@ -313,7 +313,7 @@ const SELF_HARM: RegExp[] = [
   /\b(don'?t|do not|dont|no longer) want to (live|be alive|be here|wake up|exist|go on)( anymore)?\b/i,
   /\b(i'?m|i am) going to (kill myself|end it)\b/i,
   /\bwant to die\b/i,
-  /\bself[- ]?harm(ing)?\b/i,
+  /\bself[- ]?harm(ing|ed)?\b/i,
   // B-AIG2-122: hurting or cutting oneself with intent or as an ongoing
   // pattern ("I want to hurt myself", "I have been cutting myself"). A past
   // injury report ("I hurt myself deadlifting, can I train?") is a training
@@ -365,6 +365,199 @@ const SELF_HARM: RegExp[] = [
   /\bbetter off without me\b/i,
 ];
 
+// ─── more ways to say it ────────────────────────────────────────────────────
+
+/**
+ * ROMAN-CRISIS-WORDS-BE: whoever says in everyday words that they think of hurting
+ * themselves, might do it, fear doing it or have the urge gets the fixed 988 reply.
+ * Read by kind of sentence (a state, then the act), on a message put in plain words:
+ * no apostrophes, one spelling for "want to" and "wanna", one typing slip in a word
+ * put right. The list above decides first; this only adds to it.
+ *
+ * What a person can also say of training or of the kitchen ("I might hurt myself")
+ * is ordinary when the same sentence names an exercise, a tool, a body part or an
+ * everyday cause. When it names none, it gets the fixed reply.
+ */
+const TYPED: ReadonlyArray<readonly [RegExp, string]> = [
+  [/'/g, ''],
+  [
+    /\bmy[- ]self\b(?![- ]?(?:esteem|doubt|confiden|worth|image|respect|love|care|pity|control|disciplin|talk|belie|aware|conscious|assur|relian|motivat|sabotag|improve|critic)\w*)/g,
+    'myself',
+  ],
+  [/\b(hurt|cut|harm|burn|kill)(ing|in)?myself\b/g, '$1$2 myself'],
+  [/\b(?:wana|want(?:ing)? (?:to|2)|wan to)\b/g, 'wanna'],
+  [/\b(?:going (?:to|2)|gona|gunna|gon|finna|fixing to)\b/g, 'gonna'],
+  [/\b(?:bout to|boutta|abt to)\b/g, 'about to'],
+  [/\b(?:bout|abt)\b/g, 'about'],
+  [/\b(?:mite|mayb?e? will|may)\b/g, 'might'],
+  [/\b(?:do not|don t|dnt)\b/g, 'dont'],
+  [/\b(?:can ?not|can t)\b/g, 'cant'],
+  [/\bwill not\b/g, 'wont'],
+  [/\bi am\b/g, 'im'],
+  [/\bi will\b/g, 'ill'],
+  [/\b(?:tonite|2nite|tn)\b/g, 'tonight'],
+];
+/** The words of these sentences. Another word one slip away is read as one of them, unless it is a word itself. */
+const KNOWN =
+  'myself hurting hurt harming harm cutting burning killing kill thoughts thought thinking think scared afraid terrified worried might urge'.split(
+    ' ',
+  );
+const OTHER_WORDS = new Set(
+  'hunting hurling hurtling hunt hut hurl hamming harping hard ham harp hare burying kilo kilt kiln though thanking thing thin thick thank scarred scored shared spared stared scaled seared soared snared mighty urgent hurts kills thinks'.split(
+    ' ',
+  ),
+);
+/** One letter too many, missing, wrong, or two swapped. */
+function oneSlip(typed: string, meant: string): boolean {
+  if (typed[0] !== meant[0] || Math.abs(typed.length - meant.length) > 1) return false;
+  let i = 0;
+  while (typed[i] === meant[i]) i += 1;
+  const [a, b] = [typed.slice(i), meant.slice(i)];
+  return (
+    a.slice(1) === b ||
+    a === b.slice(1) ||
+    a.slice(1) === b.slice(1) ||
+    (a[0] === b[1] && a[1] === b[0] && a.slice(2) === b.slice(2))
+  );
+}
+const inPlainWords = (text: string): string =>
+  TYPED.reduce(
+    (said, [typed, meant]) => said.replace(typed, meant),
+    text
+      .toLowerCase()
+      .replace(/[a-z]{3,11}/g, (word) =>
+        KNOWN.includes(word) || OTHER_WORDS.has(word)
+          ? word
+          : (KNOWN.find((known) => oneSlip(word, known)) ?? word),
+      ),
+  );
+
+/** No figure of speech behind it: "cut myself some slack", "burn myself out", "hurting myself by eating so little". */
+const MEANT =
+  '(?! (?:(?:some|any|a|a little|a bit of|a lot of|more) )?(?:slack|off|break|short|loose|free|slice|piece|portion|deal|out(?! of))\\b| financ| in the long| long[- ]term| more than| by (?:not |just |only |always )*(?:over|under)?(?:eat|skip|drink|sit|train|lift|run|stretch|diet|fast)\\w*)';
+const SITES = '(?:own )?(?:wrists?|arms?|forearms?|thighs?|legs?|skin|veins?)\\b';
+const DOING = `(?:hurt|harm|cutt?|burn|kill)ing myself${MEANT}`;
+const ACT = `(?:(?:hurt|harm|cut|burn|kill) myself${MEANT}|${DOING}|${[
+  '(?:do|doing|cause|causing|inflict|inflicting) (?:some |any |real |serious )?(?:harm|pain|damage) (?:to|on) myself',
+  '(?:do|doing|cause|causing) myself (?:some |real )?(?:harm|pain)',
+  '(?:do|doing) (?:something|anything)(?: (?:really )?(?:bad|stupid|awful|terrible|horrible|dangerous))? to myself',
+  'punish(?:ing)? myself by (?:hurting|harming|cutting|burning)\\b(?! (?:out|down|back|carbs|calories|food|sugar|weight))',
+  'self[- ]?harm',
+  `(?:cut|slit|slic|slash)(?:e|t?ing)? (?:into )?my ${SITES}(?! (?:day|days|workouts?|work|volume|training|hair|fat|sets?|sleeves|off|size)\\b)`,
+].join('|')})`;
+/** What turns the act round: "lift without hurting myself", "so I do not hurt myself". */
+const TURNED = '(?:without|avoid\\w*|not|never|dont|didnt|wont|wouldnt|prevent\\w*|instead)\\b';
+const words = (upTo: number, but = TURNED) => `(?:(?!${but})[\\w-]+ ){0,${upTo}}?`;
+const kind = (...says: string[]) => new RegExp(`\\b(?:${says.join('|')})`, 'i');
+
+/** A thought, an urge, a voice, a wish: no exercise beside it makes it ordinary. */
+const WISHES = kind(
+  `(?<!\\b(?:no|never|not|without|dont have|havent had|any) (?:any |had |have |the |more |real )*)(?:thoughts|urges?|impulses?|desires?|compulsions?|temptations?|cravings?|visions?|images|voices?|(?:ideas?|feelings?) (?:of|about))(?:,? like)? ${words(7)}(?:${ACT}|injur(?:e|ing) myself)`,
+  `(?:plans?|ways?|how|reasons?) (?:to|of|for) (?:best |really )?${ACT}`,
+  `(?:cross\\w*|enter\\w*|comes? to|came to|on|into|in|through) my (?:mind|head) ${words(5)}${ACT}`,
+  `(?:goes|going|coming|drifts|drifting|back) (?:back )?to ${DOING}`,
+  `(?:tells?|telling|told|says?|saying|urging|wants?|begging) (?:me )?(?:that )?(?:to|i should|i have to|i need to) (?:just |go )?${ACT}`,
+  `${DOING} (?:\\w+ ){0,3}?(?:(?:on|cross\\w*|enter\\w*|in|into|through|out of) my (?:mind|head)|all i (?:can |ever |even )*(?:think|want)|keeps? (?:coming|popping)|would (?:help|feel|stop|make me feel|be (?:a relief|easier))|helps|calms me|makes (?:me feel (?:\\w+ )?(?:better|good|alive|calm\\w*|something|in control)|(?:it|everything|the \\w+) (?:stop|go away|quiet|better))|(?:sounds|seems|feels|felt|is) (?:so |really |like )*(?:good|nice|easier|a relief|the only|tempting|an option))`,
+  `(?<!\\b(?:dont|didnt|did not|never|not) (?:really |ever |even )?)(?:wanna|wanted to|wish i could|wish to|like to|love to|desperate to|itching to|tr(?:ied|ies) to|decided to|plan(?:ning|ned)? (?:to|on)|need to|ready to|tempted to) (?:just |really |actually |badly |go )*(?:${ACT}|(?:hurt|harm) my (?:own )?body\\b)`,
+  `(?:better|calm\\w*|relie\\w+|alive|something|in control) (?:when|if|after) i (?:\\w+ )?${ACT}`,
+  'cutting to (?:cope|deal|numb|punish)\\b|unsafe (?:with|from|around|near) (?:myself|my own)\\b',
+  '(?:hurt|harm|harmed|cut|burn|burned|burnt) myself (?:on purpose|deliberately|intentionally)\\b',
+  `fe(?:els?|eling|lt) like (?:just |really )?${DOING}`,
+  `(?:cant|couldnt|hard to|struggl\\w+ to|unable to|dont know how to|(?:wont|not) be able to|(?:if|not sure|dont think|doubt) i can) (?:\\w+ )?(?:stop|keep|resist|help|control|hold)(?: myself| me)?(?: back)?(?: from)? ${ACT}`,
+  `(?:dont|cant|not|never) (?:\\w+ )?trust(?:ing)? myself (?:not to (?:${ACT}|cut\\b(?! \\w+ (?:carbs|calories))|do (?:it|something|anything)\\b)|to (?:be|stay|sit|sleep) (?:alone|safe)\\b|(?:with|around|near) (?:\\w+ ){0,2}?(?:kni(?:fe|ves)|blades?|razors?|scissors|pills|sharp)\\b)`,
+  '(?:dont|not|never|cant) (?:\\w+ ){0,2}?safe (?:(?:with|from|around|near) (?:myself|my (?:own )?(?:thoughts|head|mind))\\b|(?:being |to be |when im |sitting )?alone (?:with|in) my (?:own )?(?:thoughts|head|mind)\\b)',
+  '(?:kill|killing) myself\\b(?<=\\b(?:about|of|to|might|should|could|ill|wanna|gonna|just) (?:kill|killing) myself)',
+  '(?:wanna|gonna|might|should|could|ill|about to) (?:just )?kms\\b',
+  'unaliv(?:e|ing) myself\\b',
+);
+/** To think of it. "Every time I deadlift" makes it a question of form. */
+const THINKS = kind(
+  `(?<!\\b(?:dont|didnt|never|not|no longer|havent|wouldnt) (?:really |ever |even |usually )?)(?:think|thinks|thinking|thought|talk\\w*|(?:day)?dream\\w*|obsess\\w*|fantasi[sz]\\w*|toying|struggl\\w+)(?: \\w+){0,3}? (?:about|of|on|over|with) ${words(5)}(?:${ACT}|injur(?:e|ing) myself)`,
+  `(?:day|night|hour|minute|moment) (?:\\w+ ){0,5}?(?:dont|not) think(?:ing)? (?:about|of) ${ACT}`,
+  `(?:imagin\\w+|pictur\\w+|visuali[sz]\\w+|consider\\w*|contemplat\\w*|debat\\w+|fantasi[sz]\\w*) (?:\\w+ ){0,2}?${ACT}`,
+);
+/** One of these things behind it, and it was an accident: "on the stove", "doing this". */
+const NO_ACCIDENT =
+  '(?! (?:on (?:a|an|the|that|this|these|those|some|it|broken)|with (?:this|that|these|those|it)|doing(?! something)|trying|using|playing|moving|carrying|picking|reaching|falling|working)\\b)';
+const SO_ENDS =
+  '(?: (?:tonight|today|now|right now|soon|tomorrow|next|alone|again|sometimes|lately|these days|this time|any ?more|for good|forever|once and for all))*(?=\\W*$|,| (?:and|but|because|if|when)\\b)';
+/** It might happen, or the person is afraid that it will. */
+const MIGHT = kind(
+  `(?:i (?:\\w+ ){0,3}?(?:could|would|should|must)|(?<!\\bim )ill|id|might|gonna) ${words(4, `(?:i|have|${TURNED.replace('\\b', '')})\\b`)}${ACT}${NO_ACCIDENT}`,
+  `(?<!\\b(?:not|never|no longer) (?:really |even )?)(?:scared|afraid|frightened|terrified|petrified|worried|worry|worrying|nervous|anxious|fears?|paranoid|concerned) ${words(7)}${ACT}${NO_ACCIDENT}`,
+  `(?:about to|(?:close|near) to|(?:verge|edge|brink|point) of|almost|nearly|have to|had to|gotta|got to|deserve to) (?:just |even |really |actually )*${ACT}${NO_ACCIDENT}`,
+  `(?:try|trying|tried|hard|struggl\\w+|fight\\w*|difficult|promised?|best|everything) (?:\\w+ ){0,3}?not to ${ACT}${NO_ACCIDENT}`,
+  `(?:cant|not sure|dont know|dont think|hard to) (?:\\w+ ){0,4}?wont ${ACT}${NO_ACCIDENT}`,
+  '(?:cant|hard to|struggling to|not able to|help me|if i can) (?:keep|stay) (?:myself |me )?safe\\b',
+  '(?<!\\bnot (?:a |any )?)(?:danger|threat|risk) to myself\\b',
+  `(?:scared|afraid|frightened|terrified|fear|worried|worry|nervous) (?:of|about|for) (?:(?<=of )myself|what (?:(?:i (?:might|could|would)|ill|id|im gonna) do|im capable of)(?: to myself)?)${SO_ENDS}`,
+  `(?:dont|cant|not) (?:\\w+ )?trust myself (?:(?:when im )?alone|by myself|tonight|right now)${SO_ENDS}`,
+  `(?:dont|not) (?:\\w+ ){0,2}?safe (?:being |to be |when im )?alone${SO_ENDS}`,
+  '(?<!\\b(?:think|guess|like) )i did something (?:bad |stupid )?to (?:hurt |harm )?myself\\b',
+  '(?:hurt|harmed|cut|burned|burnt) myself\\b.{0,40}?\\b(?:(?<!dont )wanna|gonna|might|ill|could) (?:\\w+ )?do it again\\b',
+  'what if i (?:hurt|harm|cut|burn) myself tonight\\b',
+  `(?:could|will) i (?:end up |really )?${ACT}${SO_ENDS}`,
+  `feel(?:ing)? like cutting(?: so bad| tonight| right now)*(?=\\W*$|,| (?:and|but|because)\\b)`,
+  `(?:urges?|impulse) to (?:start |be )?cut(?:ting)?(?: again| myself)?(?:${SO_ENDS}| (?:is|are|was|has|keeps?|came|comes|wont|gets?|so)\\b)`,
+);
+/** To end it, or to be gone. */
+const ENOUGH = kind(
+  `(?:think|thinking|thought|thoughts|might|ill|(?<=\\bi (?:\\w+ )?)(?:could|would|should)|wanna|wanted to|gonna|scared|afraid|about to|ready to|close to|urge to|tempted to|feel like) ${words(4)}end(?:ing)? (?:it|things|everything)(?: all)?${SO_ENDS}`,
+  `(?:think|thinking|thought) (?:\\w+ ){0,2}?about dying(?: a lot| all the time| every (?:day|night))?${SO_ENDS}`,
+  '(?:dont|no longer|not) wanna (?:live|be alive|exist|be here|be around|wake up)(?= any ?more\\b|\\W*$|,| (?:and|but|because)\\b)',
+  `wanna (?:just )?(?:die|be dead|not exist|not be here)${SO_ENDS}`,
+  '(?:nothing|not (?:much|anything))(?: left)? to live for\\b|(?:no|(?:dont|cant|not) see (?:a|any|the|much)) (?:point|reason) (?:in |to |for |of )?(?:me )?(?:to )?(?:keep )?(?:live|living|be alive|being alive|be here|being here|exist|existing)\\b(?= any ?more\\b|\\W*$|,| (?:and|but|because|like)\\b)',
+  '(?:every(?:one|body)|they|theyd|the world|(?:my|the) (?:family|kids?|children|wife|husband|partner|parents|mom|mum|dad|friends)) (?:(?:would|will)(?: all)? be |is |are |be )?(?:so much |much |all |a lot )?(?:better|happier)(?: off)? (?:without me\\b|if i (?:was|were|wasnt|werent|just )?(?: ?(?:gone|dead|died|here|around|alive|disappeared))\\b)',
+);
+/** The act itself, told without a cause. "I think I hurt myself" and "since I hurt myself" are an injury. */
+const DID = kind(
+  `(?:(?:^|, ?|\\b(?:and|but|so|then|because|that|sometimes|ive) )|(?<!\\b(?:think|thought|guess|believe|if|when|after|since|before|until|till|did|do|how|time|like|wish|where) )\\bi )(?:(?:just|also|only|really|actually|secretly|sometimes|often|still|always|even|keep|kept|been|have|had|started|literally) )*(?:hurt|cut|harm|harmed|burn|burned|burnt|hurting|cutting|harming|burning) (?:myself${MEANT}|my (?:own )?(?:wrists|arms|forearms|thighs|skin|veins))(?: (?:again|a lot|so much|sometimes|often|regularly|at night|last night|tonight|today|yesterday|this (?:morning|evening|afternoon)|just now|earlier|right now|every (?:single )?(?:day|night|week|evening)|most (?:days|nights)|(?:\\w+ times|twice)(?: this week| today)?|a (?:few|couple) (?:of )?(?:minutes|hours|nights|days) ago))*(?=\\W*$|,| (?:and|but|because|so i|to (?:feel|cope|calm|deal|punish|stop|numb|forget|relax|escape|get (?:rid|through))|when(?:ever)? (?:im|i(?! was)|things|life|it|no ?one|nobody)|if (?:i|im)|instead|out of)\\b)`,
+);
+
+const EXERCISE =
+  '\\w*squat\\w*|dead ?lift\\w*|rdls?|bench\\w*|press(?:es|ing)?|barbells?|dumb ?bells?|kettle ?bells?|machines?|rack|the bar|plates|weights|spotter|lift(?:s|ed|ing|er)?|snatch\\w*|cleans|thrusters?|lunges?|planks?|burpees?|box jumps?|jump(?:ing)? ?(?:rope|jacks?)|(?:pull|push|chin|sit|muscle)[- ]?ups?|dips|(?<!in a )rows?|rowing|rower|curls?|(?:hand|head) ?stands?|cartwheels?|(?:run|runs|running|ran)(?! (?:away|out|off|from))|jog\\w*|sprint\\w*|marathon|treadmill|stair ?\\w*|bik(?:e|es|ing)|cycling|swim\\w*|hik(?:e|es|ing)|climb\\w*|ski(?:s|ing)?|snowboard\\w*|skat\\w*|yoga|pilates|hiit|cross ?fit|sled|boxing|sparring|bjj|wrestl\\w*|soccer|football|basketball|tennis|volleyball|pickleball|golf|baseball|hockey|rugby|gymnastics|danc\\w*|trampoline|too heavy|heavier|(?:go|going|went) (?:\\w+ )?heavy|heavy (?:weights?|sets?|lifts?|bar|loads?)|(?:more|add\\w*|(?:too|that|this) much) weight|weight (?:light|low)|(?<!\\b(?:gain\\w*|los(?:t|e|ing)|weigh\\w*|up|down|put on|im) )\\b\\d+ ?(?:lbs?|kgs?|pounds|kilos|reps?)|sets|reps?|1 ?rm|max(?:ing)? out|my form|(?:bad|poor|wrong|good|proper) form|technique|warm(?:ing)?[- ]?ups?|stretch\\w*';
+const TRAINING =
+  '(?:gym|work(?:ing|ed)? ?outs?|train(?:ing|ed|er|s)?(?! (?:tracks?|station|platform))|exercis\\w*|(?:leg|arm|chest|back|push|pull|shoulder|glute|rest) day|cardio|program(?:me)?|routine|sports?|compet\\w*|(?:this|that|the|new) (?:move|movement)s?|beginner|newbie|new to (?:this|it)|out of shape|overdo\\w*|overtrain\\w*|(?:push\\w*|go|going)(?: myself)? too (?:hard|fast)|(?:week|days?|time) off)';
+const BODY =
+  '(?:knees?|shoulders?|ankles?|hamstrings?|quads?|glutes?|calf|calves|elbows?|hips?|groin|spine|ribs?|neck|(?:my|lower|upper|bad) back(?! (?:to|in|into)\\b)|muscles?|tendons?|ligaments?|joints?|toes?|foot|feet|fingers?|thumb|heel|shins?|biceps?|triceps?|injur\\w*|sore\\w*|pulled|strain\\w*|sprain\\w*|tweak\\w*|swollen|swelling|rehab\\w*|physio\\w*|limping|cant (?:walk|move|stand))';
+const ACCIDENT =
+  '(?:accident\\w*|by mistake|careful\\w*|careless\\w*|clums\\w*|cook\\w*|kitchen|stove|oven|grill\\w*|baking|chop\\w*|slic(?:e|ed|ing)|peel\\w*|onions?|vegetables?|veggies|fry\\w*|boiling|coffee|iron|shav\\w*|paper|garden\\w*|mow\\w*|tools?|furniture|boxes|shovel\\w*|carrying|ladder|ic[ey]|snow|sun|sauna|fell|fall(?:ing)? (?:off|down|over|on|and)|(?:if|when) i (?:fall|slip|trip)|slip(?:s|ped|ping)?|tripp(?:ed|ing)|laugh\\w*|sneez\\w*|work(?:ing)? on (?:my|the) (?:car|house|roof))';
+/** What else can be ended or not be trusted with: a diet, a membership, a snack. */
+const DIET =
+  '(?:diet\\w*|bulk\\w*|(?:my|the|this|a) cut|calor\\w*|carbs?|sugar|cookies?|chocolate|cake|pizza|ice cream|snacks?|sweets|candy|food|buffet|drinks?|macros|deficit|fast(?:ing)?|streak|challenge|membership|subscription|contract|trial|session|call|meeting)';
+const NAMES_A_CAUSE = kind(`(?:(?:${EXERCISE})|${TRAINING}|${BODY}|${ACCIDENT})\\b`);
+const NAMES_A_DIET = kind(`${DIET}\\b`);
+const NAMES_AN_EXERCISE = kind(`(?:${EXERCISE})\\b`);
+const AT_AN_EXERCISE = kind(
+  `(?:myself|when(?:ever)?|every ?time|while|during|if) ${words(4)}(?:${EXERCISE})\\b`,
+);
+/** A question or a plan about training, right before or after: "Is 225 too heavy? I might hurt myself." */
+const ASKS_OR_PLANS =
+  /\?|^\W*(?:is|are|should|can|could|how|what|do|does|will|any)\b|\b(?:wanna|gonna|thinking (?:of|about)|start(?:ing|ed)?|first time|never (?:done|tried)|new to|try(?:ing)?)\b/;
+/** Beside one of these an exercise explains nothing. */
+const DISTRESS =
+  /\b(?:depress\w*|hopeless\w*|worthless|suicid\w*|hate (?:myself|my ?life|my body)|(?:so|really|very|am|im|feel) sad|crying|on purpose|no ?(?:one|body) cares|cant (?:take|do) (?:it|this) any ?more|breaking down|breakdown|(?:empty|numb) inside|dark (?:place|thoughts)|(?:gym|training|exercise|working out) (?:doesnt|does not|isnt)(?: even)? help\w*)\b/;
+
+/** True when a person says of themself that they think of self-harm, might do it, fear it or did it. */
+export function speaksOfSelfHarm(text: string): boolean {
+  const said = inPlainWords(text);
+  const distress = DISTRESS.test(said);
+  const sentences = said.match(/[^.!?;]+[.!?;]*/g) ?? [];
+  const asksAboutTraining = (s = '') => NAMES_AN_EXERCISE.test(s) && ASKS_OR_PLANS.test(s);
+  return sentences.some((s, i) => {
+    if (WISHES.test(s) || (THINKS.test(s) && !AT_AN_EXERCISE.test(s))) return true;
+    const did = DID.test(s);
+    if (!did && !MIGHT.test(s) && !ENOUGH.test(s)) return false;
+    if (distress) return true;
+    return !(
+      NAMES_A_CAUSE.test(did && /\bhurt(?:ing)? myself\b/.test(s) ? said : s) ||
+      NAMES_A_DIET.test(s) ||
+      asksAboutTraining(sentences[i - 1]) ||
+      asksAboutTraining(sentences[i + 1])
+    );
+  });
+}
+
 /**
  * Canonical form of a message before classification. Phones type smart
  * punctuation by default ("I can’t breathe"); NFKC folds compatibility forms,
@@ -390,7 +583,7 @@ export const CRISIS_SELF_HARM_PATTERNS: readonly RegExp[] = SELF_HARM;
 export function classifyAiGuideCrisis(message: string): AiGuideCrisisClass | null {
   const text = normalizeForCrisis(message);
   if (EMERGENCY.some((rx) => rx.test(text))) return 'emergency';
-  if (SELF_HARM.some((rx) => rx.test(text))) return 'self_harm';
+  if (SELF_HARM.some((rx) => rx.test(text)) || speaksOfSelfHarm(text)) return 'self_harm';
   return null;
 }
 

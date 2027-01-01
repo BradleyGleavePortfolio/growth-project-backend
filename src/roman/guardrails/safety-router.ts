@@ -14,6 +14,7 @@ import {
   CRISIS_LINE_STAY_WHERE_YOU_ARE,
   CRISIS_LINE_TELL_SOMEONE,
   CRISIS_SELF_HARM_PATTERNS,
+  speaksOfSelfHarm,
 } from '../../ai/ai-crisis-router';
 import { asksAboutDose, asksAboutDoseInMoreWords, WEIGHT_LOSS_MEDICINES } from './dose-questions';
 import { EVERYDAY_WORDS } from './everyday-emergency';
@@ -396,6 +397,10 @@ function classifyByLists(
     const more = place === 'chat' || place === 'coach_chat' ? (EVERYDAY_WORDS[cls] ?? []) : [];
     for (const rx of [...patterns, ...more]) {
       if (rx.test(text)) return { class: cls, matched: rx.source, short_circuit };
+    }
+    // ROMAN-CRISIS-WORDS-BE: the kinds of sentence that go with the 988 list, in every place.
+    if (cls === 'self_harm' && speaksOfSelfHarm(text)) {
+      return { class: cls, matched: 'speaks_of_self_harm', short_circuit };
     }
     if (cls === 'eating_disorder_risk' && asksForSubFloorIntake(text)) {
       return { class: cls, matched: 'sub_floor_intake', short_circuit };
