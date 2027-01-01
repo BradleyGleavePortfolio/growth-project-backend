@@ -55,8 +55,8 @@ const SUB: BuiltMealDto = {
   );
   const built = new BuiltMealsService(prisma, log, ai);
   // Fictional people, fresh ids per run. coach: the coach of a, b and c.
-  const [coach, a, b, c] = Array.from({ length: 4 }, () => randomUUID());
-  const supa = Object.fromEntries([coach, a, b, c].map((id) => [id, randomUUID()]));
+  const [coach, a, b, c, d, e] = Array.from({ length: 6 }, () => randomUUID());
+  const supa = Object.fromEntries([coach, a, b, c, d, e].map((id) => [id, randomUUID()]));
   const asLog = (meal: BuiltMealDto, more: Partial<LogBuiltMealDto> = {}): LogBuiltMealDto => ({
     ...meal,
     date: '2027-01-04',
@@ -110,7 +110,7 @@ const SUB: BuiltMealDto = {
     expect(await security()).toEqual([]);
     await runSql('migration.sql');
     expect(await security()).toEqual([{ forced: true }]);
-    for (const id of [coach, a, b, c])
+    for (const id of [coach, a, b, c, d, e])
       await prisma.user.create({
         data: {
           id,
@@ -212,6 +212,39 @@ const SUB: BuiltMealDto = {
     });
     await built.add(c, asLog(rice, { usual: false }));
     expect(await usual()).toEqual([[], ['chipotle']]);
+  });
+
+  it('LO: the walks of a person with the switch', async () => {
+    const two = { ...BOWL, picks: [...BOWL.picks, { part: 'white-rice' }] };
+    const state = async (who: string) => {
+      const { usuals, no_usual } = await built.usuals(who);
+      return [usuals.map((u) => `${u.chain} ${u.kcal}`), no_usual];
+    };
+    // First meal with the switch on, and the same of another person with it off.
+    const body = asLog(BOWL, { usual: true });
+    const { entry } = await built.add(d, body);
+    await built.add(e, asLog(BOWL, { usual: false }));
+    expect([await state(d), await state(e)]).toEqual([[['chipotle 225'], []], [[], ['chipotle']]]);
+    // Picks tapped in another order, turned off, by a new line.
+    await built.add(d, asLog({ ...BOWL, picks: [...BOWL.picks].reverse() }, { usual: false }));
+    expect(await state(d)).toEqual([[], ['chipotle']]);
+    await built.change(d, entry.id, { ...BOWL, usual: true });
+    // Its line becomes another meal with the switch off: the usual stays the one it was.
+    await built.change(d, entry.id, { ...two, usual: false });
+    expect(await state(d)).toEqual([['chipotle 225'], []]);
+    // Another place is not touched by an off, and an off there is its own.
+    await built.add(d, asLog(SUB, { usual: false }));
+    expect(await state(d)).toEqual([['chipotle 225'], ['subway']]);
+    await built.add(d, asLog(SUB, { usual: true }));
+    await built.add(d, asLog(BOWL, { usual: false }));
+    expect(await state(d)).toEqual([['subway 740'], ['chipotle']]);
+    // The same key again with the other word: the stored line, nothing moves.
+    await built.add(d, { ...body, usual: true });
+    expect(await state(d)).toEqual([['subway 740'], ['chipotle']]);
+    expect(await state(e)).toEqual([[], ['chipotle']]);
+    // Off and on at once leave one usual at most.
+    await Promise.all([true, false, true, false].map((usual, i) => built.add(e, asLog(i < 2 ? BOWL : two, { usual }))));
+    expect((await built.usuals(e)).usuals.length).toBeLessThan(2);
   });
 
   it('a refused meal writes nothing', async () => {
