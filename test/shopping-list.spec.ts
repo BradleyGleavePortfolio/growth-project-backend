@@ -8,11 +8,17 @@ import { join } from 'path';
 import { ValidationPipe } from '@nestjs/common';
 import { ShoppingListChangeDto } from '../src/lists/shopping-list.dto';
 import {
+  linesNotOpen,
+  marked,
   mealFoods,
   partOf,
   planId,
   readPlanId,
   rowFood,
+  type ShopFood,
+  shownOf,
+  UNTOUCHED,
+  WHOLE,
   windowFrom,
 } from '../src/lists/shopping-list';
 
@@ -93,6 +99,26 @@ describe('the food of one planned meal', () => {
     expect(mealFoods({ name: 'Lunch', items }, null)).toEqual({ servings: null, foods: own });
   });
 
+  it('the dish itself beside a side: the dish brings its recipe, the side stays a food', () => {
+    const bread = { name: 'Bread', grams: 50, portion: '50 g' };
+    const dish = { portion: '2 servings', quantity: 2, unit: 'serving' };
+    for (const name of ['Beef and Bean Chili', 'Chili night']) {
+      const items = [bread, { name, ...dish }];
+      const { servings, foods } = mealFoods({ name: 'Chili night', items }, CHILI);
+      expect(servings).toBe(2);
+      expect(foods.map((f) => f.name)).toEqual([
+        ...['lean ground beef', 'kidney beans', 'salt', '1 to 2 cups spinach', 'Bread'],
+      ]);
+      expect(foods[0].quantity).toBe(0.75);
+    }
+    // A weighed food that only shares the meal's name is a food of its own.
+    const items = [{ name: 'Oats', grams: 50 }, bread];
+    expect(mealFoods({ name: 'Oats', items }, CHILI).foods.map((f) => f.name)).toEqual([
+      'Oats',
+      'Bread',
+    ]);
+  });
+
   it('a meal with neither brings nothing, and broken foods bring nothing', () => {
     expect(mealFoods({ name: 'Lunch', items: null }, null).foods).toEqual([]);
     const items = [
@@ -159,43 +185,137 @@ describe('a saved row of a recipe', () => {
   ])('"%s", %s %s', (name, quantity, unit, food) => {
     expect(rowFood({ name, quantity, unit })).toMatchObject(food);
   });
+
+  it("a phone of today saves a counted one as its name alone: the recipe's line says whether it is one", () => {
+    const row = { name: 'onion', quantity: 1, unit: null };
+    expect(rowFood(row, ['1 onion, diced'])).toMatchObject({
+      name: 'onion',
+      quantity: 1,
+      unit: '',
+    });
+    for (const line of ['onion', '2 onion', '1 cup onion', '1 red onion'])
+      expect(rowFood(row, [line])).toMatchObject({ name: 'onion', quantity: null });
+  });
+
+  it('of the lines of a recipe, those no open row stands for: each row for one line, its own line first', () => {
+    const lines = ['1 tbsp olive oil', '2 tbsp olive oil, for frying', '1 onion', 'salt'];
+    const rows = (...names: string[]) =>
+      names.map((name) => ({ name, quantity: 1, unit: name === 'Olive oil' ? 'tbsp' : null }));
+    expect(linesNotOpen(lines, [])).toEqual(lines);
+    expect(linesNotOpen(lines, rows(...lines))).toEqual([]);
+    expect(linesNotOpen(lines, rows(lines[1], 'onion'))).toEqual([lines[0], 'salt']);
+    expect(linesNotOpen(lines, rows('Olive oil', 'Salt', 'pepper'))).toEqual([lines[1], lines[2]]);
+  });
 });
 
-describe('the id of a planned food', () => {
-  const beans = {
-    name: 'Kidney beans',
-    quantity: 0.75,
-    unit: 'can',
-    size: '15 oz',
-    grams: 187.5,
-    words: null,
-  };
+describe('what a client did with a planned food', () => {
+  const rice: ShopFood = { ...none, name: 'Rice', quantity: 80, unit: 'g', grams: 80 };
+  const of = (quantity: number): ShopFood => ({ ...rice, quantity, grams: quantity });
+  const said = (words: string): ShopFood => ({ ...none, name: 'Egg, whole', words });
+  const see = (food: ShopFood, mark = UNTOUCHED) =>
+    shownOf(food, mark).map(({ food: f, is_checked }) => [f.words ?? f.quantity, is_checked]);
+  const ticked = (food: ShopFood, mark = UNTOUCHED) =>
+    shownOf(food, mark)
+      .filter((one) => !one.is_checked)
+      .reduce((m, { piece }) => marked(m, piece, { is_checked: true }), mark);
 
-  it('is the same at every read, and another one for another amount, size or food', () => {
+  it('the amount is no part of the food: another size, unit or food is', () => {
+    const beans = { ...rice, name: 'Kidney beans', quantity: 0.75, unit: 'can', size: '15 oz' };
     const id = partOf(beans, 0);
-    expect(partOf({ ...beans, name: 'kidney BEANS', grams: null }, 0)).toBe(id);
+    expect(partOf({ ...beans, name: 'kidney BEANS', quantity: 2, grams: null }, 0)).toBe(id);
     const others = [
-      partOf({ ...beans, quantity: 1 }, 0),
       partOf({ ...beans, unit: '' }, 0),
       partOf({ ...beans, size: '28 oz' }, 0),
       partOf({ ...beans, name: 'black beans' }, 0),
+      partOf({ ...beans, quantity: null }, 0),
       partOf({ ...beans, words: 'a can' }, 0),
       partOf(beans, 1),
     ];
     expect(new Set([id, ...others]).size).toBe(7);
   });
 
-  it('is read back, and nothing else is taken for one', () => {
-    const id = planId('2027-01-28', 'a-slot', partOf(beans, 0));
-    expect(readPlanId(id)).toEqual({
-      day: '2027-01-28',
-      slot_id: 'a-slot',
-      part: partOf(beans, 0),
-    });
+  it.each([
+    [
+      '1 large (50g)',
+      '2 x 1 large (50g)',
+      '1 large (50g)',
+      '3 x 1 large (50g)',
+      '2 x 1 large (50g)',
+    ],
+    ['1 cup', '1.5 cup', '0.5 cup', '2 x 1 cup', '1 cup'],
+    ['1 serving', '3 servings', '2 servings', '2 servings', '1 serving'],
+  ])('an amount in words: %s is bought; of %s, %s is open, of %s %s', (bought, ...more) => {
+    const mark = ticked(said(bought));
+    expect(see(said(bought), mark)).toEqual([[bought, true]]);
+    for (const [now, open] of [more.slice(0, 2), more.slice(2)])
+      expect(see(said(now), mark)).toEqual([
+        [bought, true],
+        [open, false],
+      ]);
+    expect(see(said(bought), ticked(said(more[0])))).toEqual([[bought, true]]);
+  });
+
+  it('a food without an amount is ticked whole', () => {
+    const salt = { ...none, name: 'salt' };
+    expect(see(salt)).toEqual([[null, false]]);
+    expect(see(salt, ticked(salt))).toEqual([[null, true]]);
+  });
+
+  it('weights go with the part, and parts of thirds leave no crumb', () => {
+    const beef = { ...rice, name: 'beef', quantity: 1.5, unit: 'lb', grams: 680 };
+    const [was, open] = shownOf(beef, { checked_to: 0.5, off_to: 0 });
+    expect([was.food.grams, open.food.grams]).toEqual([226.666667, 453.333333]);
+    expect([was.food.quantity, open.food.quantity]).toEqual([0.5, 1]);
+    const third = of(0.333333);
+    expect(see(third, ticked(third))).toEqual([[0.333333, true]]);
+  });
+
+  it('a tick, an untick, off and on again, each sent twice, and a late tick of a part after an untick', () => {
+    const [A, B] = [
+      { from: 0, to: 80 },
+      { from: 80, to: 90 },
+    ];
+    const twice = (mark: typeof UNTOUCHED, piece: typeof A, what: Parameters<typeof marked>[2]) => {
+      const once = marked(mark, piece, what);
+      expect(marked(once, piece, what)).toEqual(once);
+      return once;
+    };
+    const a = twice(UNTOUCHED, A, { is_checked: true });
+    const ab = twice(a, B, { is_checked: true });
+    expect(see(of(90), ab)).toEqual([[90, true]]);
+    expect(see(of(90), twice(ab, B, { is_checked: false }))).toEqual(see(of(90), a));
+    // "Clear checked" of the first, and the rest bought after it.
+    const cleared = twice(a, A, { off: true });
+    expect(see(of(90), cleared)).toEqual([[10, false]]);
+    const rest = twice(cleared, B, { is_checked: true });
+    expect(see(of(90), rest)).toEqual([[10, true]]);
+    expect(see(of(70), rest)).toEqual([]);
+    expect(see(of(90), twice(rest, A, { off: false }))).toEqual([[90, true]]);
+    // The phone unticked the 80 and ticked the 10 without a signal.
+    const late = twice(twice(a, A, { is_checked: false }), B, { is_checked: true });
+    expect(see(of(90), late)).toEqual([
+      [10, true],
+      [80, false],
+    ]);
+  });
+});
+
+describe('the id of a planned food', () => {
+  const part = partOf({ ...none, name: 'Rice', quantity: 80, unit: 'g' }, 0);
+
+  it('is read back with its amount, and nothing else is taken for one', () => {
+    for (const piece of [WHOLE, { from: 0, to: 0.333333 }, { from: 562.5, to: 1e9 }])
+      expect(readPlanId(planId('2027-01-28', 'a-slot', part, piece))).toEqual({
+        day: '2027-01-28',
+        slot_id: 'a-slot',
+        part,
+        ...piece,
+      });
     for (const other of [
       '0b9c5b0e-6f0c-4f0e-9d0a-0b9c5b0e6f0c',
       'plan.',
-      'plan.2027-13-45.0123456789abcdef.x',
+      'plan.2027-13-45.0123456789abcdef.0-1.x',
+      'plan.2027-01-28.0123456789abcdef.x',
       '',
     ])
       expect(readPlanId(other)).toBeNull();

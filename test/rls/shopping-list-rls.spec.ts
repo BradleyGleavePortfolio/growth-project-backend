@@ -29,7 +29,9 @@ const CHILI = [
 ];
 
 (DB_URL ? describe : describe.skip)('SHOP-V1-BE-1: the one shopping list (live)', () => {
-  const prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
+  // Two requests at once need two connections: CI gives the address with one.
+  const url = DB_URL.replace('connection_limit=1', 'connection_limit=5');
+  const prisma = new PrismaClient({ datasources: { db: { url } } });
   const db = stub<PrismaService>(prisma);
   const plans = new RealMealPlansService(db);
   const old = new ListsController(new ListsService(db));
@@ -193,7 +195,9 @@ const CHILI = [
         },
       ]),
     );
-    expect(l.recipes).toEqual([{ id: chili, title: 'Beef and Bean Chili', servings: 4 }]);
+    expect(l.recipes).toEqual([
+      { id: chili, title: 'Beef and Bean Chili', servings: 4, foods: 3, open: 3 },
+    ]);
     const open = { is_checked: false, words: null };
     expect(l.items).toHaveLength(2 + 3 + 2 * (3 + 1));
     expect(l.items.filter((i) => !i.meal_id && !i.recipe_id)).toEqual([
@@ -405,14 +409,6 @@ const CHILI = [
       ['Leek', false],
       ['Oats', true],
     ]);
-    // More of a food than was bought is open again.
-    await prisma.mealTemplate.update({
-      where: { id: oats },
-      data: { items: [{ name: 'Oats', grams: 90 }] },
-    });
-    expect((await list(k)).items.filter((i) => i.name === 'Oats').map((i) => i.is_checked)).toEqual(
-      [false],
-    );
     // The plan is over: only what the client typed is left.
     await plans.archivePlan(C, p.id);
     expect(names(await list(k))).toEqual(['Coffee']);
@@ -453,7 +449,7 @@ const CHILI = [
       day: new Date(day(-2)),
       slot_id: p.slots[0],
       part: 'old',
-      is_off: true,
+      off_to: 1,
     };
     await prisma.shoppingPlanMark.create({ data: past });
     await prisma.listItem.update({
@@ -465,7 +461,7 @@ const CHILI = [
       'Coffee',
     ]);
     expect(await prisma.shoppingPlanMark.findMany({ where: { user_id: k } })).toEqual([
-      expect.objectContaining({ day: new Date(day(6)), is_off: true }),
+      expect.objectContaining({ day: new Date(day(6)), off_to: 1 }),
     ]);
     await prisma.shoppingPlanMark.create({ data: past });
     await prisma.listItem.update({
@@ -575,6 +571,127 @@ const CHILI = [
     expect((await list(k)).recipes).toEqual([]);
     await shop.putRecipe(await by(k), chili);
     expect(names(await list(k))).toEqual(names(l));
+  });
+
+  it('a recipe chosen again adds the foods that no longer stand open, and the read says how many do', async () => {
+    const k = await person(C);
+    const oil = '1 tbsp olive oil (14 g)';
+    const r = await recipe('Weekly chili', { ingredients: [...CHILI.slice(0, 2), oil] });
+    const put = async () => shop.putRecipe(await by(k), r);
+    const state = async () => {
+      const l = await list(k);
+      const open = names({ ...l, items: l.items.filter((i) => !i.is_checked) });
+      return [l.recipes.map((x) => [x.foods, x.open]), open];
+    };
+    const all = ['ground beef', 'kidney beans', 'olive oil'];
+    await put();
+    // Bought and cleared; the oil that is at home was never ticked. The week after:
+    const l = await list(k);
+    const bought = [...ids(l, 'ground beef'), ...ids(l, 'kidney beans')];
+    await change(k, { ids: bought, is_checked: true, off: true });
+    await prisma.listItem.updateMany({
+      where: { user_id: k, off_at: { not: null } },
+      data: { off_at: new Date(Date.now() - 7 * DAY) },
+    });
+    expect(await state()).toEqual([[[3, 1]], ['olive oil']]);
+    expect(await put()).toEqual({ added: 2 });
+    expect(await state()).toEqual([[[3, 3]], all]);
+    expect(await put()).toEqual({ added: 0 });
+    // All of it ticked and nothing cleared: what is ticked stays beside the new rows.
+    await change(k, { ids: ids(await list(k)), is_checked: true });
+    expect(await state()).toEqual([[[3, 0]], []]);
+    expect(await put()).toEqual({ added: 3 });
+    expect(await state()).toEqual([[[3, 3]], all]);
+    expect((await list(k)).items).toHaveLength(6);
+    // The coach no longer shows the recipe: nobody can say how many foods it has.
+    await prisma.recipe.update({ where: { id: r }, data: { is_public: false } });
+    expect((await list(k)).recipes).toEqual([
+      { id: r, title: null, servings: null, foods: null, open: 3 },
+    ]);
+  });
+
+  it('rows of an older phone are the same foods, and its "onion, 1" keeps the 1 of the line "1 onion"', async () => {
+    const k = await person(C);
+    const r = await recipe('Soup', { ingredients: ['1 onion', '2 cups rice', 'salt'] });
+    const rows = [
+      { name: 'onion', quantity: 1 },
+      { name: 'rice', quantity: 2, unit: 'cup' },
+    ];
+    await old.bulkAdd(await by(k), 'grocery', {
+      items: [...rows, { name: 'salt' }].map((row) => ({ ...row, source_recipe_id: r })),
+    });
+    const l = await list(k);
+    expect(l.recipes).toEqual([expect.objectContaining({ foods: 3, open: 3 })]);
+    const amount = (name: string) => l.items.find((i) => i.name === name)?.quantity;
+    expect([amount('onion'), amount('rice'), amount('salt')]).toEqual([1, 2, null]);
+    expect(await shop.putRecipe(await by(k), r)).toEqual({ added: 0 });
+  });
+
+  describe('the coach changes an amount after the food was bought', () => {
+    /** The week's rice at 80 g a day, as a client sees and ticks it; `set` is the coach's change. */
+    const week = async () => {
+      const k = await person(C);
+      const t = await meal('Rice bowl', RICE);
+      await give((await plan([['lunch', t]])).id, k, day(-3));
+      const set = (grams: number) =>
+        plans.updateTemplate(C, t, { items: [{ name: 'Rice', grams, portion: `${grams} g` }] });
+      return { k, set };
+    };
+    const sum = (l: List) => {
+      const of = (is: boolean) => l.items.filter((i) => i.is_checked === is);
+      return [true, false].map((is) => of(is).reduce((n, i) => n + (i.quantity ?? 0), 0));
+    };
+
+    it('the same or less stays ticked, and of more only the difference is open', async () => {
+      const { k, set } = await week();
+      const first = await list(k);
+      await change(k, { ids: ids(first), is_checked: true });
+      await set(70);
+      expect(sum(await list(k))).toEqual([490, 0]);
+      await set(90);
+      const more = await list(k);
+      expect(sum(more)).toEqual([560, 70]);
+      // What was bought keeps its id; the difference has its own.
+      expect(ids({ ...more, items: more.items.filter((i) => i.is_checked) })).toEqual(ids(first));
+      expect(new Set(ids(more)).size).toBe(14);
+      const open = more.items.filter((i) => !i.is_checked);
+      expect(open[0]).toMatchObject({ name: 'Rice', quantity: 10, unit: 'g', grams: 10 });
+      await change(k, { ids: open.map((i) => i.id), is_checked: true });
+      await change(k, { ids: open.map((i) => i.id), is_checked: true }); // sent twice from the shop
+      expect(sum(await list(k))).toEqual([630, 0]);
+      await change(k, { ids: open.map((i) => i.id), is_checked: false });
+      expect(sum(await list(k))).toEqual([560, 70]);
+    });
+
+    it('what was bought and cleared does not come back either, and its Undo brings back what it cleared', async () => {
+      const { k, set } = await week();
+      const bought = ids(await list(k));
+      await change(k, { ids: bought, is_checked: true });
+      await change(k, { ids: bought, off: true });
+      await set(70);
+      expect(sum(await list(k))).toEqual([0, 0]);
+      await set(90);
+      expect(sum(await list(k))).toEqual([0, 70]);
+      await change(k, { ids: bought, off: false });
+      expect(sum(await list(k))).toEqual([560, 70]);
+    });
+
+    it('a tick made in the shop without a signal counts for the amount the client saw', async () => {
+      const { k, set } = await week();
+      const seen = ids(await list(k));
+      await set(90);
+      expect(await change(k, { ids: seen, is_checked: true })).toEqual({ changed: 7 });
+      expect(sum(await list(k))).toEqual([560, 70]);
+    });
+
+    it('two phones tick at the same time, one before and one after the change: the larger amount counts', async () => {
+      const { k, set } = await week();
+      const before = ids(await list(k));
+      await set(90);
+      const now = ids(await list(k));
+      await Promise.all([now, before, before].map((i) => change(k, { ids: i, is_checked: true })));
+      expect(sum(await list(k))).toEqual([630, 0]);
+    });
   });
 
   it('a food saved from a meal the plan now brings by itself stands once, and is still saved', async () => {
@@ -714,7 +831,7 @@ const CHILI = [
         k,
         'authenticated',
         (tx) =>
-          tx.$executeRaw`UPDATE "ShoppingPlanMark" SET "is_off" = true WHERE "slot_id" = ${p.slots[0]}`,
+          tx.$executeRaw`UPDATE "ShoppingPlanMark" SET "off_to" = 1 WHERE "slot_id" = ${p.slots[0]}`,
       );
       expect(touched).toBe(0);
       expect(
