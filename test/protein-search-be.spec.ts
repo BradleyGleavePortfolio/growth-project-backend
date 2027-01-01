@@ -427,6 +427,14 @@ describe('PROTEIN-SEARCH-BE: what is sold under a name stands first', () => {
     expect([names.length, names.indexOf(odd[0])]).toEqual([9, 8]);
   });
 
+  it('a shake that only holds the letters of a name does not pass the food of that name', async () => {
+    const zero: Serving = ['Lemon Lime', 'G Zero', '100 g', 100, 1, 0];
+    const shake: Serving = ['Zero Protein 20 G Shake', 'Milk', '1 bottle (330 ml)', 330, 100, 20];
+    expect((await setup({ list: { 'g zero': [zero, shake] } }).search('g zero')).names[0]).toBe(
+      zero[0],
+    );
+  });
+
   it('"shake" is the bottle, "powder" is the scoop', async () => {
     const mix: Serving = ['Protein Shake Powder', 'Premier Protein', '1 scoop (39 g)', 39, 150, 30];
     const rows = [mix, shakes[0]];

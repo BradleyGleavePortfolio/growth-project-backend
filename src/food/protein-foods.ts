@@ -207,9 +207,13 @@ export function proteinFirst<T extends RankedRow>(
   const isSold = ({ item }: T) => hasPortion(item) && !isMeasure(item);
   const sold = holding.filter(isSold);
   const sayers = sold.filter((s) => isProteinFood(s.item));
+  const isNamedSo = ({ item }: T) =>
+    [item.name, item.brand_or_restaurant ?? ''].some((text) => plain(text).includes(plain(typed)));
   const isSaid = /\b(?:protein|whey|casein|isolate)\b/i.test(typed);
-  if (!holding.length || (wish === null && !isSaid && sayers.length * 2 < Math.max(1, sold.length)))
-    return ranked;
+  // "g zero" is no "Zero Protein 20 G Shake": a name that is no kind of food stands in one of them as it is typed.
+  const isSoldSo =
+    sayers.length * 2 >= sold.length && (KIND_TYPED.test(typed) || sayers.some(isNamedSo));
+  if (!holding.length || (wish === null && !isSaid && !isSoldSo)) return ranked;
   const near = wish === null ? [] : sold.filter((s) => isNear(s.item, wish));
   const alike = near.length ? near : sold;
   const ready = alike.filter((s) => isReadyDrink(s.item)).length;
@@ -227,8 +231,6 @@ export function proteinFirst<T extends RankedRow>(
     holding.map((s) => [s, alike.filter((t) => saySame(s.item, t.item)).length]),
   );
   const agreed = Math.max(0, ...agreeing.values());
-  const isNamedSo = ({ item }: T) =>
-    [item.name, item.brand_or_restaurant ?? ''].some((text) => plain(text).includes(plain(typed)));
   const number = new RegExp(`(?<![\\d.])${wish}\\s*(?:g|grams?)\\b`, 'i');
   const orderOf = (s: T): number[] => {
     const isOwn = own.has(s.item.id);
@@ -237,7 +239,7 @@ export function proteinFirst<T extends RankedRow>(
     const kind = isOwn || isWanted(s) ? 0 : 1;
     // Numbers that a quarter as many rows have as the ones most of them have are no slip of one person.
     const odd = !isOwn && (agreeing.get(s) ?? 0) * 4 < agreed ? 1 : 0;
-    if (wish === null) return [1, kind, odd];
+    if (wish === null) return [1, kind, isOwn || isProteinFood(s.item) ? 0 : 1, odd];
     const plainest = [
       kind,
       number.test(textOf(s.item)) ? 0 : 1,
