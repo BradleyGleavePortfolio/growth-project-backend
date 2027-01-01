@@ -79,7 +79,7 @@ export class MessagesSafetyController {
   @ApiOperation({
     summary: 'Block a user',
     description:
-      "Adds the target user to the caller's blocklist. Idempotent. The blocked user is never informed; messaging list, unread counts, and push fanout all suppress them server-side.",
+      "Adds the target user to the caller's blocklist: a person the caller shares a chat or a community space with. Idempotent. The blocked user is never informed; messaging list, unread counts, and push fanout all suppress them server-side.",
   })
   @ApiResponse({
     status: 201,
@@ -88,8 +88,8 @@ export class MessagesSafetyController {
   @ApiResponse({ status: 400, description: 'CANNOT_BLOCK_SELF' })
   @ApiResponse({ status: 404, description: 'USER_NOT_FOUND' })
   @ApiResponse({ status: 429, description: 'Too many block requests — try later.' })
-  // C5 PR-A audit: every logged-in user must be able to block another user as
-  // a safety primitive (Apple App Review 1.2). Scoped by req.user.id as blocker;
+  // C5 PR-A audit: every logged-in user must be able to block a person they
+  // meet here, as a safety primitive (Apple App Review 1.2). Scoped by req.user.id as blocker;
   // the path :id is the target. Service rejects CANNOT_BLOCK_SELF.
   @Roles('student', 'coach', 'owner')
   @Throttle({ default: { ttl: 3_600_000, limit: 60 } })

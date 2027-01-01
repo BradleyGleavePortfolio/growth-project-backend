@@ -43,6 +43,47 @@ export function notInBlockWith(ids: string | readonly string[]): Prisma.UserWher
   };
 }
 
+/**
+ * True when two people share a coaching chat: one coaches the other (also an assistant coach with
+ * an open assignment), or a message stands between them from the time one did.
+ */
+export async function sharesChat(
+  prisma: Pick<PrismaService, 'user' | 'coachMessage' | 'subCoachAssignment'>,
+  a: string,
+  b: string,
+): Promise<boolean> {
+  const people = await prisma.user.findMany({
+    where: { id: { in: [a, b] } },
+    select: { id: true, coach_id: true },
+  });
+  const coachOf = (id: string) => people.find((p) => p.id === id)?.coach_id ?? '';
+  if (coachOf(a) === b || coachOf(b) === a) return true;
+  const message = await prisma.coachMessage.findFirst({
+    where: {
+      OR: [
+        { client_id: a, coach_id: b },
+        { client_id: b, coach_id: a },
+        { client_id: a, sender_id: b },
+        { client_id: b, sender_id: a },
+      ],
+    },
+    select: { id: true },
+  });
+  if (message) return true;
+  // The assignment stays open when the client moves to another coach, so the head coach counts too.
+  const assignment = await prisma.subCoachAssignment.findFirst({
+    where: {
+      unassigned_at: null,
+      OR: [
+        { client_id: a, sub_coach_id: b, head_coach_id: coachOf(a) },
+        { client_id: b, sub_coach_id: a, head_coach_id: coachOf(b) },
+      ],
+    },
+    select: { id: true },
+  });
+  return assignment !== null;
+}
+
 /** FX-1141: everyone in a block with `userId`, either way (one-person reads). */
 export async function everyoneInBlockWith(
   prisma: Pick<PrismaService, 'userBlock'>,
