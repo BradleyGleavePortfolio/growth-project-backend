@@ -395,8 +395,8 @@ export class WorkoutService {
 
   /**
    * FREE-WORKOUT: the time and the way of each of `exercises` on a PUT. A phone that does not know the two fields
-   * leaves them out: the exercise keeps what is stored under its name (the second of a name takes the second). Null
-   * takes a number away. One read, and none when nothing but counted exercises is sent.
+   * leaves them out: the exercise keeps what is stored under its name, of several (laps) the one with its note, else
+   * the first that is left. Null takes a number away. One read, and none when nothing but counted exercises is sent.
    */
   private async keptWays(
     db: Prisma.TransactionClient,
@@ -411,12 +411,24 @@ export class WorkoutService {
     const stored = silent
       ? await db.exerciseSet.findMany({
           where: { workout_id: workoutId },
-          select: { exercise_name: true, duration_seconds: true, distance_meters: true },
+          select: {
+            exercise_name: true,
+            notes: true,
+            duration_seconds: true,
+            distance_meters: true,
+          },
         })
       : [];
-    return exercises.map((e) => {
-      const at = stored.findIndex((s) => s.exercise_name === e.exercise_name);
-      const was = at < 0 ? undefined : stored.splice(at, 1)[0];
+    const take = (e: CreateExerciseSetDto, byNote: boolean) => {
+      const at = stored.findIndex(
+        (s) =>
+          s.exercise_name === e.exercise_name && (!byNote || (s.notes ?? '') === (e.notes ?? '')),
+      );
+      return at < 0 ? undefined : stored.splice(at, 1)[0];
+    };
+    const noted = exercises.map((e) => take(e, true));
+    return exercises.map((e, i) => {
+      const was = noted[i] ?? take(e, false);
       return {
         duration_seconds:
           e.duration_seconds === undefined ? was?.duration_seconds : e.duration_seconds,

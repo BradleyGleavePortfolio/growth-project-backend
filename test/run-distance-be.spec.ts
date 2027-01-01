@@ -102,6 +102,28 @@ describe('a run on POST /workouts', () => {
     expect(signals).toEqual([['u1', 'workout_logged', 0, { exercise_count: 1, duration_min: 28 }]]);
   });
 
+  it('one entry holds the day, the time, the way and how hard it was; sets keep each their own numbers', async () => {
+    const { service } = world();
+    const squats = {
+      exercise_name: 'Goblet Squat',
+      muscle_group: 'legs',
+      sets_completed: 3,
+      reps_per_set: [8, 8, 6],
+      weight_per_set: [35, 40, 40],
+    };
+    const saved = await service.createWorkout(
+      'u1',
+      await read(
+        CreateWorkoutDto,
+        workout({ ...RUN, duration_seconds: 1680, distance_meters: 4988.97 }, squats),
+      ),
+    );
+    expect(saved).toMatchObject({
+      date: new Date('2027-01-01T00:00:00.000Z'),
+      exercises: [{ duration_seconds: 1680, distance_meters: 4988.97, rpe: 6 }, squats],
+    });
+  });
+
   it('one of the two is enough, and the other stays empty', async () => {
     const { service, numbers } = world();
     const time = await service.createWorkout(
@@ -177,5 +199,23 @@ describe('a run on PUT /workouts/:id', () => {
       }),
     );
     expect(numbers(id)).toEqual([['Outdoor Run', 1700, null]]);
+  });
+
+  it('laps of one name: with the first one taken out by an older phone, the second keeps its own numbers', async () => {
+    const { service, numbers } = world();
+    const lap = (notes: string, duration_seconds?: number) => ({ ...RUN, notes, duration_seconds });
+    const { id } = await service.createWorkout(
+      'u1',
+      await read(CreateWorkoutDto, workout(lap('1:30', 90), lap('1:35', 95), lap('1:41', 101))),
+    );
+    await service.updateWorkout(
+      'u1',
+      id,
+      await read(UpdateWorkoutDto, { exercises: [lap('1:35'), lap('1:41')] }),
+    );
+    expect(numbers(id)).toEqual([
+      ['Outdoor Run', 95, null],
+      ['Outdoor Run', 101, null],
+    ]);
   });
 });
