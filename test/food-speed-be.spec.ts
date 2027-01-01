@@ -105,6 +105,7 @@ function setup(
   usdaLate = 0,
   plain: object | null = null,
   list: { [typed: string]: BrandFood[] } = {},
+  catalog: object[] = [],
 ) {
   const asked = { usda: [] as string[], off: [] as string[], database: 0 };
   let answered = 0;
@@ -127,7 +128,8 @@ function setup(
   // The caller's own foods; every other question to the database finds nothing.
   const $queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     asked.database++;
-    if (!Prisma.sql(strings, ...values).values.includes(MEMBER)) return [];
+    const question = Prisma.sql(strings, ...values);
+    if (!question.values.includes(MEMBER)) return question.sql.includes('AS word_match') ? catalog : [];
     return own.map((name) => ({ ...OWN_ROW, id: name, name }));
   };
   const prisma = {
@@ -483,6 +485,39 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
       const s = withList([usdaRow('GREEK YOGURT, VANILLA', 'Chobani, Inc.')], 0, list);
       const { answer } = await timed(s.search('chobani greek yogrt'));
       expect(answer?.names).toEqual(['Greek Yogurt', 'GREEK YOGURT, VANILLA']);
+    });
+
+    it("another company's row of the list does not go before the food of our catalog", async () => {
+      // Rows as they are: USDA 171827 in the catalog, and a row of Open Food Facts' file in the list.
+      const sauce = {
+        ...OWN_ROW,
+        id: '00000000-0000-0000-0000-000000171827',
+        name: "Sauce, barbecue, SWEET BABY RAY'S, original",
+        serving_description: '1 tbsp',
+        serving_size_grams: 18,
+        calories: 192,
+        protein_g: 1,
+        carbs_g: 46.1,
+        fat_g: 0.4,
+        tags: ['usda:171827', 'category:Soups, Sauces, and Gravies', 'basic-food'],
+      };
+      const jerky = {
+        ...listRow('off', "Sweet Baby Ray's Beef Jerky", 'Bridgford'),
+        calories: 321,
+        protein_g: 39.3,
+        carbs_g: 21.4,
+        fat_g: 3.6,
+        serving_description: '100 g',
+        serving_size_grams: 100,
+      };
+      const list = { 'sweet baby rays': [jerky] };
+      const s = setup([], 503, 300, false, [], 600, null, list, [sauce]);
+      const { answer } = await timed(s.search('sweet baby rays'));
+      expect(answer?.names[0]).toBe(sauce.name);
+      // Open Food Facts refused, so nothing was kept: the next search must begin with it too.
+      await jest.advanceTimersByTimeAsync(20_000);
+      const next = await timed(s.search('sweet baby rays'));
+      expect(next.answer?.names[0]).toBe(sauce.name);
     });
 
     it('no row of ours can be shown: USDA is waited for, no longer', async () => {
