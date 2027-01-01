@@ -37,6 +37,8 @@ interface Weights {
   dryTo?: number;
   /** The row that is counted, where the word alone is a dish of many ("2 hash browns"). */
   counted?: Row;
+  /** The row a slice is one of, where the word alone is carved or whole ("slice of turkey"). */
+  sliced?: Row;
 }
 
 const piece = (one: number, rest: Weights = {}): Weights => ({ one, ...rest });
@@ -122,7 +124,7 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['chicken nugget, nugget', 172112, piece(20)],
   ['chicken tender, chicken strip', 173321, piece(30)],
   ['orange chicken', 167679, piece(648, { piece: 21 })],
-  ['turkey', 171479, { kinds: true, weighed: 171505 }],
+  ['turkey', 171479, { kinds: true, weighed: 171505, slice: 16, sliced: 172941 }],
   ['roast turkey', 171479],
   ['ground turkey', 171506, { kinds: true, weighed: 171505 }],
   ['turkey bacon', 171639, piece(8.1)],
@@ -406,6 +408,8 @@ export function plainFood(text: string, asked: Partial<ParsedFoodQuery> = {}): P
   const weight = unit === 'g' ? count : unit === 'oz' ? count * OUNCE : undefined;
   const other = weight
     ? weight <= (weights.dryTo ?? weight) && weights.weighed
-    : (isPart && weights.parts) || ((isCount || unit === 'piece') && weights.counted);
+    : (isPart && weights.parts) ||
+      ((isCount || unit === 'piece') && weights.counted) ||
+      (unit === 'slice' && weights.sliced);
   return { word, row: other || row, grams, counted: true };
 }

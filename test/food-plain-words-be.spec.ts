@@ -117,7 +117,9 @@ describe('the list', () => {
       return !found || !(found.calories > 0) || found.serving_description === '100 g';
     });
     expect(wrong).toEqual([]);
-    const others = PLAIN_FOODS.flatMap(([, , w]) => [w?.weighed, w?.counted]).filter((r) => r);
+    const others = PLAIN_FOODS.flatMap(([, , w]) => [w?.weighed, w?.counted, w?.sliced]).filter(
+      (r) => r,
+    );
     expect(others.filter((key) => !(Number(rowOf(key!)?.calories) > 0))).toEqual([]);
   });
 
@@ -300,6 +302,9 @@ describe('a number and a size', () => {
     ['meatballs 6 pieces', 'Meatballs, frozen, Italian style', undefined, 112, 'g'],
     ['2 slices of ham', 'Ham, sliced, regular (approximately 11% fat)', 1, undefined, undefined],
     ['2 slices of bread', 'Bread, white', undefined, 2, 'slice'],
+    // A slice of turkey is a slice of the sliced breast, 17 kcal, and not three ounces of a roasted one.
+    ['slice of turkey', 'Turkey breast, sliced, prepackaged', 1, undefined, undefined],
+    ['3 slices of turkey', 'Turkey breast, sliced, prepackaged', 3, undefined, undefined],
     ['2 cups of rice', 'Rice, white, long-grain, cooked', undefined, 2, 'cup'],
     [
       '6oz steak',
@@ -383,6 +388,31 @@ describe('a number and a size', () => {
     const bar = await search('formulated bar 20g', { status: 200 });
     expect([bar.results.length > 0, bar.parsed_quantity]).toEqual([true, undefined]);
   }, 30_000);
+
+  it.each([
+    ['a powder', 'protein powder 45g', [], 'Whey protein powder', 45],
+    ['a bar whose row has no serving', 'kind bar 40g', ['Kind bar'], 'Kind bar', 40],
+    ['a whey without a serving', 'gold whey 24g', ['Gold whey'], 'Gold whey', 24],
+  ])('few grams are the amount of %s: "%s"', async (_what, typed, own, name, grams) => {
+    const answer = await search(typed, { status: 200, own });
+    expect([answer.results[0].name, answer.parsed_quantity, answer.parsed_unit]).toEqual([
+      name,
+      grams,
+      'g',
+    ]);
+  });
+
+  it.each([
+    ['perfect bar 17g', 'Perfect bar'],
+    ['whey protein bar 20g', 'Whey protein bar'],
+    ['ensure shake 16g', 'Ensure shake'],
+    ['core power shake 42g', 'Core Power shake'],
+    ['protein drink 42g', 'Protein drink'],
+    ['protein smoothie 32g', 'Protein smoothie'],
+  ])('the grams of protein of a bar or a shake are not its weight: "%s"', async (typed, name) => {
+    const answer = await search(typed, { status: 200, own: [name] });
+    expect([answer.results[0].name, answer.parsed_quantity]).toEqual([name, undefined]);
+  });
 
   it('two amounts and no food come to an end', async () => {
     const typed = ['177g 223g', '3 oz 85g', '4 oz 113g', '1 cup 240 g', '391 g 214 g'];

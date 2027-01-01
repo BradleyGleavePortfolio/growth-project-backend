@@ -1613,7 +1613,8 @@ export class FoodService implements OnModuleInit {
     // FOOD-WORDS-SMALL-BE: any other food with such an amount and its unit is searched once more with it in front when
     // the text as typed has no amount and finds nothing ("kirkland chicken breast 4 oz"). Few grams of a bar or a shake
     // are its protein ("quest bar 20g"), and a large weight is the pack ("kirkland almonds 3 lb"): then the food opens
-    // with its own serving.
+    // with its own serving. FOOD-FAST-BE: a powder is weighed, and where the food found has no serving of its own
+    // ("kind bar 40g"), the grams are the amount.
     if (
       isFirst &&
       !results.length &&
@@ -1623,14 +1624,31 @@ export class FoodService implements OnModuleInit {
       typed.quantity === undefined
     ) {
       const { quantity = 0, unit: typedUnit, foodName } = moved;
-      const isProtein = quantity <= 50 && /\b(protein|whey|bars?|shakes?)\b/i.test(foodName);
+      const isProtein =
+        quantity <= 50 && /^(?!.*\bpowder\b).*\b(protein|whey|bars?|shakes?)\b/i.test(foodName);
       const mostOunces = /^[\d\s./]+(lb|pound)/i.test(inFront) ? 35 : 64;
       const isAmount =
         typedUnit === 'g'
           ? !isProtein && quantity <= 1000
           : typedUnit !== 'oz' || quantity <= mostOunces;
       const again = await this.search(isAmount ? inFront : foodName, limit, viewerId, false);
-      return { ...again, query: rawQ };
+      // Up to 30 g behind a bar, and any behind a drink, are its protein all the same; a whey is a powder by any name.
+      const mostProtein = /\b(shakes?|drinks?|smoothies?)\b/i.test(foodName)
+        ? 50
+        : /^(?!.*\bbars?\b).*\bwhey\b/i.test(foodName)
+          ? 0
+          : 30;
+      const isWeight =
+        typedUnit === 'g' &&
+        isProtein &&
+        quantity > mostProtein &&
+        again.results[0] &&
+        !hasPortion(again.results[0]);
+      return {
+        ...again,
+        query: rawQ,
+        ...(isWeight ? { parsed_quantity: quantity, parsed_unit: typedUnit } : {}),
+      };
     }
 
     return {
