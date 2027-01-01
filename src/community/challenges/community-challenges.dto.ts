@@ -159,10 +159,16 @@ export class UpdateProgressDto {
    * The participant's cumulative progress toward their own target. Progress is
    * monotonic at the service layer (never decremented), so a slow day can never
    * reduce a visible number — there is no streak to break and no shame state.
+   * Only the person's own correction (`correct`) lowers it.
    */
   @IsNumber({}, { message: 'progress_value must be a number' })
   @Min(0, { message: 'progress_value must not be negative' })
   progress_value!: number;
+
+  /** LAST-MENDS-8: true: the saved total was typed wrong, so this one stands also when it is lower. */
+  @IsOptional()
+  @IsBoolean({ message: 'correct must be a boolean' })
+  correct?: boolean;
 }
 
 /** PUT /community/challenges/:challengeId/leaderboard-opt-in — participant opt-in toggle. */

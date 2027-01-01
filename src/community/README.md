@@ -87,6 +87,13 @@ Refusals a phone tells apart by `code`:
   to change.
 - 400 `community.challenge.invalid_window` — also a last day moved into the past.
 
+A log never lowers a total. The person's own correction does, while the
+challenge runs (after the end 409 `community.challenge.ended`):
+`PUT /community/challenges/:challengeId/progress` with `correct: true` beside
+`progress_value`. Below the goal the finish goes too, and the board follows. A
+challenge says `can_correct_total` under the header `x-client-challenge-view: 2`;
+a phone sends `correct` only then, because an older server refuses the key.
+
 A goal lowered to a total somebody has finishes them at once, with the one
 message for reaching it.
 
