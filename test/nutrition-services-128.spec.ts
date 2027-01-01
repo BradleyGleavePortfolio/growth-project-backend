@@ -97,11 +97,13 @@ describe('NUTR-BE-128 list additions', () => {
           list_type: 'grocery',
           is_checked: false,
           name: { equals: 'RICE', mode: 'insensitive' },
+          off_at: null,
         },
       });
       expect(db.listItem.update).toHaveBeenCalledWith({
         where: { id: 'existing' },
         data: { quantity: { increment: 3 }, unit: incoming == null ? null : incoming },
+        omit: { off_at: true },
       });
       expect(db.listItem.create).not.toHaveBeenCalled();
     },
@@ -130,6 +132,7 @@ describe('NUTR-BE-128 list additions', () => {
         quantity: 1,
         source_recipe_id: 'r1',
       },
+      omit: { off_at: true },
     });
   });
 

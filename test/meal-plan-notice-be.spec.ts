@@ -103,7 +103,8 @@ type Table =
   | 'dailyMealPlanAssignment'
   | 'notification'
   | 'loggedFoodEntry'
-  | 'listItem';
+  | 'listItem'
+  | 'shoppingPlanMark';
 
 const DEFAULTS: Partial<Record<Table, Row>> = {
   dailyMealPlan: { archived_at: null, notes: null },
@@ -165,6 +166,7 @@ function tables() {
     notification: [],
     loggedFoodEntry: [],
     listItem: [],
+    shoppingPlanMark: [],
   };
   const byId = (table: Table, id: unknown) => t[table].find((r) => r.id === id) ?? null;
   const REL: Partial<Record<Table, Record<string, [Table, (r: Row) => Row | Row[] | null]>>> = {

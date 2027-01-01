@@ -50,6 +50,7 @@ const ADDED_LATER: ReadonlyArray<[table: string, column: string, migration: stri
   ['Recipe', 'allergens', '20270404000000_recipe_declared_allergens'],
   ['Recipe', 'allergens_declared', '20270404000000_recipe_declared_allergens'],
   ['ListItem', 'source_plan_slot_id', '20270502011100_plan_swaps_revisions'],
+  ['ListItem', 'off_at', '20270502016000_shopping_list'],
   ['UserPreferences', 'tour_skipped_at', '20270502013800_tour_state'],
   ['UserPreferences', 'tour_seen', '20270502013800_tour_state'],
   ...(['library_key', 'fiber', 'allergens_may_contain', 'source_name'] as const).map(
