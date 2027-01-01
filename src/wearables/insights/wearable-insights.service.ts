@@ -256,6 +256,8 @@ export class WearableInsightsService {
     // 2. Fetch the last-14d samples for the bucket (the prompt layer never
     //    touches the DB; we own retrieval so the tenant boundary is here).
     const samples = await this.fetchSamples(subjectUserId, bucket, opts.weighIns);
+    // HEALTH-EMPTY: with nothing to read Roman is not asked, so no note is made up and no AI budget is spent.
+    if (samples.length === 0) return emptyInsight();
     const userContext = await this.buildUserContext(subjectUserId, opts.tenantCoachId);
 
     // 3. Build the bucket+audience prompt.

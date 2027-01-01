@@ -65,7 +65,7 @@ const ONE_WAY_CODE =
 const ANTHROPIC =
   'Anthropic deletes what it receives within 30 days, except where its usage policy or the law requires it to keep it longer.';
 const DEIDENTIFIED =
-  'After an account is deleted, de-identified, aggregated information that cannot identify the person may be kept. TGP takes reasonable measures so it cannot be linked to anyone, commits publicly to keep and use it only in de-identified form and never to try to re-identify it, and requires by contract anyone it shares it with to do the same.';
+  'After an account is deleted, de-identified, aggregated information that cannot identify the person may be kept. TGP takes reasonable measures so it cannot be linked to anyone, and commits publicly to keep and use it only in de-identified form and never to try to re-identify it. If TGP ever shares it, TGP first requires by contract that whoever receives it does the same.';
 const KEPT_WHILE_OPEN =
   'Unless a shorter period is listed above, your information is kept while your account is open.';
 const MUX_DEVICE =

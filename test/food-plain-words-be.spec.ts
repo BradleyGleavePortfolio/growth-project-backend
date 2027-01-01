@@ -91,6 +91,13 @@ async function search(typed: string, setup: Setup = {}) {
     },
   };
   const service = new FoodService(stub<PrismaService>(prisma));
+  const once = service.search.bind(service);
+  let rounds = 0;
+  jest.spyOn(service, 'search').mockImplementation(async (...asked) => {
+    // Read as typed, and at most once more with the amount in front.
+    if ((rounds += 1) > 2) throw new Error(`"${typed}" is searched without end`);
+    return once(...asked);
+  });
   return service.search(typed, 20, 'member');
 }
 const names = (answer: { results: { name: string }[] }) => answer.results.map((r) => r.name);
@@ -199,7 +206,58 @@ describe('a number and a size', () => {
     ['pizza 2 pieces', 'Fast Food, Pizza Chain, 14" pizza, cheese', 2, undefined, undefined],
     ['2 pieces of cheese pizza', 'Fast Food, Pizza Chain, 14" pizza', 2, undefined, undefined],
     ['2 slices of pizza', 'Fast Food, Pizza Chain, 14" pizza, cheese', undefined, 2, 'slice'],
-    ['1 cheesecake', 'Cake, cheesecake', 17, undefined, undefined],
+    // One cake or pie is a slice of it, unless a part of it or the whole one is typed.
+    ['1 cheesecake', 'Cake, cheesecake', undefined, 125, 'g'],
+    ['2 cheesecakes', 'Cake, cheesecake', 8.75, undefined, undefined],
+    ['1 1/2 bananas', 'Banana, raw', 1.5, undefined, undefined],
+    ['1 whole avocado', 'Avocado, raw', 1, undefined, undefined],
+    [
+      '1 whole chicken',
+      'Chicken, broilers or fryers, meat and skin, cooked',
+      7,
+      undefined,
+      undefined,
+    ],
+    ['1/2 cheesecake', 'Cake, cheesecake', 8.5, undefined, undefined],
+    ['whole cheesecake', 'Cake, cheesecake', 17, undefined, undefined],
+    ['1 apple pie', 'Pie, apple', undefined, 125, 'g'],
+    ['pie', 'Pie, apple', 4.4, undefined, undefined],
+    ['pumpkin pie', 'Pie, pumpkin', 4.68, undefined, undefined],
+    ['pecan pie', 'Pie, pecan', 4.68, undefined, undefined],
+    ['1 cherry pie', 'Pie, cherry', undefined, 125, 'g'],
+    ['1 pound cake', 'Cake, pound', 1, undefined, undefined],
+    ['a pound cake', 'Cake, pound', 1, undefined, undefined],
+    ['2 pound cakes', 'Cake, pound', 2, undefined, undefined],
+    ['1 lb pound cake', 'Cake, pound', undefined, 16, 'oz'],
+    ['whole pumpkin pie', 'Pie, pumpkin', 35, undefined, undefined],
+    ['1 whole apple pie', 'Pie, apple', 35.25, undefined, undefined],
+    ['1 cake', 'Cake, yellow', 1, undefined, undefined],
+    ['whole cake', 'Cake, yellow', 12, undefined, undefined],
+    ['whole pizza', 'Fast Food, Pizza Chain, 14" pizza, cheese', 8, undefined, undefined],
+    // A half and a quarter of a chicken are no part of one breast.
+    [
+      '1/2 chicken',
+      'Chicken, broilers or fryers, meat and skin, cooked',
+      3.5,
+      undefined,
+      undefined,
+    ],
+    [
+      '1/4 chicken',
+      'Chicken, broilers or fryers, meat and skin, cooked',
+      1.75,
+      undefined,
+      undefined,
+    ],
+    ['1/2 chicken breast', 'Chicken breast, cooked', 0.5, undefined, undefined],
+    // A one, a plural and a part are counts, also where a number names the kind.
+    ['1 milk', 'Milk, whole', 1, undefined, undefined],
+    ['2 milks', 'Milk, whole', 2, undefined, undefined],
+    ['1 yogurt', 'Yogurt, plain, whole milk', 1, undefined, undefined],
+    ['2 greek yogurts', 'Greek yogurt, plain, nonfat', 2, undefined, undefined],
+    ['1 chocolate milk', 'Milk, chocolate', 1, undefined, undefined],
+    ['1 cheese pizza', 'Fast Food, Pizza Chain, 14" pizza, cheese', 8, undefined, undefined],
+    ['2 cheese pizzas', 'Fast Food, Pizza Chain, 14" pizza, cheese', 16, undefined, undefined],
     ['1/2 apple pie', 'Pie, apple', 17.5, undefined, undefined],
     ['1 watermelon', 'Watermelon, raw', 29.25, undefined, undefined],
     ['1 pineapple', 'Pineapple, raw', 5.5, undefined, undefined],
@@ -218,6 +276,18 @@ describe('a number and a size', () => {
     ['56 g spaghetti', 'Pasta, dry', undefined, 56, 'g'],
     ['2 oz egg noodles', 'Noodles, egg, dry', undefined, 2, 'oz'],
     ['40 g oatmeal', 'Oats, rolled, dry', undefined, 40, 'g'],
+    ['100 g porridge', 'Oats, rolled, dry', undefined, 100, 'g'],
+    // More than a dry portion is the cooked bowl.
+    ['300 g oatmeal', 'Cereals, oats', undefined, 300, 'g'],
+    ['200 g porridge', 'Cereals, oats', undefined, 200, 'g'],
+    ['8 oz oatmeal', 'Cereals, oats', undefined, 8, 'oz'],
+    ['cooked oatmeal', 'Cereals, oats', undefined, undefined, undefined],
+    ['50 g cooked oatmeal', 'Cereals, oats', undefined, 50, 'g'],
+    // Pounds and kilos.
+    ['1/2 lb ground beef', 'Ground beef, 80/20, raw', undefined, 8, 'oz'],
+    ['1 pound of ground beef', 'Ground beef, 80/20, raw', undefined, 16, 'oz'],
+    ['1 1/2 lbs chicken breast', 'Chicken breast, raw', undefined, 24, 'oz'],
+    ['0.5 kg rice', 'Rice, white, long-grain, cooked', undefined, 500, 'g'],
     ['1 cup pasta', 'Pasta, cooked', undefined, 1, 'cup'],
     ['8 oz chicken breast', 'Chicken breast, raw', undefined, 8, 'oz'],
     ['8 oz grilled chicken breast', 'Chicken breast, cooked', undefined, 8, 'oz'],
@@ -248,8 +318,78 @@ describe('a number and a size', () => {
       quantity,
       unit,
     ]);
-    expect(answer.results.slice(1).filter((r) => r.typed_servings !== undefined)).toEqual([]);
+    const counted = answer.results.slice(1).filter((r) => r.typed_servings !== undefined);
+    expect(counted.filter((r) => !/slice|piece/i.test(r.serving_description))).toEqual([]);
   });
+
+  it.each([
+    ['steak 8oz', '8 oz steak'],
+    ['chicken 200g', '200 g chicken'],
+    ['eggs 2', '2 eggs'],
+    ['rice 1 cup', '1 cup rice'],
+    ['ground beef 1/2 lb', '1/2 lb ground beef'],
+    ['peanut butter 2 tbsp', '2 tbsp peanut butter'],
+    ['bread 2 slices', '2 slices bread'],
+    ['two eggs', '2 eggs'],
+    ['one large egg', '1 large egg'],
+    ['a banana', '1 banana'],
+    ['half a banana', '1/2 banana'],
+    ['half an avocado', '1/2 avocado'],
+    ['half a cup of rice', '1/2 cup of rice'],
+    ['two slices of bread', '2 slices of bread'],
+    ['half a pound of ground beef', '1/2 lb of ground beef'],
+    ['quarter chicken', '1/4 chicken'],
+    ['half cheesecake', '1/2 cheesecake'],
+    ['whole chicken', '1 whole chicken'],
+    ['slice of pizza', '1 slice of pizza'],
+    ['cup of rice', '1 cup of rice'],
+    ['1 lb 8 oz ground beef', '24 oz ground beef'],
+    ['ground beef 1 lb 8 oz', '24 oz ground beef'],
+    ['half and half 2 tbsp', '2 tbsp half and half'],
+    ['2% milk 1 cup', '1 cup 2% milk'],
+  ])('"%s" answers as "%s"', async (typed, same) => {
+    const { query: _typed, ...answer } = await search(typed);
+    const { query: _same, ...expected } = await search(same);
+    expect(lookups).toHaveBeenCalledTimes(2);
+    expect(answer).toEqual(expected);
+  });
+
+  it('a count of slices holds for each food that is counted by the slice', async () => {
+    const { results } = await search('5 slices of toast');
+    const slices = results.filter((r) => /^1 slice/i.test(r.serving_description));
+    expect(slices.length).toBeGreaterThan(0);
+    expect(slices.map((r) => r.typed_servings)).toEqual(slices.map(() => 5));
+  });
+
+  it('a text that finds nothing is read once more with its amount in front', async () => {
+    const answer = await search('buffalo top round steak 6 oz', { status: 200 });
+    expect(answer.results[0].name).toMatch(/^Buffalo/);
+    expect([answer.parsed_quantity, answer.parsed_unit, answer.query]).toEqual([
+      6,
+      'oz',
+      'buffalo top round steak 6 oz',
+    ]);
+    // "seven grain bread" and "one bar": a number without a unit is no amount of any other food.
+    expect((await search('seven buffalo top round steak', { status: 200 })).results).toEqual([]);
+    // The size of a pack is no amount of it, and neither are the grams of protein of a bar.
+    for (const [typed, amount] of [
+      ['buffalo top round steak 20g', 20],
+      ['buffalo top round steak 44 oz', 44],
+      ['buffalo top round steak 3 lb', undefined],
+    ] as const) {
+      const { results, parsed_quantity } = await search(typed, { status: 200 });
+      expect([results[0].name, parsed_quantity]).toEqual([answer.results[0].name, amount]);
+    }
+    const bar = await search('formulated bar 20g', { status: 200 });
+    expect([bar.results.length > 0, bar.parsed_quantity]).toEqual([true, undefined]);
+  }, 30_000);
+
+  it('two amounts and no food come to an end', async () => {
+    const typed = ['177g 223g', '3 oz 85g', '4 oz 113g', '1 cup 240 g', '391 g 214 g'];
+    for (let i = 0; i < 40; i += 1)
+      typed.push(`${60 + ((i * 137) % 540)}g ${60 + ((i * 211) % 540)}g`);
+    for (const text of typed) expect((await search(text, { status: 200 })).query).toBe(text);
+  }, 30_000);
 
   it('a word alone opens with one of it where the row is listed by another measure', async () => {
     const answer = await search('croissant');
@@ -289,9 +429,9 @@ describe('what stays as it was', () => {
       '99 ground turkey',
       '98 ground chicken',
     ],
-    ...['4 oz 96 ground beef', '4 cheese pizza', '1 cheese pizza', '4 cheese', '1 milk', '2 milk'],
-    ...['2 cottage cheese', '2 yogurt', '5 greek yogurt', '3 greek yogurts', '2 half and half'],
-    ...['1 chocolate milk', '12 bread', '97 ham', '99 turkey', '80 hamburger', '98 chicken breast'],
+    ...['4 oz 96 ground beef', '4 cheese pizza', '4 cheese', '2 milk', 'milk 2', 'ground beef 93'],
+    ...['2 cottage cheese', '2 yogurt', '5 greek yogurt', '2 half and half'],
+    ...['12 bread', 'hamburger 80', '97 ham', '99 turkey', '80 hamburger', '98 chicken breast'],
     // Or inches.
     ...[
       '12 pizza',
@@ -302,7 +442,14 @@ describe('what stays as it was', () => {
       '5 pizza',
     ],
     ...['8 tortilla', '10 flour tortilla'],
-    'two eggs',
+    ...[
+      'two good yogurt',
+      'one bar',
+      'five guys fries',
+      'eggs 2 dozen',
+      'milk 2%',
+      'whole almonds',
+    ],
     'big mac',
     'mcdonalds fries',
     'chick fil a nuggets',
@@ -349,6 +496,19 @@ describe('what stays as it was', () => {
     },
   );
 
+  it.each([
+    ['steak 8oz', 'Steak 8oz'],
+    ['two eggs', 'Two eggs and toast'],
+    ['half chicken', 'Half chicken'],
+  ])('"%s": their own "%s" stays first, without an amount', async (typed, own) => {
+    const answer = await search(typed, { own: [own] });
+    expect([names(answer)[0], answer.results[0].typed_servings, answer.parsed_quantity]).toEqual([
+      own,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it('a row without calories never comes first, and without the row the answer is the old one', async () => {
     const old = await search('rice', { change: () => null });
     expect(names(old)[0]).not.toBe('Rice, white, long-grain, cooked');
@@ -365,5 +525,27 @@ describe('what stays as it was', () => {
   it('the answer is no longer than asked for', async () => {
     const own = Array.from({ length: 9 }, (_, i) => `Rice ${i}`);
     expect((await search('rice', { own })).results.length).toBeLessThanOrEqual(20);
+  });
+});
+
+// Review case: few grams behind a food that is not in the list are the amount, as they are in front of it.
+describe('few grams behind any other food', () => {
+  it.each([
+    ['trail mix 30g', '30g trail mix'],
+    ['macadamia nuts 30g', '30g macadamia nuts'],
+    ['heavy cream 30g', '30g heavy cream'],
+    ['cornstarch 10g', '10g cornstarch'],
+    ['pumpkin seeds 40 g', '40 g pumpkin seeds'],
+    ['shredded mozzarella 28g', '28g shredded mozzarella'],
+    ['smoked salmon 50g', '50g smoked salmon'],
+    ['caesar dressing 30g', '30g caesar dressing'],
+  ])('"%s" opens with the amount of "%s"', async (typed, same) => {
+    const [answer, expected] = [await search(typed), await search(same)];
+    expect(expected.results.length).toBeGreaterThan(0);
+    expect([answer.results[0].name, answer.parsed_quantity, answer.parsed_unit]).toEqual([
+      expected.results[0].name,
+      expected.parsed_quantity,
+      expected.parsed_unit,
+    ]);
   });
 });

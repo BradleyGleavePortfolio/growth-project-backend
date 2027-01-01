@@ -234,10 +234,10 @@ Editorial guard rails (see `test/trust-pages.spec.ts`):
   mode this module is designed to prevent.
 - No AI fingerprints. Copy is human-written, concrete, and free of
   boilerplate hedging.
-- The Status page lists today's real public endpoints and points at
-  the support email for incidents. When a third-party monitoring feed
-  is wired in, it can be embedded under the same URL without changing
-  the contract.
+- The Status page lists today's real public endpoints, says that it is
+  written by hand, and points at the support email for incidents.
+- One answer time: `SUPPORT_ANSWER_TEXT` in `trust-pages.html.ts`. No page
+  names another one, except the 30 and 45 days for a privacy request.
 - Every page carries a `Last reviewed` date (`POLICY_LAST_REVIEWED` in
   `trust-pages.html.ts`) so reviewers and customers see freshness. It is
   the UTC day the changed text goes live: move it with the text, and move
@@ -259,6 +259,7 @@ help, download, sign-up, invite, space and pay pages.
 | `test/trust-pages.spec.ts`             | Privacy / consumer health / terms / security / status render shape, key copy, RCW 19.373 disclosures and rights, vendor list, Roman disclosures, 16+, footer links on help/signup/download pages, HTML escaping and `safeHref`, no fake certifications, no AI fingerprints |
 | `test/public-pages-legal-note.spec.ts` | No public page says its own words are unfinished or need a review, one row per page                                                                                                                                                                                        |
 | `test/privacy-words-be.spec.ts`        | Each data kind and company the privacy pages name, one case per row of the owner's 2026-12-22 list; the two pages list the same kinds of health data                                                                                                                       |
+| `test/public-words-be.spec.ts`         | One answer time on every page, a status page that says it is written by hand, and what holds for every company named                                                                                                                                                       |
 
 ## Operational notes
 

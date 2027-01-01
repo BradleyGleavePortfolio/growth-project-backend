@@ -6,7 +6,9 @@
  * ON, and the Env Sync plan from this manifest sets exactly that one name. Every other flag, gate,
  * secret and excluded line stays as at e9fe907a (PH2). STRIPE-CONNECT-SECRET-PATH-BE later added
  * the STRIPE_CONNECT_WEBHOOK_SECRET secret row and its gate; those two lines are pinned in
- * test/ci/stripe-connect-secret-path-be.spec.ts, so PH2 leaves them out.
+ * test/ci/stripe-connect-secret-path-be.spec.ts, so PH2 leaves them out. WATCH-PROMPTS-OFF-BE
+ * (#CABO-E35) later took the coach prompts from wearable data off; that switch and its gate are pinned
+ * in test/ci/watch-prompts-off-be.spec.ts, so PH2 leaves them out as well.
  */
 
 import { createHash } from 'crypto';
@@ -35,6 +37,8 @@ const CHANGED: Record<string, string[]> = {
   secrets: [],
   excluded: [KEY],
 };
+/** The switch WATCH-PROMPTS-OFF-BE took off after this PR (its value and its gate). */
+const LATER = 'FEATURE_COMMUNITY_WEARABLE_PROMPTS';
 /** Lines STRIPE-CONNECT-SECRET-PATH-BE added after this PR, pinned in test/ci/stripe-connect-secret-path-be.spec.ts. */
 const ADDED_LATER: Record<string, string[]> = {
   flags: [],
@@ -298,7 +302,7 @@ describe('PHOTOS-ON-BE: space chat photos on in the production switch list, noth
     for (const block of ['flags', 'gates', 'excluded']) {
       const now = before(block);
       const pins = PINS[block];
-      for (const n of Object.keys(now).filter((k) => !CHANGED[block].includes(k)))
+      for (const n of Object.keys(now).filter((k) => !CHANGED[block].includes(k) && k !== LATER))
         if (pins[n] !== pin(now[n])) differs.push(`${block}.${n}`);
       for (const n of Object.keys(pins)) if (!(n in now)) differs.push(`${block}.${n} (gone)`);
     }
@@ -386,10 +390,10 @@ describe('PHOTOS-ON-BE: space chat photos on in the production switch list, noth
     expect(wrong).toEqual([]);
   });
 
-  it('PH7 the validator CLI passes with 53 flags declared with a value', () => {
+  it('PH7 the validator CLI passes with 52 flags declared with a value', () => {
     const out = validateCli(text);
     expect(out).toContain(
-      'Desired state OK: 76 flags (53 declared with a value), 33 secrets, 7 excluded;',
+      'Desired state OK: 76 flags (52 declared with a value), 33 secrets, 7 excluded;',
     );
   });
 });

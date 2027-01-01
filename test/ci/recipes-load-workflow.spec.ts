@@ -28,8 +28,8 @@ const COMPILED = 'dist/recipes-load/scripts/recipes/load.js';
 const DATA = 'dist/recipes-load/prisma/data';
 const CHECK = 'Check that the live server has these recipes';
 const RUN = 'Run the loader inside the live server';
-const LOOKED = '[recipes] look, nothing written: 111 recipes in the file, 111 new';
-const LOADED = '[recipes] loaded: 111 recipes in the file, 111 new';
+const LOOKED = '[recipes] look, nothing written: 287 recipes in the file, 287 new';
+const LOADED = '[recipes] loaded: 287 recipes in the file, 287 new';
 const SECRET = 'postgresql://app:hunter2@db.example.test/postgres';
 
 type Step = { name?: string; run?: string; uses?: string; env?: Record<string, string> };
@@ -222,7 +222,7 @@ describe('recipes-load.yml: the owner starts it by hand and approves it', () => 
     await run(['--confirm'], [{ ...rows[0], calories: 1 }]);
     await run([], [], true);
     await run(['--else'], []);
-    expect(printed.length).toBeGreaterThan(2 * 111);
+    expect(printed.length).toBeGreaterThan(2 * 287);
     const r = runStep(RUN, 'look', printed.join('\n'));
     expect(r.log).toBe(`${printed.join('\n')}\n`);
     expect(r.log).not.toContain('hunter2');
