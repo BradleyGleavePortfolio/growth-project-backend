@@ -175,8 +175,8 @@ interface RankedRow {
  * The order of a search for a protein food, on top of the one it has.
  * With a wish: the rows that hold every typed word and whose one serving has about that much protein, a name that says the
  * number itself first; then the nearest of the same kind; then those whose serving nobody knows (100 g); then the rest.
- * Without one, when what is typed says protein or half of the rows with a serving are protein foods: what is sold under that name, a bottle or a scoop,
- * before a spoon of powder and before 100 g.
+ * Without one, when what is typed says protein or half of the rows with a serving are protein foods: what is sold under that
+ * name, a bottle or a scoop, before a spoon of powder and before 100 g.
  * Among equals the kind that is typed ("shake", "powder") or that most of them are goes first, then a name that says no more
  * than what is typed, then the numbers most of the rows agree on.
  */

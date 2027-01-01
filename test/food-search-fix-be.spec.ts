@@ -634,24 +634,29 @@ describe('FOOD-SEARCH-FIX-BE: U1 to U5 (green at e7bc67f1 and at the fix)', () =
     [
       'a household measure',
       { householdServingFullText: '1 bottle', servingSize: 340, servingSizeUnit: 'ml' },
-      '1 bottle',
+      '1 bottle (340 ml)',
       340,
+      true,
     ],
     [
       'a package serving',
       { householdServingFullText: undefined, servingSize: 28, servingSizeUnit: 'g' },
-      '28g',
+      '28 g',
       28,
+      true,
     ],
     [
       'no servingSize',
       { householdServingFullText: undefined, servingSize: undefined, servingSizeUnit: undefined },
       HUNDRED_GRAMS,
       100,
+      undefined,
     ],
   ])(
-    'U2 a USDA row with %s sends what e7bc67f1 sends, never the mark',
-    async (_label, extra, text, grams) => {
+    // PROTEIN-SEARCH-BE: the phone shows one serving of a row only when it is marked as the label's. USDA's is: its numbers
+    // for 100 g are counted out of it.
+    'U2 a USDA row with %s says the serving of its label, marked when there is one',
+    async (_label, extra, text, grams, isLabel) => {
       const food = branded('TEST BAR', 'Acme', { kcal: 400, p: 20, c: 40, f: 17.8 }, extra);
       const s = setup({
         answers: {
@@ -661,7 +666,7 @@ describe('FOOD-SEARCH-FIX-BE: U1 to U5 (green at e7bc67f1 and at the fix)', () =
       });
       const row = rows(await search(s, 'test bar'))[0];
       expect(row).toMatchObject({ serving_description: text, serving_size_grams: grams });
-      expect(row.label_serving).toBeUndefined();
+      expect(row.label_serving).toBe(isLabel);
     },
   );
 
@@ -779,6 +784,7 @@ function labelProduct(
 }
 
 // The order e7bc67f1 gives (name | brand, read by running these cases there); U1 holds it.
+// PROTEIN-SEARCH-BE: names as they read, and Sun Harvest's second egg with the same numbers is not shown again.
 const U1_ORDER: Record<string, string[]> = {
   yogurt: [
     'Yogurt, plain, whole milk | ',
@@ -786,8 +792,8 @@ const U1_ORDER: Record<string, string[]> = {
     'Yogurt, plain, low fat | ',
     'Greek yogurt, plain, nonfat | ',
     'Greek yogurt, plain, whole milk | ',
-    'YOGURT | Yogurt Land Brands',
-    'BANANA YOGURT | Banana Republic Foods',
+    'Yogurt | Yogurt Land Brands',
+    'Banana Yogurt | Banana Republic Foods',
     'SILK Key Lime soy yogurt | ',
   ],
   banana: [
@@ -796,9 +802,9 @@ const U1_ORDER: Record<string, string[]> = {
     'Bananas, dehydrated, or banana powder | ',
     'Pepper, banana, raw | ',
     'Snacks, banana chips | ',
-    'BANANA YOGURT | Banana Republic Foods',
+    'Banana Yogurt | Banana Republic Foods',
     'SILK Banana-Strawberry soy yogurt | ',
-    'YOGURT | Yogurt Land Brands',
+    'Yogurt | Yogurt Land Brands',
   ],
   eggs: [
     'Egg, whole, raw | ',
@@ -810,20 +816,19 @@ const U1_ORDER: Record<string, string[]> = {
     'Eggs, Grade A, Large, egg yolk | ',
     'Eggs, Grade A, Large, egg white | ',
     'Egg white, raw | ',
-    'EGGS | Mars Chocolate North America LLC',
-    'EGGS | Safeway, Inc.',
-    'EGGS | SUN HARVEST',
-    'EGGS | Mars Chocolate North America LLC',
-    'EGGS | Oakdell Egg Farms, Inc.',
-    'EGGS | Costco Companies Inc.',
-    'EGGS | Kreider Farms',
-    "EGGS | Raley's",
-    'EGGS | Mr. Beverages Old Time Cocktail Mixes',
-    "EGGS | Pete and Gerry's Organics",
-    'EGGS | Oakdell Egg Farms, Inc.',
-    'EGGS | LUCERNE',
-    "EGGS | Pete and Gerry's Organics",
-    'EGGS | SUN HARVEST',
+    'Eggs | Mars Chocolate North America LLC',
+    'Eggs | Safeway, Inc.',
+    'Eggs | Sun Harvest',
+    'Eggs | Mars Chocolate North America LLC',
+    'Eggs | Oakdell Egg Farms, Inc.',
+    'Eggs | Costco Companies Inc.',
+    'Eggs | Kreider Farms',
+    "Eggs | Raley's",
+    'Eggs | Mr. Beverages Old Time Cocktail Mixes',
+    "Eggs | Pete and Gerry's Organics",
+    'Eggs | Oakdell Egg Farms, Inc.',
+    'Eggs | Lucerne',
+    "Eggs | Pete and Gerry's Organics",
   ],
 };
 

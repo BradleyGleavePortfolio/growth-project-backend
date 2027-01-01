@@ -10,7 +10,14 @@ import { join } from 'node:path';
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../src/prisma.service';
 import { brandWordSearchStatement, type BrandFood } from '../src/brand-foods/brand-foods.read';
-import { FoodSearchResponse, FoodService } from '../src/food/food.service';
+import {
+  oneOfEach,
+  packBrand,
+  readable,
+  readableName,
+  readableServing,
+} from '../src/food/food-names';
+import { type FoodResult, FoodSearchResponse, FoodService } from '../src/food/food.service';
 import { proteinWish } from '../src/food/protein-foods';
 import { parseUsdaFoods, usdaFoodRow } from '../scripts/load-usda-foods';
 import { parseSeedFoods, seedFoodRow } from '../scripts/seed-built-in-foods';
@@ -80,8 +87,12 @@ interface World {
   list?: { [words: string]: Serving[] };
   /** Open Food Facts' rows by the words it is asked. */
   off?: { [words: string]: Serving[] };
+  /** What USDA gives to every question. */
+  usda?: Json[];
+  /** Open Food Facts refuses every question. */
+  isRefused?: boolean;
 }
-function setup({ list = {}, off = {} }: World) {
+function setup({ list = {}, off = {}, usda = [], isRefused = false }: World) {
   const asked = { usda: [] as string[], off: [] as string[] };
   const listRows = new Map(Object.entries(list).map(([k, rows]) => [k, rows.map(listRow)]));
   const offRows = new Map(Object.entries(off).map(([k, rows]) => [k, rows.map(offRow)]));
@@ -89,10 +100,11 @@ function setup({ list = {}, off = {} }: World) {
     const url = new URL(String(input));
     if (url.hostname === 'api.nal.usda.gov') {
       asked.usda.push(url.searchParams.get('query') ?? '');
-      return new Response(JSON.stringify({ foods: [] }));
+      return new Response(JSON.stringify({ foods: usda }));
     }
     const words = url.searchParams.get('search_terms') ?? '';
     asked.off.push(words);
+    if (isRefused) return new Response('', { status: 503 });
     return new Response(JSON.stringify({ products: offRows.get(words.toLowerCase()) ?? [] }));
   });
   const none = { $queryRaw: async () => [], $executeRawUnsafe: async () => 0 };
@@ -227,7 +239,83 @@ describe('PROTEIN-SEARCH-BE: without the brand list', () => {
   });
 });
 
+describe('PROTEIN-SEARCH-BE: a live row of USDA shows one serving of its label', () => {
+  // TEST ROW in the shape of a Branded food: the numbers of 100 g, counted out of the serving.
+  const nutrient = (nutrientName: string, unitName: string, value: number) => ({
+    nutrientName,
+    unitName,
+    value,
+  });
+  const shake: Json = {
+    fdcId: 99130,
+    description: 'PROTEIN SHAKE, CHOCOLATE, CHOCOLATE',
+    dataType: 'Branded',
+    brandName: 'CORE POWER',
+    brandOwner: 'Fair Oaks Farms Brands, Inc.',
+    servingSize: 414,
+    servingSizeUnit: 'MLT',
+    householdServingFullText: '1 BOTTLE',
+    foodNutrients: [
+      nutrient('Energy', 'KCAL', 41),
+      nutrient('Protein', 'G', 6.28),
+      nutrient('Carbohydrate, by difference', 'G', 1.93),
+      nutrient('Total lipid (fat)', 'G', 1.09),
+    ],
+  };
+
+  it('with the brand of the pack, and marked for the phone', async () => {
+    const { answer } = await setup({ usda: [shake] }).search('core power 26g protein');
+    expect(answer.results[0]).toMatchObject({
+      name: 'Protein Shake, Chocolate',
+      brand_or_restaurant: 'Core Power, Fair Oaks Farms Brands, Inc.',
+      serving_description: '1 bottle (414 ml)',
+      serving_size_grams: 414,
+      label_serving: true,
+      calories: 41,
+    });
+  });
+
+  it('a food with a size that nobody can weigh keeps its 100 g, without the mark', async () => {
+    const odd = { ...shake, servingSizeUnit: 'IU', householdServingFullText: undefined };
+    const { answer } = await setup({ usda: [odd] }).search('core power');
+    expect(answer.results[0].label_serving).toBeUndefined();
+  });
+
+  it.each([
+    ['PROTEIN SHAKE', 'Fair Oaks', 'CORE POWER', 'CORE POWER, Fair Oaks'],
+    ['CORE POWER SHAKE', 'Fair Oaks', 'CORE POWER', 'Fair Oaks'],
+    ['SHAKE', 'Quest Nutrition, LLC', 'QUEST', 'Quest Nutrition, LLC'],
+    ['SHAKE', 'Acme', 'NO BRAND', 'Acme'],
+    ['SHAKE', undefined, 'ACME', 'ACME'],
+    ['SHAKE', undefined, undefined, null],
+  ])('"%s" of %s, sold as %s: %s', (name, maker, pack, brand) => {
+    expect(packBrand(name, maker, pack)).toBe(brand);
+  });
+});
+
 describe('PROTEIN-SEARCH-BE: a known brand never has an empty page', () => {
+  it('without the list one more round asks for the protein of the brand, and no third one', async () => {
+    const powder: Serving = ['Whey Protein', 'Kirkland Signature', '1 scoop (35 g)', 35, 130, 25];
+    const s = setup({ off: { 'kirkland protein': [powder] } });
+    const { answer, names } = await s.search('kirkland protein shake');
+    expect([names, answer.query]).toEqual([[powder[0]], 'kirkland protein shake']);
+    expect(s.asked.off).toEqual(['kirkland protein shake', 'kirkland protein']);
+  });
+
+  it('a service that refuses is not asked again for other words', async () => {
+    const s = setup({ isRefused: true });
+    expect((await s.search('kirkland protein shake')).names).toEqual([]);
+    expect(new Set(s.asked.off)).toEqual(new Set(['kirkland protein shake']));
+  });
+
+  it('a search that finds its food, or that names no brand, has no second round', async () => {
+    const shake: Serving = ['Protein Shake', 'Fairlife', '1 bottle (340 ml)', 340, 150, 30];
+    const s = setup({ off: { 'fairlife protein shake': [shake] } });
+    await s.search('fairlife protein shake');
+    await s.search('protein shake');
+    expect(s.asked.off).toEqual(['fairlife protein shake', 'protein shake']);
+  });
+
   it('"kirkland protein shake": the brand has none, its own foods come', async () => {
     const rows: Serving[] = [['Protein Bar Brownie', 'Kirkland', '1 bar (60 g)', 60, 190, 21]];
     const { names, answer } = await setup({ list: { kirkland: rows } }).search(
@@ -295,5 +383,99 @@ describe('PROTEIN-SEARCH-BE: what is sold under a name stands first', () => {
     };
     expect((await setup({ list }).search('premier protein shake')).names[0]).toBe(shakes[0][0]);
     expect((await setup({ list }).search('premier protein shake powder')).names[0]).toBe(mix[0]);
+  });
+});
+
+describe('PROTEIN-SEARCH-BE: one product of one maker with the same numbers stands once', () => {
+  let id = 0;
+  /** TEST ROW as the search gives it. */
+  const row = ([name, brand, serving, grams, kcal, protein]: Serving, more = {}) =>
+    stub<FoodResult>({
+      id: `off_${++id}`,
+      name,
+      brand_or_restaurant: brand,
+      serving_description: serving,
+      serving_size_grams: grams,
+      calories: per100(kcal, grams),
+      protein_g: per100(protein, grams),
+      nutrient_basis: 'PER_100G',
+      basic_food: false,
+      ...more,
+    });
+  const shake: Serving = ['Protein Shake Vanilla', 'Fairlife', '1 bottle (340 ml)', 340, 150, 30];
+  const other = (change: { [at: number]: string | number }) =>
+    shake.map((value, i) => change[i] ?? value) as Serving;
+  const kept = (...rows: Serving[]) =>
+    oneOfEach(
+      rows.map((r) => row(r)),
+      new Set(),
+    ).length;
+
+  it.each<[string, Serving]>([
+    ['the words in another order, in capitals', other({ 0: 'VANILLA, PROTEIN SHAKE' })],
+    ['the maker in the name', other({ 0: 'Fairlife Vanilla Protein Shake' })],
+    ['the maker in two words', other({ 1: 'Fair Life' })],
+    ['the grams in the name', other({ 0: 'Protein Shake 30g Vanilla' })],
+    ['a label that rounds', other({ 3: 345, 4: 153, 5: 30.5 })],
+    ['a row of 100 g', other({ 2: '100 g', 3: 100, 4: 44, 5: 8.8 })],
+  ])('%s: once', (_what, same) => expect(kept(shake, same)).toBe(1));
+
+  it.each<[string, Serving]>([
+    ['another taste', other({ 0: 'Protein Shake Chocolate' })],
+    ['another number in the name', other({ 0: 'Protein Shake Vanilla 2' })],
+    ['another size', other({ 3: 414 })],
+    ['other calories', other({ 4: 170 })],
+    ['other protein', other({ 5: 26 })],
+    ["another maker with an 's", other({ 1: "Raley's" })],
+  ])('%s: both stay', (_what, another) => {
+    const first = other({ 1: another[1] === shake[1] ? shake[1] : "Pete and Gerry's" });
+    expect(kept(first, another)).toBe(2);
+  });
+
+  it("the first place is kept, with the row that has a portion; a member's own food stays", () => {
+    const bare = row(other({ 2: '100 g', 3: 100, 4: 44, 5: 8.8 }));
+    const [milk, bottle, own] = [row(MILK), row(shake), row(shake)];
+    const rows = [bare, milk, bottle, own];
+    expect(oneOfEach(rows, new Set([own.id]))).toEqual([bottle, milk, own]);
+  });
+
+  it('two makers that share their first word are two', () => {
+    expect(kept(other({ 1: 'Great Value' }), other({ 1: 'Great Lakes' }))).toBe(2);
+  });
+});
+
+describe('PROTEIN-SEARCH-BE: a name and a serving that read well', () => {
+  it.each([
+    ['PROTEIN SHAKE, CHOCOLATE, CHOCOLATE', 'Protein Shake, Chocolate'],
+    ['CHOCOLATE SHAKE, CHOCOLATE', 'Chocolate Shake'],
+    ["REESE'S PUFFS & S'MORES WITH MILK", "Reese's Puffs & S'mores with Milk"],
+    ['GNC WHEY PROTEIN 30G', 'GNC Whey Protein 30g'],
+    ['OWYN PROTEIN DRINK', 'OWYN Protein Drink'],
+    ['CRÈME BRÛLÉE BAR', 'Crème Brûlée Bar'],
+    ['Core Power ELITE', 'Core Power ELITE'],
+    ['Oats, rolled, dry', 'Oats, rolled, dry'],
+  ])('"%s" reads "%s"', (name, text) => expect(readableName(name)).toBe(text));
+
+  it.each([
+    ['12 OZA (355 ml)', 355, '12 fl oz (355 ml)'],
+    ['2 ONZ', 56, '2 oz'],
+    ['None (240 ml)', 240, '240 ml'],
+    ['325 ml (325 ml)', 325, '325 ml'],
+    ['1 BAR', 60, '1 bar'],
+    ['28 GRM', 28, '28 g'],
+    ['1 Scoop (33 g) | null', 33, '1 Scoop (33 g)'],
+    ['none', 30, '30 g'],
+    ['1 cup (240 ml)', 240, '1 cup (240 ml)'],
+  ])('"%s" of %d g reads "%s"', (serving, grams, text) =>
+    expect(readableServing(serving, grams)).toBe(text),
+  );
+
+  it('the maker behind the pack keeps its own writing', () => {
+    const item = stub<FoodResult>({
+      name: 'BAR',
+      brand_or_restaurant: 'PURE PROTEIN, Rexall Sundown, Inc.',
+      serving_description: '1 BAR',
+    });
+    expect(readable(item).brand_or_restaurant).toBe('Pure Protein, Rexall Sundown, Inc.');
   });
 });

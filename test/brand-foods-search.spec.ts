@@ -249,7 +249,7 @@ describe('BRAND-FOODS-BE: search reads our own brand list', () => {
     expect(ids(a).slice(0, 2).sort()).toEqual(['off_0012345678912', 'usda_501']);
     expect(a.results.find((r) => r.id === 'usda_501')).toEqual({
       id: 'usda_501',
-      name: 'PROTEIN BAR, PEANUT',
+      name: 'Protein Bar, Peanut',
       brand_or_restaurant: 'Northpeak Foods',
       category: 'Snacks',
       serving_description: '1 bar',
@@ -382,7 +382,8 @@ describe('BRAND-FOODS-BE: search reads our own brand list', () => {
       ],
       list: [listRow('off:31', 'Whopper', 'Burger King'), listRow('off:32', 'Whopper', 'Whopper')],
     });
-    expect(ids(await search(s, 'whopper'))).toEqual(['usda-whopper', 'off_31', 'off_32']);
+    // PROTEIN-SEARCH-BE: the two rows of the public are one product, with one name and the same numbers.
+    expect(ids(await search(s, 'whopper'))).toEqual(['usda-whopper', 'off_31']);
   });
 
   it('"market pantry": the rows of the brand typed come before a name that holds both words', async () => {
@@ -1179,7 +1180,8 @@ describe('BRAND-FOODS-BE: where a list row stands', () => {
       listRow('off:9', 'Northpeak peanut butter', 'Northpeak'),
     ];
     const after = ids(await search(setup({ usda, catalog, vocabulary, list }), typed));
-    expect(after).toHaveLength(6);
+    // PROTEIN-SEARCH-BE: "Northpeak peanut butter" (off:9) is the "PEANUT BUTTER" of Northpeak: it stands once.
+    expect(after).toHaveLength(5);
     expect(after.filter((id) => before.includes(id))).toEqual(before);
   });
 
@@ -1385,7 +1387,7 @@ describe('BRAND-FOODS-BE: 0 kcal, one package, limits and guards', () => {
   );
 
   it('each list read tells the database to stop after 3 s, inside its own transaction', async () => {
-    const s = setup({ list: [BAR] });
+    const s = setup({ list: [{ ...BAR, brand: 'Kirkland Signature' }] });
     await search(s, 'costco protein bar');
     expect(s.executed).toEqual(Array(2).fill('SET LOCAL statement_timeout = 3000'));
     // Nor does it wait longer for a connection, or hold one after the statement was stopped.

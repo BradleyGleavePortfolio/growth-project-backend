@@ -97,12 +97,15 @@ const [SAME_KCAL, SAME_G, SAME_SIZE] = [5, 1, 0.03];
  */
 function isSameProduct(a: FoodResult, b: FoodResult): boolean {
   const [ofA, ofB] = [makerOf(a), makerOf(b)];
-  // The same maker, or one row names in the food what the other has as its maker: "Muscle Milk" of CytoSport.
+  // The same maker, in more words or fewer ("Fair life", "fairlife", "Premier" and "Premier Protein"), or one row names in
+  // the food what the other has as its maker: "Muscle Milk" of CytoSport.
+  const [inOneA, inOneB] = [ofA, ofB].map((words) => words.join(''));
+  const isOneMaker = inOneA && inOneB && (inOneA.startsWith(inOneB) || inOneB.startsWith(inOneA));
   const names = (row: FoodResult, maker: string[]) => {
     const words = foldedWords(row.name);
     return maker.length > 0 && maker.every((w) => words.includes(w));
   };
-  if (!ofA.some((w) => ofB.includes(w)) && !names(a, ofB) && !names(b, ofA)) return false;
+  if (!isOneMaker && !names(a, ofB) && !names(b, ofA)) return false;
   const maker = new Set([...ofA, ...ofB]);
   const wordsOf = ({ name }: FoodResult) =>
     [...new Set(foldedWords(name))]

@@ -210,7 +210,7 @@ describe('R3: the plain food first on a plain query', () => {
       [],
     );
     const order = names((await setup().search('eggs', 50, 'viewer')).results);
-    expect(order).toEqual(['Eggs, Grade A, Large, egg whole', 'Egg, whole, fried', 'EGGS']);
+    expect(order).toEqual(['Eggs, Grade A, Large, egg whole', 'Egg, whole, fried', 'Eggs']);
   });
 
   it("the audit's real USDA answer for eggs: the whole hen egg first, every brand after the plain eggs", async () => {
@@ -237,7 +237,7 @@ describe('R3: the plain food first on a plain query', () => {
   it('a partial match ("Eggplant") of a basic food ranks below the whole-word branded item', async () => {
     upstreams([basic('Eggplant, raw', 'SR Legacy'), branded('EGGS', 'Mars')], []);
     expect(names((await setup().search('eggs', 50, 'viewer')).results)).toEqual([
-      'EGGS',
+      'Eggs',
       'Eggplant, raw',
     ]);
   });
@@ -261,7 +261,7 @@ describe('R3: the plain food first on a plain query', () => {
       [],
     );
     expect(names((await setup().search('fairlife milk', 50, 'viewer')).results)[0]).toBe(
-      'FAIRLIFE MILK',
+      'Fairlife Milk',
     );
   });
 });
@@ -335,10 +335,11 @@ describe('R5: one row per food, not per name', () => {
 
   it.each([
     ['another brand', [bar('11', 'Alpha', 350), bar('12', 'Beta', 350)], 2],
+    // PROTEIN-SEARCH-BE: the same name, maker and numbers under two barcodes read as one row twice: it stands once.
     [
       'another barcode, same brand and calories',
       [bar('11', 'Alpha', 350), bar('13', 'Alpha', 350)],
-      2,
+      1,
     ],
     ['other calories, same brand', [bar('11', 'Alpha', 350), bar('14', 'Alpha', 420)], 2],
     ['the same product twice', [bar('11', 'Alpha', 350), bar('11', 'Alpha', 350)], 1],

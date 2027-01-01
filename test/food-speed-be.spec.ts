@@ -16,6 +16,7 @@ import { FoodSearchResponse, FoodService } from '../src/food/food.service';
 import { parseUsdaFoods, usdaFoodRow } from '../scripts/load-usda-foods';
 import { parseSeedFoods, seedFoodRow } from '../scripts/seed-built-in-foods';
 import { stub } from './utils/trial-fakes';
+import { readableName } from '../src/food/food-names';
 
 const DATA = join(__dirname, '..', 'prisma', 'data');
 const MEMBER = '00000000-0000-0000-0000-0000000025d2';
@@ -178,10 +179,10 @@ describe('FOOD-SPEED-BE: the typed food is at hand and Open Food Facts is late',
   ])('"%s" is answered before it, and is whole at the next search', async (typed, name, brand) => {
     const s = setup([usdaRow(name, brand)], [offRow('Another One', 'Silk')]);
     const first = await s.search(typed);
-    expect([first.names, first.early]).toEqual([[name], true]);
+    expect([first.names, first.early]).toEqual([[readableName(name)], true]);
     await pause(LATE_MS);
     const next = await s.search(typed);
-    expect(next.names).toEqual([name, 'Another One']);
+    expect(next.names).toEqual([readableName(name), 'Another One']);
     expect(s.asked.off).toEqual([typed]);
   });
 
@@ -212,17 +213,17 @@ describe('FOOD-SPEED-BE: Open Food Facts refuses for the moment', () => {
   it('a row holds every typed word: there is no second try, and the next search asks again', async () => {
     const s = setup([usdaRow('OAT MILK CREAMER', 'Silk')], [offRow('Skyr', 'Silk')], LATE_MS, true);
     const first = await s.search('silk oat milk');
-    expect([first.names, first.early]).toEqual([['OAT MILK CREAMER'], true]);
+    expect([first.names, first.early]).toEqual([['Oat Milk Creamer'], true]);
     await pause(700);
     expect(s.asked.off).toHaveLength(1);
-    expect((await s.search('silk oat milk')).names.sort()).toEqual(['OAT MILK CREAMER', 'Skyr']);
+    expect((await s.search('silk oat milk')).names.sort()).toEqual(['Oat Milk Creamer', 'Skyr']);
     expect(s.asked.off).toHaveLength(2);
   });
 
   it('the typed food was at hand before it refused: there is no second try either', async () => {
     const s = setup([usdaRow('OAT MILK', 'Silk')], 503, 900);
     const first = await s.search('silk oat milk');
-    expect([first.names, first.early]).toEqual([['OAT MILK'], true]);
+    expect([first.names, first.early]).toEqual([['Oat Milk'], true]);
     await pause(1600);
     expect(s.asked.off).toHaveLength(1);
   });
@@ -236,7 +237,7 @@ describe('FOOD-SPEED-BE: Open Food Facts refuses for the moment', () => {
   it('a word that may be a mistake: a row that holds it as typed is enough', async () => {
     const s = setup([usdaRow('COTTAGE CHESE', 'Dairy Farm')], [], LATE_MS, true);
     const { names, early, answer } = await s.search('cottage chese');
-    expect([names, early, answer.corrected_query]).toEqual([['COTTAGE CHESE'], true, undefined]);
+    expect([names, early, answer.corrected_query]).toEqual([['Cottage Chese'], true, undefined]);
   });
 
   it('a word that may be a mistake: a row that holds it corrected is not', async () => {
@@ -284,7 +285,7 @@ describe('FOOD-SPEED-BE: without the typed food at hand the search waits as befo
   ])('%s: "%s"', async (_what, typed, usda, names) => {
     const s = setup(usda, [offRow('Skyr', 'Siggis')]);
     const { names: found, ms } = await s.search(typed);
-    expect([[...found].sort(), ms >= LATE_MS - 50]).toEqual([[...names].sort(), true]);
+    expect([[...found].sort(), ms >= LATE_MS - 50]).toEqual([names.map(readableName).sort(), true]);
   });
 
   it('a misspelled word: the rows of Open Food Facts say first which word is a brand', async () => {
@@ -378,7 +379,7 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
     async (_what, typed, usda, late, refusedFirst, names, after) => {
       const s = setup(usda, [offRow('Skyr', 'Siggis')], late, refusedFirst);
       const { answer, ms } = await timed(s.search(typed));
-      expect([...(answer?.names ?? ['none'])].sort()).toEqual(names);
+      expect([...(answer?.names ?? ['none'])].sort()).toEqual(names.map(readableName));
       expect([ms >= after - 50, ms <= after + 100]).toEqual([true, true]);
       await isKept(s, typed);
     },
@@ -396,7 +397,7 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
   ])('USDA is late as well: %s', async (_what, typed, own, names, after) => {
     const s = setup([cheese], [offRow('Skyr', 'Siggis')], 9000, false, own, 9000);
     const { answer, ms } = await timed(s.search(typed));
-    expect([...(answer?.names ?? ['none'])].sort()).toEqual(names);
+    expect([...(answer?.names ?? ['none'])].sort()).toEqual(names.map(readableName));
     expect([ms >= after - 50, ms <= after + 100]).toEqual([true, true]);
     await isKept(s, typed);
   });
@@ -434,7 +435,7 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
   it("the client's own food typed by its name is there at once, and first", async () => {
     const s = setup([drink], [offRow('Skyr', 'Siggis')], 9000, false, ['Oat latte']);
     const { answer, ms } = await timed(s.search('oat latte'));
-    expect(answer?.names).toEqual(['Oat latte', 'OAT DRINK']);
+    expect(answer?.names).toEqual(['Oat latte', 'Oat Drink']);
     expect(ms).toBeLessThanOrEqual(700);
   });
 
@@ -475,13 +476,13 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
       const list = { 'chobani greek yogurt': [{ ...row, serving_description: '100\u00a0g' }] };
       const s = withList([usdaRow('GREEK YOGURT, VANILLA', 'Chobani, Inc.')], 0, list);
       const { answer } = await timed(s.search('chobani greek yogrt'));
-      expect(answer?.names).toEqual(['Greek Yogurt', 'GREEK YOGURT, VANILLA']);
+      expect(answer?.names).toEqual(['Greek Yogurt', 'Greek Yogurt, Vanilla']);
     });
 
     it('no row of ours can be shown: USDA is waited for, no longer', async () => {
       const s = withList([creamer], 1500, { 'silk oat milk': [broken] });
       const { answer, ms } = await timed(s.search('silk oat milk'));
-      expect(answer?.names[0]).toBe('OAT MILK CREAMER');
+      expect(answer?.names[0]).toBe('Oat Milk Creamer');
       expect([ms, ms <= 1600]).toEqual([1500, true]);
     });
 
@@ -491,7 +492,7 @@ describe('FOOD-SPEED-BE: the longest wait for the outside services, by a clock o
     ])('the typed food is nowhere: the search waits as before: %s', async (_what, usda, names) => {
       const s = withList(usda, 0, { 'silk oat milk': [broken] });
       const { answer, ms } = await timed(s.search('silk oat milk'));
-      expect([...(answer?.names ?? ['none'])].sort()).toEqual(names);
+      expect([...(answer?.names ?? ['none'])].sort()).toEqual(names.map(readableName));
       expect(ms).toBeGreaterThanOrEqual(8950);
     });
   });
