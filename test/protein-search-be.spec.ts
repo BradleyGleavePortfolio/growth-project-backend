@@ -330,6 +330,13 @@ describe('PROTEIN-SEARCH-BE: a known brand never has an empty page', () => {
     expect([names[0], answer.corrected_query]).toEqual([BOTTLE_30[0], 'fairlife']);
   });
 
+  it('a brand with a wrong letter beside a bar, without a word of protein', async () => {
+    const bar: Serving = ['Caramel Cashew', 'Barebells', '1 bar (55 g)', 55, 200, 20];
+    const s = setup({ off: { 'barebells bar': [bar] } });
+    const { names, answer } = await s.search('barbells bar');
+    expect([names, answer.corrected_query]).toEqual([[bar[0]], 'barebells bar']);
+  });
+
   it('a brand of the list with almost the same name is no mistake', async () => {
     const shake: Serving = ['Protein Shake', 'Farlife', '1 bottle (330 ml)', 330, 160, 30];
     const s = setup({ list: { farlife: [shake], fairlife: FAIRLIFE } });
@@ -367,11 +374,29 @@ describe('PROTEIN-SEARCH-BE: what is sold under a name stands first', () => {
     30,
   ]);
 
+  const ofSize =
+    (ml: number) =>
+    ([name, brand, , , kcal, protein]: Serving): Serving => [
+      `${name} Light`,
+      brand,
+      `1 bottle (${ml} ml)`,
+      ml,
+      kcal,
+      protein,
+    ];
+
   it('"premier protein": its bottle before its oats, its powder and 100 g', async () => {
     const list = { 'premier protein': [byHundred, oats, powder, ...shakes] };
     const { names } = await setup({ list }).search('premier protein');
     expect(names.slice(0, 4).every((name) => name.startsWith('Protein Shake'))).toBe(true);
     expect(names[names.length - 1]).toBe('Protein');
+  });
+
+  it('a size that one row has where most have another stands behind them', async () => {
+    const odd: Serving = ['Protein Shake', 'Premier Protein', '14 fl oz (414 ml)', 414, 160, 30];
+    const list = { 'premier protein shake': [odd, ...shakes, ...shakes.map(ofSize(340))] };
+    const { names } = await setup({ list }).search('premier protein shake');
+    expect([names.length, names.indexOf(odd[0])]).toEqual([9, 8]);
   });
 
   it('"shake" is the bottle, "powder" is the scoop', async () => {

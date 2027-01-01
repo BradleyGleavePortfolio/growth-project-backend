@@ -64,6 +64,7 @@ import {
   askedOutside,
   hasPortion,
   isKindOfFood,
+  isKindTyped,
   isMet,
   isOfKind,
   isProteinMeant,
@@ -1516,7 +1517,7 @@ export class FoodService implements OnModuleInit {
     const wish = asked?.isSure || (asked && !plainFood(asked.text)) ? asked : null;
     const text = wish?.text ?? typed;
     const isProtein = wish !== null || isProteinTyped(typed);
-    const spelled = isProtein ? await this.brandSpelled(text) : null;
+    const spelled = isProtein || isKindTyped(text) ? await this.brandSpelled(text) : null;
     const { refused, ...first } = await this.searchTyped(spelled ?? text, limit, viewerId, wish);
     let found: FoodSearchResponse = first;
     if (isProtein && !(await this.holdsIt(found, spelled ?? text, wish))) {

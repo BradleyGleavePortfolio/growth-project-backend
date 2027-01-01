@@ -78,6 +78,8 @@ const saysProtein = (text: string) =>
 /** Whether a protein food is typed, by its protein or by its kind. */
 export const isProteinTyped = (typed: string) =>
   new RegExp(`\\b(?:${PROTEIN}|whey|casein|isolate|shakes?)\\b`, 'i').test(typed);
+/** Whether a bar, a drink or a yogurt is typed: a brand beside it may be one of protein foods (proteinBrandOf). */
+export const isKindTyped = (typed: string) => KIND_TYPED.test(typed);
 const KIND_TYPED =
   /\b(?:protein|whey|casein|isolate|shakes?|bars?|drinks?|yogh?urts?|skyr|smoothies?)\b/i;
 /** Nobody eats 26 g of a bottle or a bar: beside such a serving bare grams are its protein. */
@@ -164,6 +166,12 @@ export function askedOutside(text: string, wish: ProteinWish | null, brands: Typ
 const isMeasure = (item: FoodResult) =>
   item.basic_food && /^\s*1\s*(?:tbsp|tsp|fl oz|oz)\b/i.test(item.serving_description);
 
+/** One serving of the same size, give or take a tenth ("11 fl oz" is 325 ml or 312 g), with the same numbers. */
+const saySame = (a: FoodResult, b: FoodResult) =>
+  Math.abs(a.serving_size_grams - b.serving_size_grams) * 10 <= a.serving_size_grams &&
+  Math.abs(ofServing(a, Number(a.calories)) - ofServing(b, Number(b.calories))) <= 10 &&
+  isNear(a, servingProtein(b));
+
 /** What the order below reads of a ranked row: whether it holds every typed word, and how many more its name has. */
 interface RankedRow {
   item: FoodResult;
@@ -205,10 +213,10 @@ export function proteinFirst<T extends RankedRow>(
   const [first] = ranked;
   // "whey protein": our own row of it has its scoop already.
   if (wish === null && first.item.basic_food && isSold(first) && isWanted(first)) return ranked;
-  const numbers = ({ item }: T) =>
-    [ofServing(item, Number(item.calories)) / 10, servingProtein(item)].map(Math.round).join(' ');
-  const agreeing = new Map<string, number>();
-  for (const s of alike) agreeing.set(numbers(s), (agreeing.get(numbers(s)) ?? 0) + 1);
+  /** How many rows say the same of one serving: its size, its calories and its protein. */
+  const agreeing = new Map(
+    holding.map((s) => [s, alike.filter((t) => saySame(s.item, t.item)).length]),
+  );
   const agreed = Math.max(0, ...agreeing.values());
   const isNamedSo = ({ item }: T) =>
     [item.name, item.brand_or_restaurant ?? ''].some((text) => plain(text).includes(plain(typed)));
@@ -219,7 +227,7 @@ export function proteinFirst<T extends RankedRow>(
     if (!isOwn && (wish === null ? !isSold(s) : !hasPortion(s.item))) return [5];
     const kind = isOwn || isWanted(s) ? 0 : 1;
     // Numbers that a quarter as many rows have as the ones most of them have are no slip of one person.
-    const odd = !isOwn && (agreeing.get(numbers(s)) ?? 0) * 4 < agreed ? 1 : 0;
+    const odd = !isOwn && (agreeing.get(s) ?? 0) * 4 < agreed ? 1 : 0;
     if (wish === null) return [1, kind, odd];
     const plainest = [
       kind,
@@ -227,7 +235,7 @@ export function proteinFirst<T extends RankedRow>(
       odd,
       isNamedSo(s) ? 0 : 1,
       s.extra,
-      -(agreeing.get(numbers(s)) ?? 0),
+      -(agreeing.get(s) ?? 0),
     ];
     if (isNear(s.item, wish)) return [isOwn ? 0 : 1, ...plainest];
     return [2, kind, Math.round(Math.abs(servingProtein(s.item) - wish)), ...plainest];
