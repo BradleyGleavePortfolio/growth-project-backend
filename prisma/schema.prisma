@@ -1170,6 +1170,9 @@ model ExerciseSet {
   sets_completed Int
   reps_per_set   Int[]
   weight_per_set Float[]
+  // FREE-WORKOUT: a run, a walk, a ride, a row or a swim has a time, a way, or both, and no count. Null: not given.
+  duration_seconds Int?
+  distance_meters  Float?
   rpe            Float?
   notes          String?
   video_url      String?

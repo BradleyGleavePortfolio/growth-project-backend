@@ -175,6 +175,8 @@ export class WorkoutService {
                   sets_completed: e.sets_completed,
                   reps_per_set: e.reps_per_set,
                   weight_per_set: e.weight_per_set,
+                  duration_seconds: e.duration_seconds,
+                  distance_meters: e.distance_meters,
                   rpe: e.rpe,
                   notes: e.notes,
                   video_url: e.video_url,
@@ -361,6 +363,7 @@ export class WorkoutService {
         // SET-ASKED-BE: a set sent again with the same plan row keeps the ask stored first (read
         // before the delete); a new reference copies a fresh ask; no reference stores none.
         const asked = await this.plannedAsks(tx, userId, data.exercises, id);
+        const ways = await this.keptWays(tx, id, data.exercises);
         await tx.exerciseSet.deleteMany({ where: { workout_id: id } });
         if (data.exercises.length > 0) {
           await tx.exerciseSet.createMany({
@@ -371,6 +374,7 @@ export class WorkoutService {
               sets_completed: e.sets_completed,
               reps_per_set: e.reps_per_set,
               weight_per_set: e.weight_per_set,
+              ...ways[i],
               rpe: e.rpe,
               notes: e.notes,
               video_url: e.video_url,
@@ -387,6 +391,38 @@ export class WorkoutService {
     });
     await this.keepTrainedDays(userId, updated?.exercises);
     return updated;
+  }
+
+  /**
+   * FREE-WORKOUT: the time and the way of each of `exercises` on a PUT. A phone that does not know the two fields
+   * leaves them out: the exercise keeps what is stored under its name (the second of a name takes the second). Null
+   * takes a number away. One read, and none when nothing but counted exercises is sent.
+   */
+  private async keptWays(
+    db: Prisma.TransactionClient,
+    workoutId: string,
+    exercises: CreateExerciseSetDto[],
+  ): Promise<Array<{ duration_seconds?: number | null; distance_meters?: number | null }>> {
+    const silent = exercises.some(
+      (e) =>
+        !e.reps_per_set.some((count) => count > 0) &&
+        (e.duration_seconds === undefined || e.distance_meters === undefined),
+    );
+    const stored = silent
+      ? await db.exerciseSet.findMany({
+          where: { workout_id: workoutId },
+          select: { exercise_name: true, duration_seconds: true, distance_meters: true },
+        })
+      : [];
+    return exercises.map((e) => {
+      const at = stored.findIndex((s) => s.exercise_name === e.exercise_name);
+      const was = at < 0 ? undefined : stored.splice(at, 1)[0];
+      return {
+        duration_seconds:
+          e.duration_seconds === undefined ? was?.duration_seconds : e.duration_seconds,
+        distance_meters: e.distance_meters === undefined ? was?.distance_meters : e.distance_meters,
+      };
+    });
   }
 
   /** PLAN-DAYS: a workout can arrive, or be corrected, after the finish of the day its sets name. */

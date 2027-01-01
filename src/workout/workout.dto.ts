@@ -4,6 +4,7 @@ import {
   IsOptional,
   IsNumber,
   IsInt,
+  IsPositive,
   IsIn,
   IsArray,
   ValidateNested,
@@ -55,6 +56,19 @@ export class CreateExerciseSetDto {
   @ArrayMaxSize(100)
   @IsNumber({}, { each: true })
   weight_per_set!: number[];
+
+  /** FREE-WORKOUT: how long a run, walk, ride, row or swim took (up to a week), and how far it went. Either is enough. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(604_800)
+  duration_seconds?: number | null;
+
+  @IsOptional()
+  @IsNumber()
+  @IsPositive()
+  @Max(2_000_000)
+  distance_meters?: number | null;
 
   @IsOptional()
   @IsNumber()
