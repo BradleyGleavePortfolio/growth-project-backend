@@ -4,6 +4,7 @@ import { FoodItem, Prisma } from '@prisma/client';
 import { describeFailure } from '../observability/log-pii';
 import { PrismaService } from '../prisma.service';
 import { BRAND_MIN_PREFIX, type BrandFood } from '../brand-foods/brand-foods.read';
+import { BUILT_TAG } from './built-meal';
 import {
   CHAIN_ID_PREFIX,
   chainAnswer,
@@ -1389,6 +1390,7 @@ export class FoodService implements OnModuleInit {
             visibleFoodsWhere(viewerId),
             { NOT: { created_by_user_id: null, tags: { has: BASIC_TAG } } },
             { NOT: { created_by_user_id: null, tags: { has: CHAIN_TAG } } },
+            { NOT: { tags: { has: BUILT_TAG } } },
           ],
         },
         take: limit,
@@ -1857,7 +1859,7 @@ export class FoodService implements OnModuleInit {
     const owner =
       ownerId === null
         ? Prisma.sql`f."created_by_user_id" IS NULL AND (f."tags" @> ARRAY[${CHAIN_TAG}]::text[]) IS NOT TRUE`
-        : Prisma.sql`f."created_by_user_id" = ${ownerId}`;
+        : Prisma.sql`f."created_by_user_id" = ${ownerId} AND (f."tags" @> ARRAY[${BUILT_TAG}]::text[]) IS NOT TRUE`;
     const doc = Prisma.sql`to_tsvector('english'::regconfig, f."name" || ' ' || coalesce(f."brand_or_restaurant", '') || ' ' ||
       array_to_string(f."search_aliases", ' '))`;
     const rows = await this.prisma.$queryRaw<(FoodItemRow & { word_match: number })[]>`
