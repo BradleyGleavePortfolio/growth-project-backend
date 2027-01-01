@@ -548,7 +548,8 @@ Two dishes lay cheese in a marinade of oil and throw the rest away: a quarter of
 
 Chicken wings are printed with the bone and counted without it: 38 percent of a raw wing is bone and connective tissue
 (USDA National Nutrient Database for Standard Reference, Release 28, food 05100). Pulled pork counts all the fat of the
-raw cut, also what is skimmed off: rather too high than too low.
+raw cut, also what is skimmed off: rather too high than too low. The raw bacon of two of the coach's dishes counts whole in
+the same way, also where some of its fat stays in the pan.
 
 ## The allergens
 
