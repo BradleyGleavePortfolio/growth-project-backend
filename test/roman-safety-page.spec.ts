@@ -70,7 +70,7 @@ describe('/roman-safety', () => {
       /Contact your doctor or prescriber today\. If symptoms are severe, call 911/,
     );
     expect(text).toContain(
-      'contact your doctor or prescriber today, and call 911 if the symptoms are severe',
+      'contact your doctor or prescriber today, and call 911 if they are severe',
     );
   });
 
