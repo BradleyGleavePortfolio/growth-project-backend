@@ -577,6 +577,34 @@ describe('PROTEIN-SEARCH-BE: the food that is typed, and not another one', () =>
     );
     expect(names).toEqual([bottle[0]]);
   });
+
+  it.each(['20gprotein bar', '20gprotene bar', '20 gprotein baar', 'baar 20g protein'])(
+    '"%s" is a bar with 20 g of protein',
+    async (typed) => {
+      const bar: Serving = ['Protein Bar', 'Quest', '1 bar (60 g)', 60, 200, 20];
+      const { names } = await setup({
+        off: { '20g protein bar': [bar], '20g bar': [bar] },
+      }).search(typed);
+      expect(names).toEqual([bar[0]]);
+    },
+  );
+
+  it.each(['bran', 'barley', 'shank', 'boar', 'wheat', 'bao', 'bark', 'stake'])(
+    '"organic %s 10g protein" keeps its food: no bar, no whey and no shake',
+    async (food) => {
+      const row: Serving = [`Organic ${food}`, 'Acme', '1 serving (50 g)', 50, 180, 10];
+      const others: Serving[] = [
+        ['Organic Bar', 'Acme', '1 bar (50 g)', 50, 180, 10],
+        ['Organic Whey', 'Acme', '1 scoop (30 g)', 30, 120, 10],
+        ['Organic Shake', 'Acme', '1 bottle (340 ml)', 340, 150, 10],
+      ];
+      const list = { 'organic bar': others, 'organic whey': others, 'organic shake': others };
+      const s = setup({ list: { ...list, [`organic ${food}`]: [row] } });
+      expect((await s.search(`organic ${food} 10g protein`)).names).toEqual([row[0]]);
+      if (food === 'wheat')
+        expect((await s.search('organic whet 10g protein')).names).toEqual([row[0]]);
+    },
+  );
 });
 
 describe('PROTEIN-SEARCH-BE: what is sold under a name stands first', () => {
