@@ -249,7 +249,8 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
     const { subscribers } = await packages.listSubscribers(coach_id, package_id);
     return Object.fromEntries(subscribers.map((r) => [r.client.name, r.pieces]));
   };
-  const GIVEN = { given: 3, coming: 1, failed: [], left_out: [] };
+  const SET = ['program', 'meal plan', 'message'];
+  const GIVEN = { given: SET, coming: ['check-in'], failed: [], left_out: [] };
   /** The sign-up questions, answered and ended; `C1` is the first session day the client picks. */
   const consults = async (who: string, over: Json = {}) => {
     const copy_version = CONSULT_CONSENT_V20;
@@ -442,7 +443,7 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
         chat: [HELLO('Eli'), HELLO('Eli')],
       });
       expect(await list(lee.id, welcome)).toEqual({
-        'Eli Eck': { given: 1, coming: 1, failed: [], left_out: ['Program', 'Meal plan'] },
+        'Eli Eck': { ...GIVEN, given: ['message'], left_out: ['Program', 'Meal plan'] },
       });
     });
 
@@ -575,10 +576,11 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
     await prisma.workoutPlan.updateMany({ where: template, data: { archived_at: new Date() } });
     await join(await person('Eve Eddy'), mia.link);
     told.length = 0;
-    for (let i = 1; i < 6; i++) await cron.runOnce(new Date(Date.now() + i * 7 * 3_600_000));
+    // Ten hours hold the five tries of a piece, and never reach the check-in of day 3, whatever the hour is now.
+    for (let i = 1; i < 6; i++) await cron.runOnce(new Date(Date.now() + i * 2 * 3_600_000));
     expect(await list(mia.id, start)).toEqual({
       'Bea Bell': GIVEN,
-      'Eve Eddy': { given: 2, coming: 1, failed: ['Program'], left_out: [] },
+      'Eve Eddy': { ...GIVEN, given: ['meal plan', 'message'], failed: ['Program'] },
     });
     expect(told).toEqual([
       'One of your clients did not get "Program" from their package. Open the client to give it to them.',

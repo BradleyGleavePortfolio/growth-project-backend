@@ -20,19 +20,19 @@ export function pieceName(
   return isCheckIn(drop) ? 'Check-in' : (NAMES[drop.asset_type] ?? 'Piece');
 }
 
-/** START-SELF: what one client has of their package. */
+/** START-SELF: what one client has of their package, each piece by its name. */
 export interface GivenPieces {
-  /** Delivered. */
-  given: number;
+  /** Delivered: "program", or the coach's own title for it. */
+  given: string[];
   /** Waits for its day, or for the next minute. */
-  coming: number;
+  coming: string[];
   /** Names of the pieces that failed for good; the coach was told of each. */
   failed: string[];
   /** Names of the pieces the welcome package left out, because the client already had one running. */
   left_out: string[];
 }
 
-/** One read for a page of purchases. A purchase without a piece counts nothing. */
+/** One read for a page of purchases. A purchase without a piece names nothing. */
 export async function givenPieces(
   db: Pick<Prisma.TransactionClient, 'scheduledDrop'>,
   purchaseIds: string[],
@@ -52,12 +52,15 @@ export async function givenPieces(
     orderBy: [{ asset_type: 'desc' }, { id: 'asc' }],
   });
   return (purchaseId) => {
-    const own: GivenPieces = { given: 0, coming: 0, failed: [], left_out: [] };
+    const own: GivenPieces = { given: [], coming: [], failed: [], left_out: [] };
     for (const drop of drops) {
       if (drop.client_purchase_id !== purchaseId) continue;
       if (drop.status === 'failed') own.failed.push(pieceName(drop));
       else if (drop.status === 'skipped') own.left_out.push(pieceName(drop));
-      else own[buyerDropStatus(drop.status) === 'fired' ? 'given' : 'coming'] += 1;
+      else {
+        const list = buyerDropStatus(drop.status) === 'fired' ? own.given : own.coming;
+        list.push(drop.display_title ?? pieceName(drop).toLowerCase());
+      }
     }
     return own;
   };
