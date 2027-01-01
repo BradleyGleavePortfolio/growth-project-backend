@@ -1,0 +1,6 @@
+test/run-distance-be.spec.ts
+test/set-asked-be.spec.ts
+test/wk-1-be-workout-client-key.spec.ts
+test/send-once.table.spec.ts
+test/roman/roman-context-fresh-after-write.spec.ts
+test/coachless-logging-entitlement.spec.ts
