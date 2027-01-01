@@ -186,9 +186,6 @@ const IN_ONE = new Map(
 
 /** Whether a word is of a protein brand our catalog does not know ("fairlife"). */
 export const isProteinBrand = (word: string) => PROTEIN_VOCABULARY.counts.has(word.toLowerCase());
-/** The protein brand that a word nobody knows is one letter away from ("farlife", "orgian"), or null. */
-export const proteinBrandOf = (word: string) => correctWord(word.toLowerCase(), PROTEIN_VOCABULARY);
-
 /** The words of a text that are of the brand of protein foods: "quest", "lenny", "larrys". */
 export function proteinBrandWords(text: string): ReadonlySet<string> {
   const words = (
@@ -237,6 +234,18 @@ function inTwo(word: string): string | null {
   return null;
 }
 
+/** The brand one letter away from a word. Beside a protein brand in the text it is a word of that one: "core power recovery". */
+function brandOf(word: string, text: string, brands: FoodVocabulary): string | null {
+  const brand = correctWord(word, brands);
+  const typed = proteinBrandWords(text);
+  if (!brand || !typed.size) return brand;
+  const names = PROTEIN_NAMES.map((name) => name.split(' ')).filter((n) => n.includes(brand));
+  return names.some((name) => name.some((w) => typed.has(w))) ? brand : null;
+}
+/** The protein brand that a word of the text is one letter away from ("farlife", "orgian"), or null. */
+export const proteinBrandOf = (word: string, text: string) =>
+  brandOf(word, text, PROTEIN_VOCABULARY);
+
 /**
  * The text with each word that nobody knows as the known brand or food one letter away ("carnaton", "kodiac"), and a brand that
  * is typed in one word as it is written ("metrx"), or null when there is none.
@@ -246,7 +255,7 @@ export function asKnownBrand(text: string, catalog: FoodVocabulary): string | nu
   const fixed = words.map((word) => {
     const w = word.toLowerCase();
     if (isKnownWord(w, catalog) || KNOWN_VOCABULARY.counts.has(w)) return word;
-    const known = IN_ONE.get(w) ?? everydayFood(w, catalog) ?? correctWord(w, KNOWN_VOCABULARY);
+    const known = IN_ONE.get(w) ?? everydayFood(w, catalog) ?? brandOf(w, text, KNOWN_VOCABULARY);
     return known ?? inTwo(w) ?? correctWord(w, catalog) ?? word;
   });
   return fixed.some((w, i) => w !== words[i]) ? fixed.join(' ') : null;

@@ -1652,7 +1652,7 @@ export class FoodService implements OnModuleInit {
         if (at >= MAX_WORDS) return word;
         const w = word.toLowerCase();
         const brand =
-          isKnownWord(w, catalog) || everydayFood(w, catalog) ? null : proteinBrandOf(w);
+          isKnownWord(w, catalog) || everydayFood(w, catalog) ? null : proteinBrandOf(w, text);
         if (!brand) return word;
         const rows = await readBrandList(this.prisma, w).catch(() => []);
         const isBrand = rows.some((r) => foldedWords(r.brand ?? '').includes(foldWord(w)));
@@ -1730,10 +1730,10 @@ export class FoodService implements OnModuleInit {
     const food = all.join(' ');
     const { words: known, storeWords } = typedBrands(text, await this.foodVocabulary());
     // Beside a protein brand another word is its taste ("quest lava cake bar"), whatever brand it also is.
-    const isProtein = all.some(isProteinBrand);
+    const ofProtein = proteinBrandWords(text);
     const isBrand = (w: string) =>
-      foldedWords(w).some((f) => storeWords.has(f) || (!isProtein && known.has(f))) ||
-      isProteinBrand(w);
+      foldedWords(w).some((f) => storeWords.has(f) || (!ofProtein.size && known.has(f))) ||
+      ofProtein.has(w.toLowerCase().replace(/['’]/g, ''));
     const tries: string[] = [];
     let left = all.filter((w) => isBrand(w) || !isKindOfFood(w));
     const ofBrand = left.filter(isBrand);
