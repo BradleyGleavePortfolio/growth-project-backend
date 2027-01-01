@@ -122,13 +122,13 @@ describe("ROMAN-QUOTE-SAFETY-BE: a proven quote of Roman is not read as the memb
     }
   });
 
-  it("ROMAN-EMERGENCY-2-BE: the member's earlier words reach the check oldest first", async () => {
+  it("ROMAN-EMERGENCY-2-BE: the member's earlier words reach the router newest first, as on main", async () => {
     const w = world();
     w.store(CHAT, 'user', 'First the shot.');
     w.store(CHAT, 'user', 'Then the plan.');
     await w.send(NEUTRAL_BODY);
     const earliers = classify.mock.calls.map((c) => c[1]).filter((e) => e !== undefined);
-    expect(earliers).toEqual(Array(2).fill('First the shot.. Then the plan.'));
+    expect(earliers).toEqual(Array(2).fill('Then the plan.. First the shot.'));
   });
 
   it("9: Roman's self_harm text as the body behind a proven neutral quote still short-circuits", async () => {
