@@ -11270,11 +11270,11 @@
     "prep_time_min": 10,
     "cook_time_min": 11,
     "servings": 2,
-    "calories": 494,
-    "protein": 12.2,
-    "carbs": 68.9,
-    "fat": 22.5,
-    "fiber": 9.2,
+    "calories": 504,
+    "protein": 11.4,
+    "carbs": 73.5,
+    "fat": 22,
+    "fiber": 7.3,
     "ingredients": [
       "2 slices sourdough bread (100 g), crusty, 3/4 inch thick",
       "1 tbsp unsalted butter (14 g), melted",
@@ -11311,7 +11311,7 @@
     "fiber": 3.4,
     "ingredients": [
       "cooking spray (1 g), for the dish",
-      "8 cups sourdough bread (320 g), whole wheat, crusty, cut into 1-inch cubes",
+      "8 cups whole wheat sourdough bread (320 g), crusty, cut into 1-inch cubes",
       "1 tbsp olive oil (14 g)",
       "1 onion (150 g), medium, yellow, chopped",
       "8 oz cremini mushrooms (227 g), sliced",
@@ -12109,15 +12109,15 @@
     "prep_time_min": 45,
     "cook_time_min": 3,
     "servings": 12,
-    "calories": 113,
-    "protein": 1.9,
-    "carbs": 11.3,
-    "fat": 7,
-    "fiber": 1.9,
+    "calories": 117,
+    "protein": 2,
+    "carbs": 10.2,
+    "fat": 7.9,
+    "fiber": 2,
     "ingredients": [
       "1/2 cup pistachios (62 g), unsalted, roasted",
       "1/2 cup pomegranate arils (87 g)",
-      "6 oz dark chocolate (170 g), chopped"
+      "6 oz dark chocolate (170 g), 60% cacao, chopped"
     ],
     "instructions": [
       "Line a 24-cup mini muffin tin and share out the pistachios and pomegranate arils, about 5 nuts and 1 tsp arils each.",
@@ -12685,7 +12685,7 @@
       "Cut each pastry sheet into 12 rectangles and press one into each cup.",
       "Fill each with 2 tsp cream cheese and 1/2 tsp guava paste.",
       "Bake for 25 to 27 minutes, until the pastry is golden and baked through. Cool for 10 minutes; the filling is hot.",
-      "They keep 3 days in the fridge."
+      "Two bites make a serving. They keep 3 days in the fridge."
     ],
     "tags": ["snack", "vegetarian", "pescatarian", "meal-prep"],
     "contains": ["dairy", "gluten"],
@@ -12732,18 +12732,18 @@
     "prep_time_min": 40,
     "cook_time_min": 20,
     "servings": 12,
-    "calories": 210,
-    "protein": 4.5,
-    "carbs": 8.7,
-    "fat": 19.1,
-    "fiber": 2,
+    "calories": 182,
+    "protein": 3.8,
+    "carbs": 8.1,
+    "fat": 16.3,
+    "fiber": 1.8,
     "ingredients": [
       "1/4 cup maple syrup (80 g)",
       "1 tsp ground ginger (2 g)",
       "1/2 tsp cayenne (1 g)",
       "1/2 tsp paprika (1 g)",
       "1/4 tsp salt (2 g)",
-      "3 cups walnuts (351 g), halves"
+      "3 cups walnuts (300 g), halves"
     ],
     "instructions": [
       "Heat oven to 325°F. Mix the maple syrup, ginger, cayenne, paprika and salt.",
@@ -12842,11 +12842,11 @@
     "prep_time_min": 200,
     "cook_time_min": 2,
     "servings": 8,
-    "calories": 160,
-    "protein": 7.4,
-    "carbs": 17,
-    "fat": 7.8,
-    "fiber": 1.4,
+    "calories": 164,
+    "protein": 7.5,
+    "carbs": 16.6,
+    "fat": 8.2,
+    "fiber": 1.5,
     "ingredients": [
       "2 cups plain whole-milk Greek yogurt (490 g)",
       "1/2 cup pistachios (62 g), unsalted, roasted, chopped",
@@ -13144,13 +13144,13 @@
     "prep_time_min": 50,
     "cook_time_min": 2,
     "servings": 12,
-    "calories": 151,
-    "protein": 1.3,
-    "carbs": 21.2,
-    "fat": 8.7,
-    "fiber": 2.4,
+    "calories": 175,
+    "protein": 1.8,
+    "carbs": 18.4,
+    "fat": 10.8,
+    "fiber": 2.9,
     "ingredients": [
-      "1 3/4 cups bittersweet chocolate chips (298 g)",
+      "1 3/4 cups bittersweet chocolate chips (298 g), 60% cacao",
       "1 tbsp coconut oil (14 g), unrefined",
       "3 cups fresh blueberries (444 g)",
       "1/2 tsp salt (3 g)"
@@ -14758,11 +14758,11 @@
     "prep_time_min": 15,
     "cook_time_min": 25,
     "servings": 6,
-    "calories": 400,
-    "protein": 11.5,
-    "carbs": 45.7,
+    "calories": 373,
+    "protein": 11.1,
+    "carbs": 39.4,
     "fat": 20.2,
-    "fiber": 10.2,
+    "fiber": 9.3,
     "ingredients": [
       "2 tbsp olive oil (28 g)",
       "1 onion (150 g), medium, yellow, chopped",
@@ -14771,7 +14771,7 @@
       "1/8 tsp salt",
       "4 cups low-sodium vegetable broth (960 g)",
       "2 cans chickpeas (506 g), 15 oz each, no salt added, drained and rinsed",
-      "2 sweet potatoes (454 g), small, scrubbed and chopped",
+      "2 sweet potatoes (266 g), small, scrubbed and chopped, about 2 cups",
       "1 can diced tomatoes (411 g), 14.5 oz, fire-roasted, no salt added",
       "1 package cream cheese (227 g), 8 oz, softened",
       "1 package baby spinach (142 g), 5 oz"
@@ -15382,11 +15382,11 @@
     "prep_time_min": 10,
     "cook_time_min": 20,
     "servings": 4,
-    "calories": 456,
-    "protein": 43.7,
-    "carbs": 45.3,
-    "fat": 12.1,
-    "fiber": 5,
+    "calories": 402,
+    "protein": 41.7,
+    "carbs": 35.1,
+    "fat": 11.4,
+    "fiber": 4.5,
     "ingredients": [
       "1 tbsp olive oil (14 g)",
       "1 lb chicken breast (454 g), boneless, skinless, cut into 1/2-inch pieces",
@@ -15396,7 +15396,7 @@
       "1/4 tsp red pepper flakes",
       "1/4 tsp salt (2 g)",
       "8 cups low-sodium chicken broth (1920 g)",
-      "3 cups whole wheat egg noodles (171 g), dry",
+      "3 cups whole wheat egg noodles (114 g), dry",
       "1 cup frozen mixed vegetables (142 g)",
       "2 cups kale (134 g), lacinato, stemmed and chopped",
       "3 tbsp lemon juice (45 g)"
@@ -16016,7 +16016,7 @@
       "Heat oven to 400°F and line a sheet pan with parchment.",
       "Lightly mix the turkey, crackers, egg white, onion, garlic, salt and the rest of the smoked paprika, garlic powder, onion powder and pepper. Form 12 balls, 2 inches each. Wash your hands.",
       "Bake for 11 to 13 minutes. Brush with the other half of the glaze and bake for 3 to 5 minutes more, until the middle of a meatball reaches 165°F.",
-      "Serve with the glaze you put aside.",
+      "Serve with the glaze you put aside. Three meatballs make a serving.",
       "Leftovers keep 4 days in the fridge. Reheat them until steaming hot (165°F)."
     ],
     "tags": ["dinner", "meal-prep"],
@@ -16184,7 +16184,7 @@
       "2 tbsp pickled peperoncini (17 g), coarsely chopped"
     ],
     "instructions": [
-      "Soak the onion in ice water for 15 minutes, then drain it.",
+      "Soak the onion in a bowl of ice water for 15 minutes. Lift it out and keep the ice water.",
       "Microwave the green beans with a spoon of water in a covered bowl for 3 to 5 minutes, until they are tender. Chill them in the ice water for 10 minutes, then drain them and cut them in half.",
       "Whisk the oil, basil, dill, vinegar, mustard, pepper and salt in a large bowl.",
       "Flake in the tuna, then gently toss with the green beans, onion and peperoncini.",
@@ -16826,7 +16826,7 @@
     ],
     "instructions": [
       "Mix cream cheese, mayonnaise, chives, dill, lemon zest and pepper. Spread on the tortillas.",
-      "Layer on spinach, cucumber and salmon, roll tightly and cut each into 6.",
+      "Layer on spinach, cucumber and salmon, roll tightly and cut each into 6. One roll, 6 pieces, makes a serving.",
       "Smoked salmon is not cooked, so keep the rolls cold: in the fridge until you eat, and no longer than the next day."
     ],
     "tags": ["lunch", "pescatarian", "quick"],
@@ -17160,7 +17160,7 @@
     "instructions": [
       "Coarsely mash the beans in a bowl. Add the tuna and flake it with a fork.",
       "Mix in everything but the lettuce and sesame seeds, then chill for 15 minutes.",
-      "Double up the lettuce into 8 cups and fill each with 1/3 cup salad. Top with sesame seeds.",
+      "Double up the lettuce into 8 cups and fill each with 1/3 cup salad. Top with sesame seeds. Two wraps make a serving.",
       "The salad keeps 2 days in the fridge without the lettuce."
     ],
     "tags": ["lunch", "pescatarian", "high-protein", "meal-prep"],
@@ -17204,8 +17204,8 @@
       "Leftovers keep 3 days in the fridge, the potstickers in their own box. Reheat the potstickers until steaming hot (165°F)."
     ],
     "tags": ["dinner", "meal-prep"],
-    "contains": ["soy", "gluten"],
-    "may_contain": ["peanuts", "tree_nuts", "dairy", "eggs", "shellfish", "sesame"],
+    "contains": ["soy", "sesame", "gluten"],
+    "may_contain": ["peanuts", "tree_nuts", "dairy", "eggs", "shellfish"],
     "source_name": null,
     "source_page": null
   },
@@ -17285,7 +17285,7 @@
     "instructions": [
       "Make a dressing from the vinegar, oil, lemon zest and juice, garlic and herb seasoning, garlic, oregano, mustard and pepper.",
       "Toss in lentils, cucumber, tomato and onion.",
-      "Double up lettuce leaves to make 8 wraps. Fill each with 1 tbsp hummus, 1/2 cup lentils, 1 1/2 tsp olives and 1 tbsp feta.",
+      "Double up lettuce leaves to make 8 wraps. Fill each with 1 tbsp hummus, 1/2 cup lentils, 1 1/2 tsp olives and 1 tbsp feta. Two wraps make a serving.",
       "The lentils keep 3 days in the fridge without the lettuce."
     ],
     "tags": ["lunch", "vegetarian", "pescatarian", "meal-prep"],
@@ -17428,7 +17428,7 @@
       "Heat oven to 425°F and line a sheet pan with foil. Cut cabbage into 8 wedges with the root attached.",
       "Microwave garlic in 1 tbsp of the oil for 1 minute. Whisk in honey, soy sauce and vinegar. Save 2 tbsp for serving.",
       "Mix the other 2 tbsp oil into the rest and brush over the wedges. Season with salt and pepper.",
-      "Roast for 30 minutes, flip, and roast for 20 to 25 minutes more. Drizzle with the saved sauce.",
+      "Roast for 30 minutes, flip, and roast for 20 to 25 minutes more. Drizzle with the saved sauce. Two wedges make a serving.",
       "Leftovers keep 4 days in the fridge. Reheat them until steaming hot (165°F)."
     ],
     "tags": ["dinner", "vegetarian", "pescatarian", "dairy-free", "meal-prep"],
@@ -17966,7 +17966,7 @@
       "Combine the lettuce, chickpeas, tomatoes, onion, provolone, roasted peppers, banana peppers and parsley in a large bowl and toss with the dressing.",
       "It is best right away. Without the dressing it keeps 3 days in the fridge."
     ],
-    "tags": ["lunch", "vegetarian", "pescatarian", "gluten-free", "meal-prep"],
+    "tags": ["lunch", "pescatarian", "gluten-free", "meal-prep"],
     "contains": ["dairy"],
     "may_contain": [],
     "source_name": null,
@@ -18715,52 +18715,11 @@
     ],
     "instructions": [
       "Cut feta into 18 cubes and alternate with tomatoes, checkerboard style, in a 6-inch square.",
-      "Top with oil, basil, lemon zest and red pepper flakes; circle with balsamic vinegar.",
+      "Top with oil, basil, lemon zest and red pepper flakes; circle with balsamic vinegar. Three cubes of feta and three tomatoes make a serving.",
       "Serve it right away. Leftovers go into the fridge within 2 hours; eat them the next day."
     ],
     "tags": ["snack", "vegetarian", "pescatarian", "gluten-free", "low-carb", "quick"],
     "contains": ["dairy"],
-    "may_contain": [],
-    "source_name": null,
-    "source_page": null
-  },
-  {
-    "library_key": "tgp/grilled-lemon-pepper-asparagus",
-    "title": "Grilled Lemon Pepper Asparagus",
-    "description": "A side dish from the grill with charred lemon.",
-    "meal": "dinner",
-    "prep_time_min": 10,
-    "cook_time_min": 15,
-    "servings": 4,
-    "calories": 98,
-    "protein": 3.8,
-    "carbs": 7.2,
-    "fat": 7.2,
-    "fiber": 3.6,
-    "ingredients": [
-      "2 bunches asparagus (680 g), medium, trimmed",
-      "2 tbsp olive oil (28 g)",
-      "1/2 tsp salt (3 g)",
-      "1/4 tsp black pepper",
-      "1 lemon (108 g), medium, cut in half"
-    ],
-    "instructions": [
-      "Oil the cold grates with 1 tbsp of the oil and heat the grill to medium (350 to 400°F). Season asparagus with the other 1 tbsp oil, salt and pepper.",
-      "Grill for 8 to 10 minutes, turning at times.",
-      "Char the lemon halves cut-side down for 3 to 5 minutes and squeeze over.",
-      "Leftovers keep 4 days in the fridge. Eat them cold, or reheat them until steaming hot (165°F)."
-    ],
-    "tags": [
-      "dinner",
-      "vegetarian",
-      "vegan",
-      "pescatarian",
-      "dairy-free",
-      "gluten-free",
-      "low-carb",
-      "meal-prep"
-    ],
-    "contains": [],
     "may_contain": [],
     "source_name": null,
     "source_page": null
@@ -19351,13 +19310,13 @@
     "prep_time_min": 25,
     "cook_time_min": 310,
     "servings": 8,
-    "calories": 195,
-    "protein": 5.7,
+    "calories": 211,
+    "protein": 6.3,
     "carbs": 34.4,
-    "fat": 4.2,
+    "fat": 5.6,
     "fiber": 4.6,
     "ingredients": [
-      "4 slices center-cut bacon (80 g)",
+      "4 slices bacon (112 g)",
       "1/3 cup apple cider vinegar (80 g)",
       "3 tbsp mustard (45 g), whole-grain",
       "2 tbsp all-purpose flour (16 g)",

@@ -23,7 +23,7 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/(light|reduced-fat) mayonnaise/, 'Mayonnaise, reduced fat, with olive oil'],
   [/(pearl|quick-cooking) barley/, 'Barley, pearled, raw'],
   [/blanched (slivered )?almonds/, 'Nuts, almonds, blanched'],
-  [/bittersweet chocolate chips/, 'Candies, semisweet chocolate'],
+  [/bittersweet chocolate chips|dark chocolate.*60% cacao/, 'Chocolate, dark, 60-69% cacao solids'],
   [/oil from sun-dried tomatoes/, 'Oil, olive, salad or cooking'],
   [/(fresh|frozen) cranberries/, 'Cranberries, raw'],
   [/garlic and herb seasoning/, 'Spices, oregano, dried'],
@@ -64,7 +64,7 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/five-spice powder/, 'Spices, cinnamon, ground'],
   [/fresh mozzarella/, 'Cheese, mozzarella, whole milk'],
   [/vanilla cake mix/, 'Cake, yellow, enriched, dry mix'],
-  [/center-cut bacon/, 'Pork, cured, bacon, unprepared'],
+  [/center-cut bacon|(?<!cooked |canadian )bacon/, 'Pork, cured, bacon, unprepared'],
   [
     /(?<!frozen )artichoke hearts/,
     'Artichokes, (globe or french), frozen, cooked, boiled, drained, without salt',
@@ -73,6 +73,7 @@ const FOODS: readonly (readonly [RegExp, string])[] = [
   [/(?<!fat-free )evaporated milk/, 'Milk, canned, evaporated, with added vitamin A'],
   [/pecorino romano/, 'Cheese, romano'],
   [/anchovy fillets/, 'Fish, anchovy, european, canned in oil, drained solids'],
+  [/(?<!whole wheat )sourdough bread/, 'Bread, french or vienna (includes sourdough)'],
   [/coconut extract/, 'Vanilla extract'],
   [/super-firm tofu/, 'Tofu, raw, firm, prepared with calcium sulfate'],
   [/iceberg lettuce/, 'Lettuce, iceberg (includes crisphead types), raw'],
@@ -608,13 +609,13 @@ const HOLDS: Record<AllergenCode, RegExp> = {
   fish: /salmon|tuna|\bfish\b|\bcod\b|tilapia|sardine|anchov(?!y-free)|worcestershire|furikake|bonito|dashi/,
   shellfish: /shrimp|prawn|crab|lobster|clam|mussel|oyster|scallop/,
   soy: /\bsoy\b|pancake mix|wafers|cream of (chicken|mushroom)|tofu|edamame|tempeh|miso|chocolate|teriyaki|hoisin|tamari|furikake|potsticker|speculoos|cookie butter|chili crisp/,
-  sesame: /sesame|tahini|furikake|hummus|halva|za'atar|everything bagel/,
+  sesame: /sesame|tahini|furikake|hummus|halva|za'atar|everything bagel|potsticker/,
   gluten:
     /(?<!almond |corn |rice )flour|bread|\bbuns?\b|pita|muffin|pasta|ziti|penne|spaghetti(?! squash)|macaroni|fettuccine|(?<!rice )noodle|tortellini|wonton|couscous|(?<!corn )tortilla(?! chips)|soy sauce|barley|bulgur|cracker|(?<!buck)wheat|panko|orzo|semolina|teriyaki|hoisin|seitan|farro|spelt|\brye\b|malt|whole grain|cream of (chicken|mushroom)|crust|pancake mix|cornflakes|wafers|baguette|bagel(?! seasoning)|ravioli|gnocchi|potsticker|pastry|\bcakes?\b|speculoos|cookie|gingersnap|crispy fried (onions|shallots)|farfalle|rotini|fusilli/,
 };
 /** The words of a food that a normal store brand may make with it, or beside it. */
 const MADE =
-  'deli\\b|bacon|protein powder|sausage|smoked turkey|kielbasa|pepperoni|tater tots|tortilla chips|cocoa|chocolate|broth|soup|onion mix|(taco|fajita|ranch) seasoning|dressing|pudding';
+  'deli\\b|bacon|protein powder|sausage|smoked turkey|kielbasa|pepperoni|tater tots|tortilla chips|cocoa|cacao|chocolate|broth|soup|onion mix|(taco|fajita|ranch) seasoning|dressing|pudding';
 const BAKED = 'bread|buns|pita|muffin|crust|cracker|(?<!corn )tortilla(?! chips)|granola';
 /** A bakery that makes loaves makes them beside egg bread and nut bread. */
 const BAKERY = 'bread(?!crumb)|buns|pita|muffin|crust|cracker';
@@ -634,10 +635,10 @@ const SHAPES = 'orzo|farfalle|rotini|fusilli|penne';
 const WINE = '(wine|sherry)(?! vinegar)';
 const MAY_HOLD: Record<AllergenCode, RegExp> = {
   peanuts: new RegExp(
-    `${NUTS}|almond milk|walnut|pesto|protein powder|wafers|${SEEDS}|granola|cocoa|chocolate|pine nuts|almond (flour|butter)|chili crisp|frozen yogurt|${COOKIES}`,
+    `${NUTS}|almond milk|walnut|pesto|protein powder|wafers|${SEEDS}|granola|cocoa|cacao|chocolate|pine nuts|almond (flour|butter)|chili crisp|frozen yogurt|${COOKIES}`,
   ),
   tree_nuts: new RegExp(
-    `${BAKERY}|${SEEDS}|pancake mix|protein powder|wafers|peanut|hummus|coconut|granola|cocoa|chocolate|flaxseed|chia|${LOAF}|${COOKIES}|${CAKE}|everything bagel|za'atar|chili crisp|frozen yogurt`,
+    `${BAKERY}|${SEEDS}|pancake mix|protein powder|wafers|peanut|hummus|coconut|granola|cocoa|cacao|chocolate|flaxseed|chia|${LOAF}|${COOKIES}|${CAKE}|everything bagel|za'atar|chili crisp|frozen yogurt`,
   ),
   dairy: new RegExp(
     `${MADE}|${BAKED}|${NUTS}|${SEEDS}|wonton|${LOAF}|${COOKIES}|${CAKE}|gnocchi|potsticker|almond flour|${SPRINKLED}|marinara|${WINE}`,
@@ -651,7 +652,7 @@ const MAY_HOLD: Record<AllergenCode, RegExp> = {
     `${MADE}|${BAKED}|${PASTA}|${SAUCES}|${NUTS}|${SEEDS}|lentil|flaxseed|chia|pesto|tortellini|wonton|cornflakes|cornmeal|whipped topping|cooking spray|peanut butter|hummus|mayonnaise|in water|cooked salmon|seaweed|tuna|${LOAF}|${COOKIES}|${CAKE}|ravioli|gnocchi|almond flour|${SPRINKLED}|marinara|sweet chili|${SHAPES}|frozen yogurt|coconut-milk yogurt`,
   ),
   sesame: new RegExp(
-    `${BAKED}|almonds|cashew|${SEEDS}|wafers|seaweed|teriyaki|hoisin|${LOAF}|${COOKIES}|potsticker|almond flour|chili crisp`,
+    `${BAKED}|almonds|cashew|${SEEDS}|wafers|seaweed|teriyaki|hoisin|${LOAF}|${COOKIES}|almond flour|chili crisp`,
   ),
   gluten: new RegExp(
     `${MADE}|${SAUCES}|${NUTS}|${SEEDS}|lentil|oats|cornmeal|granola|corn tortilla|tamari|furikake|miso|everything bagel|za'atar|chili crisp|sweet chili|marinara|almond flour|frozen yogurt`,
@@ -668,7 +669,7 @@ const PLAIN = new Set(
     'mashed medium melted minced mug no of optional or other oz packed pan peeled pickle pieces ' +
     'pitted plain puree purpose quartered quick removed rinsed ripe roasted rolled seed seeded seeds ' +
     'sharp shelled short shredded size skinless slices small smooth sodium softened some stalk stems ' +
-    'arils balls box broken bunch chunk coarsely cob crosswise crusty curly divided dutch ' +
+    'arils balls box broken bunch chunk coarsely cob crosswise crusty cups curly divided dutch ' +
     'fingerling fire flat gold halves head heads heirloom hulled jar juiced julienned lacinato ' +
     'leaves lengthwise lightly loosely lower matchsticks medjool mild mini moons natural off on ' +
     'one only persian plum process pulled quarters raw refrigerated ribbons rind rings ripened ' +
@@ -709,9 +710,8 @@ const THROWN_AWAY: Record<string, readonly [RegExp, number]> = {
     /^(?!cooked chicken|whole wheat tortillas|avocado|baby spinach)/,
     1 / 4,
   ],
-  // The syrup the sauce does not use, and the squeezed lemon.
+  // The syrup the sauce does not use.
   'tgp/ginger-orange-chicken-thighs-with-bok-choy': [/mandarin oranges/, 0.8],
-  'tgp/grilled-lemon-pepper-asparagus': [/^lemon\b/, 0.28],
 };
 
 /** The grams of a line that prints none. */

@@ -372,6 +372,10 @@
       "name": "Seeds, sesame butter, tahini, from roasted and toasted kernels (most common type)",
       "per_100g": [595, 17, 21.19, 53.76, 9.3]
     },
+    "170272": {
+      "name": "Chocolate, dark, 60-69% cacao solids",
+      "per_100g": [579, 6.1, 52.4, 38.3, 8]
+    },
     "170274": {
       "name": "Candies, chocolate, dark, NFS (45-59% cacao solids 90%; 60-69% cacao solids 5%; 70-85% cacao solids 5%)",
       "per_100g": [550, 5.09, 59.97, 32.2, 7.2]
@@ -702,6 +706,10 @@
       "name": "Tofu, raw, firm, prepared with calcium sulfate",
       "per_100g": [144, 17.3, 2.8, 8.7, 2.3]
     },
+    "172675": {
+      "name": "Bread, french or vienna (includes sourdough)",
+      "per_100g": [272, 10.8, 51.9, 2.4, 2.2]
+    },
     "172688": {
       "name": "Bread, whole-wheat, commercially prepared",
       "per_100g": [252, 12.45, 42.71, 3.5, 6]
@@ -1021,6 +1029,7 @@
     "baby gold potatoes": { "contains": [], "may_contain": [] },
     "baby kale": { "contains": [], "may_contain": [] },
     "baby spinach": { "contains": [], "may_contain": [] },
+    "bacon": { "contains": [], "may_contain": ["dairy", "soy", "gluten"] },
     "baking powder": { "contains": [], "may_contain": [] },
     "baking soda": { "contains": [], "may_contain": [] },
     "balsamic vinegar": { "contains": [], "may_contain": [] },
@@ -1108,8 +1117,8 @@
     "chicken breast in water": { "contains": [], "may_contain": ["soy"] },
     "chicken drumsticks": { "contains": [], "may_contain": [] },
     "chicken potstickers": {
-      "contains": ["soy", "gluten"],
-      "may_contain": ["dairy", "eggs", "shellfish", "sesame"]
+      "contains": ["soy", "sesame", "gluten"],
+      "may_contain": ["dairy", "eggs", "shellfish"]
     },
     "chicken tenders": { "contains": [], "may_contain": [] },
     "chicken thighs": { "contains": [], "may_contain": [] },
@@ -1660,6 +1669,10 @@
       "may_contain": ["tree_nuts", "dairy", "eggs", "soy", "sesame"]
     },
     "whole wheat pitas": {
+      "contains": ["gluten"],
+      "may_contain": ["tree_nuts", "dairy", "eggs", "soy", "sesame"]
+    },
+    "whole wheat sourdough bread": {
       "contains": ["gluten"],
       "may_contain": ["tree_nuts", "dairy", "eggs", "soy", "sesame"]
     },
@@ -5097,7 +5110,7 @@
       { "food": "whole almonds", "usda": [[170567, 107]] }
     ],
     "tgp/chocolate-almond-toast": [
-      { "food": "sourdough bread", "usda": [[172688, 100]] },
+      { "food": "sourdough bread", "usda": [[172675, 100]] },
       { "food": "unsalted butter", "usda": [[173430, 14]] },
       { "food": "Medjool dates", "usda": [[168191, 96]] },
       { "food": "almond butter", "usda": [[168588, 32]] },
@@ -5107,7 +5120,7 @@
     ],
     "tgp/mushroom-spinach-and-gruyere-breakfast-casserole": [
       { "food": "cooking spray", "usda": [[172336, 1]] },
-      { "food": "sourdough bread", "usda": [[172688, 320]] },
+      { "food": "whole wheat sourdough bread", "usda": [[172688, 320]] },
       { "food": "olive oil", "usda": [[171413, 14]] },
       { "food": "onion", "usda": [[170000, 150]] },
       { "food": "cremini mushrooms", "usda": [[168434, 227]] },
@@ -5380,7 +5393,7 @@
     "tgp/chocolate-pistachio-pomegranate-clusters": [
       { "food": "pistachios", "usda": [[170184, 62]] },
       { "food": "pomegranate arils", "usda": [[169134, 87]] },
-      { "food": "dark chocolate", "usda": [[170274, 170]] }
+      { "food": "dark chocolate", "usda": [[170272, 170]] }
     ],
     "tgp/vanilla-chocolate-swirl-cookies": [
       { "food": "unsalted butter", "usda": [[173430, 170]] },
@@ -5542,7 +5555,7 @@
       { "food": "cayenne", "usda": [[170932, 1]] },
       { "food": "paprika", "usda": [[171329, 1]] },
       { "food": "salt", "usda": [[173468, 2]] },
-      { "food": "walnuts", "usda": [[170187, 351]] }
+      { "food": "walnuts", "usda": [[170187, 300]] }
     ],
     "tgp/everything-bagel-crispy-white-beans": [
       { "food": "cannellini beans", "usda": [[175203, 500]] },
@@ -5574,7 +5587,7 @@
       { "food": "honey", "usda": [[169640, 84]] },
       { "food": "vanilla extract", "usda": [[173471, 4]] },
       { "food": "fresh strawberries", "usda": [[167762, 125]] },
-      { "food": "bittersweet chocolate chips", "usda": [[167976, 32]] }
+      { "food": "bittersweet chocolate chips", "usda": [[170272, 32]] }
     ],
     "tgp/strawberry-passion-fruit-smoothie": [
       { "food": "passion fruit", "usda": [[169108, 59]] },
@@ -5658,7 +5671,7 @@
       { "food": "salt", "usda": [[173468, 2]] }
     ],
     "tgp/chocolate-fruit-bark": [
-      { "food": "bittersweet chocolate chips", "usda": [[167976, 298]] },
+      { "food": "bittersweet chocolate chips", "usda": [[170272, 298]] },
       { "food": "coconut oil", "usda": [[171412, 14]] },
       { "food": "fresh blueberries", "usda": [[171711, 444]] },
       { "food": "salt", "usda": [[173468, 3]] }
@@ -6253,7 +6266,7 @@
       { "food": "salt", "usda": [[173468, 0.75]] },
       { "food": "low-sodium vegetable broth", "usda": [[171583, 960]] },
       { "food": "chickpeas", "usda": [[173801, 506]] },
-      { "food": "sweet potatoes", "usda": [[168482, 454]] },
+      { "food": "sweet potatoes", "usda": [[168482, 266]] },
       { "food": "diced tomatoes", "usda": [[170138, 411]] },
       { "food": "cream cheese", "usda": [[173418, 227]] },
       { "food": "baby spinach", "usda": [[168462, 142]] }
@@ -6490,7 +6503,7 @@
       { "food": "red pepper flakes", "usda": [[170932, 0.5]] },
       { "food": "salt", "usda": [[173468, 2]] },
       { "food": "low-sodium chicken broth", "usda": [[171609, 1920]] },
-      { "food": "whole wheat egg noodles", "usda": [[169731, 171]] },
+      { "food": "whole wheat egg noodles", "usda": [[169731, 114]] },
       { "food": "frozen mixed vegetables", "usda": [[170471, 142]] },
       { "food": "kale", "usda": [[168421, 134]] },
       { "food": "lemon juice", "usda": [[167747, 45]] }
@@ -7747,13 +7760,6 @@
       { "food": "red pepper flakes", "usda": [[170932, 0.25]] },
       { "food": "balsamic vinegar", "usda": [[172241, 16]] }
     ],
-    "tgp/grilled-lemon-pepper-asparagus": [
-      { "food": "asparagus", "usda": [[168389, 680]] },
-      { "food": "olive oil", "usda": [[171413, 28]] },
-      { "food": "salt", "usda": [[173468, 3]] },
-      { "food": "black pepper", "usda": [[170931, 0.57]] },
-      { "food": "lemon", "usda": [[167747, 30.24]], "why": "only the juice is eaten" }
-    ],
     "tgp/tomato-cucumber-and-white-bean-salad": [
       { "food": "white beans", "usda": [[175203, 250]] },
       { "food": "cherry tomatoes", "usda": [[170457, 300]] },
@@ -7961,7 +7967,7 @@
       { "food": "onion", "usda": [[170000, 29]] }
     ],
     "tgp/german-potato-salad": [
-      { "food": "center-cut bacon", "usda": [[168277, 80]] },
+      { "food": "bacon", "usda": [[168277, 112]] },
       { "food": "apple cider vinegar", "usda": [[173469, 80]] },
       { "food": "mustard", "usda": [[172234, 45]] },
       { "food": "all-purpose flour", "usda": [[168894, 16]] },

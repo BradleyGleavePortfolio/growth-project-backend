@@ -31,7 +31,7 @@ describe('the two checks', () => {
     expect(faultsOfLibrary(recipes)).toEqual([]);
   });
 
-  it('there are 509: 69 of the 80 of the phone, whose titles and lines are unchanged, 11 more, the 207 people type, and 222 of the coach', () => {
+  it('there are 508: 69 of the 80 of the phone, whose titles and lines are unchanged, 11 more, the 207 people type, and 221 of the coach', () => {
     const phone = JSON.parse(readFileSync(join(__dirname, 'phone-copy.json'), 'utf8')) as {
       recipes: Record<string, [number, number, string]>;
     };
@@ -40,7 +40,7 @@ describe('the two checks', () => {
         .update([r.title, ...r.ingredients].join('\n'))
         .digest('hex');
     const old = recipes.filter((r) => phone.recipes[r.library_key]);
-    expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([509, 69, 80]);
+    expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([508, 69, 80]);
     expect(old.filter((r) => !sum(r).startsWith(phone.recipes[r.library_key][2]))).toEqual([]);
 
     // More than 5 percent from the phone's copy: its pork counted the sauce that is thrown away.
@@ -219,7 +219,6 @@ describe('the two checks', () => {
       'a third of a drumstick is bone: air-fryer-chicken-drumsticks',
       'about a third of a whole chicken is bone: roast-chicken-with-potatoes-and-carrots',
       'half is left in the bag: baked-balsamic-tofu',
-      'only the juice is eaten: grilled-lemon-pepper-asparagus',
       'only the juice is eaten: sheet-pan-chicken-thighs-with-cauliflower-and-brussels-sprouts',
       'the beans without the pods: garlic-edamame',
       'the juice of the lemons: lemon-pepper-fish-and-vegetables',
@@ -310,7 +309,7 @@ describe('a word nobody looked up', () => {
     ),
     ...['gruyere', 'halloumi', 'mascarpone', 'half-and-half', 'pecorino'].map(besideRice('dairy')),
     ...['gnocchi', 'ravioli', 'white wine'].map(besideRice('eggs')),
-    ...['everything bagel seasoning', "za'atar"].map(besideRice('sesame')),
+    ...['everything bagel seasoning', "za'atar", 'potstickers'].map(besideRice('sesame')),
     ...['furikake', 'chili crisp', 'cookie butter', 'tuna'].map(besideRice('soy')),
     ...['almond butter', 'pine nuts', 'chili crisp'].map(besideRice('peanuts')),
   ])('%s: its allergen is found, or the line is named', (line, code) => {
@@ -422,7 +421,7 @@ describe('safe to cook', () => {
     const left = recipes.flatMap((r) =>
       r.ingredients.filter((l) => animal.test(l) && !done.test(l)),
     );
-    const bacon = /center-cut bacon/;
+    const bacon = /(?<!cooked |Canadian )bacon/;
     expect(left.filter((l) => !bacon.test(l) && !RAW.some(([, w]) => w.test(l)))).toEqual([]);
     // Raw bacon has no temperature to measure: it is cooked until it is crisp.
     const raw = recipes.filter((r) => lineOf(r, bacon));
@@ -470,7 +469,11 @@ describe('true to its words', () => {
   const meat = /chicken|turkey|beef|steak|pork|bacon|lamb|\bham\b|sausage|kielbasa|pepperoni/;
   const fish = /salmon|tuna|fish\b|\bcod\b|tilapia|shrimp|worcestershire|anchov|furikake/i;
   // Parmesan and its kind are made with animal rennet as a rule; pesto and the filling of ravioli and tortellini hold it.
-  const none = [meat, fish, /parmesan|pesto|gelatin|pecorino|gruyere|asiago|ravioli|tortellini/i];
+  const none = [
+    meat,
+    fish,
+    /parmesan|pesto|gelatin|pecorino|gruyere|asiago|provolone|ravioli|tortellini/i,
+  ];
 
   it.each<[string, (r: LibraryRecipe) => boolean]>([
     ['low-carb', (r) => r.carbs <= 15],
@@ -503,7 +506,7 @@ describe('true to its words', () => {
     const low = recipes.filter((r) => r.tags.includes('low-carb'));
     expect(low.filter((r) => Math.max(...carbs(r)) > 15).map(slug)).toEqual([]);
     const count = MEALS.map((meal) => low.filter((r) => r.meal === meal).length);
-    expect(count).toEqual([13, 13, 33, 36]);
+    expect(count).toEqual([13, 13, 32, 36]);
   });
 
   it('the time to prepare has the waiting in it, but for what stands overnight', () => {
@@ -822,7 +825,7 @@ describe('true to its words', () => {
     };
     const ours = titles('Our own recipes', /^- (.+?):/gm);
     const coach = titles("From the coach's own collection", /^- (.+)$/gm);
-    expect([ours.length, coach.length]).toEqual([63, 222]);
+    expect([ours.length, coach.length]).toEqual([63, 221]);
     expect([...ours, ...coach]).toEqual(own);
   });
 

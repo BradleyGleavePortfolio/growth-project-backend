@@ -1,9 +1,9 @@
 # Where the recipes of the app come from
 
-`library-recipes.json` holds 509 recipes. 184 come from six cookbooks of the US Department of Veterans Affairs (VA),
+`library-recipes.json` holds 508 recipes. 184 come from six cookbooks of the US Department of Veterans Affairs (VA),
 Nutrition and Food Services, 23 from single pages of the same office, and 17 from two books of the National Heart, Lung,
 and Blood Institute (NHLBI). They are works of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30.
-63 are our own, and 222 come from the coach's own collection.
+63 are our own, and 221 come from the coach's own collection.
 
 ## Why we may use them
 
@@ -180,7 +180,7 @@ One rule for foods that are made alike, in `library-recipes.foods.json` and agai
 - Baguette and puff pastry are taken like bread. Cake mix holds gluten: tree nuts, dairy, eggs, soy. Gingersnaps and
   speculoos, and the spread made of them, hold gluten, the last two soy: peanuts, tree nuts, dairy, eggs, soy, sesame.
 - Cheese ravioli holds dairy, eggs and gluten: soy. Potato gnocchi holds eggs and gluten: dairy, soy. Frozen chicken
-  potstickers hold soy and gluten: dairy, eggs, shellfish, sesame.
+  potstickers hold soy, sesame and gluten: dairy, eggs, shellfish.
 - Crispy fried onions and shallots hold gluten: dairy, soy. Marinara sauce: dairy, soy, gluten. Sweet chili sauce: soy,
   gluten. Chili crisp holds soy: peanuts, tree nuts, sesame, gluten.
 - Everything bagel seasoning and za'atar hold sesame: tree nuts, gluten, the first also dairy and soy. Furikake holds
@@ -489,7 +489,6 @@ them.
 - Broccoli Cranberry Salad
 - Marinated Feta and Red Peppers
 - Feta and Cherry Tomato Board
-- Grilled Lemon Pepper Asparagus
 - Tomato, Cucumber and White Bean Salad
 - Sweet Chili Chickpea Salad
 - Cucumber, Corn and White Bean Salad
