@@ -10,6 +10,7 @@ import { AccountDeletionBillingService } from './account-deletion.billing';
 import { AccountDeletionVendorsService } from './account-deletion.vendors';
 import { StripeApiService } from '../billing/stripe-api.service';
 import { StripeConnectApiService } from '../connect/stripe-connect-api.service';
+import { SchedulingModule } from '../scheduling/scheduling.module';
 
 // PrismaService is provided globally via PrismaModule — no need to import here.
 // AuditService is provided globally via AuditModule (see app.module.ts).
@@ -18,7 +19,8 @@ import { StripeConnectApiService } from '../connect/stripe-connect-api.service';
 // VideoModule; StripeApiService is a stateless REST client provided here.
 
 @Module({
-  imports: [ConfigModule, AuthModule],
+  // SchedulingModule: a deleted account's sessions ahead are cancelled.
+  imports: [ConfigModule, AuthModule, SchedulingModule],
   controllers: [AccountDeletionController, DeletionReceiptController],
   providers: [
     AccountDeletionService,

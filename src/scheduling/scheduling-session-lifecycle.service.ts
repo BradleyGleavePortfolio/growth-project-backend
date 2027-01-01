@@ -36,6 +36,7 @@ import { SchedulingProviderRegistry } from './providers/scheduling-provider.regi
 import { SchedulingAccessService } from './scheduling-access.service';
 import { SchedulingOpenSlotsService, toBookingOptions } from './scheduling-open-slots.service';
 import {
+  ACCOUNT_DELETED_END_REASON,
   BOOKING_OPTION_LIMITS,
   CLIENT_MOVED_END_REASON,
   DEFAULT_BOOKING_OPTIONS,
@@ -735,21 +736,41 @@ export class SchedulingSessionLifecycleService {
     clientIds: readonly string[],
     formerCoachId: string,
   ): Promise<MoveCancelledSession[]> {
+    const who = { coach_id: formerCoachId, client_id: { in: [...clientIds] } };
+    return this.cancelAhead(tx, who, CLIENT_MOVED_END_REASON);
+  }
+
+  /**
+   * SESSIONS-AFTER-ERASE-BE: the client deletes the account, so what is still
+   * ahead is cancelled as by a move, with every coach. Runs in the deletion's
+   * own transaction, before the row loses the client and the call. The result
+   * no longer names the client: after commit, pass it to finishEraseCancels.
+   */
+  async cancelLeftByErase(tx: Tx, clientId: string): Promise<MoveCancelledSession[]> {
+    const left = await this.cancelAhead(tx, { client_id: clientId }, ACCOUNT_DELETED_END_REASON);
+    return left.map(({ from, row }) => ({ from, row: { ...row, client_id: null } }));
+  }
+
+  private async cancelAhead(
+    tx: Tx,
+    who: Prisma.CoachingSessionWhereInput,
+    reason: string,
+  ): Promise<MoveCancelledSession[]> {
     const now = new Date();
     const ahead = {
-      coach_id: formerCoachId,
+      ...who,
       status: { in: [...OCCUPYING_SESSION_STATUSES] },
       start_at: { gt: now },
     };
     const seen = await tx.coachingSession.findMany({
-      where: { ...ahead, client_id: { in: [...clientIds] } },
+      where: ahead,
       select: { id: true, status: true },
     });
     const cancelled: MoveCancelledSession[] = [];
     for (const { id, status } of seen) {
       const [row] = await tx.coachingSession.updateManyAndReturn({
         where: { ...ahead, id },
-        data: { status: 'canceled', ended_at: now, end_reason: CLIENT_MOVED_END_REASON },
+        data: { status: 'canceled', ended_at: now, end_reason: reason },
       });
       if (row) cancelled.push({ from: status, row });
     }
@@ -772,8 +793,13 @@ export class SchedulingSessionLifecycleService {
     await this.finishCancels(actor, cancelled, CLIENT_MOVED_END_REASON);
   }
 
+  /** The same once a deletion has committed. Nobody is told, and nobody acted. Never throws. */
+  async finishEraseCancels(cancelled: readonly MoveCancelledSession[]): Promise<void> {
+    await this.finishCancels(SYSTEM, cancelled, ACCOUNT_DELETED_END_REASON);
+  }
+
   private async finishCancels(
-    actor: ActorContext,
+    actor: AuditActor,
     cancelled: readonly MoveCancelledSession[],
     reason: string | null,
   ): Promise<void> {
@@ -1170,7 +1196,7 @@ export class SchedulingSessionLifecycleService {
 
   private async writeTransitionAudit(
     action: (typeof AuditAction)[keyof typeof AuditAction],
-    actor: ActorContext,
+    actor: AuditActor,
     existing: CoachingSession,
     to: SessionStatus,
     extra: Record<string, unknown> = {},
@@ -1566,6 +1592,13 @@ export interface MoveCancelledSession {
   from: SessionStatus;
   row: CoachingSession;
 }
+
+/** Who a transition is audited for: a person, or the system when nobody pressed. */
+type AuditActor = Pick<ActorContext, 'email' | 'ip' | 'userAgent'> & {
+  id: string | null;
+  role: string;
+};
+const SYSTEM: AuditActor = { id: null, role: 'system', email: null };
 
 export interface TransitionOptions {
   /** The start time on the caller's screen (ISO). Mismatch -> 409 SESSION_MOVED. */
