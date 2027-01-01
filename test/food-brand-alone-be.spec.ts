@@ -9,6 +9,7 @@ import { join } from 'path';
 import { gunzipSync } from 'zlib';
 import { FoodService, FoodSearchResponse } from '../src/food/food.service';
 import type { PrismaService } from '../src/prisma.service';
+import { readableName } from '../src/food/food-names';
 
 const stub = <T>(v: unknown): T => v as T;
 type Numbers = [kcal: number, protein: number, carbs: number, fat: number];
@@ -191,7 +192,10 @@ describe('FOOD-BRAND-ALONE-BE: the brand as the first part of the name', () => {
       [571, 22.9, 20, 45.7],
     ];
     const rows = [seeds, TUNA, COATING, CHIPS, SEASONING];
-    expect(await firstOf('old bay', rows, 'usda')).toEqual([SEASONING[1], SEASONING[2]]);
+    expect(await firstOf('old bay', rows, 'usda')).toEqual([
+      readableName(SEASONING[1]),
+      SEASONING[2],
+    ]);
   });
 });
 
@@ -299,7 +303,7 @@ describe('FOOD-BRAND-ALONE-BE: what stays as it is', () => {
       ['0037600469166', 'SPAM Hot Honey', 'Hormel', '1 portion', 56.7, [300, 12.3, 8.8, 24.7]],
       ['2528963', 'HONEY HAM SNACK TRAY', 'HORMEL', '100 g', 100, [125, 16.1, 5.4, 4.5]],
     ];
-    expect((await search('hormel honey', rows, 'list'))[0].name).toBe('HONEY DELI HAM');
+    expect((await search('hormel honey', rows, 'list'))[0].name).toBe('Honey Deli Ham');
   });
 
   it('a word typed beside the brand is not found in the brand: "green giant green beans"', async () => {
@@ -316,7 +320,7 @@ describe('FOOD-BRAND-ALONE-BE: what stays as it is', () => {
       ['0810153930464', 'Cut Italian Beans', 'Green Giant', '1 serving', 120, [13, 0.8, 2.5, 0]],
     ];
     const [first] = await search('green giant green beans', rows, 'usda');
-    expect(first.name).toMatch(/GREEN BEANS/);
+    expect(first.name).toMatch(/Green Beans/);
   });
 
   it('the calories of the same food, where the label of the brand says 0 for a packet', async () => {
@@ -364,7 +368,9 @@ describe('FOOD-BRAND-ALONE-BE: what stays as it is', () => {
       34,
       [500, 11.8, 58.8, 26.5],
     ];
-    expect((await search('reeses puffs', [cereal, candy], 'usda'))[0].name).toBe(cereal[1]);
+    expect((await search('reeses puffs', [cereal, candy], 'usda'))[0].name).toBe(
+      readableName(cereal[1]),
+    );
   });
 
   it('a row of the brand without calories, where another of that name has them: "a&w cream soda"', async () => {
@@ -415,6 +421,6 @@ describe('FOOD-BRAND-ALONE-BE: what stays as it is', () => {
   });
 
   it('a brand named for another food than the one typed: "honey mustard"', async () => {
-    expect((await search('honey mustard', [MUSTARD, HONEY], 'off'))[0].name).toBe('HONEY MUSTARD');
+    expect((await search('honey mustard', [MUSTARD, HONEY], 'off'))[0].name).toBe('Honey Mustard');
   });
 });

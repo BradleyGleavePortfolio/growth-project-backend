@@ -23,6 +23,7 @@ import { brotliDecompressSync } from 'zlib';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { loadUsdaFoods, parseUsdaFoods } from '../../scripts/load-usda-foods';
 import { searchBrandFoods } from '../../src/brand-foods/brand-foods.read';
+import { readableName } from '../../src/food/food-names';
 import * as food from '../../src/food/food.service';
 import { FoodService, type FoodResult } from '../../src/food/food.service';
 import type { PrismaService } from '../../src/prisma.service';
@@ -142,7 +143,7 @@ const shown = (f?: FoodResult) =>
 
   const firstOf = async (typed: string) => (await search(typed)).results[0];
 
-  it('B1 both sources refusing: a brand and a store are found first', async () => {
+  it("B1 both sources refusing: a brand and a store are found first, and of a store's bars one whose portion is known", async () => {
     sources = 'refuse';
     await emptyList(prisma);
     expect(
@@ -150,7 +151,7 @@ const shown = (f?: FoodResult) =>
     ).not.toContain('Kirkland Signature');
     await loadListRows(prisma);
     for (const [typed, brand] of [
-      ['costco protein bar', /kirkland/i],
+      ['costco protein bar', /^Costco Companies Inc\.$/],
       ['kirkland peanut butter', /kirkland/i],
       ['premier protein chocolate shake', /premier/i],
       ['fairlife protein shake', /fairlife/i],
@@ -168,9 +169,19 @@ const shown = (f?: FoodResult) =>
         'PER_100G',
       ]);
     }
+    // These rows of Kirkland Signature's bars are of 100 g, and the maker's own row is one bar. With its bar stated, as in
+    // the whole list, Kirkland's plain "Protein Bar" is first.
+    const portion = (f: FoodResult) => [f.name, f.serving_size_grams, f.calories];
+    const ofMaker = await firstOf('costco protein bar');
+    expect(portion(ofMaker)).toEqual(['Chocolate Peanut Butter Chunk Protein Bar', 60, 317]);
+    await prisma.$executeRaw`UPDATE "brand_foods" SET "serving_description" = '1 bar (60 g)', "serving_size_grams" = 60
+      WHERE "brand" = 'Kirkland Signature' AND "name" = 'Protein Bar'`;
+    const ofStore = await firstOf('costco protein bar');
+    expect(ofStore.brand_or_restaurant).toBe('Kirkland Signature');
+    expect(portion(ofStore)).toEqual(['Protein Bar', 60, 317]);
   }, 60_000);
 
-  it('B2 "market pantry" is its brand; "fairlife protien shake" is corrected, and stays as typed while USDA refuses', async () => {
+  it('B2 "market pantry" is its brand; "fairlife protien shake" is corrected, also while USDA refuses', async () => {
     await loadListRows(prisma);
     sources = 'empty';
     const market = await search('market pantry');
@@ -182,7 +193,9 @@ const shown = (f?: FoodResult) =>
     expect(fairlife.corrected_query).toBe('fairlife protein shake');
     expect(fairlife.results[0].brand_or_restaurant).toMatch(/fairlife/i);
     sources = 'refuse';
-    expect((await search('Fairlife protien shake')).corrected_query).toBeUndefined();
+    const refused = await search('Fairlife protien shake');
+    expect(refused.corrected_query).toBe('fairlife protein shake');
+    expect(refused.results[0].brand_or_restaurant).toMatch(/fairlife/i);
   }, 60_000);
 
   it('B3 a plain food typed as a chain or a brand names it too keeps the first place it had', async () => {
@@ -210,7 +223,7 @@ const shown = (f?: FoodResult) =>
     expect(await prisma.brandFood.count()).toBe(rows);
   }, 60_000);
 
-  it('L1 a found list food is stored once, checked and tagged, with the numbers shown', async () => {
+  it('L1 a found list food is stored once, checked and tagged, with the numbers shown and the name of its source, which is shown as a name reads', async () => {
     await loadListRows(prisma);
     sources = 'refuse';
     const viewer = randomUUID();
@@ -222,18 +235,24 @@ const shown = (f?: FoodResult) =>
       f.id.startsWith('usda_'),
     );
     if (!off || !usda) throw new Error('the fixture holds no such food');
+    const names: string[][] = [];
     for (const f of [off, usda]) {
       const id = await service().resolveOrImportId(f.id, viewer);
       expect(await service().resolveOrImportId(f.id, viewer)).toBe(id);
       const row = await prisma.foodItem.findUniqueOrThrow({ where: { id } });
       expect(row.tags).toEqual(expect.arrayContaining([f.id.replace('_', ':'), 'truth:checked']));
       expect([
-        row.name,
+        readableName(row.name),
         row.created_by_user_id,
         Number(row.calories),
         Number(row.protein_g),
       ]).toEqual([f.name, null, f.calories, f.protein_g]);
+      names.push([row.name, f.name]);
     }
+    expect(names[1]).toEqual([
+      'WHOLE FOODS MARKET, GREEK YOGURT, STRAWBERRY, STRAWBERRY',
+      'Whole Foods Market, Greek Yogurt, Strawberry',
+    ]);
   }, 60_000);
 
   it('L2 eight saves of one new food at once store one row, for each source', async () => {
@@ -327,15 +346,30 @@ const shown = (f?: FoodResult) =>
     VALUES (${key}, ${name}, ${brand}, ${kcal}, 0, ${kcal / 4}, 0, ${'1 cup'}, 50, '2026-10-29'::date)`;
 
   it.each(['empty', 'refuse'] as const)(
-    "P3 a brand's food the catalog holds keeps its first place, before and after one log (sources: %s)",
+    "P3 a brand's food the catalog holds keeps its first place, before and after one log, and the list's food is named as a name reads (sources: %s)",
     async (mode) => {
       sources = mode;
       await emptyList(prisma);
-      for (const [typed, name, brand] of [
-        ['velveeta', 'VELVEETA, CHEESY MASHED POTATOES', 'Kraft Heinz Foods Company'],
-        ['snickers', 'SNICKERS, PUMPKIN', 'Mars Chocolate North America LLC'],
-        ['milky way', 'MILKY WAY, ICE CREAM BARS', 'Mars Chocolate North America LLC'],
-        ['cracker barrel coleslaw', 'CREAMY COLESLAW', 'CRACKER BARREL, Kraft Heinz Foods'],
+      for (const [typed, name, brand, read] of [
+        [
+          'velveeta',
+          'VELVEETA, CHEESY MASHED POTATOES',
+          'Kraft Heinz Foods Company',
+          'Velveeta, Cheesy Mashed Potatoes',
+        ],
+        ['snickers', 'SNICKERS, PUMPKIN', 'Mars Chocolate North America LLC', 'Snickers, Pumpkin'],
+        [
+          'milky way',
+          'MILKY WAY, ICE CREAM BARS',
+          'Mars Chocolate North America LLC',
+          'Milky Way, Ice Cream Bars',
+        ],
+        [
+          'cracker barrel coleslaw',
+          'CREAMY COLESLAW',
+          'CRACKER BARREL, Kraft Heinz Foods',
+          'Creamy Coleslaw',
+        ],
       ]) {
         const before = shown(await firstOf(typed));
         await addRow('usda-branded:7700001', name, brand, 340);
@@ -344,7 +378,7 @@ const shown = (f?: FoodResult) =>
         const logged = await search(typed);
         await prisma.foodItem.deleteMany({ where: { tags: { has: 'usda:7700001' } } });
         await emptyList(prisma);
-        expect(listed.results.map((f) => f.name)).toContain(name);
+        expect(listed.results.map((f) => f.name)).toContain(read);
         expect([typed, shown(listed.results[0])]).toEqual([typed, before]);
         expect([typed, shown(logged.results[0])]).toEqual([typed, before]);
       }
@@ -443,7 +477,7 @@ const shown = (f?: FoodResult) =>
     SELECT ${source} || lpad(i::text, 7, '0'), replace(${name}, '#', i::text), ${brand}, 100, 5, 10, 4, '1 cup', 240,
       '2026-10-29'::date FROM generate_series(1, ${n}::int) i`;
 
-  it('S1 the cut is taken for each source apart, and a food named with its brand is not cut', async () => {
+  it('S1 the cut is taken for each source apart, and a food named with its brand is not cut and reads as a name', async () => {
     await emptyList(prisma);
     await addRows('off:', 3000, 'Natural peanut butter spread number #', 'Northpeak');
     await addRows('usda-branded:1', 500, 'PEANUT BUTTER', 'Southfork Foods');
@@ -458,7 +492,7 @@ const shown = (f?: FoodResult) =>
     );
     await addRows('usda-branded:3', 1, 'MARKET PANTRY, WHOLE MILK', 'Target Stores');
     sources = 'refuse';
-    expect((await search('market pantry milk')).results[0].name).toBe('MARKET PANTRY, WHOLE MILK');
+    expect((await search('market pantry milk')).results[0].name).toBe('Market Pantry, Whole Milk');
   }, 60_000);
 
   it('S2 with the table locked, the searches come back after 3 s and so do their connections', async () => {

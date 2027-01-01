@@ -184,7 +184,7 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
         rows: 39,
         first: FAIRLIFE_FIRST,
         fairlife: 19,
-        lead: 18,
+        lead: 19,
         typedUsda: 20,
         cached: false,
       },
@@ -252,7 +252,7 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
         typed: [usdaTyped, REFUSED],
         corrected: [RATE_LIMITED, REFUSED],
         rows: 20,
-        first: 'PROTIEN SNACK [Protos, Inc.]',
+        first: 'Protien Snack [Os Trim, Protos, Inc.]',
         fairlife: 0,
         lead: 0,
         typedUsda: 20,
@@ -268,7 +268,7 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
         rows: 39,
         first: FAIRLIFE_FIRST,
         fairlife: 19,
-        lead: 18,
+        lead: 19,
         typedUsda: 20,
         cached: false,
       },
@@ -330,7 +330,10 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
     // FOOD-SECOND-TRY-BE: Open Food Facts is asked once more after its first refusal, and no third time.
     const refused = p.typed[1] === REFUSED ? typed : p.corrected[1] === REFUSED ? corrected : null;
     const off = [typed, corrected].flatMap((words) => (words === refused ? [words, words] : words));
-    expect(s.asked).toEqual({ usda: [typed, corrected], branded: [], off });
+    // PROTEIN-SEARCH-BE: when USDA answers that it has no such shake, it is asked for the brand's own.
+    const isNone = [REFUSED, TIMED_OUT].includes(p.corrected[1]) && p.corrected[0] === NO_FOOD;
+    const further = isNone && p.words === HIS ? ['fairlife protein', 'fairlife'] : [];
+    expect(s.asked).toEqual({ usda: [typed, corrected, ...further], branded: [], off });
     expect(a.results).toHaveLength(p.rows);
     expect(shown(a.results[0])).toBe(p.first);
     expect(a.results.filter(isFairlife)).toHaveLength(p.fairlife);

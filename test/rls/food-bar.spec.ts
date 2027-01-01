@@ -334,7 +334,7 @@ function byGroup(out: Outcome[]): Record<Group, { hit: number; of: number }> {
   }, 240_000);
 
   // BRAND-FOODS-BE: with every row of our own brand list that a search here matches (test/fixtures/brand-foods-search).
-  it('scores no lower with our own brand list loaded, asks nothing more, and finds the brand Open Food Facts refuses', async () => {
+  it('scores no lower with our own brand list loaded, asks nothing more and less for a food it holds, and finds the brand Open Food Facts refuses', async () => {
     const requests = async () => {
       const from = served.length;
       const out = await scoreOnce(recordedRows());
@@ -365,7 +365,12 @@ function byGroup(out: Outcome[]): Record<Group, { hit: number; of: number }> {
         );
       }
       expect(misses).toEqual([]);
-      expect(listed.asked).toEqual(without.asked);
+      // "premier protein chocolate shake" finds nothing without the list: USDA is then asked for fewer of its words, twice.
+      const spared = ['premier%20protein', 'premier'].map(
+        (q) => `b14 ${USDA}fdc/v1/foods/search?query=${q}&pageSize=20`,
+      );
+      expect(without.asked).toEqual(expect.arrayContaining(spared));
+      expect(listed.asked).toEqual(without.asked.filter((w) => !spared.includes(w)));
       expect(GROUPS.map((g) => [g, score[g].hit >= mark.floors_with_list[g]])).toEqual(
         GROUPS.map((g) => [g, true]),
       );

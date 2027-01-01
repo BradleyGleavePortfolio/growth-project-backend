@@ -52,7 +52,8 @@ export const BRAND_MIN_PREFIX = 3;
 export const BRAND_RANKED_ROWS = 1000;
 const DEFAULT_ROWS = 25;
 const MAX_TYPED = 200;
-const MAX_WORDS = 8;
+/** The words of a typed text that the list is read for. */
+export const MAX_WORDS = 8;
 
 const COLUMNS = Prisma.sql`b."source_key", b."barcode", b."name", b."brand", b."category", b."calories",
   b."protein_g", b."carbs_g", b."fat_g", b."saturated_fat_g", b."fiber_g", b."sugar_g", b."sodium_mg",
@@ -76,8 +77,15 @@ const rowLimit = (limit: number) =>
     BRAND_SEARCH_MAX_ROWS,
   );
 
-/** The word search's statement, or null when nothing typed is a word of two letters or digits. */
-export function brandWordSearchStatement(text: string, limit = DEFAULT_ROWS): Prisma.Sql | null {
+/**
+ * The word search's statement, or null when nothing typed is a word of two letters or digits. PROTEIN-SEARCH-BE: with
+ * `protein`, the rows whose one serving has about so many grams of it come first.
+ */
+export function brandWordSearchStatement(
+  text: string,
+  limit = DEFAULT_ROWS,
+  protein?: number,
+): Prisma.Sql | null {
   const words = brandSearchWords(text);
   if (!words.some((w) => w.length >= 2)) return null;
   const last = words.length - 1;
@@ -88,10 +96,16 @@ export function brandWordSearchStatement(text: string, limit = DEFAULT_ROWS): Pr
   // MATERIALIZED: planned as if every match were read, so a LIMIT never turns the index scan into a table scan;
   // Postgres still stops when both LIMITs are full. The table is stored by source_key, so one LIMIT over both sources
   // would read Open Food Facts' rows only.
-  const first = (source: string) => Prisma.sql`SELECT m.*,
+  const other =
+    protein === undefined
+      ? Prisma.sql`0`
+      : Prisma.sql`CASE WHEN m."serving_size_grams" <> 100
+          AND abs(m."protein_g" * m."serving_size_grams" / 100 - ${protein}) <= 1.5 THEN 0 ELSE 1 END`;
+  const nearFirst = protein === undefined ? Prisma.empty : Prisma.sql`ORDER BY other`;
+  const first = (source: string) => Prisma.sql`SELECT m.*, ${other} AS other,
         to_tsvector('english'::regconfig, m."name") AS name_words,
         to_tsvector('english'::regconfig, coalesce(m."brand", '')) AS brand_words
-      FROM matches m WHERE m."source_key" LIKE ${source} LIMIT ${BRAND_RANKED_ROWS}`;
+      FROM matches m WHERE m."source_key" LIKE ${source} ${nearFirst} LIMIT ${BRAND_RANKED_ROWS}`;
   return Prisma.sql`WITH matches AS MATERIALIZED (
       SELECT b.* FROM "brand_foods" b
       WHERE ${DOCUMENT} @@ to_tsquery('english', ${all}) AND numnode(to_tsquery('english', ${all})) > 0
@@ -105,9 +119,9 @@ export function brandWordSearchStatement(text: string, limit = DEFAULT_ROWS): Pr
       FROM hits h
     )
     SELECT ${COLUMNS}
-    FROM (SELECT f.*, row_number() OVER (PARTITION BY part, unfinished, off ORDER BY length("name"), "source_key") AS turn
+    FROM (SELECT f.*, row_number() OVER (PARTITION BY other, part, unfinished, off ORDER BY length("name"), "source_key") AS turn
           FROM fit f) b
-    ORDER BY part, unfinished, turn, length("name"), "source_key"
+    ORDER BY other, part, unfinished, turn, length("name"), "source_key"
     LIMIT ${rowLimit(limit)}`;
 }
 
@@ -115,8 +129,9 @@ export async function searchBrandFoods(
   db: BrandFoodsReader,
   text: string,
   limit = DEFAULT_ROWS,
+  protein?: number,
 ): Promise<BrandFood[]> {
-  const statement = brandWordSearchStatement(text, limit);
+  const statement = brandWordSearchStatement(text, limit, protein);
   return statement ? db.$queryRaw<BrandFood[]>`${statement}` : [];
 }
 

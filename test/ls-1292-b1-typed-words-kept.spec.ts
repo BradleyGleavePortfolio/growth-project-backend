@@ -21,6 +21,7 @@ import { FoodService, FoodSearchResponse } from '../src/food/food.service';
 import type { PrismaService } from '../src/prisma.service';
 import { parseUsdaFoods, usdaFoodRow } from '../scripts/load-usda-foods';
 import { parseSeedFoods, seedFoodRow } from '../scripts/seed-built-in-foods';
+import { readableName } from '../src/food/food-names';
 
 const ROOT = join(__dirname, '..');
 const stub = <T>(v: unknown): T => v as T;
@@ -132,7 +133,7 @@ describe('LS-FOOD-SEARCH-FIX-BE-1 B1: a correctly spelled word is searched as ty
       expect(s.asked.usda).toContain(typed);
       expect(s.asked.off).toContain(typed);
       expect(a.corrected_query).toBeUndefined();
-      expect(a.results[0]?.name).toBe(name);
+      expect(a.results[0]?.name).toBe(readableName(name));
     },
   );
 

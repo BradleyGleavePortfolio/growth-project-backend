@@ -21,6 +21,7 @@ import { FoodService, FoodResult, FoodSearchResponse } from '../src/food/food.se
 import type { PrismaService } from '../src/prisma.service';
 import { parseUsdaFoods, usdaFoodRow } from '../scripts/load-usda-foods';
 import { parseSeedFoods, seedFoodRow } from '../scripts/seed-built-in-foods';
+import { readableServing } from '../src/food/food-names';
 
 const ROOT = join(__dirname, '..');
 const DIR = join(__dirname, 'food-score');
@@ -187,7 +188,9 @@ describe('FOOD-SEARCH-FIX-BE U6: the 100 food-score rows ask what e7bc67f1 asks 
         if (r.label_serving) {
           marked++;
           const kcalServing = Number(p.nutriments?.['energy-kcal_serving']);
-          expect(r.serving_description).toBe(String(p.serving_size).trim());
+          expect(r.serving_description).toBe(
+            readableServing(String(p.serving_size).trim(), r.serving_size_grams),
+          );
           expect(
             Math.abs((r.calories * r.serving_size_grams) / 100 - kcalServing),
           ).toBeLessThanOrEqual(0.1 * kcalServing);

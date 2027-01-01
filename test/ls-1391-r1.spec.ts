@@ -4,6 +4,7 @@
  * USDA FoodData Central Branded (public domain), 2026-10-29, and Open Food Facts US ((c) Open Food Facts contributors,
  * ODbL 1.0), 2026-12-24.
  */
+import { readableName } from '../src/food/food-names';
 import { FoodService, FoodSearchResponse } from '../src/food/food.service';
 import type { PrismaService } from '../src/prisma.service';
 
@@ -239,7 +240,7 @@ describe('LS-1391 B1: a food that is right at 0 kcal does not give way to anothe
       ],
     ],
   ])('both services refuse, "%s" starts with "%s"', async (typed, name, list) => {
-    expect(await first(typed, { list })).toBe(name);
+    expect(await first(typed, { list })).toBe(readableName(name));
   });
 
   it.each<[string, string, Food[]]>([
