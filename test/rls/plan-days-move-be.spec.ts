@@ -338,6 +338,28 @@ const list = (d: any, over: any = {}): any[] =>
       expect(await column(left)).toBeNull();
     });
 
+    it('LS: the same tap again after the others moved by themselves; a day of the group then saved, undone and moved', async () => {
+      const A = await person(K);
+      const [id, next, far] = await planned(A, [0, 7, 14]);
+      const as = { key: randomUUID() };
+      await shift(A, id, 0, 2, [next, far], as);
+      const once = await dates(A);
+      const again = await untouched(A, () => shift(A, id, 0, 2, [next, far], as));
+      expect(again.moved.length).toBe(3);
+      expect(await dates(A)).toEqual(once);
+      // The day that went along moves on its own, is changed, taken back and trained as any other.
+      expect((await shift(A, next, 9, 10)).moved).toEqual([{ id: next, day: day(10) }]);
+      const same = await untouched(A, () => shift(A, id, 0, 2, [next, far], as));
+      expect(same.status).toBe(200);
+      const saved = await save(A, next, { 1: { sets: 4 } });
+      expect(saved.changed).toEqual([next]);
+      expect((await column(next)).moved).toMatchObject({ from: day(9), to: day(10), ids: [next] });
+      expect((await undo(A, saved.change_id, [next])).back).toEqual([next]);
+      const mine: any = await builder.getMyAssignment(A, far);
+      expect(mine.coach_changes ?? null).toBeNull();
+      expect((await save(A, far, { 1: { sets: 5 } })).changed).toEqual([far]);
+    });
+
     it('from today to the same date a year on, over a month, a clock change and a year; else 400', async () => {
       const A = await person(K);
       const [id] = await planned(A, [0]);
