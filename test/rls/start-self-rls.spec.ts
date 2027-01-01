@@ -517,16 +517,23 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
     it('a yes among the health questions: the gentle program is alone, the welcome package starts after it', async () => {
       const lee = await newCoach('Lee');
       const welcome = await live(lee.id, 'Welcome');
-      const third = { cadence_kind: 'relative_to_purchase', cadence_payload: { offset_days: 2 } };
       const more = { asset_type: 'workout_program', asset_id: await program(lee.id, 'More') };
-      await contents.attach(lee.id, lee.id, welcome, stub({ ...more, ...third }));
+      const [third, release_at] = [{ offset_days: 2 }, inDays(60).toISOString()];
+      for (const on of [
+        { cadence_kind: 'relative_to_purchase', cadence_payload: third },
+        { cadence_kind: 'fixed_calendar', cadence_payload: { release_at } },
+      ])
+        await contents.attach(lee.id, lee.id, welcome, stub({ ...more, ...on }));
       await packages.setWelcome(lee.id, welcome, true);
       const ivy = await person('Ivy Ire');
       expect(await join(ivy, lee.link)).toBe('granted: Welcome, created');
-      const coming = () =>
-        prisma.scheduledDrop.findFirstOrThrow({
+      const coming = async () => {
+        const drops = await prisma.scheduledDrop.findMany({
           where: { asset_id: more.asset_id, client_purchase: { client_user_id: ivy } },
+          orderBy: { cadence_kind: 'desc' },
         });
+        return drops.map((d) => +d.fire_at! / DAY);
+      };
       const [joined, before] = [await first(ivy), await coming()];
 
       const { program: shown } = await consults(ivy, { P4: 'yes', C1: day(inDays(1)) });
@@ -542,9 +549,10 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
       // Four weeks of the gentle one, then the package's own, its days as far apart as the coach made them.
       const after = [29, 31, 36, 38].map((n) => `Welcome program ${day(inDays(n))}`);
       expect(own).toEqual([...gentle, ...after]);
-      // What the package had still to give waits as long.
+      // What the package had still to give waits as long; a date of the coach's that is later anyway stays.
       const waits = (Date.parse(day(inDays(29))) - Date.parse(joined)) / DAY;
-      expect((+(await coming()).fire_at! - +before.fire_at!) / DAY).toBe(waits);
+      const [moved, fixed] = await coming();
+      expect([moved - before[0], fixed]).toEqual([waits, before[1]]);
       const { food, chat } = await has(ivy);
       expect({ food, chat }).toEqual({ food: ['Welcome meals'], chat: [HELLO('Ivy')] });
     });

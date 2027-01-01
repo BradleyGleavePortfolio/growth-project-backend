@@ -245,6 +245,7 @@ function makeWorld() {
         async ({ where }: { where: Row }) => teamSeats.find((a) => match(a, where)) ?? null,
       ),
     },
+    scheduledDrop: { findMany: jest.fn(async () => []) },
     clientWorkoutAssignment: {
       // START-SELF: no program of a package here (test/rls/start-self-rls.spec.ts has them).
       findFirst: jest.fn(async () => null),

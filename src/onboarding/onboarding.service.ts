@@ -61,7 +61,7 @@ import { writeProgramTree } from './program-writer';
 import { alternativesOf, unitOf } from '../workout-builder/plan-exercise-fields';
 import { NotificationsService } from '../notifications/notifications.service';
 import { flaggedClientPayload, pushFlaggedClientAlert } from './flagged-join-alert';
-import { keptProgramInTx } from './kept-program';
+import { keptProgramInTx, welcomeAfterInTx } from './kept-program';
 import {
   ONBOARDING_COMPLETION_HOOKS,
   type OnboardingCompletionHook,
@@ -953,6 +953,9 @@ export class OnboardingService {
             weeks: 4,
             why: whyReasons(sel, materialisation.why_templates),
           };
+
+          // START-SELF: the gentle one comes alone; the training of the coach's welcome package follows after it.
+          if (coach && flagCoach) await welcomeAfterInTx(tx, clientId, startDate, program.weeks);
 
           // Defence in depth: no other onboarding clone may stay assigned.
           await this.retireOnboardingClones(
