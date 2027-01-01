@@ -1,5 +1,5 @@
 // Durable, server-rendered "trust" pages: /privacy,
-// /consumer-health-privacy, /terms, /security, /status. These exist as the public surface that app store reviewers and
+// /consumer-health-privacy, /terms, /security, /status, /roman-safety. These exist as the public surface that app store reviewers and
 // early customers expect to find at a real product domain. They share the
 // quiet-luxury aesthetic of the invite landing and download pages so the
 // public surface (https://app.trygrowthproject.com/...) reads as one
@@ -111,6 +111,13 @@ export const COMMUNITY_ZERO_TOLERANCE_TEXT =
 export const PRIVACY_POLICY_PATH = '/privacy';
 export const CONSUMER_HEALTH_POLICY_PATH = '/consumer-health-privacy';
 
+// What Roman is and what he answers in a crisis. Linked from the privacy page ("Roman and AI")
+// and from /help/support; not in the header nav.
+export const ROMAN_SAFETY_LINK: Readonly<{ label: string; href: string }> = {
+  label: 'Roman and your safety',
+  href: '/roman-safety',
+};
+
 // Public account-deletion page (Google Play: a web URL where anyone can ask
 // for account and data deletion without installing the app). Linked from the
 // Privacy Policy, the /help nav and the shared policy footer.
@@ -169,7 +176,13 @@ export const SIGN_IN_WITH_APPLE_DELETION_TEXT =
   'To remove the app from your Apple Account as well, on an iPhone with iOS 18 or later open Settings, tap your name, then Sign in with Apple, choose the app, tap Delete and follow the steps on screen to confirm. ' +
   'On an earlier version of iOS, or on any other device, sign in at account.apple.com, go to Sign-In & Security, select Sign in with Apple, choose the app and stop using Sign in with Apple for it.';
 
-export type TrustPage = 'privacy' | 'consumer-health' | 'terms' | 'security' | 'status';
+export type TrustPage =
+  | 'privacy'
+  | 'consumer-health'
+  | 'terms'
+  | 'security'
+  | 'status'
+  | 'roman-safety';
 
 // Order and labels of the header nav. Every trust page links to every other
 // one, and the consumer health policy is always one click away (RCW
@@ -346,6 +359,7 @@ function privacyContent(): TrustPageContent {
           'If we turn it on, coaches can also use AI inbox sorting in the community. Anthropic sorts the community posts and messages a coach has not yet answered into five groups (urgent, a win to celebrate, a form check, general, no action needed) and writes a short summary of each for the coach. Sorting only includes posts and messages from members who allowed Roman and AI to use their information; everything else stays in the coach’s regular inbox, unsorted. For each item it receives up to 240 characters of the text, the name of the member who wrote it, the cohort name and how many hours ago it was posted. It only sorts and summarises: it never replies, posts or acts on anything, and only the coach sees the result. Perplexity, if enabled, is used to write short generic encouragement after your first logged milestones (it receives only the type of milestone, not your data).',
           'Roman gives general fitness and nutrition guidance, not medical advice. If something sounds like an emergency, Roman points you to 911; if you are in crisis, to 988.',
         ],
+        links: [ROMAN_SAFETY_LINK],
       },
       {
         heading: 'Service providers',
@@ -827,6 +841,58 @@ function statusContent(): TrustPageContent {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Roman and your safety (/roman-safety), 200 words at most.
+//
+// Says only what the code does today: the fixed answers are ROMAN_SAFETY_TEMPLATES
+// (src/roman/guardrails/safety-router.ts), and RomanService.streamAssistantTurn gives
+// them with no model call and tells nobody. Change the page with them
+// (test/roman-safety-page.spec.ts).
+// ---------------------------------------------------------------------------
+function romanSafetyContent(): TrustPageContent {
+  return {
+    title: 'Roman and your safety — The Growth Project',
+    headline: 'Roman and your safety',
+    intro: 'Roman is an AI assistant inside the app: not a human, not a doctor and not your coach.',
+    sections: [
+      {
+        heading: 'If you need help now',
+        paragraphs: [
+          'Do not wait for Roman. In an emergency, call 911. If you think about suicide or hurting yourself, call or text 988 in the United States, at any hour.',
+        ],
+      },
+      {
+        heading: 'What Roman answers',
+        paragraphs: [
+          'When a message sounds like one of these, Roman gives a fixed answer, not written by AI:',
+        ],
+        bullets: [
+          'Suicide or self-harm: call or text 988, and call 911 if you are in immediate danger.',
+          'A medical emergency: stop and call 911 now, or your local emergency number.',
+          'Other serious symptoms: contact your doctor or prescriber today, and call 911 if they are severe.',
+        ],
+        closing: ['Roman can miss such a message.'],
+      },
+      {
+        heading: 'Who sees the chat',
+        paragraphs: [
+          'Nobody watches the chat live, and nobody is told about these answers. Your coach cannot see the chat. TGP staff can access it only for support, safety and debugging.',
+        ],
+      },
+      {
+        heading: 'What Roman cannot do',
+        paragraphs: [
+          'Roman cannot call for help for you, and does not diagnose or treat anything. Answers can be wrong.',
+        ],
+      },
+      {
+        heading: 'If you are under 18',
+        paragraphs: ['An AI chat may not be right for every person under 18.'],
+      },
+    ],
+  };
+}
+
 export function renderTrustPage(page: TrustPage): string {
   const content =
     page === 'privacy'
@@ -837,7 +903,9 @@ export function renderTrustPage(page: TrustPage): string {
           ? termsContent()
           : page === 'security'
             ? securityContent()
-            : statusContent();
+            : page === 'roman-safety'
+              ? romanSafetyContent()
+              : statusContent();
   return baseDocument(page, content);
 }
 

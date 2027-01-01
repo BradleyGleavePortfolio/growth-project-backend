@@ -34,6 +34,7 @@ import {
   NOT_FOR_EMERGENCIES_TEXT,
   ONE_WAY_CODE_TEXT,
   PRIVACY_POLICY_PATH,
+  ROMAN_SAFETY_LINK,
   SIGN_IN_WITH_APPLE_DELETION_TEXT,
   SUPPORT_ANSWER_TEXT,
   SUPPORT_EMAIL,
@@ -509,6 +510,7 @@ function supportContent(): HelpPageContent {
       {
         heading: 'How fast we respond',
         paragraphs: [`${SUPPORT_ANSWER_TEXT} ${NOT_FOR_EMERGENCIES_TEXT}`],
+        links: [ROMAN_SAFETY_LINK],
       },
       {
         heading: 'When something is down',

@@ -19,7 +19,14 @@ import { renderDownloadPage, renderSignupPage } from '../src/public-pages/public
 import { ROMAN_CRISIS_TOLD_SENTENCE } from '../src/roman/roman.feature';
 import { contrastOnPaper } from './_fixtures/css-contrast';
 
-const ALL_TRUST_PAGES: TrustPage[] = ['privacy', 'consumer-health', 'terms', 'security', 'status'];
+const ALL_TRUST_PAGES: TrustPage[] = [
+  'privacy',
+  'consumer-health',
+  'terms',
+  'security',
+  'status',
+  'roman-safety',
+];
 
 // Visible text of a page: tags removed, entities decoded. Lets copy
 // assertions read like the page a person sees.

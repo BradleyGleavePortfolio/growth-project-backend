@@ -182,6 +182,7 @@ async function bootstrap() {
       'terms',
       'security',
       'status',
+      'roman-safety',
       // Public help surface (coach-facing self-serve content). Mounted
       // outside /api for the same reason as trust pages — bare URLs
       // under the public hostname so coaches can be linked here from

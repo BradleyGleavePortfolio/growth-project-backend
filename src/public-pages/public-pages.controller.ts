@@ -176,6 +176,14 @@ export class PublicPagesController {
     return this.sendTrust(res, renderTrustPage('status'));
   }
 
+  // ROMAN-SAFETY-PAGE: linked from /privacy ("Roman and AI") and /help/support.
+  @Public()
+  @Get('roman-safety')
+  @Throttle({ default: { ttl: 60000, limit: 60 } })
+  romanSafety(@Res() res: Response) {
+    return this.sendTrust(res, renderTrustPage('roman-safety'));
+  }
+
   // Help surface — durable, server-rendered self-serve coach help. Source
   // copy lives in ./help-pages.html.ts (docs/help has summaries) so a
   // coach can resolve setup, first-invite, FAQ, and support-routing

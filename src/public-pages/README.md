@@ -9,7 +9,7 @@ public host `app.trygrowthproject.com`. Two clusters live here:
   `PUBLIC_WEB_SIGNUP_URL` until the real App Store / Play Store
   listings and the marketing signup page exist.
 - **Trust pages** — `/privacy`, `/consumer-health-privacy`, `/terms`,
-  `/security`, `/status`.
+  `/security`, `/status`, `/roman-safety`.
   Real public pages used as the privacy policy, terms of service,
   security posture, and operational status URLs filed with the App
   Store / Play Store, the Stripe Customer Portal, and shared with
