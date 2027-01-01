@@ -16,11 +16,11 @@ A button on GitHub does that: nothing is typed, nobody opens a terminal, and no 
    yellow box says that it waits: press "Review deployments", tick `production-secrets`, press "Approve and deploy".
 3. **Read.** When the run is green, scroll down on its page to "Recipes (look)". The first line names the database. Then
    each recipe that a load would touch: `new`, `changed` with what differs, or `withdrawn`. The last line counts them. In
-   an empty table it says 287 new and 0 withdrawn. Where the 96 of 2026-12-30 are loaded, 191 new, 0 changed, 96 the
-   same and 0 withdrawn.
+   an empty table it says 509 new and 0 withdrawn. Where the 287 are loaded, 222 new, 0 changed, 287 the same and
+   0 withdrawn; where only the 96 of 2026-12-30 are, 413 new, 0 changed, 96 the same and 0 withdrawn.
    Is a recipe there that you did not expect? Stop here and ask.
 4. **Load.** The same as steps 1 to 3 with `do` = load. The last line begins with "loaded".
-5. **Check.** Look once more (steps 1 to 3). Now it says 0 new, 0 changed and 287 the same.
+5. **Check.** Look once more (steps 1 to 3). Now it says 0 new, 0 changed and 509 the same.
 
 When a run is red, the last line of its summary says why:
 
