@@ -10,6 +10,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Request,
   Res,
@@ -25,7 +26,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { SkipClientEntitlement } from '../common/decorators/skip-client-entitlement.decorator';
 import { PrismaService } from '../prisma.service';
 import { PackagesService } from './packages.service';
-import { CreatePackageDto, UpdatePackageDto } from './packages.dto';
+import { CreatePackageDto, UpdatePackageDto, WelcomePackageDto } from './packages.dto';
 import { PackageValidationFilter } from './package-validation.filter';
 import { PackageIdempotencyFilter } from './package-idempotency.filter';
 import { TrialUsageService } from './trials/trial-usage.service';
@@ -198,6 +199,18 @@ export class CoachPackagesController {
   async unpublish(@Request() req: AuthedRequest, @Param('id') id: string) {
     const coachId = await this.packages.resolveEffectiveCoachId(req.user.id);
     return this.packages.unpublish(coachId, id);
+  }
+
+  // START-SELF: the free package given to everyone who joins without paying; off until the coach turns it on.
+  @Roles('coach', 'owner')
+  @Put(':id/welcome')
+  async welcome(
+    @Request() req: AuthedRequest,
+    @Param('id') id: string,
+    @Body() body: WelcomePackageDto,
+  ) {
+    const coachId = await this.packages.resolveEffectiveCoachId(req.user.id);
+    return this.packages.setWelcome(coachId, id, body.on);
   }
 
   // Coach archives an offer on their own catalog; service re-checks ownership by

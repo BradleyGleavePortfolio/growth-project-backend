@@ -224,6 +224,7 @@ function subscribers(status: string, dunning: Dunning) {
       findFirst: jest.fn(async () => pkg),
       findMany: jest.fn(async () => [pkg]),
     },
+    scheduledDrop: { findMany: jest.fn(async () => []) },
     clientPurchase: {
       findMany: jest.fn(async ({ select }: { select?: Record<string, unknown> }) =>
         [select ? project(purchase, select) : purchase]),

@@ -406,6 +406,13 @@ describe('PLAN-DAYS-MOVE-BE: what a move leaves in the column', () => {
     expect(warn).toHaveBeenCalledTimes(4);
     warn.mockRestore();
   });
+
+  it('a move alone is no edit, but the coach did touch the day', () => {
+    const touched = (column: unknown) => lib().touchedByCoach({ coach_edits_json: column });
+    const { edits } = save(three(), keep(three(), 2, 1));
+    expect([{ moved }, edits, { ...edits, moved }, {}].map(touched)).toEqual(Array(4).fill(true));
+    expect([touched(null), lib().touchedByCoach(null)]).toEqual([false, false]);
+  });
 });
 
 describe('PLAN-DAYS-MOVE-BE: a saved workout as the first state of a new day', () => {

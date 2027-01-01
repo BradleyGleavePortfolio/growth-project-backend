@@ -85,7 +85,7 @@ function world(seller = OLD) {
   const models = [
     'user', 'subCoachAssignment', 'coachPackage', 'clientPurchase', 'dunningState',
     'chargeDispute', 'chargeRefund', 'splitLedgerEntry', 'connectTransfer', 'connectAccount',
-    'partialRefundDecision', 'notification',
+    'partialRefundDecision', 'notification', 'scheduledDrop',
   ];
   const prisma = Object.fromEntries(models.map((m) => [m, read(db, m)]));
   const refunds = {

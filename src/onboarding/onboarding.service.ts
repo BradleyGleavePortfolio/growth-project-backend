@@ -61,6 +61,7 @@ import { writeProgramTree } from './program-writer';
 import { alternativesOf, unitOf } from '../workout-builder/plan-exercise-fields';
 import { NotificationsService } from '../notifications/notifications.service';
 import { flaggedClientPayload, pushFlaggedClientAlert } from './flagged-join-alert';
+import { keptProgramInTx, welcomeAfterInTx } from './kept-program';
 import {
   ONBOARDING_COMPLETION_HOOKS,
   type OnboardingCompletionHook,
@@ -86,7 +87,8 @@ export interface CompletionResult {
   };
   program: {
     id: string;
-    key: ProgramKey;
+    /** Absent for a program of the coach's package (kept-program.ts). */
+    key?: ProgramKey;
     name: string;
     days_per_week: number;
     weeks: number;
@@ -932,16 +934,28 @@ export class OnboardingService {
           });
           if (fenced.count !== 1) throw new FencedClaimError();
 
-          const program = await this.materialiseAndAssignInTx(
-            tx,
-            owner,
-            set.coach_id,
-            clientId,
-            entry.program_id,
-            sel,
-            materialisation,
-            startDate,
-          );
+          // START-SELF: one program, not two. With a yes among the health questions the gentle one comes as before.
+          const theirs =
+            coach && !flagCoach ? await keptProgramInTx(tx, clientId, startDate) : null;
+          const program = theirs ?? {
+            ...(await this.materialiseAndAssignInTx(
+              tx,
+              owner,
+              set.coach_id,
+              clientId,
+              entry.program_id,
+              sel,
+              materialisation,
+              startDate,
+            )),
+            key: sel.program_key,
+            days_per_week: sel.selected_days,
+            weeks: 4,
+            why: whyReasons(sel, materialisation.why_templates),
+          };
+
+          // START-SELF: the gentle one comes alone; the training of the coach's welcome package follows after it.
+          if (coach && flagCoach) await welcomeAfterInTx(tx, clientId, startDate, program.weeks);
 
           // Defence in depth: no other onboarding clone may stay assigned.
           await this.retireOnboardingClones(
@@ -1035,12 +1049,12 @@ export class OnboardingService {
             },
             program: {
               id: program.program_id,
-              key: sel.program_key,
+              key: program.key,
               name: program.name,
-              days_per_week: sel.selected_days,
-              weeks: 4,
+              days_per_week: program.days_per_week,
+              weeks: program.weeks,
               start_date: startDate,
-              why: whyReasons(sel, materialisation.why_templates),
+              why: program.why,
             },
             spaces,
             coach: coach ? { id: coach.id, display_name: coach.name } : null,
@@ -1113,7 +1127,8 @@ export class OnboardingService {
         { maxWait: 10_000, timeout: COMPLETION_TX_TIMEOUT_MS },
       );
       // Only after the commit: one WORKOUT_ASSIGNED push for the program.
-      this.workoutBuilder.notifyProgramAssigned(clientId, push.assignment_id, push.plan_id);
+      if (push.assignment_id)
+        this.workoutBuilder.notifyProgramAssigned(clientId, push.assignment_id, push.plan_id);
       if (flagCoach && coach)
         void pushFlaggedClientAlert(this.prisma, this.notifications, coach.id, clientId);
       return out;
