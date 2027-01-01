@@ -38,11 +38,19 @@ describe('amountInFront and servingsCounted', () => {
 });
 
 describe('parseFoodQuery', () => {
+  it('SEARCH-2: "a couple slices" of any food is read as "2 slices", with no second search for it', () => {
+    const typed = 'a couple slices of ezekiel bread';
+    expect(parseFoodQuery(typed)).toEqual(parseFoodQuery('2 slices of ezekiel bread'));
+    expect([amountInFront(typed), parseFoodQuery(typed, false).foodName]).toEqual([null, typed]);
+  });
+
   it.each([
     ['a glass of milk', 'milk', 1],
     ['2 Glasses of almond milk', 'almond milk', 2],
     ['a half glass of milk', 'a half glass of milk', undefined],
     ['half a can of tuna', 'tuna', 0.5],
+    ['a couple glasses of milk', 'milk', 2],
+    ['couple of bottles of beer', 'beer', 2],
     ['1 can progresso soup', 'progresso soup', 1],
     ['bottle of beer', 'beer', 1],
     // The drink is meant and no powder; a noodle bowl; and no row of wine can be shown.
