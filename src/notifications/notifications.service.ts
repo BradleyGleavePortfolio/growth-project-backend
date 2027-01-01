@@ -849,7 +849,7 @@ export class NotificationsService implements OnModuleInit {
         orderBy: { created_at: 'desc' },
         select: { sender_id: true },
       });
-      if (!unread) return;
+      if (!unread?.sender_id) return;
       await this.sendPush({
         user_id: userId,
         kind: NotificationKind.MESSAGE_RECEIVED,
