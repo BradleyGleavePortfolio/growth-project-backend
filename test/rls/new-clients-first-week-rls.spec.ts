@@ -203,6 +203,30 @@ if (!DB_URL && process.env.CI === 'true') {
     };
   };
 
+  it('LS: last_message_at on real rows: own words only, this coach, not removed, across no block, also for a team coach', async () => {
+    const at = async (who: string) => {
+      const { page } = await read(who);
+      return Object.fromEntries(page.map((r) => [r.id, r.activity.last_message_at]));
+    };
+    const a = await at(head);
+    expect(a[ids['no workout']]).toBeNull();
+    expect(a[ids['no plan']]).toBeNull();
+    expect(a[ids['no meal']]).not.toBeNull();
+    expect((await at(sub))[ids['no meal']]).toBe(a[ids['no meal']]);
+    const row = { client_id: ids['no meal'], sender_id: ids['no meal'], body: 'x' };
+    const later = (n: number) => new Date(Date.now() + n * 60_000);
+    const made = [
+      await prisma.coachMessage.create({ data: { ...row, coach_id: other, created_at: later(5) } }),
+      await prisma.coachMessage.create({ data: { ...row, coach_id: head, created_at: later(6), deleted_at: new Date() } }),
+    ];
+    expect((await at(head))[ids['no meal']]).toBe(a[ids['no meal']]);
+    expect(Object.keys(await at(other))).not.toContain(ids['no meal']);
+    const block = await prisma.userBlock.create({ data: { blocker_id: ids['no meal'], blocked_id: head } });
+    expect((await at(head))[ids['no meal']]).toBeNull();
+    await prisma.userBlock.delete({ where: { id: block.id } });
+    await prisma.coachMessage.deleteMany({ where: { id: { in: made.map((m) => m.id) } } });
+  });
+
   it('one answer: 45 clients, the 10 new ones with day, marks and where each is stuck', async () => {
     const { page, weeks } = await read(head);
     expect(page).toHaveLength(45);
