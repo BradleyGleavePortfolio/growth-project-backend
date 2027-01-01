@@ -101,22 +101,19 @@ describe('the food of one planned meal', () => {
 
   it('the dish itself beside a side: the dish brings its recipe, the side stays a food', () => {
     const bread = { name: 'Bread', grams: 50, portion: '50 g' };
-    const dish = { portion: '2 servings', quantity: 2, unit: 'serving' };
-    for (const name of ['Beef and Bean Chili', 'Chili night']) {
-      const items = [bread, { name, ...dish }];
-      const { servings, foods } = mealFoods({ name: 'Chili night', items }, CHILI);
-      expect(servings).toBe(2);
-      expect(foods.map((f) => f.name)).toEqual([
-        ...['lean ground beef', 'kidney beans', 'salt', '1 to 2 cups spinach', 'Bread'],
-      ]);
-      expect(foods[0].quantity).toBe(0.75);
-    }
-    // A weighed food that only shares the meal's name is a food of its own.
-    const items = [{ name: 'Oats', grams: 50 }, bread];
-    expect(mealFoods({ name: 'Oats', items }, CHILI).foods.map((f) => f.name)).toEqual([
-      'Oats',
-      'Bread',
+    const dish = { name: CHILI.title, portion: '2 servings', quantity: 2, unit: 'serving' };
+    const { servings, foods } = mealFoods({ name: 'Chili night', items: [bread, dish] }, CHILI);
+    expect(servings).toBe(2);
+    expect(foods[0]).toMatchObject({ name: 'lean ground beef', quantity: 0.75 });
+    expect(foods.slice(1).map((f) => f.name)).toEqual([
+      ...['kidney beans', 'salt', '1 to 2 cups spinach', 'Bread'],
     ]);
+    // Beside other foods, one that only shares the meal's name is a food.
+    const items = [{ name: 'Oats', grams: 50 }, bread];
+    expect(mealFoods({ name: 'Oats', items }, CHILI)).toMatchObject({
+      servings: null,
+      foods: [{ name: 'Oats' }, { name: 'Bread' }],
+    });
   });
 
   it('a meal with neither brings nothing, and broken foods bring nothing', () => {
@@ -228,7 +225,7 @@ describe('what a client did with a planned food', () => {
       partOf({ ...beans, size: '28 oz' }, 0),
       partOf({ ...beans, name: 'black beans' }, 0),
       partOf({ ...beans, quantity: null }, 0),
-      partOf({ ...beans, words: 'a can' }, 0),
+      partOf({ ...beans, quantity: null, words: 'a can' }, 0),
       partOf(beans, 1),
     ];
     expect(new Set([id, ...others]).size).toBe(7);

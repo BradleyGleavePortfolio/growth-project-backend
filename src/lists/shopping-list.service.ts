@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import type { ListItem, Prisma } from '@prisma/client';
+import type { ListItem, Prisma, ShoppingPlanMark } from '@prisma/client';
 import { closedPieces } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { PrismaService } from '../prisma.service';
@@ -17,33 +17,43 @@ import {
 import type { ShoppingListChangeDto } from './shopping-list.dto';
 import {
   dayAfter,
+  linesNotOpen,
+  marked,
   mealFoods,
   mealPart,
   partOf,
   planId,
+  type PlanPart,
   readPlanId,
   recipeLines,
   rowFood,
   type ShopFood,
+  shownOf,
+  UNTOUCHED,
+  WHOLE,
   windowFrom,
 } from './shopping-list';
 
 const DAY_MS = 86_400_000;
-/** pg_advisory_xact_lock namespace, one recipe at a time per client: ASCII 'shop'. */
-const LOCK_NS_SHOPPING_RECIPE = 0x73686f70;
+/** pg_advisory_xact_lock namespace, one change of a client's list at a time: ASCII 'shop'. */
+const LOCK_NS_SHOPPING_LIST = 0x73686f70;
 
+/** A row a phone saved from a planned meal was bought for that meal: a recipe the client chooses does not count it. */
+const OPEN_OF_RECIPE = { is_checked: false, source_plan_slot_id: null };
 const RECIPE_FIELDS = { id: true, title: true, servings: true, ingredients: true } as const;
 
-interface PlannedMeal {
-  id: string;
-  day: string;
-  slot_id: string;
+/** `part`: what a mark of the meal, or of one of its foods, is for. */
+interface PlannedMeal extends PlanPart {
   slot_label: string;
   name: string;
   recipe_id: string | null;
   servings: number | null;
-  foods: { id: string; food: ShopFood }[];
+  foods: { part: string; food: ShopFood }[];
 }
+
+const keyOf = ({ day, slot_id, part }: PlanPart) => JSON.stringify([day, slot_id, part]);
+const markKey = ({ day, ...mark }: ShoppingPlanMark) =>
+  keyOf({ ...mark, day: day.toISOString().slice(0, 10) });
 
 /** One line to buy and why it is there: a planned meal, a chosen recipe, or (neither) what the client typed. */
 export interface ShoppingItem extends ShopFood {
@@ -79,35 +89,47 @@ export class ShoppingListService {
         orderBy: [{ added_at: 'desc' }, { id: 'asc' }],
       }),
     ]);
-    const marked = new Map(
-      marks.map((m) => [planId(m.day.toISOString().slice(0, 10), m.slot_id, m.part), m]),
+    const byPart = new Map(marks.map((mark) => [markKey(mark), mark]));
+    const markOf = (part: PlanPart) => byPart.get(keyOf(part)) ?? UNTOUCHED;
+    const shown = meals.map((meal) => ({
+      meal,
+      id: planId(meal.day, meal.slot_id, meal.part, WHOLE),
+      off: markOf(meal).off_to > 0,
+    }));
+    const planFood = shown.flatMap(({ meal: { day, slot_id, foods }, id: meal_id, off }) =>
+      (off ? [] : foods).flatMap(({ part, food }) =>
+        shownOf(food, markOf({ day, slot_id, part })).map(
+          ({ piece, is_checked, food: shownFood }): ShoppingItem => ({
+            id: planId(day, slot_id, part, piece),
+            ...shownFood,
+            is_checked,
+            meal_id,
+            recipe_id: null,
+            added_at: null,
+          }),
+        ),
+      ),
     );
     const saved = rows.filter(notOf(meals));
-    const isOff = (id: string) => marked.get(id)?.is_off ?? false;
-    const planFood = meals
-      .filter((meal) => !isOff(meal.id))
-      .flatMap((meal) =>
-        meal.foods
-          .filter(({ id }) => !isOff(id))
-          .map(
-            ({ id, food }): ShoppingItem => ({
-              id,
-              ...food,
-              is_checked: marked.get(id)?.is_checked ?? false,
-              meal_id: meal.id,
-              recipe_id: null,
-              added_at: null,
-            }),
-          ),
-      );
+    const recipes = await this.recipesOf(viewer, saved);
     return {
       date,
-      meals: meals.map(({ foods: _foods, slot_id: _slot, ...meal }) => ({
-        ...meal,
-        off: isOff(meal.id),
+      meals: shown.map(({ meal, id, off }) => ({
+        id,
+        day: meal.day,
+        slot_label: meal.slot_label,
+        name: meal.name,
+        recipe_id: meal.recipe_id,
+        servings: meal.servings,
+        off,
       })),
-      recipes: await this.recipesOf(viewer, saved),
-      items: [...planFood, ...saved.map(rowItem)],
+      recipes: recipes.map(({ lines: _lines, ...recipe }) => recipe),
+      items: [
+        ...planFood,
+        ...saved.map((row) =>
+          rowItem(row, recipes.find(({ id }) => id === row.source_recipe_id)?.lines),
+        ),
+      ],
     };
   }
 
@@ -123,32 +145,36 @@ export class ShoppingListService {
       ...(is_checked !== undefined && { is_checked }),
       ...(off !== undefined && { off_at: off ? new Date() : null }),
     };
-    const mark = {
-      ...(is_checked !== undefined && { is_checked }),
-      ...(off !== undefined && { is_off: off }),
-    };
     return this.prisma.$transaction(async (tx) => {
-      for (const swept of this.sweep(viewer.id, tx)) await swept;
+      await this.begin(tx, viewer.id);
       const rows = await tx.listItem.updateMany({
         where: { id: { in: [...asked] }, user_id: viewer.id },
         data: row,
       });
       const slots = await this.holdSlots(tx, parts);
-      const held = parts.filter((part) => slots.has(part.slot_id));
+      const held = parts.filter((part) => slots.has(part.slot_id)).sort((a, b) => a.from - b.from);
       if (held.length > 0) {
+        const keys = [...new Map(held.map((part) => [keyOf(part), part])).values()].map(
+          ({ day, slot_id, part }) => ({ day: new Date(day), slot_id, part }),
+        );
+        const where = { user_id: viewer.id, OR: keys };
+        const was = await tx.shoppingPlanMark.findMany({ where });
+        const marks = new Map(was.map((mark) => [markKey(mark), mark]));
+        for (const { from, to, day, slot_id, part } of held) {
+          const key = keyOf({ day, slot_id, part });
+          const now = marked(marks.get(key) ?? UNTOUCHED, { from, to }, { is_checked, off });
+          marks.set(key, { user_id: viewer.id, day: new Date(day), slot_id, part, ...now });
+        }
+        await tx.shoppingPlanMark.deleteMany({ where });
         await tx.shoppingPlanMark.createMany({
-          data: held.map((part) => ({ user_id: viewer.id, ...part, ...mark })),
-          skipDuplicates: true,
-        });
-        await tx.shoppingPlanMark.updateMany({
-          where: { user_id: viewer.id, OR: held },
-          data: mark,
+          data: [...marks.values()].filter((mark) => mark.checked_to > 0 || mark.off_to > 0),
         });
       }
       return { changed: rows.count + held.length };
     });
   }
 
+  /** Adds the foods of the recipe that do not stand open: what is ticked was bought for the last time. */
   async putRecipe(viewer: RecipeViewer, id: string) {
     const recipe = await this.prisma.recipe.findFirst({
       where: { AND: [{ id }, visibleRecipesWhere(viewer)] },
@@ -158,15 +184,13 @@ export class ShoppingListService {
     const avoid = await loadViewerAllergens(this.prisma, viewer.id);
     if (hiddenForAllergens(recipe, viewer, avoid)) throw recipeHiddenForAllergens();
     return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_SHOPPING_RECIPE}::int4, hashtext(${viewer.id}))`;
-      for (const swept of this.sweep(viewer.id, tx)) await swept;
-      const there = await tx.listItem.count({
-        where: { user_id: viewer.id, source_recipe_id: id, off_at: null },
+      await this.begin(tx, viewer.id);
+      const open = await tx.listItem.findMany({
+        where: { user_id: viewer.id, source_recipe_id: id, off_at: null, ...OPEN_OF_RECIPE },
       });
-      if (there > 0) return { added: 0 };
       // The lines as they stand, as a phone of today saves them: it can read and show them too.
       const { count } = await tx.listItem.createMany({
-        data: recipeLines(recipe).map((name) => ({
+        data: linesNotOpen(recipeLines(recipe), open).map((name) => ({
           user_id: viewer.id,
           list_type: 'grocery' as const,
           name,
@@ -180,6 +204,12 @@ export class ShoppingListService {
   /** The day it is for this client; a phone sends its own. */
   private async today(userId: string): Promise<string> {
     return localDateKey(new Date(), (await resolveRecipientTimeZone(this.prisma, userId)) ?? 'UTC');
+  }
+
+  /** First in every change: one at a time for each person, so that two phones lose nothing, and the sweep. */
+  private async begin(tx: Prisma.TransactionClient, userId: string) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_SHOPPING_LIST}::int4, hashtext(${userId}))`;
+    for (const swept of this.sweep(userId, tx)) await swept;
   }
 
   /**
@@ -239,12 +269,12 @@ export class ShoppingListService {
             (plan.coach_id === viewer.coach_id && recipes.get(meal.recipe_id ?? '')) || null;
           const { servings, foods } = mealFoods(meal, recipe);
           if (foods.length === 0) continue;
-          const id = planId(day, slot_id, mealPart(meal.name));
+          const part = mealPart(meal.name);
           const seen = new Map<string, number>();
-          meals.set(id, {
-            id,
+          meals.set(keyOf({ day, slot_id, part }), {
             day,
             slot_id,
+            part,
             slot_label,
             name: meal.name,
             recipe_id: recipe?.id ?? null,
@@ -252,7 +282,7 @@ export class ShoppingListService {
             foods: foods.map((food) => {
               const nth = seen.get(partOf(food, 0)) ?? 0;
               seen.set(partOf(food, 0), nth + 1);
-              return { id: planId(day, slot_id, partOf(food, nth)), food };
+              return { part: partOf(food, nth), food };
             }),
           });
         }
@@ -277,7 +307,10 @@ export class ShoppingListService {
     return new Map(recipes.map((recipe) => [recipe.id, recipe]));
   }
 
-  /** Of these ids, the planned meals and foods that are on the caller's plan on a day some phone may show now. */
+  /**
+   * Of these ids, the planned meals and foods that are on the caller's plan on a day some phone may show now, in
+   * whatever amount: a tick that comes late names the amount of its time.
+   */
   private async partsOnPlan(viewer: RecipeViewer, asked: ReadonlySet<string>) {
     const parts = [...asked].flatMap((id) => readPlanId(id) ?? []);
     const named = new Set(parts.map((part) => part.day));
@@ -286,12 +319,12 @@ export class ShoppingListService {
       named.has(day),
     );
     if (days.length === 0) return [];
-    const meals = await this.planned(viewer, days);
-    return meals
-      .flatMap((meal) => [meal.id, ...meal.foods.map((food) => food.id)])
-      .filter((id) => asked.has(id))
-      .flatMap((id) => readPlanId(id) ?? [])
-      .map((part) => ({ ...part, day: new Date(part.day) }));
+    const onPlan = new Set(
+      (await this.planned(viewer, days)).flatMap(({ day, slot_id, part, foods }) =>
+        [part, ...foods.map((food) => food.part)].map((one) => keyOf({ day, slot_id, part: one })),
+      ),
+    );
+    return parts.filter((part) => onPlan.has(keyOf(part)));
   }
 
   /** The slots that still stand, held until the marks are written: a coach may be taking a meal off the plan. */
@@ -303,17 +336,30 @@ export class ShoppingListService {
     return new Set(slots.map((slot) => slot.id));
   }
 
-  /** The recipes the saved rows came from; without a title when the caller can no longer open one. */
+  /**
+   * The recipes the saved rows came from, how many foods each brings (`lines`) and how many of them stand open:
+   * putRecipe would add the others. Without a title and a number of foods when the caller can no longer open one.
+   */
   private async recipesOf(viewer: RecipeViewer, rows: ListItem[]) {
     const ids = [...new Set(rows.flatMap((row) => row.source_recipe_id ?? []))];
     if (ids.length === 0) return [];
     const found = await this.prisma.recipe.findMany({
       where: { AND: [{ id: { in: ids } }, visibleRecipesWhere(viewer)] },
-      select: { id: true, title: true, servings: true },
+      select: RECIPE_FIELDS,
     });
-    return ids.map(
-      (id) => found.find((recipe) => recipe.id === id) ?? { id, title: null, servings: null },
-    );
+    return ids.map((id) => {
+      const open = rows.filter(
+        (row) => row.source_recipe_id === id && !row.is_checked && row.source_plan_slot_id === null,
+      );
+      const recipe = found.find((one) => one.id === id);
+      if (!recipe) {
+        return { id, title: null, servings: null, foods: null, open: open.length, lines: [] };
+      }
+      const lines = recipeLines(recipe);
+      const { title, servings } = recipe;
+      const stand = lines.length - linesNotOpen(lines, open).length;
+      return { id, title, servings, foods: lines.length, open: stand, lines };
+    });
   }
 }
 
@@ -336,7 +382,8 @@ function notOf(meals: PlannedMeal[]) {
     );
 }
 
-function rowItem(row: ListItem): ShoppingItem {
+/** `lines`: of the recipe it came from, when it came from one. */
+function rowItem(row: ListItem, lines?: readonly string[]): ShoppingItem {
   const typed = {
     quantity: row.quantity,
     unit: row.unit ?? '',
@@ -344,7 +391,7 @@ function rowItem(row: ListItem): ShoppingItem {
     grams: null,
     words: null,
   };
-  const food = row.source_recipe_id === null ? { name: row.name, ...typed } : rowFood(row);
+  const food = row.source_recipe_id === null ? { name: row.name, ...typed } : rowFood(row, lines);
   return {
     id: row.id,
     ...food,

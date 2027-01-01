@@ -4,8 +4,9 @@
 -- list: it waits a day for an Undo, then the server deletes it when the same person's list is read or changed. A server
 -- without SHOP-V1-BE-1 does not know the column and shows such a row again, so nothing is lost on a way back.
 -- "ShoppingPlanMark": the food of a planned meal is worked out from the plan at every read and stands in no table; a row
--- here says only that a client ticked one food of one meal on one day, or took it or the whole meal off. It holds a
--- digest, never the name of a food. It goes with its day, its person or its meal's place in the plan.
+-- here says only how much of one food of one meal on one day a client ticked (checked_to) or took off (off_to); a whole
+-- meal that is off is 1. So an amount the coach changes later opens only the difference. It holds a digest, never the
+-- name of a food. It goes with its day, its person or its meal's place in the plan.
 -- Row security, forced: a person reads only their own rows. No insert, update or delete policy: only the server's
 -- service-role connection writes, and anon has no rights. A coach has none on a client's rows.
 -- Additive and forward-only. Reverse: down.sql. Live proof: test/rls/shopping-list-rls.spec.ts.
@@ -23,8 +24,8 @@ CREATE TABLE "ShoppingPlanMark" (
     "day" DATE NOT NULL,
     "slot_id" TEXT NOT NULL,
     "part" TEXT NOT NULL,
-    "is_checked" BOOLEAN NOT NULL DEFAULT false,
-    "is_off" BOOLEAN NOT NULL DEFAULT false,
+    "checked_to" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "off_to" DOUBLE PRECISION NOT NULL DEFAULT 0,
 
     CONSTRAINT "ShoppingPlanMark_pkey" PRIMARY KEY ("user_id","day","slot_id","part")
 );
