@@ -218,14 +218,16 @@ describe('setup-branch-protection.sh — required checks and payload equal live 
     expect(missing).toEqual([]);
   });
 
-  it('every listed check is reported by a job with no job-level if: (a skipped job would satisfy the requirement)', () => {
+  it('every listed check is reported by a job with no job-level if: but always() (a skipped job would satisfy the requirement)', () => {
     const dir = join(ROOT, '.github', 'workflows');
     const workflows = readdirSync(dir)
       .filter((f) => /\.ya?ml$/.test(f))
       .map((f) => parseYaml(readFileSync(join(dir, f), 'utf8')) as Workflow);
     const conditional = (wfs: Workflow[]) => {
       const jobs = wfs.filter((wf) => runsOnEveryPrToMain(wf)).flatMap((wf) => reportingJobs(wf));
-      return checks.filter((c) => jobs.some(([name, job]) => name === c && job.if !== undefined));
+      const canSkip = (job: { if?: unknown }) =>
+        ![undefined, '${{ always() }}'].includes(job.if as string);
+      return checks.filter((c) => jobs.some(([name, job]) => name === c && canSkip(job)));
     };
     expect(conditional(workflows)).toEqual([]);
     // Negative control: a job-level if: on community-live-tests is detected.

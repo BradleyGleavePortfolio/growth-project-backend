@@ -1,13 +1,15 @@
 // B-CI-116 / B-CI2-116: jest compiles specs TRANSPILE-ONLY (ts-jest
-// isolatedModules), so build-and-test's "Type-check" step is the one type gate
-// for every file jest can load. This spec resolves that gate the way GitHub
+// isolatedModules), so the "Type-check" step of ci.yml's checks job is the one
+// type gate for every file jest can load. This spec resolves that gate the way GitHub
 // Actions, tsc and jest resolve it, and pins what makes transpile-only safe:
 //
-//   1. ci.yml: build-and-test runs exactly `npx tsc --noEmit` in its one tsc
+//   1. ci.yml: the checks job runs exactly `npx tsc --noEmit` in its one tsc
 //      step, named Type-check, fail-closed (no if: or continue-on-error at
-//      step or job level), before every step that runs jest, in the
-//      repository root: the effective working directory is resolved from the
-//      step, the job's defaults.run and the workflow's defaults.run.
+//      step or job level), beside the parts that run jest: the required job
+//      build-and-test needs both, and is red unless both ended with success
+//      (test/ci/ci-parts.spec.ts). It runs in the repository root: the
+//      effective working directory is resolved from the step, the job's
+//      defaults.run and the workflow's defaults.run.
 //   2. TypeScript API: the project that invocation compiles is resolved with
 //      ts.parseCommandLine, ts.findConfigFile and
 //      ts.getParsedCommandLineOfConfigFile (extends, include/exclude and
@@ -40,7 +42,9 @@ import * as ts from 'typescript';
 const ROOT = resolve(__dirname, '..', '..');
 const WORKFLOW = join(ROOT, '.github', 'workflows', 'ci.yml');
 const TSCONFIG = join(ROOT, 'tsconfig.json');
-const GATE_JOB = 'build-and-test';
+const GATE_JOB = 'checks';
+const TEST_JOB = 'tests';
+const REQUIRED_JOB = 'build-and-test';
 const GATE_STEP = 'Type-check';
 const GATE_RUN = 'npx tsc --noEmit';
 const DEFAULT_JEST_CONFIG = 'jest.config.js';
@@ -84,6 +88,7 @@ interface Step {
   if?: unknown;
 }
 interface Job {
+  needs?: string | string[];
   if?: unknown;
   'continue-on-error'?: unknown;
   defaults?: RunDefaults;
@@ -175,6 +180,9 @@ function checkWorkflow(wf: Workflow, v: string[]): Gate | undefined {
     v.push(`ci.yml has no ${GATE_JOB} job`);
     return undefined;
   }
+  const needs = [wf.jobs?.[REQUIRED_JOB]?.needs].flat();
+  for (const id of [GATE_JOB, TEST_JOB])
+    if (!needs.includes(id)) v.push(`${REQUIRED_JOB} does not need ${id}`);
   if (job.if !== undefined)
     v.push(`${GATE_JOB} has a job-level if: (${String(job.if)}); the type gate must always run`);
   if (isSet(job['continue-on-error']))
@@ -217,13 +225,13 @@ function checkWorkflow(wf: Workflow, v: string[]): Gate | undefined {
     }
   }
 
-  const jestSteps = steps.flatMap((s, i) => (runsJest(runOf(s)) ? [i] : []));
-  if (jestSteps.length === 0) v.push(`${GATE_JOB} has no step that runs jest`);
-  for (const i of jestSteps) {
-    if (i < at) v.push(`step ${JSON.stringify(steps[i].name ?? i)} runs jest before Type-check`);
-  }
-  const testStep = steps.find((s) => /^npm test\b/.test(runOf(s).trim()));
-  const heap = /--max-old-space-size=(\d+)/.exec(String(env(wf, job, testStep).NODE_OPTIONS ?? ''));
+  const testJob = wf.jobs?.[TEST_JOB] ?? {};
+  const testSteps = testJob.steps ?? [];
+  if (!testSteps.some((s) => runsJest(runOf(s)))) v.push(`${TEST_JOB} has no step that runs jest`);
+  const testStep = testSteps.find((s) => /^npm test\b/.test(runOf(s).trim()));
+  const heap = /--max-old-space-size=(\d+)/.exec(
+    String(env(wf, testJob, testStep).NODE_OPTIONS ?? ''),
+  );
   const testHeapBytes = heap ? Number(heap[1]) * 1024 * 1024 : undefined;
 
   // Effective working directory: step, then job defaults.run, then workflow
@@ -494,14 +502,14 @@ async function checkGate(inputs: GateInputs): Promise<string[]> {
 // Mutation helpers for the self-tests (each works on a fresh loadInputs()).
 // ---------------------------------------------------------------------------
 
-function gateJob(i: GateInputs): Job {
-  const job = i.workflow.jobs?.[GATE_JOB];
-  if (!job) throw new Error(`ci.yml has no ${GATE_JOB} job`);
+function gateJob(i: GateInputs, id = GATE_JOB): Job {
+  const job = i.workflow.jobs?.[id];
+  if (!job) throw new Error(`ci.yml has no ${id} job`);
   return job;
 }
-function namedStep(i: GateInputs, name: string): Step {
-  const step = (gateJob(i).steps ?? []).find((s) => s.name === name);
-  if (!step) throw new Error(`${GATE_JOB} has no ${name} step`);
+function namedStep(i: GateInputs, name: string, id = GATE_JOB): Step {
+  const step = (gateJob(i, id).steps ?? []).find((s) => s.name === name);
+  if (!step) throw new Error(`${id} has no ${name} step`);
   return step;
 }
 const typeCheck = (i: GateInputs) => namedStep(i, GATE_STEP);
@@ -553,10 +561,10 @@ const REJECTS: Case[] = [
   },
   // Every other way to move or narrow the project tsc compiles.
   {
-    name: 'build-and-test job defaults.run.working-directory scripts/secrets',
+    name: 'checks job defaults.run.working-directory scripts/secrets',
     mutate: (i) => void (gateJob(i).defaults = { run: { 'working-directory': SECRETS } }),
     expect: [
-      /runs in scripts\/secrets \(working-directory from the build-and-test job defaults\.run\)/,
+      /runs in scripts\/secrets \(working-directory from the checks job defaults\.run\)/,
       NARROW,
       NARROW_MISSING,
     ],
@@ -638,25 +646,20 @@ const REJECTS: Case[] = [
     expect: [/Type-check sets continue-on-error/],
   },
   {
-    name: 'build-and-test job continue-on-error: true',
+    name: 'checks job continue-on-error: true',
     mutate: (i) => void (gateJob(i)['continue-on-error'] = true),
-    expect: [/build-and-test sets continue-on-error/],
+    expect: [/checks sets continue-on-error/],
   },
   {
-    // Claude Opus 5.5 C-694-2: a skipped required job reports as passing.
-    name: 'Opus C-694-2: build-and-test job if:',
+    // Claude Opus 5.5 C-694-2: a skipped type gate checks nothing.
+    name: 'Opus C-694-2: checks job if:',
     mutate: (i) => void (gateJob(i).if = "github.event_name == 'push'"),
     expect: [/job-level if:/],
   },
   {
-    name: 'Type-check moved after Test',
-    mutate: (i) => {
-      const steps = gateJob(i).steps ?? [];
-      const step = typeCheck(i);
-      steps.splice(steps.indexOf(step), 1);
-      steps.push(step);
-    },
-    expect: [/step "Test" runs jest before Type-check/],
+    name: 'the required job does not wait for the type gate',
+    mutate: (i) => void (gateJob(i, REQUIRED_JOB).needs = [TEST_JOB]),
+    expect: [/^build-and-test does not need checks$/],
   },
   {
     name: 'Type-check removed',
@@ -702,11 +705,13 @@ const REJECTS: Case[] = [
     expect: [/NODE_OPTIONS "--require \.\/scripts\/patch-tsc\.js" can load code into tsc/],
   },
   // Effective TypeScript options and program coverage.
-  ...STRICT_FAMILY.map((flag): Case => ({
-    name: `${flag}:false while strict:true remains`,
-    mutate: (i) => editTsconfig(i, (o) => void (o[flag] = false)),
-    expect: [new RegExp(`^tsconfig\\.json: effective ${flag} is false`)],
-  })),
+  ...STRICT_FAMILY.map(
+    (flag): Case => ({
+      name: `${flag}:false while strict:true remains`,
+      mutate: (i) => editTsconfig(i, (o) => void (o[flag] = false)),
+      expect: [new RegExp(`^tsconfig\\.json: effective ${flag} is false`)],
+    }),
+  ),
   {
     name: 'strict:false (only strictNullChecks and noImplicitAny stay explicit)',
     mutate: (i) => editTsconfig(i, (o) => void (o.strict = false)),
@@ -809,7 +814,9 @@ const REJECTS: Case[] = [
   {
     name: 'Test step without a heap cap',
     mutate: (i) =>
-      void (namedStep(i, 'Test').env = { THROTTLER_LIVE_REDIS_URL: 'redis://localhost:6379/0' }),
+      void (namedStep(i, 'Test', TEST_JOB).env = {
+        THROTTLER_LIVE_REDIS_URL: 'redis://localhost:6379/0',
+      }),
     expect: [/Test step sets no --max-old-space-size/],
   },
 ];
@@ -839,7 +846,7 @@ const ACCEPTS: Array<Omit<Case, 'expect'>> = [
 ];
 
 describe('jest transpile-only is safe: tsc --noEmit is the type gate (B-CI-116, B-CI2-116)', () => {
-  it('build-and-test type-checks every file jest loads, from the repo root, with effective strict options', async () => {
+  it('the checks job type-checks every file jest loads, from the repo root, with effective strict options', async () => {
     expect(await checkGate(loadInputs())).toEqual([]);
   });
 
