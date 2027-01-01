@@ -102,16 +102,33 @@ const SERVED_RES = [
 ];
 const SERVED_BEHIND_RE = new RegExp(`^(.+) (${COUNT}) ${VESSEL}$`, 'i');
 
-/** The food and how many of its portions were typed. Wine stays as typed: the search has no row of it to show. */
+/**
+ * The food and how many of its portions were typed. Wine stays as typed: the search has no row of it to show. So does seltzer:
+ * the word alone is the name of a sausage maker.
+ */
 function served(typed: string): ParsedFoodQuery | null {
   const text = typed.split(/\s+/).join(' ');
   const front = SERVED_RES.map((re) => re.exec(text)).find(Boolean);
   const behind = front ? null : SERVED_BEHIND_RE.exec(text);
   const [count = 'a', foodName] = front ? front.slice(1) : behind ? [behind[2], behind[1]] : [];
-  if (!foodName || /\bwines?$/i.test(foodName)) return null;
+  if (!foodName || /\bwines?$|^seltzers?$/i.test(foodName)) return null;
   const word = NUMBER_WORDS.indexOf(count.toLowerCase()) + 1;
   const portions = /^half/i.test(count) ? 1 / 2 : /^an?$/i.test(count) ? 1 : word;
   return { foodName, portions: portions || (parseNumeric(count) ?? 1) };
+}
+
+const NAMED_RE = new RegExp(`^(?:(${COUNT}) )?((${VESSEL}|bottles?) of .+)$`, 'i');
+
+/**
+ * SEARCH-2: the text without its count where a package may be named like that: "bowls of poke", "bottle of powerade". Null for
+ * a glass, and for a counted can: the word search drops "can", so such a name finds no package that the food does not.
+ */
+export function servedName(q: string): string | null {
+  const [, count = 'a', name, vessel = ''] = NAMED_RE.exec(q.trim().split(/\s+/).join(' ')) ?? [];
+  const isCounted = !/^an?$/i.test(count);
+  return !name || /^glass/i.test(vessel) || (isCounted && /^(?:can|tin)/i.test(vessel))
+    ? null
+    : name;
 }
 
 // SEARCH-2: "a couple slices of bread", "a couple of glasses of milk": the figure 2. "A couple of eggs" stays the unit above.
@@ -171,15 +188,20 @@ export function parseNumeric(raw: string): number | null {
  * Pull a leading "<qty> <unit>" off the query, if present, and return the
  * remaining food name. On no match returns `{ foodName: original.trim() }`
  * with no quantity/unit. Always safe — never throws. `readsPieces` false: a count behind the first word stays in the name.
+ * `readsServed` false: so does what the food is served in.
  */
-export function parseFoodQuery(q: string, readsPieces = true): ParsedFoodQuery {
+export function parseFoodQuery(
+  q: string,
+  readsPieces = true,
+  readsServed = readsPieces,
+): ParsedFoodQuery {
   const typedText = (q || '').trim();
   if (!typedText) return { foodName: '' };
   // SEARCH-2
   const trimmed = readsPieces ? typedText.replace(COUPLE_RE, '2 ') : typedText;
   if (readsPieces && /^pb ?(?:&|and|n)? ?j$/i.test(trimmed))
     return { foodName: 'peanut butter and jelly sandwich' };
-  const portion = readsPieces ? served(trimmed) : null;
+  const portion = readsServed ? served(trimmed) : null;
   // "bowl of rice 200 g": the weight or the cup beside it is the amount.
   const weighed = portion && parseFoodQuery(amountInFront(portion.foodName) ?? portion.foodName);
   if (weighed?.unit) return weighed;

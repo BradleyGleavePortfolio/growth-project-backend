@@ -332,6 +332,7 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['lemonade', 173217, piece(247, { bare: 247 })],
   ['hot chocolate, hot cocoa', 171277, piece(250)],
   ['cola', 174852, piece(370, { bare: 370 })],
+  ['ginger ale', 174846, piece(366, { bare: 366 })],
   ['beer', 168746, piece(356, { bare: 356 })],
   // Fats, sweeteners and sauces
   ['olive oil', 'Olive oil, extra virgin'],
