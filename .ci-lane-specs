@@ -1,0 +1,3 @@
+test/rls/brand-foods-search-rls.spec.ts
+test/rls/food-word-root-rls.spec.ts
+test/rls/food-saved-rls.spec.ts
