@@ -14,6 +14,9 @@ import {
   type Nutrient,
 } from './chain-menus';
 
+/** On every food made from a menu. The food search leaves these out: they come back by the chain's name and in the day. */
+export const BUILT_TAG = 'built';
+
 export interface MealPick {
   part: string;
   amount?: Amount;
@@ -142,10 +145,14 @@ export function countMeal(menu: ChainMenu, asked: MealPicks): CountedMeal {
     picks,
     parts,
     totals,
-    without: parts.filter((p) => MAIN.some((n) => p[n] === undefined)).map((p) => p.name),
+    without: parts.filter(missesNumber).map((p) => p.name),
     words: words.join(', '),
   };
 }
+
+/** The chain gives no number for one of the four that make the total. */
+export const missesNumber = (part: { [key: string]: unknown }) =>
+  MAIN.some((n) => part[n] === undefined);
 
 function counted(
   what: { step: string; part: string; name: string; amount?: Amount },
