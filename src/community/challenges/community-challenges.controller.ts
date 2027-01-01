@@ -162,8 +162,15 @@ export class CommunityChallengesController {
     challengeId: string,
     @Query() query: PaginationQueryDto,
     @Headers(REMOVED_ROWS_HEADER) removedRows?: string,
+    @Headers(CHALLENGE_VIEW_HEADER) view?: string,
   ) {
-    return this.challenges.listComments(req.user, challengeId, query, showsRemoved(removedRows));
+    return this.challenges.listComments(
+      req.user,
+      challengeId,
+      query,
+      showsRemoved(removedRows),
+      showsChallengeView(view),
+    );
   }
 
   // ── Participation writes ──────────────────────────────────────────────────

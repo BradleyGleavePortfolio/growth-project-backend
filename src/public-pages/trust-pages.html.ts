@@ -55,7 +55,7 @@ export const WEARABLE_AI_NOTES_TEXT = ROMAN_HEALTH_NOTES_SENTENCE;
  * category). Both trust pages, once each, where they describe the photo check. Needs the owner's word (137-2).
  */
 export const COMMUNITY_SAFETY_ALERT_TEXT =
-  'Your coach, and the coach and team who run that community or space, get a safety alert if the photo check refuses a photo or caption for self-harm, or if something you write in the community matches the safety check for a crisis. The alert does not show the photo, the caption or what you wrote. Direct messages are not part of this.';
+  'Your coach, and the coach and team who run that community or space, get a safety alert if the photo check refuses a photo or caption in Community for self-harm, or if something you write in the community matches the safety check for a crisis. The alert does not show the photo, the caption or what you wrote. Direct messages are not part of this.';
 
 // PRIVACY-WORDS-BE: the pictures the phone loads straight from someone else's
 // address (mobile src/utils/foodImages.ts, the image_url of an Open Food Facts
@@ -265,7 +265,7 @@ function privacyContent(): TrustPageContent {
           'Coaching logs — meals and foods you log, macros, water, fasting, workouts (exercises, sets, reps, load and duration), check-ins (mood, energy, sleep and notes), habits, weight and progress entries. From these, from when your coach last wrote to you and from how you use the app we also work out a score that helps your coach see who may need a check-in.',
           'Meal photos — a photo you choose to keep with a food entry. You and your coach can see it. No AI looks at it.',
           'Photos in your coaching chat — the photos you and your coach send each other. You, your coach and any coach on their team who is assigned to you can see them. No AI looks at them.',
-          'Your profile picture, if you add one. Your coach and any coach on their team who is assigned to you can see it. Other members of your community see it only if you turn that on. If you coach, anyone who can see your invite page can see it. An automatic safety check by OpenAI looks at it before it is saved; it gets the picture with no name or account details.',
+          'Your profile picture, if you add one. Your coach and any coach on their team who is assigned to you can see it. Other members of your community see it only if you turn that on. If you coach, anyone can see it. An automatic safety check by OpenAI looks at it before it is saved; it gets the picture with no name or account details.',
           'Apple Health or Health Connect data, only if you connect it — steps, active energy, heart rate, resting heart rate, heart-rate variability, VO2 max, workouts and distance, weight, body fat, blood pressure, sleep, blood-oxygen saturation, respiratory rate and body temperature, with the source, time and time zone of each reading. Apple Health is on iPhone; Health Connect is on Android. The app reads this data with your permission and sends it to our servers so you and your coach can see it; it does not write data back to Apple Health or Health Connect.',
           'Messages and community content — messages with your coach; posts, comments and reactions in the community spaces your coach runs, your space memberships and when you joined them; direct messages and voice notes; and reports and blocks you make.',
           'Community photos — the photos you post in a community space, and their captions.',

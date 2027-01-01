@@ -55,7 +55,7 @@ export class ListMembersQueryDto {
 // ── Response schemas (Zod) ─────────────────────────────────────────────────
 
 // A coach sees full member rows; a non-coach member sees only the sanitized
-// roster (id + display name + role). Sensitive fields (status, joined_at,
+// roster (id + display name + picture + role). Sensitive fields (status, joined_at,
 // email, notify_level) are coach-only — see CohortMembersService.memberView.
 export const CohortMemberSchema = z
   .object({
@@ -63,6 +63,8 @@ export const CohortMemberSchema = z
     id: z.guid().nullable(),
     user_id: z.guid(),
     display_name: z.string(),
+    /** PROFILE-PICTURE-BE, the roster only: a link that ends, or null, by the one rule (linksFor). */
+    avatar_url: z.string().nullable().optional(),
     role: z.enum(['student', 'co_coach', 'coach']),
     // Coach-only fields: null/absent in the sanitized roster view.
     status: z.enum(['invited', 'active', 'muted', 'removed']).nullable(),

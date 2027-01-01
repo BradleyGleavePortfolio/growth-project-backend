@@ -244,8 +244,10 @@ const stored = cast<Deps[3]>({
     const id = await person('student', H);
     await add(id);
     storage.down = /^sign-all/;
-    expect((await pictures.linksFor(H, [id])).size).toBe(0);
-    expect(await pictures.own(id)).toMatchObject({ picture: { url: null } });
+    // One that has given out no link of this picture yet.
+    const fresh = new ProfilePictureService(cast(db), store, egress);
+    expect((await fresh.linksFor(H, [id])).size).toBe(0);
+    expect(await fresh.own(id)).toMatchObject({ picture: { url: null } });
     storage.down = null;
     // The sent copy of a photo of the chat, written past the server into the person's own row.
     const chat = sentImageKey(mintImageKey(id, H, Date.now(), 'chat1'));

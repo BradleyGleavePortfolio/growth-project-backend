@@ -34,6 +34,11 @@ export interface OwnPicture {
 
 /** A copy that no profile stands on is erased an hour after its claim. */
 const CLAIM_MS = 3_600_000;
+/**
+ * A link is given out again for this long: the apps read an open space every 10 seconds and load a picture anew when
+ * its link changed. Who may see it is asked each time before, so this gives nobody a picture longer.
+ */
+const LINK_REUSE_MS = 300_000;
 /** A list never waits longer than this for its pictures: it comes with initials. */
 const LINKS_WAIT_MS = 2_000;
 
@@ -44,7 +49,8 @@ const unavailable = () =>
     error: 'unavailable',
     code: 'profile.picture.storage_unavailable',
   });
-const expiry = () => new Date(Date.now() + IMAGE_READ_TTL_SEC * 1000).toISOString();
+/** When the oldest link that can be in an answer ends. */
+const expiry = () => new Date(Date.now() + IMAGE_READ_TTL_SEC * 1000 - LINK_REUSE_MS).toISOString();
 
 /** PROFILE-PICTURE-BE: this server takes pictures, as far as it can check them (GET /auth/me `profile_pictures`). */
 export const takesPictures = (): boolean => photoCheckKey() !== null;
@@ -59,6 +65,8 @@ export const takesPictures = (): boolean => photoCheckKey() !== null;
 @Injectable()
 export class ProfilePictureService {
   private readonly logger = new Logger(ProfilePictureService.name);
+  /** The links of the last LINK_REUSE_MS by file, the oldest first. A new picture is a new file. */
+  private readonly links = new Map<string, { url: string; until: number }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -277,15 +285,35 @@ export class ProfilePictureService {
     }
   }
 
-  /** One storage call, and no more than LINKS_WAIT_MS of anybody's time. */
+  /** One storage call for the links we do not have, and no more than LINKS_WAIT_MS of anybody's time. */
   private async sign(files: { key: string; ownerId: string }[]): Promise<Map<string, string>> {
-    if (files.length === 0) return new Map();
+    const now = Date.now();
+    for (const [key, link] of this.links) {
+      if (link.until > now) break;
+      this.links.delete(key);
+    }
+    const urls = new Map<string, string>();
+    const missing = files.filter(({ key }) => {
+      const link = this.links.get(key);
+      if (!link || link.until <= now) return true;
+      urls.set(key, link.url);
+      return false;
+    });
+    if (missing.length === 0) return urls;
+    const signed = this.store.createSignedDownloads(missing).then((fresh) => {
+      for (const [key, url] of fresh) {
+        this.links.delete(key);
+        this.links.set(key, { url, until: now + LINK_REUSE_MS });
+      }
+      return fresh;
+    });
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<Map<string, string>>((resolve) => {
       timer = setTimeout(() => resolve(new Map()), LINKS_WAIT_MS);
     });
     try {
-      return await Promise.race([this.store.createSignedDownloads(files), late]);
+      for (const [key, url] of await Promise.race([signed, late])) urls.set(key, url);
+      return urls;
     } finally {
       clearTimeout(timer);
     }

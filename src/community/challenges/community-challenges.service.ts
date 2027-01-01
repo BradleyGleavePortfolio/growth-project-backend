@@ -65,6 +65,7 @@ import { ProfilePictureService } from '../../profile-picture/profile-picture.ser
 /** FR-1165R3: a comment as sent; a coach's removal is a placeholder (no words). The DTO file belongs to another lane. */
 const CommentRowSchema = ChallengeCommentSchema.extend({
   body: z.string().nullable(),
+  avatar_url: z.string().nullable().optional(), // PROFILE-PICTURE-BE: only to a phone that asks (CHALLENGE_VIEW_HEADER)
   ...RemovedKeys,
 }).strict();
 const CommentRowListSchema = ChallengeCommentListResponseSchema.extend({
@@ -863,6 +864,7 @@ export class CommunityChallengesService {
     challengeId: string,
     query: { limit?: number; cursor?: string } = {},
     withRemoved = false, // FR-1165R3: the phone asked for placeholders (REMOVED_ROWS_HEADER)
+    withView = false, // PROFILE-PICTURE-BE: and for the writers' pictures (CHALLENGE_VIEW_HEADER)
   ): Promise<ChallengeCommentListResponse | z.infer<typeof CommentRowListSchema>> {
     const challenge = await this.readableChallenge(user, challengeId);
     const page = await this.repo.listComments({
@@ -879,9 +881,18 @@ export class CommunityChallengesService {
       (m) => m.sender_id,
       () => [challenge.workspace_id, challenge.cohort_id],
     );
+    const pictures = withView
+      ? await this.pictures?.linksFor(
+          user.id,
+          visible.map((m) => m.sender_id),
+          true,
+        )
+      : undefined;
+    const face = (m: CommunityMessage) =>
+      withView ? { avatar_url: pictures?.get(m.sender_id) ?? null } : {};
     if (!withRemoved) {
-      return ChallengeCommentListResponseSchema.parse({
-        comments: visible.map((m) => this.commentView(m)),
+      return CommentRowListSchema.parse({
+        comments: visible.map((m) => ({ ...this.commentView(m), ...face(m) })),
         next_cursor: page.nextCursor,
       });
     }
@@ -892,7 +903,7 @@ export class CommunityChallengesService {
       visible,
     );
     return CommentRowListSchema.parse({
-      comments: visible.map((m) => this.commentRow(m, removed(m))),
+      comments: visible.map((m) => ({ ...this.commentRow(m, removed(m)), ...face(m) })),
       next_cursor: page.nextCursor,
     });
   }

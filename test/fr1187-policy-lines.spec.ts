@@ -19,7 +19,7 @@ const OPENAI_LINE =
 const PHOTOS_LINE =
   'Community photos — the photos you post in a community space, and their captions.';
 const ALERT_LINE =
-  'Your coach, and the coach and team who run that community or space, get a safety alert if the photo check refuses a photo or caption for self-harm, or if something you write in the community matches the safety check for a crisis. The alert does not show the photo, the caption or what you wrote. Direct messages are not part of this.';
+  'Your coach, and the coach and team who run that community or space, get a safety alert if the photo check refuses a photo or caption in Community for self-harm, or if something you write in the community matches the safety check for a crisis. The alert does not show the photo, the caption or what you wrote. Direct messages are not part of this.';
 
 const ENTITIES: Record<string, string> = {
   '&quot;': '"',

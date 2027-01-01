@@ -27,6 +27,7 @@ const PLACES: Record<string, boolean> = {
   'src/coachless/coach-code-lookup.service.ts': false,
   'src/community/activity/community-activity.service.ts': true,
   'src/community/challenges/community-challenges.service.ts': true,
+  'src/community/cohorts/community-cohort-members.service.ts': true,
   'src/community/community.service.ts': true,
   'src/community/messages/community-messages.service.ts': true,
   'src/community/public-spaces/community-public-preview.service.ts': false,
@@ -98,7 +99,7 @@ describe('the privacy page', () => {
   it('says who sees the picture and who checks it', () => {
     const page = renderTrustPage('privacy');
     expect(page).toContain(
-      'Your profile picture, if you add one. Your coach and any coach on their team who is assigned to you can see it. Other members of your community see it only if you turn that on. If you coach, anyone who can see your invite page can see it. An automatic safety check by OpenAI looks at it before it is saved; it gets the picture with no name or account details.',
+      'Your profile picture, if you add one. Your coach and any coach on their team who is assigned to you can see it. Other members of your community see it only if you turn that on. If you coach, anyone can see it. An automatic safety check by OpenAI looks at it before it is saved; it gets the picture with no name or account details.',
     );
   });
 });
