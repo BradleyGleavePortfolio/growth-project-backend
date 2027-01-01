@@ -184,6 +184,7 @@ describe('K1WEEK service: the zone that defines the week, and the gates', () => 
       today: '2026-10-14',
       shared: true,
       can_edit_days: true,
+      call_page: true,
       assignments: [],
     });
     expect(
@@ -231,6 +232,7 @@ describe('K1WEEK service: the zone that defines the week, and the gates', () => 
       today: '2026-10-14',
       shared: false,
       can_edit_days: true,
+      call_page: true,
       assignments: [],
     });
     expect(findMany).not.toHaveBeenCalled();
