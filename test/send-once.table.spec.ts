@@ -341,7 +341,7 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
       ],
       proof: async () => {
         const f = fakeDb();
-        f.seed('workoutSession', { id: 'w1', user_id: USER, workout_name: 'Legs' });
+        f.seed('workoutSession', { id: 'w1', user_id: USER, workout_name: 'Legs', exercises: [] });
         const svc = new WorkoutService(f.db, emitted() as never, busted() as never);
         const body = {
           workout_name: 'Legs (fixed)',
