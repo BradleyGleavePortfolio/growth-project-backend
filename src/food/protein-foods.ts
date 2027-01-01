@@ -233,7 +233,9 @@ export function isOtherKind(typed: string, item: FoodResult): boolean {
   if (named && named.slice(0, 3).toLowerCase() !== snack.slice(0, 3).toLowerCase()) return true;
   const said = `${item.name} ${item.serving_description}`;
   const less = said.replace(TASTE, ' ');
-  const isSaid = new RegExp(`\\b${snack.replace(/s$/i, '')}`, 'i').test(less);
+  // Whether a word of the row begins with the snack; a typed word builds no regular expression.
+  const parts = less.toLowerCase().split(snack.toLowerCase().replace(/s$/, ''));
+  const isSaid = parts.slice(0, -1).some((before) => !/\w$/.test(before));
   return (
     /\b(?:bars?|shakes?|bottles?|cartons?|scoops?|powders?)\b/i.test(less) ||
     (less !== said && !isSaid)

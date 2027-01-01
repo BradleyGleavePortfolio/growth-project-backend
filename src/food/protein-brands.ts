@@ -29,47 +29,48 @@ const PROTEIN_BRANDS = (
 /**
  * The brands without such a word of which three in ten foods and five or more have 8 g of protein in a serving, a sixth of their
  * calories from it: bars, shakes, yogurts, snacks and cereals, and no meat, no fish, no cheese and no meal.
+ * One name is left out by hand: rule C-6 bars its word (test/c6-server-prompts.spec.ts).
  */
 const PROTEIN_NAMES = (
-  '22 days,abbott eas,amazing grass,aruj,ataq,atkins,b more organic,baken ets,balance,' +
-  'battenkill valley creamery,bavarian meats,beaver street fisheries,best bar ever,' +
-  'betterbody foods pbfit,boons,boost,bright bar,brooklyn biltong,bsn,buena vista,buff bake,c f,' +
-  'cando keto krisp,carnation breakfast essentials,cass clay creamery,catalina crunch,' +
-  'cattaneo bros,cattlemans cut,caveman,cedar hills,chefs cut,chobani,chomps,clif bar,' +
-  'clif whole lotta,clinical,clio snacks,clover organic farms,clover sonoma,core power,' +
-  'country archer,cultured snacking,dannon light fit,dannon oikos,darigold,' +
-  'digiorno rising crust,divine bovine jerky,dnx,driftwood dairy,dukes,durham ranch,' +
-  'earnest eats,eas,elli,energy cubes,ensure,epic,essenhaus,exo,extend,fage,farmers cow,' +
-  'field trip,finaflex,five acre farms,flapjacked,flock,friendly farms,fuel for fire,' +
-  'fusion jerky,g day,g2g,garden of life,gfb,gilardi,glenwood snacks,gnc,golden creme,' +
-  'golden nest,golden valley natural,goldrush,gomacro,gone rogue,good snacks,goodles,gossner,' +
-  'greek gods,green mountain creamery,green valley creamery,health harvest,' +
-  'health warrior organic,hilo life,hmr,hood simply smart,horizon organic,howards,hty,inn maid,' +
-  'intermountain natural,iowa smokehouse,iwon organics,j k distributors,jack links,' +
-  'jimmys healthy,joy bol,juniper valley,justines,kalahari biltong,kalona supernatural,kashi go,' +
-  'kashi sales,kays naturals,kemps select,ketologic,khazana,kiss my keto,kitu super coffee,' +
-  'kize concepts,kleinpeter farms dairy,kodiak,koia,krave,kuli kuli,la yogurt,lawless jerky,' +
-  'lean body,lekithos,lenny larrys,life choice,lifeway,light fit,lilly,link snacks,livity,' +
-  'lorissas kitchen,love good fats,luna,lupii,magic spoon,maia,maple hill creamery,matador,mct,' +
-  'meijer nutrisure,met rx,michigan,mighty organic,mingua beef jerky,monogram meat snacks,' +
-  'moon cheese,mountain dairy,mountain high,munk pack,muscle milk,n cks,nancys,nardone bros,' +
-  'new primal,no cow,no yolks,noga dairy,noosa,normans dairy,norr organic,nugo,nutrament,nuttzo,' +
-  'oats overnight,oberto classics,oberto sausage,oh yeah,oikos,old trapper smoked,olly,' +
-  'one plant,organic valley fuel,ostrim,owyn,pacific gold,paleo ranch,parm crisps,' +
-  'pennsylvania dutch,perfect bar,perfect keto,performance inspired,perky jerky,pescavore,pirq,' +
-  'popcorners flex,power crunch,pr bar,praseks distributing,promised land dairy,protein2o,' +
-  'pulse records,pure protein,quantum,rap,ratio,raw rev glo,ready,red top reserve,redcon1,' +
-  'refocus hpv,remedy organics,righteous felon,rightrice,rise,ross products division,rxbar,' +
-  'santa barbara bar,schwans food service,shamrock,siggis,slim jim,smoking gun jerky,' +
-  'snowville creamery,south beach diet,soylent,special k,springfield creamery,sprout living,' +
-  'square organics,stonyfield farm,stonyfield organic,straus family creamery,super coffee,' +
-  'super one,supreme protein,sweetwood smokehouse,tejari,three wishes,threeline imports,' +
-  'tigers milk,tillamook country smoker,tillamook creamery collection,tone it up,too good,' +
-  'tracy anderson clear,trails best,truth bar,two farms,two good,union,unite,vega,vigils,' +
-  'wasatch,wella bar,whisps,white mountain,wickes agriculture,wild river,wilde,wolo,' +
-  'world kitchens,yo gusto,yocrunch yopa,yoplait,yq yoplait,yulu,zen monkey,zing,zoi,' +
+  '22 days,abbott eas,amazing grass,aruj,ataq,atkins,b more organic,baken ets,balance, ' +
+  'battenkill valley creamery,bavarian meats,beaver street fisheries,best bar ever, ' +
+  'betterbody foods pbfit,boons,boost,bright bar,brooklyn biltong,bsn,buena vista,buff bake,c f, ' +
+  'cando keto krisp,carnation breakfast essentials,cass clay creamery,catalina crunch, ' +
+  'cattaneo bros,cattlemans cut,caveman,cedar hills,chefs cut,chobani,chomps,clif bar, ' +
+  'clif whole lotta,clio snacks,clover organic farms,clover sonoma,core power, ' +
+  'country archer,cultured snacking,dannon light fit,dannon oikos,darigold, ' +
+  'digiorno rising crust,divine bovine jerky,dnx,driftwood dairy,dukes,durham ranch, ' +
+  'earnest eats,eas,elli,energy cubes,ensure,epic,essenhaus,exo,extend,fage,farmers cow, ' +
+  'field trip,finaflex,five acre farms,flapjacked,flock,friendly farms,fuel for fire, ' +
+  'fusion jerky,g day,g2g,garden of life,gfb,gilardi,glenwood snacks,gnc,golden creme, ' +
+  'golden nest,golden valley natural,goldrush,gomacro,gone rogue,good snacks,goodles,gossner, ' +
+  'greek gods,green mountain creamery,green valley creamery,health harvest, ' +
+  'health warrior organic,hilo life,hmr,hood simply smart,horizon organic,howards,hty,inn maid, ' +
+  'intermountain natural,iowa smokehouse,iwon organics,j k distributors,jack links, ' +
+  'jimmys healthy,joy bol,juniper valley,justines,kalahari biltong,kalona supernatural,kashi go, ' +
+  'kashi sales,kays naturals,kemps select,ketologic,khazana,kiss my keto,kitu super coffee, ' +
+  'kize concepts,kleinpeter farms dairy,kodiak,koia,krave,kuli kuli,la yogurt,lawless jerky, ' +
+  'lean body,lekithos,lenny larrys,life choice,lifeway,light fit,lilly,link snacks,livity, ' +
+  'lorissas kitchen,love good fats,luna,lupii,magic spoon,maia,maple hill creamery,matador,mct, ' +
+  'meijer nutrisure,met rx,michigan,mighty organic,mingua beef jerky,monogram meat snacks, ' +
+  'moon cheese,mountain dairy,mountain high,munk pack,muscle milk,n cks,nancys,nardone bros, ' +
+  'new primal,no cow,no yolks,noga dairy,noosa,normans dairy,norr organic,nugo,nutrament,nuttzo, ' +
+  'oats overnight,oberto classics,oberto sausage,oh yeah,oikos,old trapper smoked,olly, ' +
+  'one plant,organic valley fuel,ostrim,owyn,pacific gold,paleo ranch,parm crisps, ' +
+  'pennsylvania dutch,perfect bar,perfect keto,performance inspired,perky jerky,pescavore,pirq, ' +
+  'popcorners flex,power crunch,pr bar,praseks distributing,promised land dairy,protein2o, ' +
+  'pulse records,pure protein,quantum,rap,ratio,raw rev glo,ready,red top reserve,redcon1, ' +
+  'refocus hpv,remedy organics,righteous felon,rightrice,rise,ross products division,rxbar, ' +
+  'santa barbara bar,schwans food service,shamrock,siggis,slim jim,smoking gun jerky, ' +
+  'snowville creamery,south beach diet,soylent,special k,springfield creamery,sprout living, ' +
+  'square organics,stonyfield farm,stonyfield organic,straus family creamery,super coffee, ' +
+  'super one,supreme protein,sweetwood smokehouse,tejari,three wishes,threeline imports, ' +
+  'tigers milk,tillamook country smoker,tillamook creamery collection,tone it up,too good, ' +
+  'tracy anderson clear,trails best,truth bar,two farms,two good,union,unite,vega,vigils, ' +
+  'wasatch,wella bar,whisps,white mountain,wickes agriculture,wild river,wilde,wolo, ' +
+  'world kitchens,yo gusto,yocrunch yopa,yoplait,yq yoplait,yulu,zen monkey,zing,zoi, ' +
   'zone perfect'
-).split(',');
+).split(/, ?/);
 
 /** The words in the brands of ten or more foods with 8 g of protein that our own catalog and BRAND_WORDS do not know. */
 const KNOWN_BRANDS = (

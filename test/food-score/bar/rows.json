@@ -445,7 +445,9 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20chocolate%20shake&pageSize=20",
-        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20chocolate%20shake&search_simple=1&action=process&json=1&page_size=20"
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20chocolate%20shake&search_simple=1&action=process&json=1&page_size=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein&pageSize=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier&pageSize=20"
       ],
       "recorded": true
     },
