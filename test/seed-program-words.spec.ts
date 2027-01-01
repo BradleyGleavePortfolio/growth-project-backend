@@ -72,4 +72,17 @@ describe('the words of the ready programs', () => {
       '32c8a8b2d264bbf73006765a7d0b1895d918e6e65ade356afc1bf11aa1099567',
     );
   });
+
+  it('LO: at home the light practice sets are for the first two exercises after the warm-up, not for the Wall Slide', () => {
+    const strength = fx.programs.find((p) => p.fixture_key === 'considered-strength')!;
+    const day = materialiseClientPlans(
+      strength.plans,
+      'considered-strength',
+      { selected_days: 3, equipment_variant: 'home-dumbbells', overlay: null },
+      m,
+    )[0].exercises;
+    expect(day.slice(0, 2).map((e) => e.exercise_external_id)).toEqual(['cat-cow', 'wall-slide']);
+    expect(day[1].notes).toContain('WARM-UP');
+    expect(day[0].notes).toContain('each of the first two exercises after the warm-up');
+  });
 });
