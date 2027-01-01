@@ -1130,7 +1130,7 @@ export class RomanService implements OnModuleDestroy {
     const userMessage = opts.userMessage ?? (await this.latestUserMessage(caller, session.id));
     // B-913-2: the controller has stored this turn; skip it so this reads the
     // same five earlier turns as the controller's pre-check.
-    const earlier = await this.earlierUserText(caller, session.id, userMessage);
+    const { text: earlier, inOrder } = await this.earlierUserText(caller, session.id, userMessage);
     const [ownWords] = await this.ownWordsOf(caller, session.id, [userMessage]);
     const route = classifySafety(ownWords, earlier, chatOf(caller));
 
@@ -1369,6 +1369,7 @@ export class RomanService implements OnModuleDestroy {
       contextUnavailable: grounded && contextUnavailable,
       exclamationAllowed: false,
       clientWords: `${earlier}\n${ownWords}`,
+      clientWordsInOrder: `${inOrder}\n${ownWords}`,
       message: ownWords,
       coachAsks: chatOf(caller) === 'coach_chat',
     });
@@ -1459,7 +1460,7 @@ export class RomanService implements OnModuleDestroy {
     message: string,
   ): Promise<boolean> {
     const [ownWords] = await this.ownWordsOf(caller, sessionId, [message]);
-    const earlier = await this.earlierUserText(caller, sessionId);
+    const { text: earlier } = await this.earlierUserText(caller, sessionId);
     return classifySafety(ownWords, earlier, chatOf(caller)).short_circuit;
   }
 
@@ -1664,7 +1665,7 @@ export class RomanService implements OnModuleDestroy {
     caller: RomanCaller,
     sessionId: string,
     storedTurn?: string,
-  ): Promise<string> {
+  ): Promise<{ text: string; inOrder: string }> {
     try {
       const rows = await this.prisma.romanMessage.findMany({
         where: { session_id: sessionId, user_id: caller.id, role: 'user' },
@@ -1679,11 +1680,11 @@ export class RomanService implements OnModuleDestroy {
         sessionId,
         rows.slice(0, 5).map((r) => r.content),
       );
-      // Oldest first: the last thing asked before now stands last (dose-questions.ts).
-      return own.reverse().join('. ');
+      // Newest first, as main's rules read it; oldest first for the last matter asked (dose-questions.ts).
+      return { text: own.join('. '), inOrder: [...own].reverse().join('. ') };
     } catch (err) {
       this.logger.warn(`roman.safety_history_failed: ${romanErrorTag(err)}`);
-      return '';
+      return { text: '', inOrder: '' };
     }
   }
 

@@ -123,6 +123,8 @@ export interface PostCheckInput {
   exclamationAllowed?: boolean;
   /** What the client wrote, now and in the turns before: an answer to an eating disorder is not cut to the medical words. */
   clientWords?: string;
+  /** The same, oldest first: only for the last matter asked before now. */
+  clientWordsInOrder?: string;
   /** What the client wrote now, alone. Without it `clientWords` is read. */
   message?: string;
   /** The answer goes to a coach, who asks about clients: a dose in it is judged as before. */
@@ -1118,7 +1120,8 @@ export function postCheckRomanReply(reply: string, asked: PostCheckInput): PostC
     return out;
   }
   if (needsMoreThanTheSentence(normalizeForSafety(now))) return out;
-  const cut = withoutTheDose(form, clientWords, now, ROMAN_DOSE_SENTENCE, sendsToHelp);
+  const inOrder = asked.clientWordsInOrder ?? clientWords;
+  const cut = withoutTheDose(form, inOrder, now, ROMAN_DOSE_SENTENCE, sendsToHelp);
   if (!cut || cut.text === form) return out;
   if (!cut.text || !(cut.namesHelp || FEELS_ILL.test(clientWords))) {
     const dose = romanDoseReply(!coachless(input.context));
