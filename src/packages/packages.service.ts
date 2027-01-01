@@ -17,6 +17,8 @@ import { CLIENT_PLAN_DUNNING, clientPlanStatus } from '../checkout/dunning-v2/co
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { assertValidTrial, TRIAL_DAYS_NONE } from './trials/trial-rules';
 import { assertCoachSelling, coachingCoachFor } from './coach-selling';
+import { givenPieces, type GivenPieces } from './given-pieces';
+import { canWelcome } from '../invite-codes/join-package';
 import {
   monthlyEquivalent,
   MRR_SUBSCRIPTION_STATUSES,
@@ -193,11 +195,15 @@ const SUBSCRIBER_READ_SELECT = {
  */
 export type CoachSubscriberRow = Prisma.ClientPurchaseGetPayload<{
   select: typeof COACH_PACKAGE_SUBSCRIBER_SELECT;
-}> & { waiting_on: 'coach_account' | null };
+}> & {
+  waiting_on: 'coach_account' | null;
+  /** START-SELF: what this client was given of the package, what is still to come and what failed. */
+  pieces: GivenPieces;
+};
 
 function subscriberRow(
   r: Prisma.ClientPurchaseGetPayload<{ select: typeof SUBSCRIBER_READ_SELECT }>,
-): CoachSubscriberRow {
+): Omit<CoachSubscriberRow, 'pieces'> {
   const { dunning, ...row } = r;
   const status = clientPlanStatus(row.status, dunning);
   return { ...row, status, waiting_on: status !== row.status ? 'coach_account' : null };
@@ -614,6 +620,9 @@ export class PackagesService {
       ('currency' in data && data.currency !== row.currency);
     if (recurringChanged) data.recurring_stripe_price_id = null;
 
+    // START-SELF: a package with a price is nobody's welcome package.
+    if (row.welcome && !isFreeOffer({ ...row, ...data })) data.welcome = false;
+
     const durationChanged =
       'duration_periods' in data && data.duration_periods !== row.duration_periods;
 
@@ -836,6 +845,35 @@ export class PackagesService {
     });
   }
 
+  /**
+   * START-SELF: on = this free package is given to everyone who joins from now on without paying and without a package
+   * picked for them (welcomeInstead); it takes the place of an earlier choice. Off = as before. Nobody who is here
+   * already is given anything, and nothing is ever charged.
+   */
+  async setWelcome(coachUserId: string, packageId: string, on: boolean): Promise<CoachPackage> {
+    await this.requireOwnedPackage(coachUserId, packageId);
+    return this.prisma.$transaction(async (tx) => {
+      // One choice per coach: two taps at once wait for each other here.
+      await tx.$queryRaw`SELECT "id" FROM "CoachPackage" WHERE "coach_id" = ${coachUserId} ORDER BY "id" FOR UPDATE`;
+      const row = await tx.coachPackage.findUniqueOrThrow({ where: { id: packageId } });
+      if (row.welcome === on) return row;
+      if (on && !canWelcome(row, coachUserId)) {
+        throw new ConflictException({
+          error: 'PACKAGE_CANNOT_WELCOME',
+          code: 'PACKAGE_CANNOT_WELCOME',
+          message: 'Only a free package that is live can be given to everyone who joins.',
+        });
+      }
+      if (on) {
+        await tx.coachPackage.updateMany({
+          where: { coach_id: coachUserId, welcome: true },
+          data: { welcome: false },
+        });
+      }
+      return tx.coachPackage.update({ where: { id: packageId }, data: { welcome: on } });
+    });
+  }
+
   // List packages for a coach. Owner = the coach themselves (manage view).
   // Archived rows are included when the management caller requests them.
   async listForCoach(
@@ -919,7 +957,12 @@ export class PackagesService {
     // so a client who moved away leaves the list; their sales stay in Money.
     const ids = page.map((r) => r.client_user_id);
     const moved = await movedAwayClientIds(this.prisma, coachUserId, ids);
-    const subscribers = page.filter((r) => !moved.has(r.client_user_id));
+    const listed = page.filter((r) => !moved.has(r.client_user_id));
+    const pieces = await givenPieces(
+      this.prisma,
+      listed.map((r) => r.id),
+    );
+    const subscribers = listed.map((r) => ({ ...r, pieces: pieces(r.id) }));
     const [view] = await this.managementViews([pkg]);
     return {
       subscribers,

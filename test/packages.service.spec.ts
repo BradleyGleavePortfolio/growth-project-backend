@@ -123,6 +123,8 @@ function makePrismaStub() {
         }).length,
       ),
     },
+    // START-SELF: nobody here was given a piece.
+    scheduledDrop: { findMany: jest.fn(async () => []) },
     coachPackageContent: {
       count: jest.fn(async ({ where }: any) =>
         contents.filter(
