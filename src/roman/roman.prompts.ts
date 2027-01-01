@@ -83,6 +83,8 @@ export interface BuildSystemPromptInput {
   clientData?: string | null;
   /** A-R3-1: the client's data could not be loaded for this turn. */
   clientDataUnavailable?: boolean;
+  /** romanToday: the day it is for the person talking; null when their time zone is not known. client_data carries its own. */
+  today?: string | null;
   /**
    * R11-00: v1.1 turn-augmenter blocks (client memory, then coach method),
    * each its own section appended after client_data on the client surface,
@@ -105,6 +107,16 @@ export interface BuildSystemPromptInput {
 /** CF-ROMAN-COPY-B-128 (owner default 10-07): no second introduction for a returning client. */
 export const ROMAN_MET_BEFORE_LINE =
   'You have spoken with this client in earlier chats. Do not introduce yourself or say who you are again unless they ask, and do not claim to remember anything you cannot see here.';
+
+/** "Friday, January 1, 2027" in `timeZone`. */
+export const romanToday = (now: Date, timeZone: string): string =>
+  new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone }).format(now);
+
+/** A turn without client_data: the weekday that ROMAN_DATE_RULE asks for can only come from the day it is. */
+const todaySection = (today: string | null | undefined): string =>
+  today
+    ? `# TODAY\nToday is ${today} where the person you are talking to lives. Work out the weekday of any other date from this day.`
+    : '# TODAY\nYou do not know which day it is. This comes before the rule on dates: leave the weekday out, unless the person wrote it.';
 
 /** R11-T3: when and how to use the read tools (tools turns only). */
 export const ROMAN_TOOLS_SECTION =
@@ -190,7 +202,7 @@ function surfaceFraming(surface: RomanSurface): string {
  * roman-coach-v1: coach Roman says it sees no client data and never states a
  * number it was not given.
  * roman-coach-v2 (ROMAN-MAP-BE): where things are in the app, what a hello gets, and the name TGP Fitness.
- * roman-coach-v3 (SERVER-SMALL-2): dates the American way.
+ * roman-coach-v3 (SERVER-SMALL-2): dates the American way, and the day it is.
  */
 export const ROMAN_COACH_PROMPT_VERSION = 'roman-coach-v3';
 
@@ -240,10 +252,12 @@ export function buildRomanSystemPrompt(input: BuildSystemPromptInput): string {
     }`,
     ...(tools ? [ROMAN_TOOLS_SECTION, ROMAN_ANSWER_CONTRACT] : []),
   ];
+  const data = surface === 'client' ? clientData?.trim() : null;
+  if (!data) sections.push(todaySection(input.today));
 
   if (surface === 'client') {
-    if (clientData && clientData.trim().length > 0) {
-      sections.push(clientData.trim());
+    if (data) {
+      sections.push(data);
     } else if (clientDataUnavailable) {
       sections.push(ROMAN_CLIENT_DATA_UNAVAILABLE_NOTICE);
     }

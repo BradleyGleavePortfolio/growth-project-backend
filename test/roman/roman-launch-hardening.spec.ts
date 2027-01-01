@@ -1078,14 +1078,18 @@ describe('a Roman turn is told the day it is, or writes no weekday', () => {
 
   it("coach: today is the day in the coach's own time zone", async () => {
     const system = await promptOf('coach', 'America/New_York');
-    expect(system).toContain('Today is Friday, January 1, 2027 where the person you are talking to lives.');
+    expect(system).toContain(
+      'Today is Friday, January 1, 2027 where the person you are talking to lives.',
+    );
     expect(system).not.toContain('You do not know which day it is');
   });
 
   it("client whose data is not there: today is the day in the client's own time zone", async () => {
     const system = await promptOf('client', 'Asia/Tokyo');
     expect(system).toContain('# CLIENT DATA UNAVAILABLE');
-    expect(system).toContain('Today is Saturday, January 2, 2027 where the person you are talking to lives.');
+    expect(system).toContain(
+      'Today is Saturday, January 2, 2027 where the person you are talking to lives.',
+    );
   });
 
   it.each(['coach', 'client'] as const)('%s without a known zone: no weekday', async (surface) => {
