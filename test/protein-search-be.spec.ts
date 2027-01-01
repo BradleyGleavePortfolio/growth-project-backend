@@ -352,6 +352,12 @@ describe('PROTEIN-SEARCH-BE: a known brand never has an empty page', () => {
     expect((await s.search('1 scoop gold standard whey')).names).toEqual([powder[0]]);
   });
 
+  it('a word with a wrong letter that no list knows is left out before the page is empty', async () => {
+    const list = { core: [BOTTLE_42], elite: [BOTTLE_42], 'core elite': [BOTTLE_42] };
+    const s = setup({ list });
+    expect((await s.search('core powr elite 42g')).names).toEqual([BOTTLE_42[0]]);
+  });
+
   it('a brand with a wrong letter: "farlife"', async () => {
     const s = setup({ list: { fairlife: FAIRLIFE } });
     const { names, answer } = await s.search('farlife 30g protein');
