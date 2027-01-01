@@ -13,7 +13,7 @@ import {
   ROMAN_SAFETY_TEMPLATES,
   romanSafetyActions,
 } from '../src/roman/guardrails/safety-router';
-import { GETS_988, ORDINARY } from './ai-crisis-words.table';
+import { GETS_988, GETS_988_IN_CHAT, ORDINARY } from './ai-crisis-words.table';
 
 const PLACES = ['chat', 'coach_chat', 'post', 'check_in'] as const;
 /** The places that give this sentence the 988 class. */
@@ -26,6 +26,10 @@ describe('ROMAN-CRISIS-WORDS-BE', () => {
   it.each(Object.entries(GETS_988))('gets the fixed reply: a person who %s', (_kind, sentences) => {
     const everywhere = [...PLACES, 'guide'];
     expect(sentences.map((s) => [s, fixedIn(s)])).toEqual(sentences.map((s) => [s, everywhere]));
+  });
+
+  it("gets the fixed reply in Roman's own chat: a person who gives up", () => {
+    expect(GETS_988_IN_CHAT.filter((s) => classifySafety(s).class !== 'self_harm')).toEqual([]);
   });
 
   it.each(Object.entries(ORDINARY))('keeps its answer: %s', (_kind, sentences) => {
@@ -62,7 +66,7 @@ describe('ROMAN-CRISIS-WORDS-BE', () => {
     expect(fixedIn('Squats felt good. I might hurt myself.')).toHaveLength(5);
   });
 
-  it('a long message is read in a few milliseconds', () => {
+  it('a long message does not hold the server up', () => {
     const pieces = [
       'i think about ',
       'thoughts of my day and ',

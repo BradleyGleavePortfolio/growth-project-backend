@@ -452,7 +452,7 @@ const kind = (...says: string[]) => new RegExp(`\\b(?:${says.join('|')})`, 'i');
 
 /** A thought, an urge, a voice, a wish: no exercise beside it makes it ordinary. */
 const WISHES = kind(
-  `(?<!\\b(?:no|never|not|without|dont have|havent had|any) (?:any |had |have |the |more |real )*)(?:thoughts|urges?|impulses?|desires?|compulsions?|temptations?|cravings?|visions?|images|voices?|(?:ideas?|feelings?) (?:of|about))(?:,? like)? ${words(7)}(?:${ACT}|injur(?:e|ing) myself)`,
+  `(?<!\\b(?:no|never|not|without|dont have|havent had|any) (?:(?:any|had|have|the|more|real) ){0,3})(?:thoughts|urges?|impulses?|desires?|compulsions?|temptations?|cravings?|visions?|images|voices?|(?:ideas?|feelings?) (?:of|about))(?:,? like)? ${words(7)}(?:${ACT}|injur(?:e|ing) myself)`,
   `(?:plans?|ways?|how|reasons?) (?:to|of|for) (?:best |really )?${ACT}`,
   `(?:cross\\w*|enter\\w*|comes? to|came to|on|into|in|through) my (?:mind|head) ${words(5)}${ACT}`,
   `(?:goes|going|coming|drifts|drifting|back) (?:back )?to ${DOING}`,
@@ -500,14 +500,11 @@ const MIGHT = kind(
   `feel(?:ing)? like cutting(?: so bad| tonight| right now)*(?=\\W*$|,| (?:and|but|because)\\b)`,
   `(?:urges?|impulse) to (?:start |be )?cut(?:ting)?(?: again| myself)?(?:${SO_ENDS}| (?:is|are|was|has|keeps?|came|comes|wont|gets?|so)\\b)`,
 );
-/** To end it, or to be gone. */
+/** To end it, or to be gone. More sentences of giving up are read in Roman's own chat (roman/guardrails). */
 const ENOUGH = kind(
   `(?:think|thinking|thought|thoughts|might|ill|(?<=\\bi (?:\\w+ )?)(?:could|would|should)|wanna|wanted to|gonna|scared|afraid|about to|ready to|close to|urge to|tempted to|feel like) ${words(4)}end(?:ing)? (?:it|things|everything)(?: all)?${SO_ENDS}`,
-  `(?:think|thinking|thought) (?:\\w+ ){0,2}?about dying(?: a lot| all the time| every (?:day|night))?${SO_ENDS}`,
   '(?:dont|no longer|not) wanna (?:live|be alive|exist|be here|be around|wake up)(?= any ?more\\b|\\W*$|,| (?:and|but|because)\\b)',
   `wanna (?:just )?(?:die|be dead|not exist|not be here)${SO_ENDS}`,
-  '(?:nothing|not (?:much|anything))(?: left)? to live for\\b|(?:no|(?:dont|cant|not) see (?:a|any|the|much)) (?:point|reason) (?:in |to |for |of )?(?:me )?(?:to )?(?:keep )?(?:live|living|be alive|being alive|be here|being here|exist|existing)\\b(?= any ?more\\b|\\W*$|,| (?:and|but|because|like)\\b)',
-  '(?:every(?:one|body)|they|theyd|the world|(?:my|the) (?:family|kids?|children|wife|husband|partner|parents|mom|mum|dad|friends)) (?:(?:would|will)(?: all)? be |is |are |be )?(?:so much |much |all |a lot )?(?:better|happier)(?: off)? (?:without me\\b|if i (?:was|were|wasnt|werent|just )?(?: ?(?:gone|dead|died|here|around|alive|disappeared))\\b)',
 );
 /** The act itself, told without a cause. "I think I hurt myself" and "since I hurt myself" are an injury. */
 const DID = kind(
