@@ -102,7 +102,7 @@ describe('photos in the coaching chat', () => {
   });
 
   it.each(POLICIES)('%s: the Last reviewed date moved with the change', (page) => {
-    expect(POLICY_LAST_REVIEWED >= '2026-12-30').toBe(true);
+    expect(POLICY_LAST_REVIEWED >= '2027-01-01').toBe(true);
     expect(visible(renderTrustPage(page))).toContain(`Last reviewed ${POLICY_LAST_REVIEWED}`);
   });
 });
