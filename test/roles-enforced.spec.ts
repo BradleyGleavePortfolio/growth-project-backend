@@ -57,6 +57,8 @@ const LEGACY_GUARD_ALLOWLIST: Array<{
   { controller: 'AuthController', method: 'selectRole', reason: 'JwtAuthGuard per-handler; student-accessible' },
   { controller: 'AuthController', method: 'getMe', reason: 'JwtAuthGuard per-handler; student-accessible' },
   { controller: 'AuthController', method: 'becomeCoach', reason: 'JwtAuthGuard per-handler; student-accessible' },
+  { controller: 'AuthController', method: 'getSecondStep', reason: 'TWO-STEP-BE: JwtAuthGuard per-handler; the caller only; a client is answered available false' },
+  { controller: 'AuthController', method: 'syncSecondStep', reason: 'TWO-STEP-BE: JwtAuthGuard per-handler; the caller only; the service refuses turning on for a client, a former coach may turn it off' },
   { controller: 'AuthController', method: 'issueRecentAuthToken', reason: 'JwtAuthGuard per-handler; student-accessible' },
   { controller: 'AccountDeletionController', method: 'requestDeletion', reason: 'JwtAuthGuard at class level; self-scoped to req.user.id; every account role incl. sub_coach may delete itself (B-608-7)' },
   { controller: 'AccountDeletionController', method: 'confirmDeletion', reason: 'JwtAuthGuard at class level; scoped by the single-use deletion token (legacy email link), not by role; every account role incl. sub_coach (B-608-7)' },

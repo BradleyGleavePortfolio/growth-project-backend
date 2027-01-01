@@ -188,7 +188,8 @@ const LIST_B = [
 /**
  * Registry rows that stay OFF: held by v1.1, #ALM-D84 op 3 and OR-1217-3 (main's rows). The
  * voice notes and pay page rows went ON with SWITCH-ON-BE, the photos row with PHOTOS-ON-BE; the
- * wearable prompts row went OFF with WATCH-PROMPTS-OFF-BE (#CABO-E35).
+ * wearable prompts row went OFF with WATCH-PROMPTS-OFF-BE (#CABO-E35). The second step at sign-in
+ * (TWO-STEP-BE) starts OFF: the store versions that can ask for it go out first.
  */
 const HELD_OFF_ROWS = [
   'FEATURE_COMMUNITY_AI_TRIAGE',
@@ -199,6 +200,7 @@ const HELD_OFF_ROWS = [
   'FEATURE_SCOUT_RECONSTRUCT',
   'GOOGLE_CALENDAR_ENABLED',
   'GOOGLE_MEET_ENABLED',
+  'SECOND_STEP_ENABLED',
 ];
 
 /**
@@ -273,7 +275,7 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
     expect(wrong).toEqual([]);
   });
 
-  it('T4 list B rows ON with auto flip false and an A1.10 description; only the seven held rows and the prompts row are OFF', () => {
+  it('T4 list B rows ON with auto flip false and an A1.10 description; only the seven held rows, the prompts row and the second step row are OFF', () => {
     const switched = [
       'FEATURE_COMMUNITY_VOICE_NOTES',
       'GUEST_PAY_PAGE_ENABLED',
