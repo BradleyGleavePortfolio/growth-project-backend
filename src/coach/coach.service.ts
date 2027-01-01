@@ -1,4 +1,10 @@
-import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { AuditAction, AuditService } from '../audit/audit.service';
@@ -12,7 +18,11 @@ import { newestOfEachDay, WEIGH_INS_NEWEST_FIRST } from '../weight/weight-order'
 import { plannedDay } from '../workout/planned-day';
 import { COACH_CLIENT_ROW, clientArchivedAudit, setArchived } from './archive-client';
 import { clientWeek } from './client-week';
+import { firstWeekFacts, firstWeekOf, type FirstWeek, type FirstWeekRow } from './first-week';
 import { againstPlan, LOGGED_WORKOUT, NOT_KNOWN, PLANNED_DAY, workoutsOfDay } from './not-done';
+
+const logger = new Logger('CoachService');
+type FirstWeeks = Awaited<ReturnType<typeof firstWeekFacts>>;
 
 // Concrete payload shapes for the timeline/summary slices below. These
 // derive their structure from the Prisma findMany calls so adding columns
@@ -222,12 +232,17 @@ export class CoachService {
    * scope the client has not granted is null, and the profile is sent only
    * with body-metrics consent, exactly as getClientSummary does. Owners
    * bypass consent. Five grouped queries per page, never one per client.
+   * NEW-CLIENTS: and `first_week` for a client in the first seven days with
+   * the coach (first-week.ts, 5 more when somebody on the page is new); null
+   * on every other row, and on all of them when those reads fail.
    */
-  async withRosterActivity<T extends { id: string; profile?: unknown }>(
+  async withRosterActivity<T extends FirstWeekRow>(
     coachId: string,
     callerRole: string | undefined,
     rows: T[],
-  ): Promise<Array<Omit<T, RosterHiddenField> & { activity: RosterActivity }>> {
+  ): Promise<
+    Array<Omit<T, RosterHiddenField> & { activity: RosterActivity; first_week: FirstWeek | null }>
+  > {
     if (rows.length === 0) return [];
     const ids = rows.map((r) => r.id);
     const granted = await this.rosterFitnessConsents(coachId, ids, callerRole);
@@ -239,8 +254,8 @@ export class CoachService {
 
     type MaxDate = { user_id: string; _max: { date: Date | null } };
     type Counted = { user_id: string; _count: { _all: number }; _min: { logged_at: Date | null } };
-    type Grouped = [MaxDate[], MaxDate[], MaxDate[], MaxDate[], Counted[]];
-    const [food, workouts, weights, checkIns, toReview]: Grouped = await Promise.all([
+    type Grouped = [MaxDate[], MaxDate[], MaxDate[], MaxDate[], Counted[], FirstWeeks];
+    const [food, workouts, weights, checkIns, toReview, fresh]: Grouped = await Promise.all([
       foodIds.length
         ? this.prisma.loggedFoodEntry.groupBy({
             by: ['user_id'],
@@ -277,6 +292,10 @@ export class CoachService {
             _min: { logged_at: true },
           })
         : Promise.resolve<Counted[]>([]),
+      firstWeekFacts(this.prisma, coachId, rows).catch((err: unknown): FirstWeeks => {
+        logger.warn(`first week not read: error=${err instanceof Error ? err.name : 'unknown'}`);
+        return new Map();
+      }),
     ]);
 
     const day = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
@@ -340,6 +359,11 @@ export class CoachService {
             ? (reviewOldest.get(row.id) ?? null)
             : null,
         },
+        first_week: firstWeekOf(
+          fresh.get(row.id),
+          has(ConsentScope.FITNESS_WORKOUTS) ? workoutOn.has(row.id) : null,
+          has(ConsentScope.FITNESS_FOOD_MACROS) ? foodOn.has(row.id) : null,
+        ),
       };
     });
   }
