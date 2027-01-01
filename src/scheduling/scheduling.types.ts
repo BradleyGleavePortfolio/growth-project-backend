@@ -182,6 +182,9 @@ export const REQUEST_EXPIRED_END_REASON = 'request_expired';
 /** end_reason written when a client's move cancels a session (owner HIST-2b). */
 export const CLIENT_MOVED_END_REASON = 'client_moved';
 
+/** end_reason written when a client's deleted account cancels a session. */
+export const ACCOUNT_DELETED_END_REASON = 'account_deleted';
+
 // Stable machine codes for scheduling failures. Every BadRequest/Conflict the
 // booking surface throws carries one of these as `code` (and, for older
 // clients, as `error`) plus a human message.

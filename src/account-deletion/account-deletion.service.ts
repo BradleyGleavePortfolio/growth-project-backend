@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -40,6 +41,10 @@ import {
   recordVoiceErasures,
 } from '../community/voice/voice-erasure';
 import { chatPhotoErasures, PHOTO_CARD_TYPE } from '../messaging/chat-photos';
+import {
+  SchedulingSessionLifecycleService,
+  type MoveCancelledSession,
+} from '../scheduling/scheduling-session-lifecycle.service';
 
 // ─── State machine ────────────────────────────────────────────────────────────
 //
@@ -185,6 +190,7 @@ export class AccountDeletionService {
     private readonly storage: AccountDeletionStorageService,
     private readonly billing: AccountDeletionBillingService,
     private readonly vendors: AccountDeletionVendorsService,
+    @Optional() private readonly sessions?: SchedulingSessionLifecycleService,
   ) {}
 
   // ── Helpers ───────────────────────────────────────────────────────────────
@@ -767,7 +773,12 @@ export class AccountDeletionService {
         tx,
       ): Promise<
         | { skipped: FinalizeSkipReason }
-        | { supabaseId: string | null; voiceWork: VoiceErasureRow[]; vendorWork: VendorWork }
+        | {
+            supabaseId: string | null;
+            voiceWork: VoiceErasureRow[];
+            vendorWork: VendorWork;
+            cancelled: MoveCancelledSession[];
+          }
       > => {
         const user = await this.lockUser(tx, userId, 'skip');
         if (!user) {
@@ -856,6 +867,11 @@ export class AccountDeletionService {
         const othersRows =
           (await eraseOldMessageNotices(tx, userId)) +
           (await eraseFromOthersNotifications(tx, [userId]));
+
+        // 1d. SESSIONS-AFTER-ERASE-BE: their sessions ahead are cancelled, so no
+        //     coach keeps a booked time without a client. Before the manifest
+        //     takes the client and the call off the rows.
+        const cancelled = (await this.sessions?.cancelLeftByErase(tx, userId)) ?? [];
 
         // 2. Tombstone. Runs before the manifest because it clears User-row
         //    FKs (default payout method) to rows the manifest deletes.
@@ -948,12 +964,13 @@ export class AccountDeletionService {
         this.logger.log(
           `account deletion finalized user=${userId} rows=${rowsChanged} objects=${storage.removed} subscriptions=${billing.canceled}`,
         );
-        return { supabaseId: user.supabase_id, voiceWork, vendorWork };
+        return { supabaseId: user.supabase_id, voiceWork, vendorWork, cancelled };
       },
       { timeout: FINALIZE_TX_TIMEOUT_MS, maxWait: 10_000 },
     );
 
     if ('skipped' in committed) return { outcome: 'skipped', reason: committed.skipped };
+    await this.sessions?.finishEraseCancels(committed.cancelled);
     await this.sweepOthersNotifications(userId);
     await this.verifyVoiceErasures(userId, committed.voiceWork);
     await this.eraseAtVendors(userId, committed.vendorWork, { firstAttempt: true });
