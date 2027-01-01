@@ -490,6 +490,12 @@ one cohort per program, and the `ClinicProgramSet`. Idempotent per
 refused. Production is refused unless the fixture is owner-approved and
 `CLINIC_PROGRAMS_SEED_APPROVED=<fixture_version>:<sha256>` is set.
 
+`clinic-programs.v2` (the file keeps its name) is v1 in plain words: exercises,
+sets, counts, rests and days are the same, held by
+`test/seed-program-words.spec.ts`. Every note keeps its start, for example
+`REPS. RPE 3. WORK.`: the server reads the unit, the extra-care row and the
+effort from it, and the app turns it into "Effort 3 of 10."
+
 ```bash
 CLINIC_OWNER_COACH_EMAIL=owner@example.com npx ts-node scripts/seed-clinic-programs.ts --dry-run
 CLINIC_OWNER_COACH_EMAIL=owner@example.com npx ts-node scripts/seed-clinic-programs.ts

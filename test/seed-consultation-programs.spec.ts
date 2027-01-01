@@ -148,7 +148,7 @@ describe('production guard', () => {
     );
     expect(() =>
       assertSeedAllowed(
-        { NODE_ENV: 'production', CLINIC_PROGRAMS_SEED_APPROVED: 'clinic-programs.v1:wrong' },
+        { NODE_ENV: 'production', CLINIC_PROGRAMS_SEED_APPROVED: 'clinic-programs.v2:wrong' },
         approved,
       ),
     ).toThrow();
@@ -196,7 +196,7 @@ describe('seedConsultationPrograms', () => {
     ]);
     expect(w.sets[0]).toMatchObject({
       coach_id: 'coach-1',
-      fixture_version: 'clinic-programs.v1',
+      fixture_version: 'clinic-programs.v2',
       fixture_sha256: fx.sha256,
       is_house: false,
     });
