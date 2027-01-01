@@ -137,8 +137,8 @@ const STEP_CWD = (text: string) =>
 const JOB_DEFAULT_CWD = (text: string) =>
   edit(
     text,
-    '  build-and-test:\n',
-    '  build-and-test:\n    defaults:\n      run:\n        working-directory: scripts/secrets\n',
+    '  checks:\n',
+    '  checks:\n    defaults:\n      run:\n        working-directory: scripts/secrets\n',
   );
 const WORKFLOW_DEFAULT_CWD = (text: string) =>
   edit(text, '\njobs:\n', '\ndefaults:\n  run:\n    working-directory: scripts/secrets\n\njobs:\n');
@@ -152,10 +152,7 @@ const PROBES: Array<[string, Mutation]> = [
     'Sol probe 2: strictNullChecks:false while strict:true remains',
     { tsconfig: (c) => void (c.compilerOptions.strictNullChecks = false) },
   ],
-  [
-    'build-and-test job defaults move every run step to scripts/secrets',
-    { workflow: JOB_DEFAULT_CWD },
-  ],
+  ['checks job defaults move every run step to scripts/secrets', { workflow: JOB_DEFAULT_CWD }],
   ['workflow defaults move every run step to scripts/secrets', { workflow: WORKFLOW_DEFAULT_CWD }],
   [
     'noImplicitAny:false while strict:true remains',
@@ -170,10 +167,9 @@ const PROBES: Array<[string, Mutation]> = [
     { tsconfig: (c) => void Object.assign(c, { include: ['src', 'test'] }) },
   ],
   [
-    'Opus C-694-2: build-and-test job-level if: (a skipped required job reports as passing)',
+    'Opus C-694-2: checks job-level if: (a skipped type gate checks nothing)',
     {
-      workflow: (t) =>
-        edit(t, '  build-and-test:\n', "  build-and-test:\n    if: github.event_name == 'push'\n"),
+      workflow: (t) => edit(t, '  checks:\n', "  checks:\n    if: github.event_name == 'push'\n"),
     },
   ],
   [
