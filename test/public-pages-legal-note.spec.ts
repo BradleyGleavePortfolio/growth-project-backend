@@ -241,7 +241,7 @@ describe('what the policy pages show where the note stood (LEGAL-NOTE-BE)', () =
     expect(intro.endsWith(last)).toBe(true);
   });
 
-  it.each(['privacy', 'consumer-health', 'terms'] as const)(
+  it.each(['privacy', 'consumer-health', 'terms', 'status'] as const)(
     '%s: no footnote, and the footer follows the last section with nothing between',
     (page) => {
       const html = renderTrustPage(page);
@@ -254,10 +254,6 @@ describe('what the policy pages show where the note stood (LEGAL-NOTE-BE)', () =
     [
       'security',
       'We list certifications only when we hold them. The absence of a certification on this page means we have not obtained it.',
-    ],
-    [
-      'status',
-      'A live status feed will replace the static narrative on this page when third-party monitoring is wired in. The URL stays the same.',
     ],
   ])('%s: its own footnote stays word for word', (page, footnote) => {
     expect(renderTrustPage(page)).toContain(
