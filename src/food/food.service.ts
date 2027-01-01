@@ -43,6 +43,7 @@ import {
   typedBrands,
 } from './food-spelling';
 import { BRAND_WORDS, PACK_WORDS } from './food-brand-words';
+import { oneOfEach, packBrand, readable } from './food-names';
 import { brandOfTypedStore, storeBrandQuery, storeOwnWords } from './food-stores';
 import {
   CHAIN_TAG,
@@ -65,6 +66,7 @@ import {
   isKindOfFood,
   isMet,
   isOfKind,
+  isProteinMeant,
   isProteinTyped,
   opensByWeight,
   proteinBrandOf,
@@ -91,7 +93,9 @@ export interface FoodSearchResponse {
 }
 
 /** BRAND-FOODS-BE: the shared answer as it is kept: which rows came from our own brand list, for the ranking only. */
-type SharedAnswer = FoodSearchResponse & { list_ids?: string[] };
+type SharedAnswer = TypedAnswer & { list_ids?: string[] };
+/** PROTEIN-SEARCH-BE: whether a service refused, so that it is not asked again at once. */
+type TypedAnswer = FoodSearchResponse & { refused?: boolean };
 
 interface UsdaNutrient {
   nutrientName?: string;
@@ -107,6 +111,8 @@ interface UsdaFood {
   description: string;
   foodNutrients?: UsdaNutrient[];
   brandOwner?: string;
+  /** The name on the pack of a Branded food ("PURE PROTEIN"), beside its company in brandOwner. */
+  brandName?: string;
   foodCategory?: string | { id?: number; code?: string; description?: string };
   householdServingFullText?: string;
   servingSize?: number;
@@ -563,12 +569,7 @@ function rankFoodResults(
         ? 0
         : 1;
   const listed = [...byIdentity.values()];
-  const holdsWords = holdsEveryWord(q, brands, listed);
-  // PROTEIN-SEARCH-BE: "1 bar" of a brand is its bar, when its name is only the taste.
-  const less = wish || isProteinTyped(typed) ? withoutKind(q, brands) : null;
-  const holdsLess = less ? holdsEveryWord(less, brands, listed) : () => false;
-  const holdsTyped = (item: FoodResult) =>
-    holdsWords(item) || (holdsLess(item) && isOfKind(q, item));
+  const holdsTyped = holdsTypedFood(q, brands, listed, wish);
   const knownFood = listed.some(
     (item) => !fromList.has(item.id) && (item.basic_food || tierOf(item) > 0) && holdsTyped(item),
   );
@@ -722,8 +723,25 @@ function rankFoodResults(
 }
 
 /**
- * PROTEIN-SEARCH-BE: the rows in the order of the typed grams of protein. Bare grams ("fairlife 30g") that are the protein of
- * no row that holds the typed words are an amount ("kind bar 40g"): then the order is the one without them.
+ * Whether a row holds every typed word. PROTEIN-SEARCH-BE: a brand's bar whose name is only its taste ("Caramel Cashew") says
+ * in its serving ("1 bar") that it is the typed kind of food.
+ */
+function holdsTypedFood(
+  typed: string,
+  brands: TypedBrands,
+  rows: FoodResult[],
+  wish: ProteinWish | null,
+): (item: FoodResult) => boolean {
+  const holds = holdsEveryWord(typed, brands, rows);
+  const less = wish || isProteinTyped(typed) ? withoutKind(typed, brands) : null;
+  if (!less) return holds;
+  const holdsLess = holdsEveryWord(less, brands, rows);
+  return (item) => holds(item) || (holdsLess(item) && isOfKind(typed, item));
+}
+
+/**
+ * PROTEIN-SEARCH-BE: the rows in the order of the typed grams of protein. Bare grams that are no protein ("kind bar 40g") are an
+ * amount: then the order is the one without them.
  */
 function rankForWish(
   items: FoodResult[],
@@ -737,10 +755,33 @@ function rankForWish(
   const rank = (by: ProteinWish | null) =>
     rankFoodResults(items, typed, limit, own, brands, fromList, by);
   const results = rank(wish);
-  if (!wish || wish.isSure) return { results, isAmount: false };
-  const [first] = results;
-  const isProtein = first && isMet(wish, first) && holdsEveryWord(typed, brands, results)(first);
-  return isProtein ? { results, isAmount: false } : { results: rank(null), isAmount: true };
+  if (!wish || isProteinMeant(wish, results.filter(holdsTypedFood(typed, brands, results, wish))))
+    return { results, isAmount: false };
+  return { results: rank(null), isAmount: true };
+}
+
+/**
+ * The portion of a USDA food. R2 (LO-FOOD B2): with no package serving it is 100 g, so it is called "100 g", never "1 serving".
+ * PROTEIN-SEARCH-BE: a packaged food's serving is its label's. USDA counts the numbers for 100 g out of that serving, so they
+ * agree with the label's own calories for it (all but 9 of 409,252 foods in its file of 2026-10-29). Millilitres are written
+ * behind the words, as in the brand list ("1 Bottle (414 ml)").
+ */
+function usdaServing(food: UsdaFood): { text: string; isLabel: boolean } {
+  const { householdServingFullText: words, servingSize: size, servingSizeUnit = '' } = food;
+  const unit = /^(?:g|grm|gm)$/i.test(servingSizeUnit)
+    ? 'g'
+    : /^mlt?$/i.test(servingSizeUnit)
+      ? 'ml'
+      : '';
+  if (food.dataType !== 'Branded' || !unit || !size || !(size > 0))
+    return {
+      text: words || (size ? `${size}${servingSizeUnit || 'g'}` : HUNDRED_GRAMS),
+      isLabel: false,
+    };
+  const amount = `${Math.round(size * 10) / 10} ${unit}`;
+  const isSaid = unit === 'g' || /\bml\b/i.test(words ?? '');
+  const text = !words ? amount : isSaid ? words : `${words} (${amount})`;
+  return { text, isLabel: text !== HUNDRED_GRAMS };
 }
 
 /** Two rows whose calories in 100 g are this near say the same of a food: a fifth, or the 5 a label rounds to. */
@@ -1476,10 +1517,23 @@ export class FoodService implements OnModuleInit {
     const text = wish?.text ?? typed;
     const isProtein = wish !== null || isProteinTyped(typed);
     const spelled = isProtein ? await this.brandSpelled(text) : null;
-    let found = await this.searchTyped(spelled ?? text, limit, viewerId, wish);
-    if (!found.results.length && isProtein) {
-      const shorter = await this.fewerWords(spelled ?? text);
-      if (shorter) found = await this.searchTyped(shorter, limit, viewerId, wish);
+    const { refused, ...first } = await this.searchTyped(spelled ?? text, limit, viewerId, wish);
+    let found: FoodSearchResponse = first;
+    if (isProtein && !(await this.holdsIt(found, spelled ?? text, wish))) {
+      // No such food of the brand: its own others, rather than nothing or another maker's. One round more, only then.
+      const words = found.corrected_query ?? spelled ?? text;
+      const fewer = await this.fewerWords(words, !refused);
+      const isAlone = !fewer && !refused && wish && !found.results.length;
+      if (fewer || isAlone) {
+        const { refused: _, ...others } = await this.searchTyped(
+          fewer ?? words,
+          limit,
+          viewerId,
+          fewer ? wish : null,
+        );
+        const { corrected_query, did_you_mean } = found;
+        if (others.results.length) found = { ...others, corrected_query, did_you_mean };
+      }
     }
     return {
       ...found,
@@ -1512,29 +1566,39 @@ export class FoodService implements OnModuleInit {
     return spelled === text.split(/\s+/).join(' ') ? null : spelled;
   }
 
+  /** Whether a protein food was found: a row that holds every typed word, and where no brand is typed any row at all. */
+  private async holdsIt(found: FoodSearchResponse, typed: string, wish: ProteinWish | null) {
+    const words = found.corrected_query ?? typed;
+    const food = parseFoodQuery(amountInFront(words) ?? words).foodName || words;
+    const brands = typedBrands(food, await this.foodVocabulary());
+    if (!brands.words.size) return found.results.length > 0;
+    return found.results.some(holdsTypedFood(food, brands, found.results, wish));
+  }
+
   /**
-   * PROTEIN-SEARCH-BE: what to search for when a brand has no such shake or bar ("kirkland protein shake"): the same words
-   * without the kind of food, then one less at a time from the end, as far as the brand's own; the first our own list knows,
-   * or the brand alone for the outside services.
+   * PROTEIN-SEARCH-BE: what to search for when a brand has no such shake or bar ("kirkland protein shake"), or null: the typed
+   * words without the kind of food, then one less at a time from the end, as far as the brand's own, and of these the first our
+   * own list knows. Else, when the outside services answer, a known brand with its "protein", or the brand alone.
    */
-  private async fewerWords(text: string): Promise<string | null> {
+  private async fewerWords(text: string, isAskedOutside: boolean): Promise<string | null> {
     const all = text.split(/\s+/);
     const { words: brand, storeWords } = typedBrands(text, await this.foodVocabulary());
     const isBrand = (w: string) => foldedWords(w).some((f) => brand.has(f) || storeWords.has(f));
     const tries: string[] = [];
     let left = all.filter((w) => isBrand(w) || !isKindOfFood(w));
-    const least = Math.max(left.filter(isBrand).length, left.some(isBrand) ? 1 : 2);
-    if (left.length < all.length && left.length) tries.push(left.join(' '));
-    while (left.length > least) {
+    const ofBrand = left.filter(isBrand);
+    if (left.length && left.length < all.length) tries.push(left.join(' '));
+    while (left.length > Math.max(ofBrand.length, ofBrand.length ? 1 : 2)) {
       const at = left.map(isBrand).lastIndexOf(false);
       left = left.filter((_, i) => i !== (at < 0 ? left.length - 1 : at));
       tries.push(left.join(' '));
     }
-    for (const fewer of tries) {
-      const rows = await readBrandList(this.prisma, fewer).catch(() => []);
-      if (rows.length) return fewer;
-    }
-    return tries[tries.length - 1] ?? null;
+    const read = (words: string) => readBrandList(this.prisma, words).catch(() => []);
+    const rows = await Promise.all(tries.map(read));
+    const known = tries.find((_, i) => rows[i].length > 0);
+    if (known || !isAskedOutside || !ofBrand.length) return known ?? null;
+    const upToProtein = all.slice(0, all.findIndex((w) => isProteinTyped(w)) + 1).join(' ');
+    return [upToProtein, ...tries].find((words) => words && words !== text) ?? null;
   }
 
   private async searchTyped(
@@ -1543,7 +1607,7 @@ export class FoodService implements OnModuleInit {
     viewerId: string,
     wish: ProteinWish | null,
     isFirst = true,
-  ): Promise<FoodSearchResponse> {
+  ): Promise<TypedAnswer> {
     // FIX-1343-1: a limit that is not a number reads as the default, so no search is kept empty for everybody.
     if (!Number.isFinite(limit)) limit = SHARED_ANSWER_ROWS;
 
@@ -1633,23 +1697,27 @@ export class FoodService implements OnModuleInit {
     const searched = corrected ?? q;
 
     // Own foods first on a name tie, then the same relevance order as before.
-    const { results, isAmount } = rankForWish(
+    const theirIds = new Set(own.map((item) => item.id));
+    const { results: inOrder, isAmount } = rankForWish(
       [...own, ...shared.results],
       searched,
-      limit,
-      new Set(own.map((item) => item.id)),
+      own.length + Math.max(limit, SHARED_ANSWER_ROWS),
+      theirIds,
       typedBrands(searched, vocabulary),
       new Set(shared.list_ids ?? []),
       wish,
     );
+    const results = oneOfEach(inOrder, theirIds).slice(0, limit);
     if (wish && isAmount && opensByWeight(wish, results[0]))
       Object.assign(parsed, { quantity: wish.grams, unit: 'g' });
 
     // FOOD-PLAIN-WORDS-BE: a plain everyday word starts with its own food (plain-foods.ts), behind the member's own.
     const everyday = plain ?? plainFood(searched);
-    const first = everyday && (await this.plainFoodRow(everyday));
+    const everydayRow = everyday && (await this.plainFoodRow(everyday));
+    // PROTEIN-SEARCH-BE: "greek yogurt 20g protein" is the cup with 20 g, when there is one.
+    const first = results[0] && wish && isMet(wish, results[0]) ? null : everydayRow;
     let { quantity, unit } = parsed;
-    if (first) {
+    if (everyday && first) {
       const nameOf = (text: string) => foldedWords(text).join(' ');
       const ownIds = new Set(own.map((item) => item.id));
       const at = results.findIndex((item) => !ownIds.has(item.id));
@@ -1704,13 +1772,16 @@ export class FoodService implements OnModuleInit {
     }
 
     return {
-      results,
+      results: results.map((item) =>
+        theirIds.has(item.id) || item.basic_food ? item : readable(item),
+      ),
       suggestions: [],
       did_you_mean: corrected !== undefined,
       query: rawQ,
       parsed_quantity: quantity,
       parsed_unit: unit,
       ...(corrected !== undefined ? { corrected_query: corrected } : {}),
+      refused: shared.refused,
     };
   }
 
@@ -1853,7 +1924,7 @@ export class FoodService implements OnModuleInit {
       !local.some((item) => namesTheFood(item, q))
     ) {
       const brands = typedBrands(q, vocabulary);
-      const typedOutside = askedOutside(q, wish, brands);
+      const outside = askedOutside(q, wish, brands);
       const less = wish || isProteinTyped(q) ? withoutKind(q, brands) : null;
       const isOfKindRow = (row: BrandFood) => {
         const food = this.mapBrandFood(row);
@@ -1880,7 +1951,7 @@ export class FoodService implements OnModuleInit {
             .then((rows) => rows.filter((row) => isOfKindRow(row)))
             .catch(() => [])
         : [];
-      const usdaAsked = reads.usda(`usda ${q}`, () => this.searchUSDA(typedOutside, 20));
+      const usdaAsked = reads.usda(`usda ${q}`, () => this.searchUSDA(outside.usda, 20));
       const brandedAsked = brandWords && !candidate ? [askBranded(brandWords)] : [];
       // FOOD-SECOND-TRY-BE: whether a row of the other sources holds every typed word.
       const isFound = async () => {
@@ -1901,7 +1972,7 @@ export class FoodService implements OnModuleInit {
       const settled = await Promise.allSettled([
         usdaAsked,
         reads.off(q, () =>
-          this.searchOpenFoodFacts(typedOutside, 20, typed?.offRefused ? undefined : isFound),
+          this.searchOpenFoodFacts(outside.off, 20, typed?.offRefused ? undefined : isFound),
         ),
         ...brandedAsked,
       ]);
@@ -1999,6 +2070,7 @@ export class FoodService implements OnModuleInit {
       did_you_mean: corrected !== undefined,
       query: q,
       ...(corrected !== undefined ? { corrected_query: corrected } : {}),
+      refused: failed,
     };
     // R4 (LS-FOOD B4): a failed or timed-out upstream is not an answer. Keep
     // this list out of the cache so the next search asks again; a real
@@ -2272,11 +2344,7 @@ export class FoodService implements OnModuleInit {
     const sugar = getNutrient('Sugars, total including NLEA') || getNutrient('Sugars, total');
     const sodium = getNutrient('Sodium, Na');
 
-    // R2 (LO-FOOD B2): with no package serving the portion is 100 g, so it is
-    // called "100 g", never "1 serving".
-    const servingDesc =
-      food.householdServingFullText ||
-      (food.servingSize ? `${food.servingSize}${food.servingSizeUnit || 'g'}` : HUNDRED_GRAMS);
+    const { text: servingDesc, isLabel } = usdaServing(food);
 
     // CANONICAL BASIS: USDA FDC's `foodNutrients[].value` is reported per 100g
     // for Foundation / SR Legacy / Branded entries. We keep that basis verbatim
@@ -2291,7 +2359,7 @@ export class FoodService implements OnModuleInit {
     const mapped: FoodResult = {
       id: `usda_${food.fdcId}`,
       name: food.description.trim(),
-      brand_or_restaurant: food.brandOwner?.trim() || null,
+      brand_or_restaurant: packBrand(food.description, food.brandOwner?.trim(), food.brandName),
       category,
       serving_description: servingDesc,
       serving_size_grams: food.servingSize || 100,
@@ -2310,6 +2378,7 @@ export class FoodService implements OnModuleInit {
       // USDA category's density, else no volume.
       ...portionFields(servingDesc, food.servingSize || 100, category, food.description),
       basic_food: food.dataType === 'Foundation' || food.dataType === 'SR Legacy',
+      ...(isLabel ? { label_serving: true } : {}),
     };
     return withBarcode(mapped, food.gtinUpc);
   }

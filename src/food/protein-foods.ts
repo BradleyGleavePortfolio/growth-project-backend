@@ -83,20 +83,39 @@ const KIND_TYPED =
 /** Nobody eats 26 g of a bottle or a bar: beside such a serving bare grams are its protein. */
 const KIND_SERVED = /\b(?:bars?|bottles?|cartons?|shakes?|scoops?|ml)\b/i;
 
+/** Whether a food is bought for its protein: it says so, or its bottle, bar or scoop holds a good part of it. */
+const isProteinFood = (item: FoodResult) =>
+  saysProtein(textOf(item)) ||
+  (KIND_SERVED.test(item.serving_description) &&
+    servingProtein(item) >= 15 &&
+    Number(item.protein_g) * 20 >= Number(item.calories));
+
 /** Whether bare grams are this food's protein: its serving has about so much, and it or what is typed is such a food. */
 export const isMet = (wish: ProteinWish, item: FoodResult) =>
   hasPortion(item) &&
   isNear(item, wish.grams) &&
-  (KIND_TYPED.test(wish.text) ||
-    saysProtein(textOf(item)) ||
-    KIND_SERVED.test(item.serving_description));
+  (KIND_TYPED.test(wish.text) || isProteinFood(item));
+/** No bottle and no bar has more; larger bare grams are a weight when no food has that much protein. */
+const MOST_BARE = 50;
+
+/**
+ * Whether the typed grams are protein. Bare ones are when the first of the rows that hold the typed words has about so much,
+ * or when those rows are protein foods that nobody weighs: then the nearest comes ("muscle milk pro 42g chocolate").
+ */
+export const isProteinMeant = (wish: ProteinWish, holding: FoodResult[]) =>
+  wish.isSure ||
+  (holding.length > 0 &&
+    (isMet(wish, holding[0]) ||
+      (wish.grams <= MOST_BARE &&
+        !POWDER.test(wish.text) &&
+        holding.filter(isProteinFood).length * 2 > holding.length)));
 
 /**
  * Whether the typed weight opens the food. Few grams beside a bar or a shake whose own portion is known are a protein no row
  * has ("quest bar 24g"): then it opens with that portion.
  */
 export const opensByWeight = (wish: ProteinWish, first?: FoodResult) =>
-  !!first && !(KIND_TYPED.test(wish.text) && hasPortion(first) && wish.grams <= 50);
+  !!first && !(KIND_TYPED.test(wish.text) && hasPortion(first) && wish.grams <= MOST_BARE);
 
 const KIND_ALONE = new RegExp(`^(?:${KINDS}|bottles?|cartons?|rtd)$`, 'i');
 /** "shake", "bar", "powder": what kind of food is typed, and no food itself. */
@@ -122,15 +141,24 @@ export function withoutKind(text: string, brands: TypedBrands): string | null {
 /** Whether a row's serving is of the kind that is typed: a bar, a bottle, a scoop. */
 export function isOfKind(typed: string, item: FoodResult): boolean {
   const serving = item.serving_description;
-  if (servingProtein(item) < LEAST) return false;
+  if (!isProteinFood(item)) return false;
   if (/\bbars?\b/i.test(typed)) return /\bbars?\b/i.test(serving);
   if (POWDER_TYPED.test(typed)) return /\bscoops?\b/i.test(serving);
   return DRINK_TYPED.test(typed) && isReadyDrink(item) && KIND_SERVED.test(serving);
 }
 
-/** What the outside services are asked. Beside a brand alone the word "protein" finds its shakes, and not its milk. */
-export const askedOutside = (text: string, wish: ProteinWish | null, brands: TypedBrands) =>
-  wish && foldedWords(text).every((w) => brands.words.has(w)) ? `${text} protein` : text;
+/**
+ * What the outside services are asked. Beside a brand alone the word "protein" finds its shakes, and not its milk. Of the many
+ * thousand foods called "protein shake" Open Food Facts gives twenty: with the grams those that are named for them.
+ */
+export function askedOutside(text: string, wish: ProteinWish | null, brands: TypedBrands) {
+  const words = foldedWords(text);
+  if (!wish) return { usda: text, off: text };
+  if (words.every((w) => brands.words.has(w)))
+    return { usda: `${text} protein`, off: `${text} protein` };
+  const isAnyBrand = words.every((w) => isKindOfFood(w) || isProteinTyped(w));
+  return { usda: text, off: isAnyBrand ? `${wish.grams}g ${text}` : text };
+}
 
 /** USDA's measure of a basic food, which is no serving of it: a spoon of powder, an ounce of a shake. */
 const isMeasure = (item: FoodResult) =>
@@ -146,8 +174,8 @@ interface RankedRow {
 /**
  * The order of a search for a protein food, on top of the one it has.
  * With a wish: the rows that hold every typed word and whose one serving has about that much protein, a name that says the
- * number itself first; then the nearest; then those whose serving nobody knows (100 g); then the rest.
- * Without one, when what is typed or a third of the rows says protein: what is sold under that name, a bottle or a scoop,
+ * number itself first; then the nearest of the same kind; then those whose serving nobody knows (100 g); then the rest.
+ * Without one, when what is typed says protein or half of the rows with a serving are protein foods: what is sold under that name, a bottle or a scoop,
  * before a spoon of powder and before 100 g.
  * Among equals the kind that is typed ("shake", "powder") or that most of them are goes first, then a name that says no more
  * than what is typed, then the numbers most of the rows agree on.
@@ -159,16 +187,20 @@ export function proteinFirst<T extends RankedRow>(
   own: ReadonlySet<string>,
 ): T[] {
   const holding = ranked.filter((s) => s.holdsAll);
-  const sayers = holding.filter((s) => saysProtein(textOf(s.item)));
-  const isSaid = /\b(?:protein|whey|casein|isolate)\b/i.test(typed);
-  if (!holding.length || (wish === null && !isSaid && sayers.length * 3 < holding.length))
-    return ranked;
   const isSold = ({ item }: T) => hasPortion(item) && !isMeasure(item);
-  const alike = holding.filter((s) => isSold(s) && (wish === null || isNear(s.item, wish)));
+  const sold = holding.filter(isSold);
+  const sayers = sold.filter((s) => isProteinFood(s.item));
+  const isSaid = /\b(?:protein|whey|casein|isolate)\b/i.test(typed);
+  if (!holding.length || (wish === null && !isSaid && sayers.length * 2 < Math.max(1, sold.length)))
+    return ranked;
+  const near = wish === null ? [] : sold.filter((s) => isNear(s.item, wish));
+  const alike = near.length ? near : sold;
   const ready = alike.filter((s) => isReadyDrink(s.item)).length;
-  const isDrink = POWDER_TYPED.test(typed)
-    ? false
-    : DRINK_TYPED.test(typed) || ready * 2 > alike.length;
+  // As many of each: the kind of the first.
+  const isMostly =
+    ready * 2 > alike.length ||
+    (ready * 2 === alike.length && ready > 0 && isReadyDrink(alike[0].item));
+  const isDrink = !POWDER_TYPED.test(typed) && (DRINK_TYPED.test(typed) || isMostly);
   const isWanted = ({ item }: T) => isReadyDrink(item) === isDrink;
   const [first] = ranked;
   // "whey protein": our own row of it has its scoop already.
@@ -177,21 +209,28 @@ export function proteinFirst<T extends RankedRow>(
     [ofServing(item, Number(item.calories)) / 10, servingProtein(item)].map(Math.round).join(' ');
   const agreeing = new Map<string, number>();
   for (const s of alike) agreeing.set(numbers(s), (agreeing.get(numbers(s)) ?? 0) + 1);
+  const agreed = Math.max(0, ...agreeing.values());
   const isNamedSo = ({ item }: T) =>
     [item.name, item.brand_or_restaurant ?? ''].some((text) => plain(text).includes(plain(typed)));
   const number = new RegExp(`(?<![\\d.])${wish}\\s*(?:g|grams?)\\b`, 'i');
   const orderOf = (s: T): number[] => {
+    const isOwn = own.has(s.item.id);
     if (!s.holdsAll) return [9];
-    if (wish === null ? !isSold(s) : !hasPortion(s.item)) return [5];
+    if (!isOwn && (wish === null ? !isSold(s) : !hasPortion(s.item))) return [5];
+    const kind = isOwn || isWanted(s) ? 0 : 1;
+    // Numbers that a quarter as many rows have as the ones most of them have are no slip of one person.
+    const odd = !isOwn && (agreeing.get(numbers(s)) ?? 0) * 4 < agreed ? 1 : 0;
+    if (wish === null) return [1, kind, odd];
     const plainest = [
-      isWanted(s) ? 0 : 1,
-      wish !== null && number.test(textOf(s.item)) ? 0 : 1,
+      kind,
+      number.test(textOf(s.item)) ? 0 : 1,
+      odd,
       isNamedSo(s) ? 0 : 1,
       s.extra,
       -(agreeing.get(numbers(s)) ?? 0),
     ];
-    if (wish === null || isNear(s.item, wish)) return [own.has(s.item.id) ? 0 : 1, ...plainest];
-    return [2, Math.round(Math.abs(servingProtein(s.item) - wish)), ...plainest];
+    if (isNear(s.item, wish)) return [isOwn ? 0 : 1, ...plainest];
+    return [2, kind, Math.round(Math.abs(servingProtein(s.item) - wish)), ...plainest];
   };
   const order = new Map(ranked.map((s) => [s, orderOf(s)]));
   const compare = (a: number[], b: number[]) =>
