@@ -1,5 +1,6 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { V1CoachService } from '../src/v1/v1-coach.service';
+import { withPictures } from './utils/pictures-stub';
 
 // In-memory Prisma stub for the V1 BFF service. Mirrors the shape used by
 // test/messaging.service.spec.ts but adds the new tables this PR introduces:
@@ -468,8 +469,11 @@ describe('V1CoachService', () => {
         { id: 'mx-only', coach_id: 'coach-A', client_id: 'client-2', sender_id: 'client-2', body: null,
           voice_url: null, created_at: new Date(at + 1000), read_at: null, deleted_at: new Date(at + 3000) },
       );
+      const { linksFor } = withPictures(svc, { 'client-1': 'https://s.test/c1' });
       const threads = await svc.listThreads(coach('coach-A'));
       const t1 = threads.find((t) => t.clientId === 'client-1')!;
+      expect(t1.avatarUrl).toBe('https://s.test/c1');
+      expect(linksFor.mock.calls).toEqual([['coach-A', ['client-1']]]);
       expect(t1.unreadCount).toBe(1);
       expect(t1.lastMessage).toBe('live reply');
       expect(threads.map((t) => t.clientId)).toEqual(['client-1']);

@@ -35,6 +35,7 @@ import type { PrismaService } from '../../src/prisma.service';
 import { stub } from '../utils/trial-fakes';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 import { plainToInstance } from 'class-transformer';
+import { withPictures } from '../utils/pictures-stub';
 
 const DB_URL = liveTestDatabaseUrl();
 if (!DB_URL && process.env.CI === 'true') {
@@ -537,9 +538,7 @@ const cohortPatch = (body: object) => plainToInstance(UpdateCohortDto, body);
           invite_code: `GP-${randomUUID()}`,
         },
       });
-      await prisma.userProfile.create({
-        data: { user_id: id.A, avatar_url: 'https://example.test/a' },
-      });
+      withPictures(community, { [id.A]: 'https://example.test/a' });
       const coach = { id: id.A, first_name: 'Person', photo_url: 'https://example.test/a' };
       expect(await community.getWorkspace(user('A'), ws.b1)).toMatchObject({
         name: 'Community',

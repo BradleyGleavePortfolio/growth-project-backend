@@ -13,7 +13,7 @@ import { join } from 'path';
 import { POLICY_LAST_REVIEWED, renderTrustPage } from '../src/public-pages/trust-pages.html';
 
 const LINE =
-  'OpenAI — an automatic safety check of photos posted in Community, before they appear. It receives the photo and its caption, with no name or account details.';
+  'OpenAI — an automatic safety check of photos posted in Community and profile pictures, before they appear. It receives the photo and its caption, with no name or account details.';
 
 const ENTITIES: Record<string, string> = {
   '&quot;': '"',

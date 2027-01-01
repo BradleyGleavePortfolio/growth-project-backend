@@ -15,7 +15,7 @@ import type { TrustPage } from '../src/public-pages/trust-pages.html';
 const ALL_TRUST_PAGES: TrustPage[] = ['privacy', 'consumer-health', 'terms', 'security', 'status'];
 
 const OPENAI_LINE =
-  'OpenAI — an automatic safety check of photos posted in Community, before they appear. It receives the photo and its caption, with no name or account details.';
+  'OpenAI — an automatic safety check of photos posted in Community and profile pictures, before they appear. It receives the photo and its caption, with no name or account details.';
 const PHOTOS_LINE =
   'Community photos — the photos you post in a community space, and their captions.';
 const ALERT_LINE =
