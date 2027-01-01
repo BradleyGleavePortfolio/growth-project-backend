@@ -110,10 +110,11 @@ const FREE_SOURCES: readonly (string | null)[] = [
 /**
  * A closed plan (closedUnpaidPlans) that is over at Stripe: no card brings it back, so it is no state of the payment
  * any more, and the client would otherwise not be told why its content is gone. Null when there is none, when the client
- * ended it or moved to another coach, and once the client bought from that coach again.
+ * ended it or moved to another coach, and once the client bought from that coach again or paid the old bill after all
+ * (a charge of this plan since the failure; while the cycle ran it would have ended it). What is open does not change.
  */
 export async function endedUnpaidPlan(
-  db: AccessDb,
+  db: AccessDb & Pick<Prisma.TransactionClient, 'chargeSettlement'>,
   clientId: string,
 ): Promise<EndedUnpaidPlan | null> {
   const ended = (await closedUnpaidPlans(db, clientId)).filter((p) => p.ended);
@@ -137,6 +138,11 @@ export async function endedUnpaidPlan(
         !FREE_SOURCES.includes(a.source),
     );
     if (again) continue;
+    const paid = await db.chargeSettlement.findFirst({
+      where: { purchase_id: p.purchase_id, created_at: { gt: p.entered_at } },
+      select: { id: true },
+    });
+    if (paid) continue;
     const kept = await db.clientPurchase.findFirst({
       where: otherLiveAccessWhere(clientId, p.purchase_id),
       orderBy: { created_at: 'desc' },
