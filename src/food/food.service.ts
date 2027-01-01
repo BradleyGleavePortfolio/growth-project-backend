@@ -472,6 +472,39 @@ function isTypedFood(item: FoodResult, q: string, brands: TypedBrands): boolean 
     food.every((w) => typed.includes(w))
   );
 }
+/**
+ * FOOD-FAST-BE: which rows of the brand list stand where a service's would in an early answer: all of them, but when our own
+ * catalog holds the food of the typed brand (USDA writes it in capitals: "Sauce, barbecue, SWEET BABY RAY'S") only those
+ * named as it is typed, with its calories or with calories that no fewer rows of the list say. So "Fritos" goes before
+ * "Dip, FRITO'S, bean"; a jerky "Sweet Baby Ray's" of Bridgford, the one "DASANI" of 200 kcal and the powder of Pedialyte,
+ * where most rows are its drink, stand behind ours, as in a full answer (placeListRows).
+ */
+function passesCatalog(
+  catalog: readonly FoodResult[],
+  list: readonly FoodResult[],
+  q: string,
+  brands: TypedBrands,
+): (row: FoodResult) => boolean {
+  const read = (text: string) => words(spoken(text).join(' '));
+  const typed = read(q);
+  const held = (rows: readonly FoodResult[]) => rows.filter(holdsEveryWord(q, brands, rows));
+  const isOfTypedBrand = (row: FoodResult) =>
+    row.basic_food &&
+    brandInUsdaName(row) &&
+    read((row.name.match(/[A-Z][A-Z'\u2019]{2,}/g) ?? []).join(' ')).some((w) => typed.includes(w));
+  const ours = held(catalog).filter(isOfTypedBrand);
+  if (!ours.length) return () => true;
+  const listed = held(list);
+  const agree = (a: FoodResult, b: FoodResult) =>
+    saysTheSame(Number(a.calories), Number(b.calories));
+  const sayers = (row: FoodResult) => listed.filter((other) => agree(other, row)).length;
+  const passing = listed.filter(
+    (row) =>
+      read(row.name).every((w) => typed.includes(w)) &&
+      ours.every((our) => agree(our, row) || sayers(our) <= sayers(row)),
+  );
+  return (row) => passing.includes(row);
+}
 /** The best match of a row, its name and what is typed read in each of their ways. */
 const bestMatch = (item: FoodResult, typed: readonly string[]) =>
   namesOf(item)
@@ -703,6 +736,8 @@ function rankFoodResults(
 /** Two rows whose calories in 100 g are this near say the same of a food: a fifth, or the 5 a label rounds to. */
 const SAME_KCAL_SHARE = 0.2;
 const LABEL_STEP = 5;
+const saysTheSame = (a: number, b: number): boolean =>
+  Math.abs(a - b) <= Math.max(LABEL_STEP, SAME_KCAL_SHARE * Math.max(a, b));
 /** So many times more or less is no other kind of the food but a wrong number. */
 const WRONG_TIMES = 1.5;
 /**
@@ -725,9 +760,7 @@ function oddBehind(ranked: Scored[], own: ReadonlySet<string>, typed: string[]):
     !own.has(s.item.id) &&
     kcal(s) > NO_KCAL;
   if (!first || !isPublic(first) || !says(first)) return ranked;
-  const agree = (a: Scored, b: Scored) =>
-    Math.abs(kcal(a) - kcal(b)) <=
-    Math.max(LABEL_STEP, SAME_KCAL_SHARE * Math.max(kcal(a), kcal(b)));
+  const agree = (a: Scored, b: Scored) => saysTheSame(kcal(a), kcal(b));
   // Also a word its brand holds ("Cola" of Pepsi-Cola) or that only starts as typed ("Rotelle" is no "Rotel").
   const beside = (s: Scored) => words(s.item.name).filter((w) => !typed.includes(w));
   const foodOf = (s: Scored) =>
@@ -1842,10 +1875,13 @@ export class FoodService implements OnModuleInit {
     // Merge: local catalog first, then USDA (reliable nutrition, its Branded foods next), then OFF (images), then
     // our own brand list.
     // FOOD-FAST-BE: in an early answer the list's rows of each source stand where that service's would: they are its own
-    // foods. Of rows with one name and brand, the one nearest the middle of their calories goes first.
+    // foods. Which of them do beside a food of ours, passesCatalog says. Of rows with one name and brand, the one nearest the
+    // middle of their calories goes first.
     if (reads.isEarly && list.length) {
       const rows = list.flatMap((row) => this.mapBrandFood(row) ?? []);
-      const ordered = nearestMiddleFirst(rows, rows, (row) => row, true);
+      const ordered = nearestMiddleFirst(rows, rows, (row) => row, true).filter(
+        passesCatalog(local, rows, q, typedBrands(q, vocabulary)),
+      );
       const [listOff, listUsda] = [true, false].map((isOff) =>
         ordered.filter((row) => row.id.startsWith('off_') === isOff).slice(0, 20),
       );
