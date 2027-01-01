@@ -62,6 +62,7 @@ import { plainFood, type PlainFood } from './plain-foods';
 import {
   asKnownBrand,
   everydayFood,
+  isKnownBrand,
   isKnownWord,
   isProteinBrand,
   proteinBrandOf,
@@ -1644,10 +1645,11 @@ export class FoodService implements OnModuleInit {
     refused: TypedAnswer['refused'],
   ): Promise<FoodSearchResponse> {
     const words = (found.corrected_query ?? text).toLowerCase().replace(/['’]/g, '');
-    const brands = typedBrands(words, await this.foodVocabulary());
+    const catalog = await this.foodVocabulary();
+    const brands = typedBrands(words, catalog);
     const ofBrand = proteinBrandWords(words);
     const isOfBrand = (w: string) =>
-      ofBrand.has(w) || foldedWords(w).some((f) => brands.words.has(f));
+      ofBrand.has(w) || isKnownBrand(w, catalog) || foldedWords(w).some((f) => brands.words.has(f));
     const brand = words.split(/\s+/).filter(isOfBrand).join(' ');
     const nearOf = (rows: FoodResult[]) => {
       const holds = holdsTypedFood(words, brands, rows, wish);
