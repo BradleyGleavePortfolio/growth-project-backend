@@ -14,6 +14,7 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import {
   CADENCE_PAYLOAD_SCHEMAS,
   CreateContentSchema,
+  ENDS_FIRST,
   PatchContentSchema,
   PushToExistingSchema,
   PushToExistingResponseSchema,
@@ -25,9 +26,11 @@ import {
 import {
   clientCadencePayload,
   clientClocks,
+  coachZone,
   computeFireAt as sharedComputeFireAt,
   hasDay,
   isText,
+  localDate,
   planOf,
   plannedMoment,
   planPiece,
@@ -36,6 +39,8 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { assertAsks } from './check-in-asks';
 import { wordsToKeep } from './message-words';
+import { wakeWaiting } from './text-gate';
+import { repeats } from './text-schedule';
 import { nameForClient } from '../workout-builder/program-name';
 
 // Prisma's `TransactionClient` minus `$transaction` / `$connect` / etc.
@@ -116,8 +121,9 @@ export class PackageContentsService {
       input.display_title = wordsToKeep(input.display_title);
       input.display_caption = wordsToKeep(input.display_caption);
     }
-    this.assertHourOfText(input.asset_type, input.cadence_payload);
+    this.assertTextKeys(input.asset_type, input.cadence_payload);
     assertAsks(input, input.cadence_payload);
+    await this.assertEndsLater(tenantCoachId, input.cadence_payload);
 
     // (PR-18 B2, #5) Actor-scope guard. A sub-coach must prove they belong
     // to this head-coach team (and, for client-bound assets, that they can
@@ -245,10 +251,11 @@ export class PackageContentsService {
         cadence_kind: input.cadence_kind,
         cadence_payload: parsed.data as object,
       };
+      await this.assertEndsLater(coachUserId, cadence.cadence_payload);
     }
 
     const buildData = (row: CoachPackageContent): Record<string, unknown> => {
-      this.assertHourOfText(row.asset_type, cadence?.cadence_payload);
+      this.assertTextKeys(row.asset_type, cadence?.cadence_payload);
       assertAsks(row, cadence?.cadence_payload);
       // auto_message body contract — if patching titles/captions for an
       // auto_message row, ensure the row STILL has a non-empty body after
@@ -287,12 +294,15 @@ export class PackageContentsService {
     // is back. We take the per-package pg_advisory_xact_lock and validate
     // duplicate-rejection INSIDE the tx. Cheap title/cadence-only patches
     // skip the tx so we don't pay the lock cost when there's no risk.
+    // PACKAGE-REPEATS-BE: a text whose time changes takes it too: the clients who are under way follow the change.
     if (input.display_order === undefined) {
       const row = await this.requireOwnedContent(packageId, contentId);
-      return this.prisma.coachPackageContent.update({
-        where: { id: contentId },
-        data: buildData(row),
-      });
+      if (!cadence || !isText(row)) {
+        return this.prisma.coachPackageContent.update({
+          where: { id: contentId },
+          data: buildData(row),
+        });
+      }
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -336,7 +346,7 @@ export class PackageContentsService {
       // forbids. Such multi-row moves belong on /reorder, which rebuilds
       // the whole sequence atomically. So we reject empty targets here
       // rather than creating a gap.
-      if (input.display_order !== row.display_order) {
+      if (input.display_order !== undefined && input.display_order !== row.display_order) {
         const holders = await tx.coachPackageContent.findMany({
           where: {
             package_id: packageId,
@@ -382,10 +392,12 @@ export class PackageContentsService {
         }
       }
 
-      return tx.coachPackageContent.update({
+      const saved = await tx.coachPackageContent.update({
         where: { id: contentId },
         data: buildData(row),
       });
+      if (cadence) await wakeWaiting(tx, row, saved);
+      return saved;
     });
   }
 
@@ -564,8 +576,10 @@ export class PackageContentsService {
         status: true,
       },
     });
-    const pendingIds = allDropsForContent.filter((d) => d.status === 'pending').map((d) => d.id);
-    const skipped_delivered = allDropsForContent.length - pendingIds.length;
+    const waitingIds = allDropsForContent.filter((d) => d.status === 'pending').map((d) => d.id);
+    const skipped_delivered = allDropsForContent.length - waitingIds.length;
+    // PACKAGE-REPEATS-BE: the waiting rows of a text that repeats follow its settings by themselves.
+    const pendingIds = isText(content) && repeats(content.cadence_payload) ? [] : waitingIds;
 
     if (pendingIds.length === 0) {
       // No drops to touch — the push is a no-op but the call still
@@ -802,7 +816,7 @@ export class PackageContentsService {
     otherwise: Prisma.ScheduledDropUncheckedUpdateManyInput,
   ): Prisma.ScheduledDropUncheckedUpdateManyInput {
     const had = planOf(row.cadence_payload);
-    if (had?.hand) return {};
+    if (had?.hand || repeats(row.cadence_payload)) return {};
     if (!hasDay(piece.cadence_kind)) return otherwise;
     const next = planPiece(piece, purchase, now, clock, had?.day1);
     if (!next?.plan || !next.fire_at) return {};
@@ -913,13 +927,14 @@ export class PackageContentsService {
     const parsed = CreateContentSchema.safeParse(body);
     if (!parsed.success) {
       // An hour that is no hour, or on a kind without a day, is told by the same code as on patch, and so is what
-      // a check-in asks.
+      // a check-in asks, how often a text goes out, until when, and a pause.
+      const ofText = ['at', 'repeat', 'ends', 'paused', 'check_in'];
       const cadence = parsed.error.issues.some(
         (i) =>
-          (i.path[0] === 'cadence_payload' && (i.path[1] === 'at' || i.path[1] === 'check_in')) ||
+          (i.path[0] === 'cadence_payload' && ofText.includes(String(i.path[1]))) ||
           (i.code === 'unrecognized_keys' &&
             i.path.join('.') === 'cadence_payload' &&
-            i.keys.some((key) => key === 'at' || key === 'check_in')),
+            i.keys.some((key) => ofText.includes(key))),
       );
       throw this.zodToBadRequest(parsed.error, cadence ? 'CADENCE_INVALID' : 'CONTENT_INVALID');
     }
@@ -962,13 +977,30 @@ export class PackageContentsService {
     return parsed.data;
   }
 
-  // PACKAGE-DAYS-BE: only a text has an hour; every other piece is there at 0:00 of its day.
-  private assertHourOfText(asset_type: string, cadence_payload: unknown): void {
+  // PACKAGE-DAYS-BE: only a text has an hour; every other piece is there at 0:00 of its day. PACKAGE-REPEATS-BE: and
+  // only a text repeats or is paused.
+  private assertTextKeys(asset_type: string, cadence_payload: unknown): void {
     if (asset_type === 'auto_message') return;
-    if ((cadence_payload as { at?: string } | undefined)?.at === undefined) return;
+    const keys = (cadence_payload ?? {}) as { at?: string; repeat?: object; paused?: true };
+    const message =
+      (keys.at && 'Only messages and check-ins have an hour.') ||
+      (keys.repeat && 'Only messages and check-ins can repeat.') ||
+      (keys.paused && 'Only messages and check-ins can be paused.');
+    if (message) throw new BadRequestException({ error: 'CADENCE_INVALID', message });
+  }
+
+  // PACKAGE-REPEATS-BE: a repeat does not end before it begins. A date is read on the clock of the coach who names it.
+  private async assertEndsLater(coachUserId: string, cadence_payload: unknown): Promise<void> {
+    const { release_at, ends } = cadence_payload as {
+      release_at?: string;
+      ends?: { date?: string };
+    };
+    if (!release_at || !ends?.date) return;
+    const zone = (await coachZone(this.prisma, coachUserId)) ?? 'America/Los_Angeles';
+    if (ends.date >= localDate(new Date(release_at), zone)) return;
     throw new BadRequestException({
       error: 'CADENCE_INVALID',
-      message: 'Only messages and check-ins have an hour.',
+      message: ENDS_FIRST,
     });
   }
 

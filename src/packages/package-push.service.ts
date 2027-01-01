@@ -16,8 +16,17 @@ import type { PushAudience, PushMode } from './package-contents.dto';
 import { REFUND_STOPS, SHIPPED_STATUSES } from './drop-status';
 import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
 import { closedPiecesOf, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
-import { clientClocks, coachZone, isText, planByHand } from './drip-fire-at';
+import {
+  clientClocks,
+  coachZone,
+  isText,
+  localDate,
+  planByHand,
+  planPiece,
+  type Clock,
+} from './drip-fire-at';
 import { isBlocked, leftToDispatcher } from './text-gate';
+import { isPaused, repeats } from './text-schedule';
 
 // PR-17 B2 — package PUSH / BACKFILL service (decision-set in
 // PR17_EXPANSION_PLAN.md §2.2). Pushes ONE authored CoachPackageContent
@@ -97,6 +106,12 @@ export { SHIPPED_STATUSES, type ShippedStatus } from './drop-status';
 function isShipped(status: string): boolean {
   return (SHIPPED_STATUSES as readonly string[]).includes(status);
 }
+
+const isWaiting = (status: string) => status === 'pending' || status === 'dispatching';
+
+/** PACKAGE-REPEATS-BE: a text that goes out again and again. */
+const goesOn = (content: { asset_type: string; cadence_payload: unknown }) =>
+  isText(content) && repeats(content.cadence_payload);
 
 /**
  * COACH-COUNT-BE: a one-time purchase whose access is over (planEndedAt). It keeps
@@ -187,6 +202,7 @@ export class PackagePushService {
     // (1) IDOR + content existence.
     await this.packages.requireOwnedPackage(coachUserId, packageId);
     const content = await this.requireContent(packageId, contentId);
+    this.refusePaused(content);
 
     // (3) Resolve audience → purchases.
     const purchases = await this.resolveAudience(
@@ -196,7 +212,21 @@ export class PackagePushService {
       opts.cohortPurchaseIds,
     );
 
-    const plan = await this.planPush(this.prisma, purchases, content, opts.mode, new Date());
+    const clocks = goesOn(content)
+      ? await clientClocks(
+          this.prisma,
+          purchases.map((p) => p.client_user_id),
+          coachUserId,
+        )
+      : null;
+    const plan = await this.planPush(
+      this.prisma,
+      purchases,
+      content,
+      opts.mode,
+      new Date(),
+      clocks,
+    );
     return {
       count: plan.seqByPurchase.size,
       already_delivered: plan.alreadyDelivered,
@@ -213,13 +243,17 @@ export class PackagePushService {
    *  - COACH-COUNT-BE: a program goes to a client once, and not to a client who is on it already.
    *    With several purchases it goes on one that runs on that day, before one that waits (a payment
    *    lock, the next period) and before one that has ended.
+   *  - PACKAGE-REPEATS-BE: a text that repeats, in both modes: every client for whom none of it waits gets
+   *    the next of its dates after `start`, counted from their own first day, on the same choice of purchase.
+   *    Nobody gets one behind its end or on a purchase that has ended. `rows` holds the day of each.
    */
   private async planPush(
     db: Prisma.TransactionClient,
     purchases: Awaited<ReturnType<PackagePushService['resolveAudience']>>,
-    content: { id: string; asset_type: string; asset_id: string },
+    content: Awaited<ReturnType<PackagePushService['requireContent']>>,
     mode: PushMode,
     start: Date,
+    clocks: Map<string, Clock> | null,
   ) {
     const existing = await db.scheduledDrop.findMany({
       where: { client_purchase_id: { in: purchases.map((p) => p.id) }, content_id: content.id },
@@ -236,11 +270,27 @@ export class PackagePushService {
     const rank = (p: (typeof purchases)[number]) =>
       hasEnded(p, start) ? 2 : isLiveAccess(p, start) ? 0 : 1;
     const seqByPurchase = new Map<string, number>();
-    for (const { id, client_user_id } of [...purchases].sort((a, b) => rank(a) - rank(b))) {
+    const rows = new Map<string, { fire_at: Date | null; cadence_payload: object }>();
+    const isRepeat = goesOn(content);
+    if (isRepeat)
+      for (const p of purchases)
+        if (!hasEnded(p, start) && byPurchase.get(p.id)?.some((d) => isWaiting(d.status)))
+          given.add(p.client_user_id);
+    for (const purchase of [...purchases].sort((a, b) => rank(a) - rank(b))) {
+      const { id, client_user_id } = purchase;
       const drops = byPurchase.get(id) ?? [];
       const gets = mode === 'resend' ? this.latestIsShipped(drops) : drops.length === 0;
-      if (!gets || given.has(client_user_id)) continue;
-      if (isProgram) given.add(client_user_id);
+      if ((!gets && !isRepeat) || given.has(client_user_id)) continue;
+      if (isRepeat) {
+        const clock = clocks?.get(client_user_id);
+        if (!clock || hasEnded(purchase, start)) continue;
+        const day1 = localDate(purchase.created_at, clock.zone);
+        const next = planPiece(content, start, start, clock, day1);
+        if (!next?.plan) continue;
+        const cadence_payload = { ...(content.cadence_payload as object), plan: next.plan };
+        rows.set(id, { fire_at: next.fire_at, cadence_payload });
+      }
+      if (isProgram || isRepeat) given.add(client_user_id);
       seqByPurchase.set(
         id,
         drops.reduce((m, d) => Math.max(m, d.push_seq + 1), 0),
@@ -249,7 +299,7 @@ export class PackagePushService {
     const alreadyDelivered = purchases.filter((p) =>
       byPurchase.get(p.id)?.some((d) => isShipped(d.status)),
     ).length;
-    return { seqByPurchase, alreadyDelivered, alreadyOnProgram };
+    return { seqByPurchase, alreadyDelivered, alreadyOnProgram, rows };
   }
 
   /**
@@ -318,6 +368,7 @@ export class PackagePushService {
     // (1) IDOR + load the content row (or 404).
     await this.packages.requireOwnedPackage(coachUserId, packageId);
     const content = await this.requireContent(packageId, contentId);
+    this.refusePaused(content);
 
     // (2) Server-side past-date guard (#2/#6). The coach's chosen fire_at is
     // used DIRECTLY as the drop's fire_at — we do NOT double-normalise it
@@ -328,8 +379,9 @@ export class PackagePushService {
     // New York at 19:30 was refused. No time zone is known here, so a midnight up
     // to 26 hours back counts as today: 25 for the longest day of the year, one
     // for a slow phone. It goes out at the next tick.
+    // PACKAGE-REPEATS-BE: a text that repeats has its own dates, and the picked day is not used.
     const now = new Date();
-    if (now.getTime() - opts.fireAt.getTime() > 26 * 3600 * 1000) {
+    if (!goesOn(content) && now.getTime() - opts.fireAt.getTime() > 26 * 3600 * 1000) {
       throw new BadRequestException({
         error: 'FIRE_AT_IN_PAST',
         message: 'fire_at must be today or later',
@@ -356,16 +408,7 @@ export class PackagePushService {
     coachUserId: string,
     packageId: string,
     contentId: string,
-    content: {
-      id: string;
-      asset_type: string;
-      asset_id: string;
-      asset_revision_id: string | null;
-      cadence_kind: string;
-      cadence_payload: unknown;
-      display_title: string | null;
-      display_caption: string | null;
-    },
+    content: Awaited<ReturnType<PackagePushService['requireContent']>>,
     opts: PushOptions,
     now: Date,
   ): Promise<PushResult> {
@@ -418,8 +461,8 @@ export class PackagePushService {
       // cadence_kind / cadence_payload are SNAPSHOTTED from the current content
       // row for buyer-side display + consumer routing, but they do NOT change
       // the scheduling date. push_seq is deterministic per (purchase, content).
-      const start = opts.fireAt > now ? opts.fireAt : now;
-      const plan = await this.planPush(tx, purchases, content, opts.mode, start);
+      const start = opts.fireAt > now && !goesOn(content) ? opts.fireAt : now;
+      const plan = await this.planPush(tx, purchases, content, opts.mode, start, clocks);
       alreadyOnProgram = plan.alreadyOnProgram;
       const targetSeqByPurchase = plan.seqByPurchase;
       if (targetSeqByPurchase.size === 0) return [];
@@ -428,6 +471,7 @@ export class PackagePushService {
         const { client_user_id, created_at } = purchaseById.get(id)!;
         const clock = clocks?.get(client_user_id);
         if (!clock) return row;
+        if (plan.rows.has(id)) return { ...row, ...plan.rows.get(id) };
         return { ...row, ...planByHand(content, opts.fireAt, created_at, now, clock, pressed) };
       });
 
@@ -662,6 +706,15 @@ export class PackagePushService {
     });
 
     return result;
+  }
+
+  /** PACKAGE-REPEATS-BE: before the press, when the coach reads the number, and at it. */
+  private refusePaused(content: { asset_type: string; cadence_payload: unknown }): void {
+    if (!isText(content) || !isPaused(content.cadence_payload)) return;
+    throw new ConflictException({
+      error: 'MESSAGE_PAUSED',
+      message: 'This one is paused. Turn it on first, then send it.',
+    });
   }
 
   private async requireContent(packageId: string, contentId: string) {

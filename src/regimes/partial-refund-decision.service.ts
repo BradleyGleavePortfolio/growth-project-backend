@@ -81,9 +81,7 @@ export class PartialRefundDecisionService {
     if (tx) {
       return this.createPendingDecision(tx, args);
     }
-    return this.prisma.$transaction((innerTx) =>
-      this.createPendingDecision(innerTx, args),
-    );
+    return this.prisma.$transaction((innerTx) => this.createPendingDecision(innerTx, args));
   }
 
   /**
@@ -113,10 +111,7 @@ export class PartialRefundDecisionService {
       // P2002 = unique-constraint violation on stripe_refund_id: a concurrent
       // Stripe redelivery won the race and inserted the pending row between our
       // findUnique and this create. Treat as an idempotent no-op, never throw.
-      if (
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === 'P2002'
-      ) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         this.logger.log(
           `onPartialRefund: concurrent insert collapsed (P2002) for purchase=${args.client_purchase_id} refund=${args.stripe_refund_id}`,
         );
@@ -135,9 +130,7 @@ export class PartialRefundDecisionService {
    * List pending partial-refund decisions for the calling coach. Joined to the
    * purchase so the mobile card can show which client + amount is affected.
    */
-  async listPendingForCoach(
-    coachUserId: string,
-  ): Promise<PendingRefundDecisionItem[]> {
+  async listPendingForCoach(coachUserId: string): Promise<PendingRefundDecisionItem[]> {
     const rows = await this.prisma.partialRefundDecision.findMany({
       where: {
         decision: 'pending',
@@ -224,6 +217,9 @@ export class PartialRefundDecisionService {
       }
 
       if (decision === 'unassign_drops') {
+        // PACKAGE-REPEATS-BE: the dispatcher writes the next row of a text under a lock on the purchase. This way out
+        // writes no purchase, so it takes that lock itself: a row that is being written is there to be canceled.
+        await tx.$executeRaw`SELECT 1 FROM "ClientPurchase" WHERE "id" = ${row.client_purchase_id} FOR NO KEY UPDATE`;
         dropsCanceled = await this.fanout.cancelPendingForPurchase(
           row.client_purchase_id,
           'partial_refund_decision',

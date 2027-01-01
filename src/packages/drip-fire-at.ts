@@ -18,17 +18,13 @@
 //   - `immediate` and a past `fixed_calendar` both return `now` so a
 //     downstream materialiser/dispatcher picks them up at the next tick.
 
-import {
-  civilDayNumber,
-  civilFromDayNumber,
-  zonedParts,
-  zonedWallTimeToUtc,
-} from '../broadcasts/tz';
+import { zonedParts, zonedWallTimeToUtc } from '../broadcasts/tz';
 import {
   resolveRecipientTimeZone,
   resolveRecipientTimeZoneWithSource,
 } from '../notifications/recipient-timezone';
 import { CHECK_IN } from './asset-resolvers/assignable-asset-resolver.interface';
+import { daysAfter, FIRST_HOUR, firstAhead, repeats, written, type Today } from './text-schedule';
 
 export type CadenceKind =
   | 'immediate'
@@ -127,6 +123,8 @@ export const hasDay = (cadence_kind: string) =>
 export interface DayPlan {
   day1: string;
   on: string;
+  /** PACKAGE-REPEATS-BE: which one of a repeat this is, from 1; left out for a text that goes once. */
+  n?: number;
   /** A person picked this day (the push to those who bought). */
   hand?: true;
   /** The client's own zone was not known: planned early, and the gate holds it until the hour where they are. */
@@ -139,8 +137,6 @@ interface Timed {
   cadence_payload: unknown;
 }
 
-/** The hour of a text whose coach picked none. */
-const FIRST_HOUR = '09:00';
 const fields = (payload: unknown) => (payload ?? {}) as { at?: string; plan?: DayPlan };
 export const planOf = (payload: unknown): DayPlan | undefined => fields(payload).plan;
 
@@ -188,16 +184,9 @@ export async function clientClocks(
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const written = (d: { year: number; month: number; day: number }) =>
-  `${d.year}-${pad(d.month)}-${pad(d.day)}`;
 
 /** The calendar date in `zone`, 'YYYY-MM-DD'. */
 export const localDate = (at: Date, zone: string) => written(zonedParts(at, zone));
-
-function daysAfter(date: string, days: number): string {
-  const [year, month, day] = date.split('-').map(Number);
-  return written(civilFromDayNumber(civilDayNumber(year, month, day) + days));
-}
 
 /** When the clock in `zone` reads `at` on `date`. An hour the clocks skip that night is the first one after it. */
 function moment(date: string, at: string, zone: string): Date {
@@ -227,9 +216,37 @@ function firstLook(date: string, at: string, { zone, own }: Clock): Date {
   return own || hour < east ? hour : east;
 }
 
+/** The day a text is set for, as the client reads it; for a repeat the first of its dates. */
+export function dayOf(
+  { cadence_kind, cadence_payload }: Omit<Timed, 'asset_type'>,
+  day1: string,
+  zone: string,
+  otherwise: Date,
+): string {
+  return cadence_kind === 'relative_to_purchase'
+    ? daysAfter(day1, readOffsetDays(cadence_payload))
+    : localDate(readReleaseAt(cadence_payload) ?? otherwise, zone);
+}
+
+/** Today where the client is, and whether the hour of this text has gone by there. */
+export function todayFor(payload: unknown, now: Date, zone: string): Today {
+  const date = localDate(now, zone);
+  return { date, hourGone: moment(date, fields(payload).at ?? FIRST_HOUR, zone) <= now };
+}
+
+/** The keys of a client's row for a text planned on `plan.on`, at the hour of `payload`. */
+export function plannedRow(payload: unknown, plan: DayPlan, clock: Clock) {
+  const { early: _early, ...day } = plan;
+  return {
+    fire_at: firstLook(plan.on, fields(payload).at ?? FIRST_HOUR, clock),
+    plan: { ...day, ...(!clock.own && { early: true as const }) } as DayPlan,
+  };
+}
+
 /**
  * When a piece goes out to a client who bought at `purchase`, and for a text on a day or a date its plan. Null: a
  * text whose date was over before the purchase, which is not planned at all. Nothing is earlier than the purchase.
+ * PACKAGE-REPEATS-BE: a text that repeats begins with the first of its dates whose hour is still ahead at `purchase`.
  * `now` counts only for the kinds without a day and for a date of a piece that is not a text, as before.
  */
 export function planPiece(
@@ -240,19 +257,19 @@ export function planPiece(
   day1 = localDate(purchase, clock.zone),
 ): { fire_at: Date | null; plan?: DayPlan } | null {
   const { cadence_kind: kind, cadence_payload: payload } = piece;
-  const { zone, own } = clock;
+  const { zone } = clock;
   const text = isText(piece);
   if (kind !== 'relative_to_purchase' && !(text && kind === 'fixed_calendar'))
     return { fire_at: computeFireAt(kind, payload, purchase, now) };
-  const on =
-    kind === 'relative_to_purchase'
-      ? daysAfter(day1, readOffsetDays(payload))
-      : localDate(readReleaseAt(payload) ?? purchase, zone);
+  const on = dayOf(piece, day1, zone, purchase);
   if (!text) return { fire_at: later(moment(on, '00:00', zone), purchase) };
-  if (on < day1) return null;
-  const at = fields(payload).at ?? FIRST_HOUR;
-  const plan: DayPlan = { day1, on, ...(!own && { early: true as const }) };
-  return { fire_at: later(firstLook(on, at, clock), purchase), plan };
+  const once = on < day1 ? null : { on };
+  const first = repeats(payload)
+    ? firstAhead(payload, on, { day1 }, todayFor(payload, purchase, zone))
+    : once;
+  if (!first) return null;
+  const { fire_at, plan } = plannedRow(payload, { day1, ...first }, clock);
+  return { fire_at: later(fire_at, purchase), plan };
 }
 
 /**
