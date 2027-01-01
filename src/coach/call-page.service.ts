@@ -130,6 +130,7 @@ export class CallPageService {
     const last = after
       ? await this.prisma.coachClientNote.findFirst({ where: { ...mine, id: after }, select: NOTE })
       : null;
+    if (after && !last) return { notes: [], more: false };
     const rows = await this.prisma.coachClientNote.findMany({
       where: {
         ...mine,

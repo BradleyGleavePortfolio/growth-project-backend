@@ -122,6 +122,10 @@ describe('CALL-PAGE: the body of a note', () => {
         agreed,
         3,
       ]);
+      const older = (after: string) => pages.listNotes({ id: F, role: 'coach' }, A, after);
+      expect((await older(second)).notes.map((n) => n.id)).toEqual([first, agreed]);
+      // The note a page ended with was deleted meanwhile: no older ones, never the newest again.
+      expect(await older(randomUUID())).toEqual({ notes: [], more: false });
       // A phone whose clock runs ahead does not pin its note to the top.
       const ahead = randomUUID();
       expect(
