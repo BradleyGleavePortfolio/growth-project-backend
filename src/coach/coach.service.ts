@@ -655,6 +655,8 @@ export class CoachService {
       // PLAN-DAYS: whether this caller may change the days (assertCanAccessClient). An owner reads every client's week
       // but changes only the plans of clients they coach; everyone else in `scope` may do both.
       can_edit_days: callerRole !== 'owner' || client.coach_id === coachId,
+      // CALL-PAGE: this server has the page before the call for this caller (CallPageService.open): the phone shows its door.
+      call_page: callerRole !== 'owner' || client.coach_id === coachId,
       // Read by moment, then id; the sort by day keeps that order within a day.
       assignments: rows
         .map((r) => ({ ...r, day: plannedDay(r.scheduled_for, week.dayOf) }))

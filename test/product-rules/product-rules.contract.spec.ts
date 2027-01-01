@@ -163,14 +163,22 @@ const USERS: Array<[id: string, role: string, label: string]> = [
 ];
 // Rows that decide who coaches whom: none, so only coach_id does.
 const AUTHORITY = new Set(['SubCoachAssignment', 'TeamSubCoachAssignment', 'SubCoachInvite']);
-// Owner 4b: the old coach's chat, nudges, tags and session notes stay with the old coach (TRAIN-BE2: and workout comments).
-const PRIVATE_4B = new Set(['CoachMessage', 'CoachNudge', 'CoachClientTag', 'WorkoutComment']);
+// Owner 4b: the old coach's chat, nudges, tags and session notes stay with the old coach (TRAIN-BE2: and workout
+// comments; CALL-PAGE: and private notes).
+const PRIVATE_4B = new Set([
+  'CoachMessage',
+  'CoachNudge',
+  'CoachClientTag',
+  'WorkoutComment',
+  'CoachClientNote',
+]);
 const PRIVATE_4B_TEXT = [
   's:CoachMessage.',
   's:CoachNudge.',
   's:CoachClientTag.',
   's:CoachingSession.coach_notes_md',
   's:WorkoutComment.',
+  's:CoachClientNote.',
 ];
 // A coach's own rows about a client (codes, sales, drafts, alerts, reviews, logs) are not the client's
 // history, so rule 2 never restamps them. Every other row with a client in it is the client's history.
