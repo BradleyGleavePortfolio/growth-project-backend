@@ -458,7 +458,10 @@ const list = (d: any, over: any = {}): any[] =>
       expect(await all()).toEqual(before);
       const own = { change_id: as.key, by: K, at: NOW, from: day(0), to: day(2) };
       expect((await column(id)).moved).toEqual({ ...own, ids: [id, later] });
-      expect((await column(later)).moved).toBeUndefined();
+      expect((await column(later)).moved).toEqual({
+        ...own,
+        ...{ from: day(7), to: day(9), ids: [later] },
+      });
       // The client reads nothing of it.
       expect(JSON.stringify(await builder.listMyAssignments(A))).not.toMatch(/coach_edits|"moved"/);
     });

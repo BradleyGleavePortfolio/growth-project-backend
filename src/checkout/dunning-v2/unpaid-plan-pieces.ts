@@ -131,6 +131,7 @@ export async function endedUnpaidPlan(
     if (!row || row.moved_away_at || row.dunning?.client_canceled_at) continue;
     const again = all.some(
       (a) =>
+        a.id !== p.purchase_id &&
         a.coach_user_id === p.coach_id &&
         a.created_at > p.closed_since &&
         !FREE_SOURCES.includes(a.source),
