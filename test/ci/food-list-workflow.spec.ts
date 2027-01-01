@@ -469,13 +469,34 @@ describe('food-list.yml: inside the live server', () => {
     'after a load that was cancelled the deletion is tried again, and %s: the page says what is so, and the lines of the load',
     (_when, fly, calls, words) => {
       const lines = '[food list] 50,000 of 878,154 so far\n';
-      const r = runStep('Delete the copy', { ...DELETE, STATUS: 'cancelled' }, fly, { lines });
+      const files = { lines, begun: '' };
+      const r = runStep('Delete the copy', { ...DELETE, STATUS: 'cancelled' }, fly, files);
       expect(r.calls).toHaveLength(calls);
       expect(r.summary).toContain(lines);
       expect(r.summary).toContain('This run was cancelled');
       expect(r.summary).toContain(words);
     },
   );
+
+  it('a load leaves its mark before the live server is asked to run it', () => {
+    const r = runStep(
+      RUN,
+      { ...asked, DO: 'load' },
+      "[ ! -e begun ] || echo '[food list] loaded: 5 new'",
+    );
+    expect([r.status, r.log]).toEqual([0, '[food list] loaded: 5 new\n']);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['never began', {}],
+    [
+      'said itself that it stopped',
+      { begun: '', told: '', lines: '[food list] stopped, nothing written: IT DOES NOT FIT\n' },
+    ],
+  ])('a load that %s is not called one that may still run', (_when, files) => {
+    const r = runStep('Delete the copy', { ...DELETE, STATUS: 'failure' }, 'exit 1', files);
+    expect([r.status, r.calls.length, r.summary]).toEqual([0, 4, '']);
+  });
 });
 
 describe('the button itself', () => {

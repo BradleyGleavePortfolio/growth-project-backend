@@ -161,6 +161,17 @@ if (!DB_URL && process.env.CI === 'true')
       expect((await rows()).filter((r) => keys.has(r.row))).toEqual(held);
     });
 
+    it('a take-back between a look-up and the next part ends the load, and no food is left', async () => {
+      const connect = watched(async (looks) => {
+        if (looks === 1) await run('take-back');
+      });
+      const ended = await runWith({ connect, pace: quick }, 'load', list());
+      expect([ended.code, await count()]).toEqual([1, 0]);
+      expect(ended.said[ended.said.length - 1]).toContain(
+        'the list was taken out while it was loaded',
+      );
+    });
+
     it('the database is slow: it waits, and stops after five waits; a slow moment alone does not stop it', async () => {
       const asleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
       let looks = 0;
