@@ -43,6 +43,7 @@ const BASE_USER = {
   full_name_shown: false,
   full_name_coach_id: null,
   leaderboard_name_kept: false,
+  second_step_on: false,
 } satisfies User;
 
 function authedReq(userId: string): AuthedRequest {

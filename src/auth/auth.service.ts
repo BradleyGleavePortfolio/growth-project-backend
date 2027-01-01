@@ -240,6 +240,10 @@ type GoogleSignInAnswer = {
   account_exists?: true;
   user: Pick<User, 'id' | 'email' | 'name' | 'role' | 'coach_id'> & { profile: UserProfile | null };
 };
+type AppleSignInAnswer = Omit<GoogleSignInAnswer, 'account_exists'> & { refresh_token: string };
+type PasswordSignInAnswer = Pick<AppleSignInAnswer, 'access_token' | 'refresh_token' | 'user'>;
+/** The context of a caller that cannot ask: it never gets SecondStepNeededAnswer. */
+type CannotAskCtx = AuditCtx & { asksSecondStep?: undefined };
 type GoogleAccountCheckAnswer = { access_token: string; is_new_user: false; account_exists: false };
 
 @Injectable()
@@ -720,6 +724,12 @@ export class AuthService {
     };
   }
 
+  login(email: string, password: string, ctx?: CannotAskCtx): Promise<PasswordSignInAnswer>;
+  login(
+    email: string,
+    password: string,
+    ctx?: AuditCtx,
+  ): Promise<PasswordSignInAnswer | SecondStepNeededAnswer>;
   async login(email: string, password: string, ctx: AuditCtx = {}) {
     return this._passwordLogin(email, password, ctx, 'email_password');
   }
@@ -738,7 +748,12 @@ export class AuthService {
     password: string,
     ctx: { ip?: string | null; userAgent?: string | null } = {},
   ) {
-    return this._passwordLogin(email, password, ctx, 'extension');
+    return this._passwordLogin(
+      email,
+      password,
+      { ip: ctx.ip, userAgent: ctx.userAgent },
+      'extension',
+    );
   }
 
   // Shared email+password login against Supabase. `source` only affects the
@@ -751,12 +766,24 @@ export class AuthService {
   // account. `loginThrottle` is always wired in AuthModule (ThrottlerModule
   // exports it and AuthController requires the same provider non-optionally);
   // it is absent only in hand-built unit doubles.
+  private _passwordLogin(
+    rawEmail: string,
+    password: string,
+    ctx: CannotAskCtx,
+    source: 'email_password' | 'extension',
+  ): Promise<PasswordSignInAnswer>;
+  private _passwordLogin(
+    rawEmail: string,
+    password: string,
+    ctx: AuditCtx,
+    source: 'email_password' | 'extension',
+  ): Promise<PasswordSignInAnswer | SecondStepNeededAnswer>;
   private async _passwordLogin(
     rawEmail: string,
     password: string,
     ctx: AuditCtx,
     source: 'email_password' | 'extension',
-  ) {
+  ): Promise<PasswordSignInAnswer | SecondStepNeededAnswer> {
     // B-597-1 (Sol): signup stores the canonical address (normalizeEmail), so
     // every sign-in path canonicalises the same way before any lookup. A user
     // who registered as `Jane@Example.com` signs in with that spelling, the
@@ -1395,6 +1422,24 @@ export class AuthService {
   // user row. Apple returns the user's full_name only on the FIRST
   // authorization (and not in the identity token at all), so the mobile app
   // forwards it through here so we can persist it on first contact.
+  appleAuth(
+    token: string,
+    fullName?: string,
+    inviteCode?: string,
+    ctx?: CannotAskCtx,
+    raw_nonce?: string,
+    intendedRole?: IntendedRole,
+    coachSharingNotice?: string,
+  ): Promise<AppleSignInAnswer>;
+  appleAuth(
+    token: string,
+    fullName?: string,
+    inviteCode?: string,
+    ctx?: AuditCtx,
+    raw_nonce?: string,
+    intendedRole?: IntendedRole,
+    coachSharingNotice?: string,
+  ): Promise<AppleSignInAnswer | SecondStepNeededAnswer>;
   async appleAuth(
     token: string,
     fullName?: string,
@@ -1403,7 +1448,7 @@ export class AuthService {
     raw_nonce?: string,
     intendedRole?: IntendedRole,
     coachSharingNotice?: string,
-  ) {
+  ): Promise<AppleSignInAnswer | SecondStepNeededAnswer> {
     intendedRole = this.effectiveIntendedRole(intendedRole);
     this.assertRoleChoiceCompatibleWithInviteCode(intendedRole, inviteCode);
     if (!this.appleVerifier.isConfigured()) {

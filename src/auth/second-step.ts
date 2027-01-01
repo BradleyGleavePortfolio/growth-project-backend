@@ -29,8 +29,8 @@ export function appAsksSecondStep(req: {
 }
 
 /** Supabase writes `aal2` into the token of a session that passed the step. Anything else has not. */
-export function passedSecondStep(claims: { aal?: unknown } | null | undefined): boolean {
-  return claims?.aal === 'aal2';
+export function passedSecondStep(claims: object | null | undefined): boolean {
+  return !!claims && 'aal' in claims && claims.aal === 'aal2';
 }
 
 /** Asks Supabase now. null = no answer. A step that was begun and never checked does not count. */
