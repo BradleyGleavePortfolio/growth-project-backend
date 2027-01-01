@@ -200,6 +200,7 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   { model: 'CourseEnrolment', field: 'user_id', action: del },
   { model: 'SavedRecipe', field: 'user_id', action: del },
   { model: 'ListItem', field: 'user_id', action: del },
+  { model: 'ShoppingPlanMark', field: 'user_id', action: del },
   { model: 'BuildWeekEnrollment', field: 'user_id', action: del },
   { model: 'CommunityWin', field: 'user_id', action: del },
   { model: 'CommunityWin', field: 'coach_id', action: detach('coach_id') },

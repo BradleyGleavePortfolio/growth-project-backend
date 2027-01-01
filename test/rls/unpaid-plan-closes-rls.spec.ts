@@ -69,6 +69,8 @@ const OPEN = {
   one: { arm: 200, base: 200, done: 200, first: 200 },
   meal_today: 'Lean days',
   meal_old_shape: 'Lean days',
+  // SHOP-V1-BE-1: the food of a plan nobody paid for is not on the shopping list either.
+  shopping: ['Oats'],
   files: { 'Meal guide': 200, 'Squat video': 200, 'Welcome sheet': 200 },
   exercise_video: 'plays',
   content: { plan: 5, free: 2 },
@@ -80,6 +82,7 @@ const CLOSED = {
   one: { arm: 404, base: 404, done: 200, first: 200 },
   meal_today: 'none',
   meal_old_shape: 'none',
+  shopping: [],
   files: { 'Meal guide': 404, 'Squat video': 404, 'Welcome sheet': 200 },
   exercise_video: 'none',
   content: { plan: 'closed_unpaid', free: 2 },
@@ -194,7 +197,10 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
   const mealPlan = async (sam: string, name: string) => {
     const meals = app.get(RealMealPlansService);
     const food = { calories_kcal: 400, protein_g: 20, carbs_g: 60, fats_g: 9 };
-    const meal = await meals.createTemplate(sam, { name: 'Oats', ...food });
+    const meal = await meals.createTemplate(sam, {
+      ...{ name: 'Oats', ...food },
+      items: [{ name: 'Oats', grams: 50 }],
+    });
     const plan = await meals.createPlan(sam, {
       name,
       slots: [{ meal_template_id: meal.id, slot_label: 'lunch' }],
@@ -381,6 +387,8 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       one[key] = await code(`/assignments/${id}`);
     const meal = async (path: string) =>
       JSON.stringify(await read(w.riley, path)).includes('Lean days') ? 'Lean days' : 'none';
+    const list = await call(w.riley, 'GET', '/me/shopping-list');
+    const foods: { name: string }[] = list.json.items ?? [];
     const files: Record<string, number> = {};
     for (const [title, id] of Object.entries(w.files))
       if (w.free || title !== 'Welcome sheet')
@@ -397,6 +405,7 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       ...{
         meal_today: await meal('/me/meal-plan/today'),
         meal_old_shape: await meal('/meal-plans'),
+        shopping: list.status !== 200 ? 'locked' : [...new Set(foods.map((food) => food.name))],
       },
       exercise_video: demo.status !== 200 ? 'locked' : demo.json.playbackUrl ? 'plays' : 'none',
       content: { plan: await content(w.plan), ...(w.free && { free: await content(w.free) }) },
@@ -731,7 +740,7 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
         workouts: { 'done Base one': 1, 'Base day': 8, 'Arm day': 1 },
         one: { arm: 200, base: 200, done: 200 },
         files: { 'Meal guide': 403, 'Squat video': 403 },
-        exercise_video: 'locked',
+        ...{ exercise_video: 'locked', shopping: 'locked' },
         content: { plan: 5 },
       });
       const w = await world();
@@ -775,7 +784,7 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
         workouts: { 'done Base one': 1, 'Base day': 8, 'Arm day': 1 },
         one: { arm: 200, base: 200, done: 200 },
         files: { 'Meal guide': 200, 'Squat video': 200 },
-        exercise_video: 'locked',
+        ...{ exercise_video: 'locked', shopping: 'locked' },
         content: { plan: 5 },
       });
       const { json: pdf } = await call(w.riley, 'GET', link(w.files['Meal guide']));
