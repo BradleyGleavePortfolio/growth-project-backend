@@ -1,7 +1,8 @@
 /**
- * FREE-WORKOUT (run part): a run, a walk, a ride, a row or a swim is one logged exercise that holds its
- * seconds and its meters, each only when the client gave it. The app's ValidationPipe options (main.ts)
- * and the real service run over a small store. Without either number every path is what it was.
+ * FREE-WORKOUT: a run, a walk, a ride, a row or a swim is one logged exercise that holds its seconds and
+ * its meters, a hold (a plank) has the seconds of each set, and a workout the time it began, each only when
+ * the client gave it. The app's ValidationPipe options (main.ts) and the real service run over a small
+ * store. Without any of them every path is what it was.
  */
 import 'reflect-metadata';
 import { ValidationPipe } from '@nestjs/common';
@@ -44,6 +45,7 @@ function world() {
   // As Postgres gives a row back: a column that was not written reads null.
   const columns = (e: Row) => ({
     ...e,
+    seconds_per_set: e.seconds_per_set ?? [],
     duration_seconds: e.duration_seconds ?? null,
     distance_meters: e.distance_meters ?? null,
   });
@@ -56,13 +58,19 @@ function world() {
       create: ({ data }: { data: Row }) => {
         const id = `w${sessions.size + 1}`;
         const { exercises, ...session } = data;
-        sessions.set(id, { ...session, id });
+        const given = stub<{ date: Date; started_at?: Date | null }>(session);
+        const date = new Date(`${given.date.toISOString().slice(0, 10)}T00:00:00.000Z`);
+        sessions.set(id, { ...session, id, date, started_at: given.started_at ?? null });
         const created = stub<{ create: Row[] } | undefined>(exercises)?.create ?? [];
         sets.push(...created.map((e) => columns({ ...e, workout_id: id })));
         return Promise.resolve(whole(id));
       },
       findUnique: ({ where }: { where: { id: string } }) => Promise.resolve(whole(where.id)),
-      update: () => Promise.resolve({}),
+      update: ({ where, data }: { where: { id: string }; data: Row }) => {
+        const given = Object.entries(data).filter(([, value]) => value !== undefined);
+        sessions.set(where.id, { ...sessions.get(where.id), ...Object.fromEntries(given) });
+        return Promise.resolve({});
+      },
     },
     exerciseSet: {
       findMany: ({ where }: { where: { workout_id: string } }) =>
@@ -87,7 +95,11 @@ function world() {
     sets
       .filter((x) => x.workout_id === id)
       .map((x) => [x.exercise_name, x.duration_seconds, x.distance_meters]);
-  return { service, signals, numbers };
+  const seconds = (id: string) =>
+    sets
+      .filter((x) => x.workout_id === id)
+      .map((x) => [x.exercise_name, x.sets_completed, x.seconds_per_set]);
+  return { service, signals, numbers, seconds };
 }
 
 describe('a run on POST /workouts', () => {
@@ -217,5 +229,149 @@ describe('a run on PUT /workouts/:id', () => {
       ['Outdoor Run', 95, null],
       ['Outdoor Run', 101, null],
     ]);
+  });
+});
+
+describe('the seconds of each set', () => {
+  const PLANK = {
+    exercise_name: 'Plank',
+    muscle_group: 'core',
+    sets_completed: 2,
+    reps_per_set: [],
+    weight_per_set: [],
+    notes: '45 seconds, 30 seconds',
+  };
+  const saved = async (...exercises: Row[]) => {
+    const w = world();
+    const { id } = await w.service.createWorkout(
+      'u1',
+      await read(CreateWorkoutDto, workout(...exercises)),
+    );
+    const put = async (...corrected: Row[]) =>
+      w.service.updateWorkout('u1', id, await read(UpdateWorkoutDto, { exercises: corrected }));
+    return { ...w, id, put };
+  };
+
+  it('a plank of 45 and one of 30 are one exercise of two sets; a counted exercise has none', async () => {
+    const { id, seconds, numbers } = await saved(
+      { ...PLANK, seconds_per_set: [45, 30] },
+      { ...PLANK, exercise_name: 'Push Up', reps_per_set: [12, 10], weight_per_set: [0, 0] },
+    );
+    expect(seconds(id)).toEqual([
+      ['Plank', 2, [45, 30]],
+      ['Push Up', 2, []],
+    ]);
+    expect(numbers(id)).toEqual([
+      ['Plank', null, null],
+      ['Push Up', null, null],
+    ]);
+  });
+
+  it.each([[[-1]], [[12.5]], [['45']], [[86401]], [45], [Array(101).fill(30)]])(
+    'seconds_per_set %j is refused',
+    async (seconds_per_set) => {
+      await expect(
+        read(CreateWorkoutDto, workout({ ...PLANK, seconds_per_set })),
+      ).rejects.toMatchObject({ status: 400 });
+    },
+  );
+
+  it('an older phone sends the plank back without its seconds: they stay, and never more than its sets', async () => {
+    const { id, seconds, put } = await saved({ ...PLANK, seconds_per_set: [45, 30] });
+    // As version 12 writes a saved set without a count, with another note.
+    const older = { ...PLANK, notes: 'hips low', reps_per_set: [0, 0], weight_per_set: [0, 0] };
+    await put(older);
+    expect(seconds(id)).toEqual([['Plank', 2, [45, 30]]]);
+    await put({ ...older, sets_completed: 1, reps_per_set: [0], weight_per_set: [0] });
+    expect(seconds(id)).toEqual([['Plank', 1, [45]]]);
+  });
+
+  it('an exercise with counts and seconds keeps its seconds too', async () => {
+    const carry = { ...PLANK, exercise_name: 'Suitcase Carry', reps_per_set: [2, 2] };
+    const { id, seconds, put } = await saved({ ...carry, seconds_per_set: [40, 35] });
+    await put(carry);
+    expect(seconds(id)).toEqual([['Suitcase Carry', 2, [40, 35]]]);
+  });
+
+  it.each([[null], [[]]])(
+    'new seconds take the place of the old; %j takes them away',
+    async (none) => {
+      const { id, seconds, put } = await saved({ ...PLANK, seconds_per_set: [45, 30] });
+      await put({ ...PLANK, seconds_per_set: [50, 30] });
+      expect(seconds(id)).toEqual([['Plank', 2, [50, 30]]]);
+      await put({ ...PLANK, seconds_per_set: none });
+      expect(seconds(id)).toEqual([['Plank', 2, []]]);
+    },
+  );
+});
+
+describe('the time a workout began', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2027-01-02T02:13:00.000Z') }));
+  afterEach(() => jest.useRealTimers());
+  const post = async (fields: Row) => {
+    const w = world();
+    const saved = await w.service.createWorkout(
+      'u1',
+      await read(CreateWorkoutDto, { ...workout(RUN), ...fields }),
+    );
+    const put = async (body: Row) =>
+      (await w.service.updateWorkout('u1', saved.id, await read(UpdateWorkoutDto, body)))
+        ?.started_at;
+    return { began: saved.started_at, put };
+  };
+  const EVENING = '2027-01-01T18:30:00-05:00';
+  const at = (iso: string) => new Date(iso);
+
+  it('is kept as the instant it was; the day alone stays a whole entry', async () => {
+    expect((await post({ started_at: EVENING })).began).toEqual(at(EVENING));
+    expect((await post({})).began).toBeNull();
+    expect((await post({ started_at: null })).began).toBeNull();
+  });
+
+  it.each([
+    ['later than now', '2027-01-02T02:13:01Z'],
+    ['before the day, wherever on earth it began', '2026-12-31T09:59:59Z'],
+  ])('%s: it is left out, and the workout is saved with its day', async (_why, started_at) => {
+    expect((await post({ started_at })).began).toBeNull();
+  });
+
+  it.each([
+    ['now', '2027-01-02T02:13:00Z'],
+    ['the first minute of the day where it began first', '2027-01-01T00:00:00+14:00'],
+  ])('%s is kept', async (_why, started_at) => {
+    expect((await post({ started_at })).began).toEqual(at(started_at));
+  });
+
+  it('a time of a later day than the one it is saved under is left out', async () => {
+    jest.setSystemTime(new Date('2027-01-05T12:00:00.000Z'));
+    expect((await post({ started_at: '2027-01-02T11:59:59Z' })).began).not.toBeNull();
+    expect((await post({ started_at: '2027-01-04T18:30:00Z' })).began).toBeNull();
+  });
+
+  it.each(['18:30', '2027-01-01', '2027-01-01T18:30:00', 'yesterday', 1798828200000])(
+    '%p is no instant and is refused',
+    async (started_at) => {
+      await expect(read(CreateWorkoutDto, { ...workout(RUN), started_at })).rejects.toMatchObject({
+        status: 400,
+      });
+    },
+  );
+
+  it('a correction that does not name it keeps it; a new one takes its place; null takes it away', async () => {
+    const { put } = await post({ started_at: EVENING });
+    expect(await put({ notes: 'windy' })).toEqual(at(EVENING));
+    expect(await put({ started_at: '2027-01-01T17:00:00-05:00' })).toEqual(
+      at('2027-01-01T22:00:00Z'),
+    );
+    expect(await put({ started_at: null })).toBeNull();
+  });
+
+  it('with the workout moved to another day, the time of the old day is gone', async () => {
+    const { put } = await post({ started_at: EVENING });
+    expect(await put({ date: '2026-12-28' })).toBeNull();
+    const other = await post({ started_at: EVENING });
+    expect(
+      await other.put({ date: '2026-12-31', started_at: '2026-12-31T18:30:00-05:00' }),
+    ).toEqual(at('2026-12-31T23:30:00Z'));
   });
 });
