@@ -40,6 +40,12 @@ import { CoachOrOwnerGuard } from '../common/guards/coach-or-owner.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CoachMediaService } from './coach-media.service';
 
+/** A media row as the routes answer it: `byte_size` is a number (JSON has no BigInt). */
+const asAnswer = <T extends { byte_size: bigint | null }>(row: T) => ({
+  ...row,
+  byte_size: row.byte_size === null ? null : Number(row.byte_size),
+});
+
 @ApiTags('coach-media')
 @Controller('v1/coach/media')
 @UseGuards(JwtAuthGuard, CoachOrOwnerGuard)
@@ -66,7 +72,7 @@ export class CoachMediaController {
     @Body() body: unknown,
   ) {
     const coachId = await this.media.resolveEffectiveCoachId(req.user.id);
-    return this.media.confirmPdfUpload(coachId, id, body);
+    return asAnswer(await this.media.confirmPdfUpload(coachId, id, body));
   }
 
   // ── Video ──────────────────────────────────────────────────────────────
@@ -93,7 +99,7 @@ export class CoachMediaController {
     const kindFilter: 'pdf' | 'video' | undefined =
       kind === 'pdf' || kind === 'video' ? kind : undefined;
     const rows = await this.media.list(coachId, { kind: kindFilter });
-    return { media: rows };
+    return { media: rows.map(asAnswer) };
   }
 
   @Roles('coach', 'owner')
@@ -103,7 +109,7 @@ export class CoachMediaController {
     @Param('id') id: string,
   ) {
     const coachId = await this.media.resolveEffectiveCoachId(req.user.id);
-    return this.media.getOne(coachId, id);
+    return asAnswer(await this.media.getOne(coachId, id));
   }
 
   @Roles('coach', 'owner')
@@ -137,7 +143,7 @@ export class CoachMediaController {
     @Body() body: unknown,
   ) {
     const coachId = await this.media.resolveEffectiveCoachId(req.user.id);
-    return this.media.patch(coachId, id, body);
+    return asAnswer(await this.media.patch(coachId, id, body));
   }
 
   // ── Soft-delete ────────────────────────────────────────────────────────

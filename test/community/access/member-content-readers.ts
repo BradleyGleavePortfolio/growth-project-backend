@@ -507,6 +507,14 @@ const ROWS: RegisteredReader[] = [
     allNa(NA_CHECK),
   ),
   r(
+    'messaging/block-pair.ts',
+    'sharesChat',
+    ['CoachMessage'],
+    'check',
+    'whether a message stands between two people, before one blocks the other; no message is returned',
+    allNa(NA_CHECK),
+  ),
+  r(
     'messages-safety/messages-safety.service.ts',
     'MessagesSafetyService.reportMessage',
     ['CoachMessage', 'MessageReport'],

@@ -436,7 +436,11 @@ export class AccountDeletionService {
 
   // ── Legacy: confirm via one-time email link ────────────────────────────────
 
-  async confirmDeletion(token: string): Promise<{ message: string; purge_after: string }> {
+  async confirmDeletion(token: unknown): Promise<{ message: string; purge_after: string }> {
+    // A link that lost its token is a link that does not work.
+    if (typeof token !== 'string') {
+      throw new UnauthorizedException('Invalid or expired confirmation link');
+    }
     const hash = this.hashToken(token);
     const candidate = await this.prisma.user.findFirst({
       where: { deletion_token_hash: hash },

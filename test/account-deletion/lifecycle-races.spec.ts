@@ -844,6 +844,14 @@ describe('legacy email-link confirmation', () => {
     await expect(ctx.service.confirmDeletion(token)).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
+  it('a link without its token reads as a link that does not work', async () => {
+    for (const missing of [undefined, '', ['a', 'b']]) {
+      await expect(build().service.confirmDeletion(missing)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    }
+  });
+
   it('confirms once and consumes the token', async () => {
     const ctx = build();
     Object.assign(ctx.user(), {
