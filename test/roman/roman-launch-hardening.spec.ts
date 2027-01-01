@@ -1035,3 +1035,69 @@ describe('COACH-ROMAN-SURFACE-130 a coach turn carries the coach rules and recor
     warn.mockRestore();
   });
 });
+
+// SERVER-SMALL-2, audit C1: both prompts ask for the weekday of a date, so every turn has to know which day it is.
+describe('a Roman turn is told the day it is, or writes no weekday', () => {
+  const COACH = { id: 'coach-1', role: 'coach', tier: 'free' as const };
+  // 04:30 on Saturday in UTC, still Friday evening in New York.
+  beforeEach(() => {
+    const now = new Date('2027-01-02T04:30:00Z');
+    jest.useFakeTimers({ now, doNotFake: ['setImmediate', 'setTimeout', 'nextTick'] });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  async function promptOf(
+    surface: 'coach' | 'client',
+    timezone: string | null,
+    bundle?: RomanClientContextBundle,
+  ): Promise<string> {
+    const caller = surface === 'coach' ? COACH : CLIENT;
+    const row = timezone ? { timezone, timezone_updated_at: new Date() } : null;
+    const prisma = {
+      ...makePrisma().prisma,
+      notificationPreferences: {
+        findUnique: jest.fn(async (q: { where: { user_id: string } }) =>
+          q.where.user_id === caller.id ? row : null,
+        ),
+      },
+      coachProfile: { findUnique: jest.fn(async () => null) },
+      user: { findUnique: jest.fn(async () => null) },
+    };
+    const a = makeAnthropic('Plan the next block from there.');
+    const context = bundle
+      ? fakeOf<RomanClientContextService>({ getBundle: jest.fn(async () => bundle) })
+      : undefined;
+    const svc = new RomanService(fakeOf(prisma), grantAllEgress(), a.handle, context);
+    await drain(
+      svc.streamAssistantTurn(caller, fakeOf({ ...session(), user_id: caller.id, surface }), {
+        userMessage: 'Start the next block on January 12.',
+      }),
+    );
+    return a.calls[0].system;
+  }
+
+  it("coach: today is the day in the coach's own time zone", async () => {
+    const system = await promptOf('coach', 'America/New_York');
+    expect(system).toContain('Today is Friday, January 1, 2027 where the person you are talking to lives.');
+    expect(system).not.toContain('You do not know which day it is');
+  });
+
+  it("client whose data is not there: today is the day in the client's own time zone", async () => {
+    const system = await promptOf('client', 'Asia/Tokyo');
+    expect(system).toContain('# CLIENT DATA UNAVAILABLE');
+    expect(system).toContain('Today is Saturday, January 2, 2027 where the person you are talking to lives.');
+  });
+
+  it.each(['coach', 'client'] as const)('%s without a known zone: no weekday', async (surface) => {
+    const system = await promptOf(surface, null);
+    expect(system).not.toContain('Today is ');
+    expect(system).toContain('You do not know which day it is');
+    expect(system).toContain('leave the weekday out');
+  });
+
+  it('client with data: the day stays in client_data alone', async () => {
+    const system = await promptOf('client', 'America/New_York', fakeBundle());
+    expect(system).toContain('<client_data');
+    expect(system).not.toContain('# TODAY');
+  });
+});
