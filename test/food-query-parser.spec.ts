@@ -57,6 +57,7 @@ describe('parseFoodQuery', () => {
     ['premier protein 1 bottle', 'premier protein 1 bottle', undefined],
     ['1 bowl noodle soup', '1 bowl noodle soup', undefined],
     ['glass of red wine', 'glass of red wine', undefined],
+    ['glass of wine 5 oz', 'glass of wine 5 oz', undefined],
     ['1 can seltzer', '1 can seltzer', undefined],
     ['canned tuna', 'canned tuna', undefined],
     ['pb&j', 'peanut butter and jelly sandwich', undefined],
