@@ -687,6 +687,69 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       expect((await home(gone)).ended_unpaid).toBeNull();
     });
 
+    it('LO: with the plan alone, no free package: told after the end, nothing stays', async () => {
+      const w = await world({ free: false });
+      await unpaid(w, 14);
+      expect(await home(w)).toMatchObject({ state: 'locked', ended_unpaid: null });
+      await ends(w.sub);
+      expect(await home(w)).toMatchObject({
+        state: 'none',
+        ended_unpaid: { purchase_id: w.plan, plan_name: PLAN, kept_plan_name: null, amount_cents: 4900 },
+      });
+      // Another coach's gift or none: still told a month on; refunded later: not an unpaid plan any more.
+      jest.setSystemTime(on(44));
+      expect((await home(w)).ended_unpaid).not.toBeNull();
+      await prisma.clientPurchase.update({ where: { id: w.plan }, data: { status: 'refunded' } });
+      expect((await home(w)).ended_unpaid).toBeNull();
+    });
+
+    it('LO: paid on day 12 and ended long after: nothing is told', async () => {
+      const w = await world();
+      await unpaid(w, 12);
+      await settle(w.sub);
+      expect(await home(w)).toMatchObject({ state: 'none', ended_unpaid: null });
+      jest.setSystemTime(on(40));
+      await ends(w.sub);
+      expect(await home(w)).toMatchObject({ state: 'none', ended_unpaid: null });
+    });
+
+    it('LO: the coach keeps the client on the free package after the end: still the truth', async () => {
+      const w = await world();
+      await unpaid(w, 14);
+      await ends(w.sub);
+      const before = (await home(w)).ended_unpaid;
+      expect(before).not.toBeNull();
+      await send(w.sam, 'POST', `/v1/coach/unpaid-choices/${w.plan}`, { choice: 'keep' });
+      expect((await home(w)).ended_unpaid).toEqual(before);
+    });
+
+    it('LO: the coach list on a real database says when the client wrote, never what the coach sent', async () => {
+      const w = await world();
+      const row = async () => {
+        const res = await read(w.sam, '/coach/clients');
+        const list = Array.isArray(res) ? res : (res.clients ?? res.items ?? res.data);
+        return list.find((c: { id: string }) => c.id === w.riley).activity;
+      };
+      expect((await row()).last_message_at).toBeNull();
+      const put = (sender_id: string, created_at: string, over: object = {}) =>
+        prisma.coachMessage.create({
+          data: {
+            ...{ coach_id: w.sam, client_id: w.riley, sender_id, body: 'Hello', ...over },
+            created_at: new Date(created_at),
+          },
+        });
+      await put(w.riley, '2026-10-02T16:00:00Z');
+      await put(w.riley, '2026-10-02T17:00:00Z');
+      await put(w.riley, '2026-10-02T18:00:00Z', { deleted_at: new Date() });
+      await put(w.sam, '2026-10-02T19:00:00Z');
+      const other = await person('coach', 'Noa');
+      await put(w.riley, '2026-10-02T20:00:00Z', { coach_id: other });
+      const at = await row();
+      expect(at.last_message_at).toBe('2026-10-02T17:00:00.000Z');
+      await prisma.userBlock.create({ data: { blocker_id: w.sam, blocked_id: w.riley } });
+      expect((await row()).last_message_at).toBeNull();
+    });
+
     it('a plan that ended while it was locked stays closed, also without a date of its end', async () => {
       const w = await world();
       await unpaid(w, 14);
