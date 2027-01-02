@@ -328,6 +328,16 @@ const list = (d: any, over: any = {}): any[] =>
       ]);
     });
 
+    it('every day that went is marked as moved by the coach, each with its own dates; one that stayed is not', async () => {
+      const A = await person(K);
+      const [id, next, left] = await planned(A, [0, 7, 9]);
+      await set(left, { skipped_at: new Date() });
+      await shift(A, id, 0, 2, [next, left]);
+      expect((await column(id)).moved).toMatchObject({ from: day(0), to: day(2), ids: [id, next] });
+      expect((await column(next)).moved).toMatchObject({ from: day(7), to: day(9), ids: [next] });
+      expect(await column(left)).toBeNull();
+    });
+
     it('from today to the same date a year on, over a month, a clock change and a year; else 400', async () => {
       const A = await person(K);
       const [id] = await planned(A, [0]);
@@ -448,7 +458,10 @@ const list = (d: any, over: any = {}): any[] =>
       expect(await all()).toEqual(before);
       const own = { change_id: as.key, by: K, at: NOW, from: day(0), to: day(2) };
       expect((await column(id)).moved).toEqual({ ...own, ids: [id, later] });
-      expect((await column(later)).moved).toBeUndefined();
+      expect((await column(later)).moved).toEqual({
+        ...own,
+        ...{ from: day(7), to: day(9), ids: [later] },
+      });
       // The client reads nothing of it.
       expect(JSON.stringify(await builder.listMyAssignments(A))).not.toMatch(/coach_edits|"moved"/);
     });

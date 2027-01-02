@@ -23,7 +23,7 @@ import {
 } from './dunning-v2.dispatcher';
 import { DunningEscalationClassifier } from './dunning-escalation.classifier';
 import { effectiveLock, otherLiveAccessWhere } from './dunning-effective-access';
-import { closedUnpaidPlans } from './unpaid-plan-pieces';
+import { closedUnpaidPlans, endedUnpaidPlan, type EndedUnpaidPlan } from './unpaid-plan-pieces';
 import { dunningErrorCode } from './dunning-v2.safe-error';
 import { formatMinor } from '../client-billing.money';
 import { planEndedAt } from '../plan-renewal/plan-renewal.state';
@@ -340,6 +340,11 @@ export interface ClientDunningStatus {
   plan_name: string | null;
   /** The client's newest other live package, only while `plan_closed` is true. */
   kept_plan_name: string | null;
+  /**
+   * With state 'none' only: the plan that closed unpaid and is over since. A field of its own, because an app that reads
+   * a `state` offers the card for it, and no card brings this plan back.
+   */
+  ended_unpaid: EndedUnpaidPlan | null;
 }
 
 const PAID_STRIPE_STATUSES = new Set(['active', 'trialing']);
@@ -1936,6 +1941,7 @@ export class DunningV2Service {
       plan_closed: false,
       plan_name: null,
       kept_plan_name: null,
+      ended_unpaid: null,
     };
     if (!base.enabled) return base;
 
@@ -1959,7 +1965,9 @@ export class DunningV2Service {
     });
     const eligible = rows.filter((r) => DunningV2Service.isEligiblePurchase(r.purchase));
     const first = eligible.find((r) => r.locked_out_at != null) ?? eligible[0];
-    if (!first) return base;
+    if (!first) {
+      return { ...base, ended_unpaid: await endedUnpaidPlan(this.prisma, clientUserId) };
+    }
     // B-628-7: the guard's rule, so the screen matches what requests do.
     const lock = first.locked_out_at ? await effectiveLock(this.prisma, clientUserId) : null;
     const lockWaived = lock != null && !lock.locked;
