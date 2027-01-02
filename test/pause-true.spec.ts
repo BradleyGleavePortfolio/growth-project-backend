@@ -3,18 +3,23 @@
 // walk the real services over one purchase and one Stripe double that holds the pause, as Stripe does.
 import type { CoachPackage, User } from '@prisma/client';
 import { CheckoutService } from '../src/checkout/checkout.service';
+import { ClientBillingService } from '../src/checkout/client-billing.service';
 import { CheckoutWebhookHandlerService } from '../src/checkout/checkout-webhook-handler.service';
 import { CoachClientPaymentsService } from '../src/checkout/coach-client-payments.service';
 import { SubscriptionCheckoutService } from '../src/checkout/subscription-checkout.service';
+import { DunningService } from '../src/checkout/dunning.service';
 import { COACH_ACCOUNT_HOLD_REASON } from '../src/checkout/dunning-v2/coach-account-hold';
 import { planView } from '../src/checkout/subscription-plan';
 import { makeCheckoutHelpers, makeFakePrisma } from './support/b-recur-fakes';
+import { FakePrisma } from './support/dunning-v2-fake-prisma';
+import { FakeStripeBilling } from './support/fake-stripe-billing';
 
 const DAY = 86_400;
 const NOW = Math.floor(Date.now() / 1000);
 const END = NOW + 20 * DAY;
 const iso = (s: number) => new Date(s * 1000).toISOString();
 const PAUSED = { behavior: 'void', resumes_at: null };
+const NO_END = new Date('9999-12-31T00:00:00Z');
 const KEY = '22222222-2222-4222-8222-222222222222';
 const COACH = { id: 'coach', role: 'coach' } as unknown as User;
 let seq = 0;
@@ -182,7 +187,7 @@ describe('PAUSE-TRUE: the client reads the pause', () => {
 
   it("a renewal held on the coach's own account is charged once that is ready: it is not told that nothing is", async () => {
     const held = { dunning: { status: 'active', last_failure_reason: COACH_ACCOUNT_HOLD_REASON } };
-    const w = world({ status: 'past_due', billing_paused_until: new Date('9999-12-31T00:00:00Z'), ...held });
+    const w = world({ status: 'past_due', billing_paused_until: NO_END, ...held });
     expect(await w.plan()).toMatchObject({ state: 'active', next_charge_at: null, billing_paused: false, package_name: 'Monthly coaching' });
     expect(await w.bought()).toMatchObject({ status: 'active', current_period_end: null, billing_paused: false });
   });
@@ -202,7 +207,49 @@ describe('PAUSE-TRUE: the client reads the pause', () => {
     const w = world({ status: 'trialing', trial_days: 7 });
     const sub = { ...w.live, status: 'trialing', trial_end: END, pause_collection: { ...PAUSED } };
     await w.handler.handle({ id: 'evt_end', type: 'customer.subscription.trial_will_end', data: { object: sub } }, w.db);
-    expect(w.row().billing_paused_until).toEqual(new Date('9999-12-31T00:00:00Z'));
+    expect(w.row().billing_paused_until).toEqual(NO_END);
+  });
+
+  it('a payment after which Stripe bills again takes a pause kept from before off; one that is still on stays', async () => {
+    const w = world({ status: 'past_due', billing_paused_until: NO_END });
+    const paid = () =>
+      w.deliver({ ...w.notice({ id: 'in_1', subscription: 'sub_1', amount_paid: 9900, currency: 'usd' }), type: 'invoice.paid' });
+    w.live.pause_collection = { ...PAUSED };
+    await paid();
+    expect(await w.plan()).toMatchObject({ state: 'active', next_charge_at: null, billing_paused: true });
+    w.live.pause_collection = null;
+    await paid();
+    expect(await w.plan()).toMatchObject({ state: 'active', next_charge_at: iso(END), billing_paused: false });
+  });
+
+  it('the same when the client pays in the app, before any notice comes', async () => {
+    const db = new FakePrisma();
+    const stripe = new FakeStripeBilling();
+    const api = stripe as any;
+    stripe.customers.set('cus_1', { id: 'cus_1', default_payment_method: 'pm_old' });
+    const sub = {
+      id: 'sub_1', status: 'past_due', customer: 'cus_1', current_period_end: END, default_payment_method: 'pm_old',
+      cancel_at_period_end: false, latest_invoice: null, pause_collection: null,
+    };
+    stripe.subs.set('sub_1', sub);
+    stripe.addCard('pm_new', 'ok', '4242');
+    stripe.addInvoice({ id: 'in_1', subscription: 'sub_1', amount_due: 9900, created: NOW });
+    db.seed('user', { id: 'client', name: 'Pia Ellison', role: 'student' });
+    db.seed('connectCustomer', { id: 'cc', client_user_id: 'client', stripe_customer_id: 'cus_1' });
+    db.seed('clientPurchase', { ...world({ status: 'past_due', billing_paused_until: NO_END }).row() });
+    const billing = new ClientBillingService(db.client(), api, new DunningService(db.client(), api));
+    const before = process.env.STRIPE_PUBLISHABLE_KEY;
+    process.env.STRIPE_PUBLISHABLE_KEY = 'pk_test_pause';
+    try {
+      const { setup_intent_id } = await billing.createCardSetup('client', KEY);
+      stripe.confirmSetupIntentInSheet(setup_intent_id, 'pm_new');
+      const { lines } = await billing.getPaymentQuote('client');
+      expect(await billing.confirmCardUpdate('client', setup_intent_id, lines)).toMatchObject({ outcome: 'paid' });
+    } finally {
+      if (before === undefined) delete process.env.STRIPE_PUBLISHABLE_KEY;
+      else process.env.STRIPE_PUBLISHABLE_KEY = before;
+    }
+    expect(db.find('clientPurchase', { id: 'p1' })).toMatchObject({ status: 'active', billing_paused_until: new Date(0) });
   });
 
   it('the client ends the plan while it is paused: it says when it ends; kept again, it is paused still', async () => {

@@ -37,6 +37,7 @@ import {
   outstandingDisputes,
 } from './dunning-v2/dunning-v2.service';
 import { dunningErrorCode } from './dunning-v2/dunning-v2.safe-error';
+import { pausedUntil } from './billing-pause';
 
 /**
  * S-DUNNING-R2/R3 — the client's own billing actions, native in the app
@@ -1160,8 +1161,10 @@ export class ClientBillingService {
     let subPaid = false;
     let subStatus: string | null = null;
     let periodEnd: Date | null = purchase.current_period_end;
+    let bills: Date | undefined; // PAUSE-TRUE: Stripe says that no pause is left (as on invoice.paid)
     try {
       const sub = await this.stripe.retrieveSubscription(purchase.stripe_subscription_id as string);
+      if (!sub.pause_collection) bills = pausedUntil(sub);
       subStatus = String(sub.status);
       subPaid = PAID_SUB_STATUSES.has(subStatus);
       if (typeof sub.current_period_end === 'number') {
@@ -1184,6 +1187,7 @@ export class ClientBillingService {
               entitlement_active: true,
               current_period_end: periodEnd,
               access_expires_at: periodEnd,
+              billing_paused_until: bills,
             },
           });
         }

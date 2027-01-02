@@ -555,6 +555,8 @@ export interface CheckoutWebhookPrefetch {
   // B-680-1 — invoice.paid: the purchase's lifecycle revision read before
   // invoiceSubscription.
   invoiceRevision?: string;
+  /** PAUSE-TRUE: the pause kept on the purchase before the invoice's Stripe read. */
+  invoicePause?: Date | null;
   // B-680-2 — invoice.payment_failed of a package purchase: the invoice's
   // live status (a later paid or void invoice is settled). null = Stripe
   // could not be read (the handler throws so Stripe redelivers).
@@ -935,7 +937,8 @@ export class CheckoutWebhookHandlerService {
     const held = heldInvoicesUnpaid === undefined ? {} : { heldInvoicesUnpaid };
     try {
       const invoiceSubscription = await this.stripeConnect.retrieveSubscription(inv.subscription);
-      return { invoiceSubscription, invoiceRevision, ...held };
+      const invoicePause = purchase.billing_paused_until;
+      return { invoiceSubscription, invoiceRevision, invoicePause, ...held };
     } catch (err) {
       this.logger.warn(
         `prefetchForOuterTx: retrieveSubscription failed for sub=${inv.subscription} error=${errorLabel(err)}`,
@@ -2825,6 +2828,15 @@ export class CheckoutWebhookHandlerService {
             current_period_end: currentPeriodEnd,
             access_expires_at: this.computeAccessExpiry(pkg, fresh, true, currentPeriodEnd),
             last_error: null,
+            // PAUSE-TRUE: a payment that opens a closed plan starts its billing again, so a pause kept from before is
+            // over. Only that way round: a pause at Stripe right after a payment may be the closed plan's own.
+            ...(live.pause_collection
+              ? {}
+              : pauseFromNotice(
+                  live,
+                  fresh.billing_paused_until,
+                  prefetched ? prefetched.invoicePause : purchase.billing_paused_until,
+                )),
             ...trial.data,
             updated_at: nextVersion(fresh),
           },
