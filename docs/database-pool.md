@@ -7,10 +7,17 @@
 Prisma's default `connection_limit` is `(physical_cpu_count × 2) + 1`. On the
 current Fly machine (`performance-2x`, 2 vCPUs) that resolves to **5 connections**.
 
-The backend has **38 NestJS modules**, several of which issue parallel
-`Promise.all` queries in a single request cycle (most notably
-`getClientTimeline` in `src/timeline/`). Under concurrent load those 5 slots
-exhaust quickly, causing Prisma to emit:
+The backend has **many NestJS modules and one pool**. Every `PrismaService`
+instance is a `PrismaClient` with a pool of its own, so `PrismaService` is
+provided by the `@Global()` `PrismaModule` and by nothing else. A feature module
+that lists it under `providers` opens one more pool of `connection_limit`
+connections; `test/one-database-pool.spec.ts` fails when one does. (Until
+January 2027 17 modules did, so one process had 18 pools and could hold up to
+180 connections.)
+
+Several modules issue parallel `Promise.all` queries in a single request cycle
+(most notably `getClientTimeline` in `src/timeline/`). Under concurrent load 5
+slots exhaust quickly, causing Prisma to emit:
 
 ```
 P2024 — Timed out fetching a connection from the connection pool.
@@ -18,6 +25,21 @@ P2024 — Timed out fetching a connection from the connection pool.
 
 Setting an explicit limit of **10** gives comfortable headroom for the
 parallel-query patterns without stressing the Supabase connection limit.
+
+### Code that holds a transaction and asks for a second connection
+
+It can lock the pool: when ten of them run at once, each waits for a connection
+that another one holds, and nobody else is answered either. Hand the `tx` on
+instead. Stripe payment events still do it (up to three connections each), and so
+does the account setup after a web purchase, so `src/billing/webhook-turns.ts`
+lets three of them have their transaction open at a time, on one counter for
+both; the others wait without a connection. Before raising that number or
+lowering `connection_limit`, keep `3 × number < connection_limit`.
+
+A turn goes back by itself after 7.5 s. By then the transaction is closed (at most
+2 s for its connection and 5 s open), so only a call to somebody else can still be
+running. Before giving one of these transactions a longer `timeout` or `maxWait`,
+raise `TURN_LIMIT_MS` with it.
 
 ---
 

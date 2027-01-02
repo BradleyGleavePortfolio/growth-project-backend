@@ -10,7 +10,6 @@ import { CoachBriefPreferencesService } from './coach-brief-preferences.service'
 import { CoachDailyLogService } from './coach-daily-log.service';
 import { CoachBriefScheduler } from './coach-brief.scheduler';
 import { CoachBriefEnabledGuard } from './coach-brief-enabled.guard';
-import { PrismaService } from '../../prisma.service';
 import { AuthModule } from '../../auth/auth.module';
 import { NotificationsModule } from '../../notifications/notifications.module';
 
@@ -18,7 +17,6 @@ import { NotificationsModule } from '../../notifications/notifications.module';
   imports: [AuthModule, NotificationsModule],
   controllers: [CoachBriefController],
   providers: [
-    PrismaService,
     CoachBriefService,
     CoachBriefPreferencesService,
     CoachDailyLogService,

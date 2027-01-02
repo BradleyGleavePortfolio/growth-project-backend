@@ -3,7 +3,6 @@ import { CheckoutModule } from '../checkout/checkout.module';
 import { ConnectModule } from '../connect/connect.module';
 import { EmailModule } from '../email/email.module';
 import { NotificationsModule } from '../notifications/notifications.module';
-import { PrismaService } from '../prisma.service';
 import { StorefrontModule } from '../storefront/storefront.module';
 // Stream 1 — Note: BillingService injects CoachAiCreditPackService as
 // @Optional(). The provider is supplied by AiCreditsModule, which is
@@ -52,7 +51,6 @@ import { StripeWebhookController } from './stripe-webhook.controller';
   providers: [
     BillingService,
     StripeApiService,
-    PrismaService,
   ],
   exports: [BillingService],
 })

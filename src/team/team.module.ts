@@ -4,7 +4,6 @@ import { CoachGuard } from '../auth/coach.guard';
 import { JwksVerifierService } from '../auth/jwks.service';
 import { NoActiveSubCoachGuard } from '../common/guards/no-active-sub-coach.guard';
 import { ConnectModule } from '../connect/connect.module';
-import { PrismaService } from '../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { TeamController } from './team.controller';
 import { TeamService } from './team.service';
@@ -21,7 +20,6 @@ import { TeamService } from './team.service';
   controllers: [TeamController],
   providers: [
     TeamService,
-    PrismaService,
     JwtAuthGuard,
     CoachGuard,
     JwksVerifierService,

@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { PrismaService } from '../../prisma.service';
 import { AntiBotGuard } from './anti-bot.guard';
 import { InHouseAntiBotProvider } from './in-house-anti-bot.provider';
 import { ANTI_BOT_PROVIDER } from './anti-bot.types';
@@ -15,7 +14,6 @@ import { ANTI_BOT_PROVIDER } from './anti-bot.types';
 @Module({
   imports: [ConfigModule],
   providers: [
-    PrismaService,
     InHouseAntiBotProvider,
     {
       // Single swap-point for the pluggable vendor. Today: always in-house.

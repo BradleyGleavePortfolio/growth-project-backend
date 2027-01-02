@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { CoachGuard } from '../auth/coach.guard';
 import { JwksVerifierService } from '../auth/jwks.service';
-import { PrismaService } from '../prisma.service';
 import { ClientMacrosController, CoachMacrosController } from './macros.controller';
 import { MacrosService } from './macros.service';
 
@@ -13,7 +12,6 @@ import { MacrosService } from './macros.service';
   controllers: [CoachMacrosController, ClientMacrosController],
   providers: [
     MacrosService,
-    PrismaService,
     JwtAuthGuard,
     CoachGuard,
     JwksVerifierService,

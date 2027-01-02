@@ -3,7 +3,6 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { JwksVerifierService } from '../auth/jwks.service';
-import { PrismaService } from '../prisma.service';
 import { ScoutController } from './scout.controller';
 import { ScoutService } from './scout.service';
 import { ScoutIngestController } from './scout-ingest.controller';
@@ -45,7 +44,7 @@ import { ObservationModule } from './induction/observation.module';
 //
 // S10-C: ObservationModule mounts the two induction routes (POST
 // /api/scout/runs/declaration|observation; S10-DOC D-S10-4, D-S10-7 row S10-C).
-// It is self-contained (its own guards, PrismaService and lifecycle provider)
+// It is self-contained (its own guards and lifecycle provider)
 // and imports no notification, drip, email or messaging module (D-S10-6
 // invariant 5); this import is the only S10 change to ScoutModule.
 @Module({
@@ -65,7 +64,6 @@ import { ObservationModule } from './induction/observation.module';
     ScoutReconstructService,
     ScoutRosterService,
     ScoutEntitiesService,
-    PrismaService,
     JwtAuthGuard,
     RolesGuard,
     JwksVerifierService,

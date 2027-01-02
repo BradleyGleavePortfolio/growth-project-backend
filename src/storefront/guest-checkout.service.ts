@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import type { CoachPackage, GuestCheckout, User } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
+import { webhookTurns } from '../billing/webhook-turns';
 import {
   StripeConnectApiError,
   StripeConnectApiService,
@@ -1878,6 +1879,9 @@ export class GuestCheckoutService {
     let convertedUserId = '';
     let flaggedClientId = null as string | null;
 
+    // ONE-POOL — on the same turns as the payment events: what is given at once asks for further
+    // connections while this transaction holds its own.
+    const leaveTurn = await webhookTurns.enter();
     try {
       await this.prisma.$transaction(async (tx) => {
         // r48 #12 — atomic user upsert.  Two parallel webhook deliveries
@@ -2145,7 +2149,9 @@ export class GuestCheckoutService {
           );
         }
       });
+      leaveTurn();
     } catch (err) {
+      leaveTurn(); // first: what follows may ask Stripe or the mail service
       if (err instanceof BuyerHasOtherCoachError) {
         await this.holdForRefund(checkout);
         return;
