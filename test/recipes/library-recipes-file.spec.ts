@@ -730,6 +730,23 @@ describe('true to its words', () => {
     expect(packed.filter(({ off }) => off < 27 || off > 30).map(({ line }) => line)).toEqual([]);
   });
 
+  it('a cup of chickpeas weighs the same in every recipe, and the salad with avocado takes 2 cups', () => {
+    const cups = recipes.flatMap((r) =>
+      r.ingredients.flatMap((line) => {
+        const { name, grams, quantity, unit } = readIngredientLine(line);
+        if (!/chickpeas/.test(name) || !grams || !quantity || !/^cups?$/.test(unit ?? ''))
+          return [];
+        return [[slug(r), quantity, grams / quantity]];
+      }),
+    );
+    expect(cups).toEqual([
+      ['pesto-pita-pizza', 0.5, 164],
+      ['chickpea-and-farro-bowl-with-feta-and-tomatoes', 1, 164],
+      ['avocado-and-chickpea-salad', 2, 164],
+      ['chickpea-salad-lunch-box', 0.5, 164],
+    ]);
+  });
+
   it('no recipe after the first 80 lists a food twice', () => {
     const twice = recipes.slice(80).filter((r) => {
       const names = r.ingredients.map((l) => readIngredientLine(l).name);
