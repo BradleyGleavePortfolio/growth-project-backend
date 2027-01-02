@@ -922,7 +922,11 @@ describe('C01 — grants respect the package contract / waiver gate like checkou
       'created',
     );
     expect(prisma._purchases).toHaveLength(1);
-    expect(prisma._purchases[0]).toMatchObject({ entitlement_active: true });
+    // FREE-PACKAGE-BE: the coach first hears of them now, so they are still new to the coach.
+    expect(prisma._purchases[0]).toMatchObject({
+      entitlement_active: true,
+      grant_metadata: { new_client: true },
+    });
   });
 
   it('refused re-claim of a revoked grant is a 409 GRANT_REVOKED at the controller, not a 200', async () => {

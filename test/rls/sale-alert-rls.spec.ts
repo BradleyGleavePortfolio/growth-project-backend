@@ -216,13 +216,20 @@ type Sale = { send: () => Promise<unknown>; again: () => Promise<unknown> };
     const send = () => invites.attachUserToCoachByCode(id, LINK);
     return { send, again: send };
   };
-  const PAID = ['Strong start', ' ($49.00)'];
-  const GIVEN = ['First week', ''];
-  const ways: Array<[string, () => Promise<Sale>, string[]]> = [
-    ['paid in the app', inTheApp, PAID],
-    ['paid on the web', onTheWeb, PAID],
-    ['a free package', claimed, GIVEN],
-    ['a join by code', joined, GIVEN],
+  /** What Kim reads; null: that name can not be read. */
+  type Words = (who: string | null, pkg?: null) => string;
+  const sold: Words = (who, pkg) =>
+    `${who ?? 'A new client'} just bought ${pkg === null ? 'your package' : 'Strong start'} ($49.00)`;
+  // FREE-PACKAGE-BE: a package for nothing is not bought. Who claims one is Kim's client already, who joins is new.
+  const given: Words = (who, pkg) =>
+    `${who ?? 'A client'} has a new free package${pkg === null ? '.' : ': First week.'}`;
+  const isNew: Words = (who, pkg) =>
+    `${who ? `${who} is a new client.` : 'A new client joined.'}${pkg === null ? '' : ' Free package: First week.'}`;
+  const ways: Array<[string, () => Promise<Sale>, Words]> = [
+    ['paid in the app', inTheApp, sold],
+    ['paid on the web', onTheWeb, sold],
+    ['a free package', claimed, given],
+    ['a join by code', joined, isNew],
   ];
 
   /** Sends it and says how it was answered; the alert goes out behind the answer. */
@@ -325,26 +332,26 @@ type Sale = { send: () => Promise<unknown>; again: () => Promise<unknown> };
     jest.restoreAllMocks();
   });
 
-  describe.each(ways)('%s', (_way, start, [name, price]) => {
-    it('pin: both names can be read: one purchase, one alert, the words as ever', async () => {
+  describe.each(ways)('%s', (_way, start, words) => {
+    it('pin: both names can be read: one purchase, one alert, the whole words', async () => {
       const sale = await start();
       expect([await sent(sale.send()), await saved()]).toEqual(['taken', WHOLE]);
-      expect(told).toEqual(once(`Ana Ruiz just bought ${name}${price}`));
+      expect(told).toEqual(once(words('Ana Ruiz')));
     });
 
-    it("the buyer's name can not be read: the purchase stands, the alert says A new client", async () => {
+    it("the buyer's name can not be read: the purchase stands, the alert names nobody", async () => {
       const sale = await start();
       broken = { call: buyerName, times: Infinity };
       expect([await sent(sale.send()), await saved()]).toEqual(['taken', WHOLE]);
-      expect(told).toEqual(once(`A new client just bought ${name}${price}`));
+      expect(told).toEqual(once(words(null)));
       expect(refused).toEqual(['User.findUnique']);
     });
 
-    it("the package's name can not be read: the purchase stands, the alert says your package", async () => {
+    it("the package's name can not be read: the purchase stands, the alert leaves it out", async () => {
       const sale = await start();
       broken = { call: packageName, times: Infinity };
       expect([await sent(sale.send()), await saved()]).toEqual(['taken', WHOLE]);
-      expect(told).toEqual(once(`Ana Ruiz just bought your package${price}`));
+      expect(told).toEqual(once(words('Ana Ruiz', null)));
       expect(refused).toEqual(['CoachPackage.findUnique']);
     });
 
@@ -356,7 +363,7 @@ type Sale = { send: () => Promise<unknown>; again: () => Promise<unknown> };
         data: { guest_name: '   ' },
       });
       expect([await sent(sale.send()), await saved()]).toEqual(['taken', WHOLE]);
-      expect(told).toEqual(once(`${email} just bought ${name}${price}`));
+      expect(told).toEqual(once(words(email)));
     });
 
     it('no name can be read and the same comes twice: one purchase, one alert', async () => {
@@ -364,7 +371,7 @@ type Sale = { send: () => Promise<unknown>; again: () => Promise<unknown> };
       broken = { call: both, times: Infinity };
       expect(await sent(sale.send())).toBe('taken');
       expect([await sent(sale.send()), await saved()]).toEqual(['taken', WHOLE]);
-      expect(told).toEqual(once(`A new client just bought your package${price}`));
+      expect(told).toEqual(once(words(null, null)));
     });
 
     it('no name can be read and two come at once: one purchase, one alert', async () => {
@@ -372,14 +379,14 @@ type Sale = { send: () => Promise<unknown>; again: () => Promise<unknown> };
       broken = { call: both, times: Infinity };
       expect(await sent(sale.send(), sale.send())).toBe('taken, taken');
       expect(await saved()).toBe(WHOLE);
-      expect(told).toEqual(once(`A new client just bought your package${price}`));
+      expect(told).toEqual(once(words(null, null)));
     });
 
     it('two at once, then the same once more: one purchase, one alert', async () => {
       const sale = await start();
       expect(await sent(sale.send(), sale.send())).toBe('taken, taken');
       expect([await sent(sale.send()), await saved()]).toEqual(['taken', WHOLE]);
-      expect(told).toEqual(once(`Ana Ruiz just bought ${name}${price}`));
+      expect(told).toEqual(once(words('Ana Ruiz')));
     });
 
     it.each([
@@ -401,7 +408,7 @@ type Sale = { send: () => Promise<unknown>; again: () => Promise<unknown> };
         expect(open?.status).toBe(start === onTheWeb ? 'conversion_failed_retryable' : undefined);
 
         expect([await sent(sale.again()), await saved()]).toEqual(['taken', WHOLE]);
-        expect(told).toEqual(once(`Ana Ruiz just bought ${name}${price}`));
+        expect(told).toEqual(once(words('Ana Ruiz')));
         expect(refused).toHaveLength(1);
       },
     );
@@ -606,7 +613,7 @@ type Sale = { send: () => Promise<unknown>; again: () => Promise<unknown> };
       expect(answers).toEqual(
         expect.arrayContaining([theirs('created'), theirs('already_active')]),
       );
-      expect([await saved(), told]).toEqual([WHOLE, once('Ana Ruiz just bought First week')]);
+      expect([await saved(), told]).toEqual([WHOLE, once(given('Ana Ruiz'))]);
     }
   });
 
