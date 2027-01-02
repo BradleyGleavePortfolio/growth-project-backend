@@ -17,6 +17,7 @@ import { MealPhotoService } from '../log/meal-photo.service';
 import { newestOfEachDay, WEIGH_INS_NEWEST_FIRST } from '../weight/weight-order';
 import { plannedDay } from '../workout/planned-day';
 import { COACH_CLIENT_ROW, clientArchivedAudit, setArchived } from './archive-client';
+import { clientFasts } from './client-fasts';
 import { clientWeek } from './client-week';
 import { firstWeekFacts, firstWeekOf, type FirstWeek, type FirstWeekRow } from './first-week';
 import { againstPlan, LOGGED_WORKOUT, NOT_KNOWN, PLANNED_DAY, workoutsOfDay } from './not-done';
@@ -105,6 +106,7 @@ export interface TimelineCursors {
   workoutsCursor?: string;
   weightsCursor?: string;
   checkInsCursor?: string;
+  fastsCursor?: string;
 }
 
 @Injectable()
@@ -525,7 +527,7 @@ export class CoachService {
     // timeline still renders. Owners bypass the check.
     const flags = await this.loadFitnessConsents(coachId, clientId, callerRole);
 
-    const [foodRows, workoutRows, weights, sharedCheckIns] = await Promise.all([
+    const [foodRows, workoutRows, weights, sharedCheckIns, fasts] = await Promise.all([
       flags.food
         ? this.prisma.loggedFoodEntry.findMany({
             // Use `date` (the actual eat date the user recorded) for timeline
@@ -573,6 +575,10 @@ export class CoachService {
             ...(opts.checkInsCursor ? { cursor: { id: opts.checkInsCursor }, skip: 1 } : {}),
           })
         : Promise.resolve<CheckInRow[]>([]),
+      // A fast reaches whom the food log reaches. Not in `events`: installed phones draw those.
+      flags.food
+        ? clientFasts(this.prisma, { clientId, coachId }, now, ninetyDaysAgo, opts.fastsCursor)
+        : [],
     ]);
     const meals = this.mealPhotos ? await this.mealPhotos.withPhotos(foodRows) : foodRows;
     const dayOf = await this.plannedDays(clientId, workoutRows);
@@ -597,6 +603,7 @@ export class CoachService {
       workouts,
       weights,
       checkIns,
+      fasts,
       events,
       consent: {
         workouts: flags.workouts,

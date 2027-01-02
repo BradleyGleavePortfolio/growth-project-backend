@@ -189,6 +189,7 @@ export class CoachController {
     @Query('workoutsCursor') workoutsCursor?: string,
     @Query('weightsCursor') weightsCursor?: string,
     @Query('checkInsCursor') checkInsCursor?: string,
+    @Query('fastsCursor') fastsCursor?: string,
   ) {
     const daysNum = days ? parseInt(days, 10) : 90;
     return this.coachService.getClientTimeline(
@@ -201,6 +202,7 @@ export class CoachController {
         workoutsCursor,
         weightsCursor,
         checkInsCursor,
+        fastsCursor,
       },
       auditContext(req),
     );

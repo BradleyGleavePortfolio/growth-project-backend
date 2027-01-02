@@ -323,6 +323,7 @@ describe('CoachService audit hooks', () => {
       workoutSession: { findMany: jest.fn(async () => []), groupBy: jest.fn(async () => []) },
       weightLog: { findMany: jest.fn(async () => []) },
       checkIn: { findMany: jest.fn(async () => []) },
+      fastingWindow: { findMany: jest.fn(async () => []) },
       coachClientConsent: { findMany: jest.fn(async () => []) },
       clientWorkoutAssignment: { findMany: jest.fn(async () => []) },
       coachAlert: { findFirst: jest.fn(async () => null) },
