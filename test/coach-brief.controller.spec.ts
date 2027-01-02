@@ -38,38 +38,20 @@ import type { AuthedRequest } from '../src/auth/auth-request';
 // ─── Typed service doubles ─────────────────────────────────────────────
 
 interface BriefServiceShape {
-  getOrGenerateTodaysBrief: jest.Mock<Promise<CoachBriefResponse>, [string]>;
-  getBriefHistory: jest.Mock<
-    Promise<BriefHistoryResponse>,
-    [string, number, number]
-  >;
+  todaysBriefAtOnce: jest.Mock<Promise<CoachBriefResponse>, [string]>;
+  getBriefHistory: jest.Mock<Promise<BriefHistoryResponse>, [string, number, number]>;
   regenerateTodaysBrief: jest.Mock<Promise<CoachBriefResponse>, [string]>;
 }
 
 interface LogServiceShape {
-  getTodaysLog: jest.Mock<
-    Promise<CoachDailyLogResponse | EmptyDailyLogResponse>,
-    [string]
-  >;
-  upsertTodaysLog: jest.Mock<
-    Promise<CoachDailyLogResponse>,
-    [string, string]
-  >;
-  getLogHistory: jest.Mock<
-    Promise<LogHistoryResponse>,
-    [string, number, number]
-  >;
+  getTodaysLog: jest.Mock<Promise<CoachDailyLogResponse | EmptyDailyLogResponse>, [string]>;
+  upsertTodaysLog: jest.Mock<Promise<CoachDailyLogResponse>, [string, string]>;
+  getLogHistory: jest.Mock<Promise<LogHistoryResponse>, [string, number, number]>;
 }
 
 interface PrefsServiceShape {
-  getOrDefault: jest.Mock<
-    Promise<CoachBriefPreferencesResponse>,
-    [string]
-  >;
-  upsert: jest.Mock<
-    Promise<CoachBriefPreferencesResponse>,
-    [string, UpdateBriefPreferencesDto]
-  >;
+  getOrDefault: jest.Mock<Promise<CoachBriefPreferencesResponse>, [string]>;
+  upsert: jest.Mock<Promise<CoachBriefPreferencesResponse>, [string, UpdateBriefPreferencesDto]>;
 }
 
 function makeBriefResponse(): CoachBriefResponse {
@@ -113,18 +95,20 @@ function makeAuthedRequest(): AuthedRequest {
   } as AuthedRequest;
 }
 
-function makeController(overrides: {
-  brief?: Partial<BriefServiceShape>;
-  log?: Partial<LogServiceShape>;
-  prefs?: Partial<PrefsServiceShape>;
-} = {}): {
+function makeController(
+  overrides: {
+    brief?: Partial<BriefServiceShape>;
+    log?: Partial<LogServiceShape>;
+    prefs?: Partial<PrefsServiceShape>;
+  } = {},
+): {
   controller: CoachBriefController;
   brief: BriefServiceShape;
   log: LogServiceShape;
   prefs: PrefsServiceShape;
 } {
   const brief: BriefServiceShape = {
-    getOrGenerateTodaysBrief: jest.fn().mockResolvedValue(makeBriefResponse()),
+    todaysBriefAtOnce: jest.fn().mockResolvedValue(makeBriefResponse()),
     getBriefHistory: jest.fn().mockResolvedValue({
       items: [makeBriefResponse()],
       total: 1,
@@ -150,11 +134,7 @@ function makeController(overrides: {
     upsert: jest.fn().mockResolvedValue(makePrefsResponse()),
     ...overrides.prefs,
   };
-  const controller = new CoachBriefController(
-    brief as never,
-    log as never,
-    prefs as never,
-  );
+  const controller = new CoachBriefController(brief as never, log as never, prefs as never);
   return { controller, brief, log, prefs };
 }
 
@@ -167,31 +147,24 @@ describe('CoachBriefController — class metadata', () => {
   });
 
   it('declares CoachBriefEnabledGuard + CoachGuard at the class level (JwtAuthGuard global, A5-P2-1)', () => {
-    const guards = Reflect.getMetadata(
-      GUARDS_METADATA,
-      CoachBriefController,
-    ) as unknown as Array<new (...args: unknown[]) => unknown>;
+    const guards = Reflect.getMetadata(GUARDS_METADATA, CoachBriefController) as unknown as Array<
+      new (...args: unknown[]) => unknown
+    >;
     expect(Array.isArray(guards)).toBe(true);
     const names = guards.map((g) => g.name);
     // A5-P2-1: JwtAuthGuard is intentionally absent here — it is
     // registered globally as APP_GUARD in AppModule. Duplicating it
     // at the controller level ran JWT verification twice per request.
-    expect(names).toEqual(
-      expect.arrayContaining([
-        'CoachBriefEnabledGuard',
-        'CoachGuard',
-      ]),
-    );
+    expect(names).toEqual(expect.arrayContaining(['CoachBriefEnabledGuard', 'CoachGuard']));
     expect(names).not.toContain('JwtAuthGuard');
     expect(guards).toContain(CoachBriefEnabledGuard);
     expect(guards).toContain(CoachGuard);
   });
 
   it('P1-2: CoachBriefEnabledGuard is registered FIRST so the kill switch runs before JWT/role checks', () => {
-    const guards = Reflect.getMetadata(
-      GUARDS_METADATA,
-      CoachBriefController,
-    ) as unknown as Array<new (...args: unknown[]) => unknown>;
+    const guards = Reflect.getMetadata(GUARDS_METADATA, CoachBriefController) as unknown as Array<
+      new (...args: unknown[]) => unknown
+    >;
     expect(guards[0]).toBe(CoachBriefEnabledGuard);
   });
 
@@ -253,30 +226,18 @@ describe('CoachBriefController — endpoint verb + path mappings', () => {
 
   for (const c of cases) {
     it(`${String(c.method)} → ${RequestMethod[c.requestMethod]} ${c.path}`, () => {
-      const proto = CoachBriefController.prototype as unknown as Record<
-        string,
-        unknown
-      >;
+      const proto = CoachBriefController.prototype as unknown as Record<string, unknown>;
       const handler = proto[c.method as string] as unknown;
       const path = Reflect.getMetadata(PATH_METADATA, handler as object);
-      const requestMethod = Reflect.getMetadata(
-        METHOD_METADATA,
-        handler as object,
-      );
+      const requestMethod = Reflect.getMetadata(METHOD_METADATA, handler as object);
       expect(path).toBe(c.path);
       expect(requestMethod).toBe(c.requestMethod);
     });
   }
 
   it('regenerate is wired @HttpCode(200)', () => {
-    const proto = CoachBriefController.prototype as unknown as Record<
-      string,
-      unknown
-    >;
-    const httpCode = Reflect.getMetadata(
-      HTTP_CODE_METADATA,
-      proto.regenerate as object,
-    );
+    const proto = CoachBriefController.prototype as unknown as Record<string, unknown>;
+    const httpCode = Reflect.getMetadata(HTTP_CODE_METADATA, proto.regenerate as object);
     expect(httpCode).toBe(200);
   });
 });
@@ -287,7 +248,7 @@ describe('CoachBriefController — happy paths', () => {
   it('GET today delegates to briefService with req.user.id', async () => {
     const { controller, brief } = makeController();
     const res = await controller.getTodaysBrief(makeAuthedRequest());
-    expect(brief.getOrGenerateTodaysBrief).toHaveBeenCalledWith('coach-1');
+    expect(brief.todaysBriefAtOnce).toHaveBeenCalledWith('coach-1');
     expect(res.id).toBe('brief-1');
   });
 
