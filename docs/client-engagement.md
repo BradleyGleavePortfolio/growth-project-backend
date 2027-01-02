@@ -96,7 +96,7 @@ Turn the flag on **before** the first client finishes onboarding. Clients who co
 
 - that day's assignment is completed, or a `WorkoutSession` exists on that date;
 - the client turned both channels off (`workout_reminder_push = false` and `workout_reminder_inapp = false`; both default true; the mobile toggle Settings > Notifications > Workout reminders sets both);
-- it is the first session day and the client has a yes among the health questions without having said that their physician's OK is there (`physician_ok_at`); it still goes that day, inside the window, once they have said it. Later plan days are not held back: apps before OK-KEPT never send the OK;
+- the client waits for their physician's OK: a yes among the health questions, no `physician_ok_at`, and no workout done since they finished the questions. Nothing is claimed, so it still goes that day, inside the window, once they have said that the OK is there. Apps up to version 13 keep that word on the phone and never send it: there the first workout done since the questions lets the reminders go on (the first-day one does not come);
 - the client is muted (`muted`; global, wins over both channels);
 - the client is deleted, scheduled for deletion or no longer a client, checked at send time (below);
 - the client is in the Day-10 dunning lockout (only while `FEATURE_DUNNING_V2` is on), because workouts answer 403 `LOCKED_DUNNING` then.

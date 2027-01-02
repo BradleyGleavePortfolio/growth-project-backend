@@ -16,6 +16,7 @@ import { cast, FakeTable, matches } from './_fake-db';
 
 const CLIENT = 'client-1';
 const C1 = '2026-10-05';
+const BEFORE = new Date('2026-10-03T18:00:00Z');
 
 /**
  * Adds the two Prisma entry points the claim uses (B-609-4): an interactive
@@ -169,6 +170,39 @@ describe('WorkoutReminderService', () => {
     Object.assign(h.intakes.rows[0], { physician_ok_at: at });
     expect((await h.svc.runOnce(new Date('2026-10-05T14:05:00Z'))).sent).toBe(1);
   });
+
+  it("OK-KEPT: no plan-day reminder either while the physician's OK is open, on the phone or in the bell", async () => {
+    const h = harness();
+    await seed(h);
+    Object.assign(h.intakes.rows[0], { screening_any_yes: true, physician_ok_at: null });
+    // A workout from before the health questions says nothing of them.
+    await h.sessions.create({
+      data: { user_id: CLIENT, date: new Date('2026-10-03T00:00:00Z'), created_at: BEFORE },
+    });
+    const at = new Date('2026-10-07T14:00:00Z'); // 07:00 PDT on the second plan day
+    expect((await h.svc.runOnce(at)).not_due).toBe(1);
+    expect(h.pushToUser).not.toHaveBeenCalled();
+    expect(h.notifRows.rows).toHaveLength(0);
+
+    Object.assign(h.intakes.rows[0], { physician_ok_at: at });
+    expect((await h.svc.runOnce(new Date('2026-10-07T14:05:00Z'))).sent).toBe(1);
+  });
+
+  it.each(['a workout written down', 'a plan workout finished'] as const)(
+    'OK-KEPT: the apps of today never send the OK, so %s since the questions lets the reminders go on',
+    async (begun) => {
+      const h = harness();
+      await seed(h);
+      Object.assign(h.intakes.rows[0], { screening_any_yes: true, physician_ok_at: null });
+      const after = new Date('2026-10-05T15:00:00Z');
+      if (begun === 'a plan workout finished') h.assignments.rows[0].completed_at = after;
+      else
+        await h.sessions.create({
+          data: { user_id: CLIENT, date: new Date('2026-10-05T00:00:00Z'), created_at: after },
+        });
+      expect((await h.svc.runOnce(new Date('2026-10-07T14:00:00Z'))).sent).toBe(1);
+    },
+  );
 
   it('CF-NOTIF-DIGEST-128 (U8): first session day with no plan workout gets the no-plan copy and the Train tab link', async () => {
     const h = harness();
