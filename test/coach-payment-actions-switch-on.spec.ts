@@ -306,14 +306,17 @@ describe('PAYREADY: pause, resume and cancel', () => {
     expect(await refusal(c.call(coach, 'cancel', PLAN, { idempotency_key: key(9) }))).toMatchObject({ status: 409, body: { code: 'ACTION_NOT_AVAILABLE' } });
   });
 
-  // Open findings (own PRs, report ops149/reports/PAYREADY.md). Each asserts the right outcome and is
-  // expected to fail on main; when its fix lands this flips red and becomes a plain `it`.
-  it.failing('OPEN B1: while a coach has billing paused, the client plan names no next charge', async () => {
+  // PAUSE-TRUE: was "OPEN B1" here.
+  it('while a coach has billing paused, the client plan names no next charge; resumed, it names it again', async () => {
     const c = await setup();
     await c.call(coach, 'pause', PLAN, { idempotency_key: key(5) });
-    expect(planView(c.plan(), PKG as CoachPackage).next_charge_at).toBeNull();
+    expect(planView(c.plan(), PKG as CoachPackage)).toMatchObject({ next_charge_at: null, billing_paused: true });
+    await c.call(coach, 'resume', PLAN, { idempotency_key: key(7) });
+    expect(planView(c.plan(), PKG as CoachPackage)).toMatchObject({ next_charge_at: PERIOD_END.toISOString(), billing_paused: false });
   });
 
+  // Open finding (own PR, report ops149/reports/PAYREADY.md). It asserts the right outcome and is
+  // expected to fail on main; when its fix lands this flips red and becomes a plain `it`.
   it.failing('OPEN B2: the client is told in the app when their coach pauses or cancels their billing', async () => {
     const c = await setup();
     await c.call(coach, 'pause', PLAN, { idempotency_key: key(5) });
