@@ -308,6 +308,8 @@ const READERS: Array<[string, string, ((w: World) => void) | null, boolean]> = [
 
 const req = (id: string) => fakeOf<AuthedRequest>({ user: { id } });
 const CONTROLS = 3;
+// REAL-MENDS: the mail receipt (COACH_DIGEST) is a record, neither listed nor counted.
+const LISTED = 2;
 
 async function setUp(
   write: (w: World) => Promise<unknown>,
@@ -355,20 +357,20 @@ describe("NOTIFYMOVE: a client's notifications stay with every coach still autho
       [
         'GET /notifications (rows)',
         async (s) => (await s.inbox.listNotifications(s.me, {})).items.length,
-        (s) => s.named.length + CONTROLS,
-        CONTROLS,
+        (s) => s.named.length + LISTED,
+        LISTED,
       ],
       [
         'GET /notifications (unread count)',
         async (s) => (await s.inbox.listNotifications(s.me, {})).unreadCount,
-        (s) => s.named.length + CONTROLS,
-        CONTROLS,
+        (s) => s.named.length + LISTED,
+        LISTED,
       ],
       [
         'GET /notifications/unread-count (badge)',
         async (s) => (await s.inbox.getUnreadCount(s.me)).count,
-        (s) => s.named.length + CONTROLS,
-        CONTROLS,
+        (s) => s.named.length + LISTED,
+        LISTED,
       ],
       ['POST /notifications/:id/read', (s) => opened(s.named, s), (s) => s.named.length, 0],
       [

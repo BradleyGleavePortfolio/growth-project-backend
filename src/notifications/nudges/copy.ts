@@ -30,33 +30,42 @@ export function nudgeCopyFor(
   trigger: NudgeTriggerType,
   ctx: { first_name?: string } = {},
 ): NudgeCopy {
-  // Optional first-name softener. Falls back to a tone-safe phrase
-  // when the name is missing so we never render "Hi ,".
-  const hi = ctx.first_name ? `${ctx.first_name}, ` : '';
+  // Optional first-name softener. Without a name the sentence itself starts,
+  // with a capital letter.
+  const named = (words: string) =>
+    ctx.first_name ? `${ctx.first_name}, ${words}` : words[0].toUpperCase() + words.slice(1);
 
   switch (trigger) {
     case 'missed_checkin':
       return {
         pushTitle: 'A gentle check-in',
-        body: `${hi}your space is here when you're ready. One minute, one check-in — that's the whole practice.`,
+        body: named(
+          "your space is here when you're ready. One minute, one check-in — that's the whole practice.",
+        ),
         deepLink: 'tgp://checkin/today',
       };
     case 'streak_broken':
       return {
         pushTitle: 'Your practice is here',
-        body: `${hi}your rhythm has been quiet. Today is a complete starting point on its own — no catching up needed.`,
+        body: named(
+          'your rhythm has been quiet. Today is a complete starting point on its own — no catching up needed.',
+        ),
         deepLink: 'tgp://checkin/today',
       };
     case 'onboarding_abandoned':
       return {
         pushTitle: 'Pick up where you left off',
-        body: `${hi}a few quiet steps left to finish setting up your space. Under three minutes, whenever it fits.`,
+        body: named(
+          'a few quiet steps left to finish setting up your space. Under three minutes, whenever it fits.',
+        ),
         deepLink: 'tgp://onboarding',
       };
     case 'inactive':
       return {
         pushTitle: 'Quietly waiting for you',
-        body: `${hi}your space is exactly how you left it. Come back when the moment fits — the work isn't going anywhere.`,
+        body: named(
+          "your space is exactly how you left it. Come back when the moment fits — the work isn't going anywhere.",
+        ),
         deepLink: 'tgp://home',
       };
   }

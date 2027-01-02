@@ -14,6 +14,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { NudgeCandidate, NudgeTriggerType } from './nudge.types';
+import { QuietHoursPolicy } from './quiet-hours.policy';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The schema default, for a user without a preferences row. */
@@ -52,6 +53,8 @@ export const DETECTOR_WINDOWS = {
   /** inactive: last activity (notification, check-in) days ago. */
   inactiveMinDays: 7,
   inactiveMaxDays: 14,
+  /** how far back a person's own rhythm of check-ins is read: the two weeks above and four more. */
+  rhythmDays: 42,
 } as const;
 
 @Injectable()
@@ -69,7 +72,38 @@ export class NudgeDetectorService {
       this.detectInactive(now),
     ]);
     const all = [...a, ...b, ...c, ...d];
-    return this.filterInactiveSubscriptions(all);
+    return this.filterInactiveSubscriptions(await this.whenRhythmIsOver(all, now));
+  }
+
+  /**
+   * REAL-MENDS: nobody is told of a quiet space while their own rhythm of check-ins still runs: who checks in every
+   * Sunday is not reminded on the Tuesday after. Nor is anything decided in their night: the scan of the morning
+   * sees a check-in made by then, a nudge put off to the morning would not.
+   */
+  private async whenRhythmIsOver(all: NudgeCandidate[], now: Date): Promise<NudgeCandidate[]> {
+    const { ONBOARDING_ABANDONED } = NudgeTriggerType;
+    const ids = all.flatMap((c) => (c.trigger_type === ONBOARDING_ABANDONED ? [] : [c.user_id]));
+    if (ids.length === 0) return all;
+    const [zones, rows] = await Promise.all([
+      this.zonesOf(ids),
+      this.prisma.checkIn.findMany({
+        where: {
+          user_id: { in: ids },
+          date: { gte: new Date(now.getTime() - DETECTOR_WINDOWS.rhythmDays * DAY_MS) },
+        },
+        orderBy: [{ user_id: 'asc' }, { date: 'desc' }],
+        select: { user_id: true, date: true },
+      }),
+    ]);
+    const days = new Map<string, Date[]>();
+    for (const r of rows) days.set(r.user_id, [...(days.get(r.user_id) ?? []), r.date]);
+    return all.filter((c) => {
+      if (c.trigger_type === ONBOARDING_ABANDONED) return true;
+      const zone = zones.get(c.user_id) ?? DEFAULT_TZ;
+      if (!QuietHoursPolicy.evaluate(now, zone).allowed) return false;
+      const own = days.get(c.user_id);
+      return !own || daysSinceDate(localDateKey(now, zone), own[0]) > usualGap(own);
+    });
   }
 
   /**
@@ -288,14 +322,13 @@ export class NudgeDetectorService {
           is: { onboardingCompleted: false },
         },
       },
-      select: { id: true, name: true, created_at: true },
+      select: { id: true, created_at: true },
     });
 
     return users.map((u) => ({
       user_id: u.id,
       trigger_type: NudgeTriggerType.ONBOARDING_ABANDONED,
       signal_key: `onboarding_abandoned:${isoDate(u.created_at)}`,
-      context: { first_name: deriveFirstName(u.name) },
     }));
   }
 
@@ -330,7 +363,7 @@ export class NudgeDetectorService {
         archived_at: null,
         deleted_at: null,
       },
-      select: { id: true, name: true },
+      select: { id: true },
     });
     if (users.length === 0) return [];
 
@@ -381,7 +414,6 @@ export class NudgeDetectorService {
         user_id: u.id,
         trigger_type: NudgeTriggerType.INACTIVE,
         signal_key: `inactive:${dayKey}`,
-        context: { first_name: deriveFirstName(u.name) },
       });
     }
     return candidates;
@@ -396,6 +428,16 @@ function isoDate(d: Date): string {
 
 /** Calendar days from a date-only column's day to `day` (YYYY-MM-DD). */
 const daysSinceDate = (day: string, date: Date) => calendarDayDiff(new Date(day), date, 'UTC');
+
+/**
+ * The days from one check-in to the next that are usual for this person, from their days, newest first: the longest
+ * gap but one, so that one holiday does not count; the only gap when there is one; 0 after a single check-in.
+ */
+function usualGap(days: Date[]): number {
+  const gaps = days.slice(1).map((d, i) => daysSinceDate(isoDate(days[i]), d));
+  gaps.sort((a, b) => b - a);
+  return gaps[1] ?? gaps[0] ?? 0;
+}
 
 /**
  * Calendar-day difference in a given IANA timezone.
@@ -437,11 +479,4 @@ function maxDate(a: Date | null, b: Date | null): Date | null {
   if (!a) return b;
   if (!b) return a;
   return a.getTime() > b.getTime() ? a : b;
-}
-
-function deriveFirstName(name: string | null | undefined): string | undefined {
-  if (!name) return undefined;
-  const trimmed = name.trim();
-  if (!trimmed) return undefined;
-  return trimmed.split(/\s+/)[0];
 }
