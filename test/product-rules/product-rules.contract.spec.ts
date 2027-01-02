@@ -45,6 +45,7 @@ import { PrismaService } from '../../src/prisma.service';
 import { asPrismaDouble } from '../../src/regimes/__tests__/prisma-test-double';
 import { ROMAN_REQUIRES_COACH } from '../../src/roman/roman-requires-coach';
 import { METRIC_AGGREGATION, METRIC_BUCKET } from '../../src/wearables/samples/metric-bucket.map';
+import { HOURS_21_TO_8 } from '../utils/picked-hours';
 
 jest.setTimeout(300_000);
 
@@ -676,7 +677,7 @@ describe('Rule 3: coachless clients have no Roman (139-15)', () => {
   });
 });
 
-// Rule 4 on the real push outbox for a coach in New York, at 22:00 there.
+// Rule 4 on the real push outbox for a coach in New York, at 22:00 there, with quiet hours picked from 21:00 to 08:00.
 const NIGHT = new Date('2026-10-13T02:00:00.000Z');
 const MORNING = new Date('2026-10-13T12:00:00.000Z');
 class PushAt extends PushDeliveryService {
@@ -690,7 +691,11 @@ function outbox(): PushAt {
   svc.autoDrain = false;
   return svc;
 }
-const push = (alertId: string | null, urgent = false) => ({
+const push = (
+  alertId: string | null,
+  urgent = false,
+  picked: typeof HOURS_21_TO_8 | null = HOURS_21_TO_8,
+) => ({
   userId: NEW,
   kind: NotificationKind.COACH_ALERT,
   title: 'Coach alert',
@@ -700,6 +705,7 @@ const push = (alertId: string | null, urgent = false) => ({
   collapseKey: `${NotificationKind.COACH_ALERT}:/coach/notifications`,
   urgent,
   timeZone: 'America/New_York',
+  picked,
 });
 const bodies = () =>
   world
@@ -711,7 +717,11 @@ const RULE4: Record<string, () => Promise<boolean>> = {
     const r = await outbox().enqueue(push('urgent', true));
     return r.code === 'queued' && r.notBefore.getTime() === NIGHT.getTime();
   },
-  'an eating-disorder push waits until 08:00 and is kept': async () => {
+  'an eating-disorder push goes at once when no quiet hours are picked': async () => {
+    const r = await outbox().enqueue(push('ed', false, null));
+    return r.code === 'queued' && r.notBefore.getTime() === NIGHT.getTime();
+  },
+  'an eating-disorder push waits until the end of picked quiet hours and is kept': async () => {
     const r = await outbox().enqueue(push('ed'));
     const row = world.table('PushOutbox')[0];
     return (

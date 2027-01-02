@@ -199,22 +199,27 @@ describe('RENEWAL-BE app notifications', () => {
     });
   });
 
-  it('quiet hours: a renewal push due at 23:00 New York waits for 08:00 there; it is never urgent', () => {
+  it('a renewal push due at 23:00 New York waits for 08:00 there (its own schedule); it is never urgent', () => {
     const late = new Date('2026-10-22T03:00:00Z'); // 23:00 EDT
     expect(
       quietHoursFor({
         kind: NotificationKind.PLAN_RENEWAL,
         timeZone: 'America/New_York',
+        picked: null,
         now: late,
       }),
     ).toEqual({
       deliverAt: new Date('2026-10-22T12:00:00Z'),
       deferred: true,
-      reason: 'quiet_hours',
+      reason: 'daytime',
     });
     expect(
-      quietHoursFor({ kind: NotificationKind.PLAN_RENEWAL, timeZone: 'Asia/Tokyo', now: late })
-        .deferred,
+      quietHoursFor({
+        kind: NotificationKind.PLAN_RENEWAL,
+        timeZone: 'Asia/Tokyo',
+        picked: null,
+        now: late,
+      }).deferred,
     ).toBe(false);
   });
 

@@ -300,6 +300,7 @@ describe('ReconciliationDailyCron: every purchase, every day', () => {
     expect(route).toEqual({
       kind: NotificationKind.COACH_ALERT,
       passesMuteAll: true,
+      daytime: true,
       dedupeKey: `money_daily:${now.toISOString().slice(0, 10)}`,
     });
     expect(notes.createNotification).toHaveBeenCalledTimes(1);
@@ -595,8 +596,8 @@ describe('ReconciliationDailyCron: one machine, the off switch, the owner', () =
 });
 
 // KT-4: the real send path (NotificationsService.pushToUser -> outbox -> worker), the owner with Mute all on,
-// in Pacific time, at the run's 04:00 PDT: the push waits for 08:00 and then goes; one row, to the owner only.
-describe('ReconciliationDailyCron through the real push path (Mute all on, quiet hours, recipient exact)', () => {
+// in Pacific time, at the run's 04:00 PDT: the push keeps to the day (QUIET-ZERO), so it goes at 08:00; one row, to the owner only.
+describe('ReconciliationDailyCron through the real push path (Mute all on, the time of day, recipient exact)', () => {
   it('LS-1225 B3: the real inbox keeps the complete counts and stopped-early warning', async () => {
     const world = pushOutboxWorld({ now: NOW });
     const inbox: Array<Record<string, unknown>> = [];
@@ -671,7 +672,7 @@ describe('ReconciliationDailyCron through the real push path (Mute all on, quiet
     expect(inbox[1]).not.toHaveProperty('sender_words');
   });
 
-  it('Mute all on: the owner still gets it; inside quiet hours it waits for 08:00 Pacific; nobody else gets anything', async () => {
+  it('Mute all on: the owner still gets it; at 04:00 it waits for 08:00 Pacific; nobody else gets anything', async () => {
     const LA = 'America/Los_Angeles';
     const clock = { at: new Date('2026-10-06T11:00:00Z') }; // 04:00 PDT, the cron's hour
     const owner = 'owner-qh';
@@ -743,7 +744,7 @@ describe('ReconciliationDailyCron through the real push path (Mute all on, quiet
     expect(world.rows[0]).toMatchObject({
       user_id: owner,
       kind: NotificationKind.COACH_ALERT,
-      deferred_reason: 'quiet_hours',
+      deferred_reason: 'daytime',
       not_before: new Date('2026-10-06T15:00:00Z'),
       context: { passesMuteAll: true },
     });

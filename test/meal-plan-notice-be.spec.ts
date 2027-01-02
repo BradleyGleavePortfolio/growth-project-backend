@@ -31,6 +31,7 @@ import { lockScreenCopy } from '../src/notifications/push/lock-screen-copy';
 import type { ExpoPushClient } from '../src/notifications/push/expo-push-client';
 import { PushDeliveryService } from '../src/notifications/push/push-delivery.service';
 import type { PrismaService } from '../src/prisma.service';
+import { PICKED_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 import { stub } from './utils/trial-fakes';
 import { devicePushTap, rowTap } from './utils/phone-link-routes';
@@ -359,6 +360,7 @@ function world() {
   person(OTHER, 'coach', null);
   for (const id of [A1, A2, ENDED, LATER, B1, DUO, FRESH]) person(id, 'student', COACH);
   person(NIGHT, 'student', COACH, 'Asia/Bangkok');
+  Object.assign(outbox.prefs[NIGHT], PICKED_21_TO_8);
   person(MOVED, 'student', OTHER);
   person(THEIRS, 'student', OTHER);
   const meal = (id: string, name: string) =>
@@ -750,14 +752,14 @@ describe("MEAL-PLAN-NOTICE-BE: the client hears about a change to today's meal p
     });
   });
 
-  it('9. Mute all keeps the row and stops the push; quiet hours hold the push to 08:00 local, not urgent', async () => {
+  it('9. Mute all keeps the row and stops the push; picked quiet hours hold the push to 08:00 local, not urgent', async () => {
     const w = world();
     w.outbox.prefs[A1] = { ...w.outbox.prefs[A1], muted: true };
     await w.meals.updatePlan(COACH, P1, { name: 'Plan one b' });
     await w.settle();
     expect(w.notes(A1)).toHaveLength(1);
     expect(w.pushes(A1)).toEqual([]);
-    // NIGHT is in Bangkok: 16:00 UTC is 23:00 there, so the push waits for 08:00 (01:00 UTC).
+    // NIGHT is in Bangkok: 16:00 UTC is 23:00 there, so the push waits for the end of their hours, 08:00 (01:00 UTC).
     expect(w.notes(NIGHT)).toHaveLength(1);
     expect(w.pushes(NIGHT)).toEqual([
       expect.objectContaining({

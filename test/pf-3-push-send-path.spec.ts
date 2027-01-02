@@ -3,8 +3,9 @@
  *
  * Every device push goes through the push outbox (PushDeliveryService):
  *  - each direct sender (NotificationsService.pushToUser) is queued, never sent
- *    to Expo from the call, and a push sent in quiet hours waits for 08:00 in
- *    the recipient's zone (KG-QH-*), keeping its sender's own words and data;
+ *    to Expo from the call, keeping its sender's own words and data;
+ *  - QUIET-ZERO: at night it goes at once, one of TGP's own reminders waits for
+ *    08:00, and quiet hours the recipient picked hold every one (KG-QH-*);
  *  - the morning workout reminder keeps its 07:00 (owner ruling 10-30);
  *  - a crisis alert goes at once;
  *  - Mute all keeps passing safety and money as built;
@@ -25,6 +26,7 @@ import { NotificationsService, PushRoute } from '../src/notifications/notificati
 import type { ExpoPushClient } from '../src/notifications/push/expo-push-client';
 import { PushDeliveryService } from '../src/notifications/push/push-delivery.service';
 import { quietHoursFor } from '../src/notifications/push/push-quiet-hours';
+import { PICKED_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 import { stub } from './utils/trial-fakes';
 
@@ -90,6 +92,8 @@ interface Sender {
   data: Record<string, unknown>;
   /** Mute all on: it still goes (money / stored pass) or it does not. */
   passesMuteAll: boolean;
+  /** A reminder of TGP's own: it keeps to 08:00-21:00 with no quiet hours picked. */
+  own?: true;
 }
 const SENDERS: Sender[] = [
   {
@@ -99,6 +103,7 @@ const SENDERS: Sender[] = [
     route: { kind: NotificationKind.DUNNING_BLOCKER, dedupeKey: 'dunning_v2:ds1:push:0' },
     data: { kind: 'dunning_payment', actionScreen: 'UpdateCard' },
     passesMuteAll: true,
+    own: true,
   },
   {
     id: 'KG-QH-TRIAL',
@@ -111,6 +116,7 @@ const SENDERS: Sender[] = [
     },
     data: { kind: NotificationKind.TRIAL_ENDING, actionScreen: 'TrialDetails' },
     passesMuteAll: true,
+    own: true,
   },
   {
     id: 'KG-QH-PAYOUT',
@@ -132,9 +138,11 @@ const SENDERS: Sender[] = [
       kind: NotificationKind.COACH_ALERT,
       passesMuteAll: true,
       dedupeKey: 'money_daily:2026-10-06',
+      daytime: true,
     },
     data: { type: 'money_check', verdict: 'clean' },
     passesMuteAll: true,
+    own: true,
   },
   {
     id: 'UNPAID-ALERT-BE (a coach has unpaid plans to choose about)',
@@ -188,15 +196,16 @@ const SENDERS: Sender[] = [
     passesMuteAll: false,
   },
   {
-    id: 'nudge engine (own quiet hours, now the outbox too)',
+    id: 'nudge engine (own schedule, now the outbox too)',
     file: 'src/notifications/nudges/nudge-engine.service.ts',
     to: CLIENT,
     route: { kind: 'nudge_missed_checkin', dedupeKey: 'nudge:missed_checkin:k1:pf3-client:push' },
     data: { trigger_type: 'missed_checkin', signal_key: 'k1', deep_link: 'tgp://checkin' },
     passesMuteAll: false,
+    own: true,
   },
   {
-    id: 'coach brief (own quiet hours, now the outbox too)',
+    id: 'coach brief (the time the coach picked)',
     file: 'src/coach/brief/coach-brief.scheduler.ts',
     to: COACH,
     route: {
@@ -221,9 +230,30 @@ const SENDERS: Sender[] = [
 const NIGHT = '2026-10-06T06:00:00Z';
 const MORNING = new Date('2026-10-06T15:00:00Z');
 
-describe('PF-3-BE: every direct sender waits for 08:00 in the recipient zone (KG-QH)', () => {
-  it.each(SENDERS.map((s) => [s.id, s] as const))('%s', async (_id, s) => {
+describe('QUIET-ZERO: at 11 pm with no quiet hours picked', () => {
+  it.each(
+    SENDERS.map(
+      (s) => [s.id, s.own ? 'waits for 08:00, its own schedule' : 'goes at once', s] as const,
+    ),
+  )('%s: %s', async (_id, _what, s) => {
     const r = rig(NIGHT, { [s.to]: inZone(LA) });
+    await r.notifications.pushToUser(s.to, 't', 'b', s.data, undefined, s.route);
+    expect(r.world.rows).toMatchObject([
+      s.own
+        ? { deferred_reason: 'daytime', not_before: MORNING }
+        : { deferred_reason: null, not_before: new Date(NIGHT) },
+    ]);
+    await r.delivery.drain();
+    expect(r.sent).toHaveBeenCalledTimes(s.own ? 0 : 1);
+    r.clock.at = MORNING;
+    await r.delivery.drain();
+    expect(r.sent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PF-3-BE: every direct sender waits for the end of picked quiet hours, 08:00 in the recipient zone (KG-QH)', () => {
+  it.each(SENDERS.map((s) => [s.id, s] as const))('%s', async (_id, s) => {
+    const r = rig(NIGHT, { [s.to]: { ...inZone(LA), ...PICKED_21_TO_8 } });
     const res = await r.notifications.pushToUser(
       s.to,
       'Own title',
@@ -313,7 +343,7 @@ describe('PF-3-BE: time-zone edges', () => {
   it('another zone: 23:00 in London waits for 08:00 London', async () => {
     const row = await sendAt('2026-10-06T22:00:00Z', 'Europe/London'); // 23:00 BST
     expect(row).toMatchObject({
-      deferred_reason: 'quiet_hours',
+      deferred_reason: 'daytime',
       not_before: new Date('2026-10-07T07:00:00Z'),
     });
   });
@@ -321,7 +351,7 @@ describe('PF-3-BE: time-zone edges', () => {
   it('DST end (US, 11-01): 23:00 PDT waits for 08:00 PST', async () => {
     const row = await sendAt('2026-11-01T06:00:00Z', LA);
     expect(row).toMatchObject({
-      deferred_reason: 'quiet_hours',
+      deferred_reason: 'daytime',
       not_before: new Date('2026-11-01T16:00:00Z'),
     });
   });
@@ -329,14 +359,14 @@ describe('PF-3-BE: time-zone edges', () => {
   it('DST start (US, 03-08): 23:00 PST waits for 08:00 PDT', async () => {
     const row = await sendAt('2026-03-08T07:00:00Z', LA);
     expect(row).toMatchObject({
-      deferred_reason: 'quiet_hours',
+      deferred_reason: 'daytime',
       not_before: new Date('2026-03-08T15:00:00Z'),
     });
   });
 
   it('queued at 07:59 waits one minute, for 08:00', async () => {
     const row = await sendAt('2026-10-06T14:59:00Z', LA);
-    expect(row).toMatchObject({ deferred_reason: 'quiet_hours', not_before: MORNING });
+    expect(row).toMatchObject({ deferred_reason: 'daytime', not_before: MORNING });
   });
 
   it('queued at 08:00 goes at once', async () => {
@@ -346,7 +376,7 @@ describe('PF-3-BE: time-zone edges', () => {
 });
 
 describe('PF-3-BE: the morning workout reminder keeps 07:00', () => {
-  it('a 07:00 reminder in the client zone goes at once (own time)', async () => {
+  it('a 07:00 reminder in the client zone goes at once', async () => {
     const r = rig('2026-10-06T14:00:00Z', { [CLIENT]: inZone(LA) }); // 07:00 PDT
     await r.notifications.pushToUser(
       CLIENT,
@@ -364,26 +394,34 @@ describe('PF-3-BE: the morning workout reminder keeps 07:00', () => {
     expect(r.sent).toHaveBeenCalledTimes(1);
   });
 
-  it('quietHoursFor: own time for the workout reminder, 08:00 for the rest', () => {
+  it('quietHoursFor: 07:00 for the workout reminder, 08:00 for the other reminders, picked hours before both', () => {
     const now = new Date('2026-10-06T14:00:00Z');
     expect(
-      quietHoursFor({ kind: NotificationKind.WORKOUT_REMINDER, timeZone: LA, now }),
+      quietHoursFor({ kind: NotificationKind.WORKOUT_REMINDER, timeZone: LA, picked: null, now }),
     ).toMatchObject({
       deferred: false,
-      reason: 'own-time',
+      reason: 'open',
     });
     expect(
-      quietHoursFor({ kind: NotificationKind.DUNNING_BLOCKER, timeZone: LA, now }),
+      quietHoursFor({ kind: NotificationKind.DUNNING_BLOCKER, timeZone: LA, picked: null, now }),
     ).toMatchObject({
       deferred: true,
       deliverAt: MORNING,
+    });
+    const picked = { start: '22:00', end: '07:30' };
+    expect(
+      quietHoursFor({ kind: NotificationKind.WORKOUT_REMINDER, timeZone: LA, picked, now }),
+    ).toMatchObject({
+      deferred: true,
+      deliverAt: new Date('2026-10-06T14:30:00Z'),
+      reason: 'quiet_hours',
     });
   });
 });
 
 describe('PF-3-BE: a crisis alert goes at once', () => {
   it('an urgent safety alert at 23:00 is sent on the first drain', async () => {
-    const r = rig(NIGHT, { [COACH]: inZone(LA) });
+    const r = rig(NIGHT, { [COACH]: { ...inZone(LA), ...PICKED_21_TO_8 } });
     await r.notifications.sendPush({
       user_id: COACH,
       kind: NotificationKind.COACH_ALERT,
@@ -402,7 +440,7 @@ describe('PF-3-BE: a crisis alert goes at once', () => {
 
 describe('PF-3-BE: Mute all keeps passing safety and money as built', () => {
   it.each(SENDERS.map((s) => [s.id, s] as const))('%s', async (_id, s) => {
-    const r = rig(NIGHT, { [s.to]: { ...inZone(LA), muted: true } });
+    const r = rig(NIGHT, { [s.to]: { ...inZone(LA), ...PICKED_21_TO_8, muted: true } });
     await r.notifications.pushToUser(s.to, 't', 'b', s.data, undefined, s.route);
     r.clock.at = MORNING;
     await r.delivery.drain();
@@ -411,7 +449,7 @@ describe('PF-3-BE: Mute all keeps passing safety and money as built', () => {
   });
 
   it('a safety alert passes Mute all at once', async () => {
-    const r = rig(NIGHT, { [COACH]: { ...inZone(LA), muted: true } });
+    const r = rig(NIGHT, { [COACH]: { ...inZone(LA), ...PICKED_21_TO_8, muted: true } });
     await r.notifications.sendPush({
       user_id: COACH,
       kind: NotificationKind.COACH_ALERT,
@@ -426,7 +464,7 @@ describe('PF-3-BE: Mute all keeps passing safety and money as built', () => {
 
 describe('PF-3-BE: a held push re-checks blocks when it goes (KG-HELD-BLOCK-MESSAGE)', () => {
   it('a new-message push held overnight is not sent once the client blocks the sender', async () => {
-    const r = rig(NIGHT, { [CLIENT]: inZone(LA) });
+    const r = rig(NIGHT, { [CLIENT]: { ...inZone(LA), ...PICKED_21_TO_8 } });
     jest.spyOn(r.notifications, 'createNotification').mockResolvedValue(null); // inbox row: not under test
     const emitter = new MessageReceivedEmitter(r.notifications);
     await emitter.emit(CLIENT, { senderName: 'Morgan', threadId: CLIENT, senderId: COACH });
@@ -443,7 +481,7 @@ describe('PF-3-BE: a held push re-checks blocks when it goes (KG-HELD-BLOCK-MESS
   });
 
   it('the same push goes when no block was made', async () => {
-    const r = rig(NIGHT, { [CLIENT]: inZone(LA) });
+    const r = rig(NIGHT, { [CLIENT]: { ...inZone(LA), ...PICKED_21_TO_8 } });
     jest.spyOn(r.notifications, 'createNotification').mockResolvedValue(null);
     await new MessageReceivedEmitter(r.notifications).emit(CLIENT, {
       senderName: 'Morgan',
@@ -458,7 +496,7 @@ describe('PF-3-BE: a held push re-checks blocks when it goes (KG-HELD-BLOCK-MESS
   it.each(SENDERS.filter((s) => s.route.otherUserId).map((s) => [s.id, s] as const))(
     '%s: a block by the other person while it waited stops it',
     async (_id, s) => {
-      const r = rig(NIGHT, { [s.to]: inZone(LA) });
+      const r = rig(NIGHT, { [s.to]: { ...inZone(LA), ...PICKED_21_TO_8 } });
       await r.notifications.pushToUser(s.to, 't', 'b', s.data, undefined, s.route);
       r.blocks.push([s.route.otherUserId as string, s.to]);
       r.clock.at = MORNING;
@@ -471,7 +509,7 @@ describe('PF-3-BE: a held push re-checks blocks when it goes (KG-HELD-BLOCK-MESS
 
 describe('PF-3-BE: a replayed send does not post twice', () => {
   it.each(SENDERS.map((s) => [s.id, s] as const))('%s', async (_id, s) => {
-    const r = rig(MORNING.toISOString(), { [s.to]: inZone(LA) });
+    const r = rig(MORNING.toISOString(), { [s.to]: { ...inZone(LA), ...PICKED_21_TO_8 } });
     const first = await r.notifications.pushToUser(s.to, 't', 'b', s.data, undefined, s.route);
     const again = await r.notifications.pushToUser(s.to, 't2', 'b2', s.data, undefined, s.route);
     expect(first).toMatchObject({ delivered: true, detail: 'queued' });
