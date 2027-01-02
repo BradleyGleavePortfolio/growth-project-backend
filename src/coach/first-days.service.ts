@@ -55,7 +55,7 @@ interface Run {
   /** Whole days gone by since day 1 began: 0 on day 1. */
   gone: number;
 }
-/** What the reader may see. */
+/** What the coach may see. */
 export interface Shares {
   workouts: boolean;
   food: boolean;
@@ -87,10 +87,18 @@ export class FirstDaysService {
     private readonly coaches: CoachService,
   ) {}
 
-  /** GET /first-days. `first_days` is null when there is no such page for this client. */
+  /**
+   * GET /first-days. `first_days` is null when there is no such page for this client. It holds every number, and `shares`
+   * says which of them the coach sees, as on the coach's page.
+   */
   async mine(clientId: string, now: Date = new Date()) {
     const run = await this.own(clientId, now);
-    return { first_days: run ? (await this.pages([run], () => ALL, now))[0] : null };
+    if (!run) return { first_days: null };
+    const [[page], shares] = await Promise.all([
+      this.pages([run], () => ALL, now),
+      this.sharesWith({ id: run.purchase.coach_user_id }, [clientId]),
+    ]);
+    return { first_days: { ...page, shares: shares(clientId) } };
   }
 
   async saveScan(clientId: string, which: Scan, dto: FirstDaysScanDto, now: Date = new Date()) {

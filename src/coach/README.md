@@ -81,6 +81,8 @@ included, is the coach's decision. `first_days_scan` also asks for the numbers o
   over or that are done, `planned` all of the 30 days. Food is the average of the days with food on them.
 - **Each week has its own `goal`**, the one in force on its last day. A goal the client set alone has no history.
 - `second_from` is day 30: the second scan is refused before it. Scans follow Weigh-ins in what the client shares.
+- `shares` is what the coach sees, on the client's own page too: that page holds every number and says what of it stays
+  with the client. `foods_without_number` counts foods typed in without carbs or fat, which an average leaves out.
 - The client's page and the coach's list end 30 days after day 30; the coach's page of one client stays.
 
 ### `/coach/clients/risk-board` — detail

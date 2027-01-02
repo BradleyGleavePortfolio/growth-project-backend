@@ -330,7 +330,11 @@ describe('THIRTY-DAYS: the numbers of a scan', () => {
       food: null,
       scans: null,
     });
-    expect((await mine()).food).toEqual({ days: 3, of: 11 });
+    // The client's own page keeps every number, and says which of them the coach does not see.
+    expect(await mine()).toMatchObject({
+      shares: { workouts: true, food: false, weight: false },
+      ...{ food: { days: 3, of: 11 }, scans: { second: null } },
+    });
     shared.mockRestore();
   });
 
