@@ -76,6 +76,9 @@ import {
 //     coach alert) never collapses with another. A per-user burst cap
 //     (USER_WINDOW_MAX per USER_WINDOW_MS) DEFERS non-urgent pushes to when
 //     the window has room; it never drops.
+//   - Every message rings (PUSH-PROOF, owner #DYN-E119): a message of a person
+//     (rings()) is neither folded into a push already sent nor held by the
+//     burst cap.
 //   - Quiet hours (OR-113-5): 21:00-08:00 in the recipient's zone, non-urgent
 //     pushes wait until 08:00 local; urgent ones go now (push-quiet-hours.ts).
 //     A deferred booking reminder is re-checked when it is sent (the session
@@ -256,6 +259,19 @@ export function switchesAllowPush(
   return pushAllowedByPreferences(prefs, kind, context);
 }
 
+const MESSAGE_KINDS: ReadonlySet<string> = new Set([
+  NotificationKind.MESSAGE_RECEIVED,
+  NotificationKind.COMMUNITY_DM_RECEIVED,
+  NotificationKind.COMMUNITY_POST_REPLIED,
+  'coach_nudge', // COACH_NUDGE_KIND (coach-nudge-send.ts), a message the coach wrote
+]);
+
+/** A message of a person, which rings each time; of the space pushes all but the quiet update of the unread count. */
+function rings(kind: string, context: PushContext | null | undefined): boolean {
+  const space = context?.spacePush;
+  return MESSAGE_KINDS.has(kind) || (!!space && spacePushExpoFields(space).sound !== null);
+}
+
 function asData(v: Prisma.JsonValue): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v) ? { ...v } : {};
 }
@@ -350,7 +366,11 @@ export class PushDeliveryService {
         });
         return { code: 'collapsed', notBefore: latest.not_before };
       }
-      if (latest?.sent_at && now.getTime() - latest.sent_at.getTime() < COLLAPSE_WINDOW_MS) {
+      if (
+        !rings(push.kind, push.context) &&
+        latest?.sent_at &&
+        now.getTime() - latest.sent_at.getTime() < COLLAPSE_WINDOW_MS
+      ) {
         return { code: 'collapsed', notBefore: latest.sent_at };
       }
       await db.pushOutbox.create({ data: row });
@@ -645,8 +665,13 @@ export class PushDeliveryService {
       }
 
       // Exempt from the burst cap: explicit urgency, a quiet-hours bypass,
-      // and every booking event (time-critical, never more than a few).
-      const capExempt = row.urgent || quiet.reason === 'urgent' || row.kind.startsWith('booking_');
+      // every booking event (time-critical, never more than a few), and a
+      // message of a person.
+      const capExempt =
+        row.urgent ||
+        quiet.reason === 'urgent' ||
+        row.kind.startsWith('booking_') ||
+        rings(row.kind, context);
       if (!capExempt) {
         const windowStart = new Date(this.now().getTime() - USER_WINDOW_MS);
         const recent = await this.prisma.pushOutbox.findMany({
