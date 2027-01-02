@@ -335,6 +335,30 @@ export class CommunityChallengesRepository {
     });
   }
 
+  /** LAST-MENDS-8: the person's own correction of a total that was typed too high. Below the goal the finish goes too;
+   *  one that still reaches it stays as it is. A total that is not higher is left alone. */
+  async lowerTotal(params: {
+    challengeId: string;
+    userId: string;
+    incoming: Prisma.Decimal;
+    target: Prisma.Decimal | null;
+    now: Date;
+  }): Promise<void> {
+    const unfinished = params.target !== null && params.incoming.lessThan(params.target);
+    await this.prisma.communityChallengeParticipation.updateMany({
+      where: {
+        challenge_id: params.challengeId,
+        user_id: params.userId,
+        progress_value: { gt: params.incoming },
+      },
+      data: {
+        progress_value: params.incoming,
+        last_logged_at: params.now,
+        ...(unfinished ? { completed_at: null } : {}),
+      },
+    });
+  }
+
   /**
    * Apply a progress log so concurrent writers cannot lose the higher value or
    * double-fire completion (Finding 2).

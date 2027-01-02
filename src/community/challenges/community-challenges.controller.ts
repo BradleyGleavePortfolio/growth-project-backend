@@ -201,7 +201,7 @@ export class CommunityChallengesController {
     challengeId: string,
     @Body() body: UpdateProgressDto,
   ) {
-    return this.challenges.updateProgress(req.user, challengeId, body.progress_value);
+    return this.challenges.updateProgress(req.user, challengeId, body.progress_value, body.correct);
   }
 
   @Put('challenges/:challengeId/leaderboard-opt-in')

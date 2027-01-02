@@ -48,7 +48,13 @@ import {
   ParticipationResponseSchema,
   ParticipationView,
 } from './community-challenges.dto';
-import { assertRuns, assertTakesLog, hasStarted, refused } from './community-challenge-life';
+import {
+  assertRuns,
+  assertTakesLog,
+  hasStarted,
+  refused,
+  takesCorrection,
+} from './community-challenge-life';
 import {
   ChallengeListView,
   ChallengeListViewSchema,
@@ -98,7 +104,7 @@ const VALID_STATUSES: readonly CommunityChallengeStatus[] = [
  *   1. Challenge participation/completion (the core behavior).
  *   2. Progress vs the participant's OWN target — a competence signal in real
  *      metric units, not badge theater (§3.7). Progress is monotonic (never
- *      decremented), so there is no streak to break and no shame state (§3.4).
+ *      decremented but by the person's own correction), so there is no streak to break and no shame state (§3.4).
  *   3. Opt-in, cohort-LOCAL leaderboard (Strava local-winnable model §3.2),
  *      OFF by default and shown to a participant only after they personally
  *      opt in. There is no global ranking and no public-failure surface.
@@ -172,6 +178,7 @@ export class CommunityChallengesService {
         is_coach: c.created_by_id === coachId,
       },
       space: c.cohort_id ? { id: c.cohort_id, name: spaces.get(c.cohort_id) ?? '' } : null,
+      can_correct_total: takesCorrection(c, new Date()),
     });
   }
 
@@ -587,6 +594,7 @@ export class CommunityChallengesService {
     user: User,
     challengeId: string,
     progressValue: number,
+    correct = false,
   ): Promise<ParticipationResponse> {
     const challenge = await this.readableChallenge(user, challengeId);
     const existing = await this.repo.findParticipation(challengeId, user.id);
@@ -598,6 +606,19 @@ export class CommunityChallengesService {
     }
     const now = new Date();
     assertTakesLog(challenge, now);
+    const incoming = new Prisma.Decimal(progressValue);
+    // LAST-MENDS-8: the person puts a wrong total right. Lowered first; the log below then finds that total and goes on
+    // as ever.
+    if (correct) {
+      assertRuns(challenge, now);
+      await this.repo.lowerTotal({
+        challengeId,
+        userId: user.id,
+        incoming,
+        target: challenge.target_value,
+        now,
+      });
+    }
 
     // Monotonic progress + idempotent completion claim (Finding 2): the
     // repository applies GREATEST(progress_value, incoming) and then, as a
@@ -610,7 +631,7 @@ export class CommunityChallengesService {
       await this.repo.applyProgressAtomically({
         challengeId,
         userId: user.id,
-        incoming: new Prisma.Decimal(progressValue),
+        incoming,
         target: challenge.target_value,
         now,
       });
