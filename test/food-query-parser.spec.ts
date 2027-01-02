@@ -38,6 +38,34 @@ describe('amountInFront and servingsCounted', () => {
 });
 
 describe('parseFoodQuery', () => {
+  it('SEARCH-2: "a couple slices" of any food is read as "2 slices", with no second search for it', () => {
+    const typed = 'a couple slices of ezekiel bread';
+    expect(parseFoodQuery(typed)).toEqual(parseFoodQuery('2 slices of ezekiel bread'));
+    expect([amountInFront(typed), parseFoodQuery(typed, false).foodName]).toEqual([null, typed]);
+  });
+
+  it.each([
+    ['a glass of milk', 'milk', 1],
+    ['2 Glasses of almond milk', 'almond milk', 2],
+    ['a half glass of milk', 'a half glass of milk', undefined],
+    ['half a can of tuna', 'tuna', 0.5],
+    ['a couple glasses of milk', 'milk', 2],
+    ['couple of bottles of beer', 'beer', 2],
+    ['1 can progresso soup', 'progresso soup', 1],
+    ['bottle of beer', 'beer', 1],
+    // The drink is meant and no powder; a noodle bowl; and no row of wine can be shown.
+    ['premier protein 1 bottle', 'premier protein 1 bottle', undefined],
+    ['1 bowl noodle soup', '1 bowl noodle soup', undefined],
+    ['glass of red wine', 'glass of red wine', undefined],
+    ['glass of wine 5 oz', 'glass of wine 5 oz', undefined],
+    ['1 can seltzer', '1 can seltzer', undefined],
+    ['canned tuna', 'canned tuna', undefined],
+    ['pb&j', 'peanut butter and jelly sandwich', undefined],
+  ])('SEARCH-2: "%s" is %s, portions %s', (typed, foodName, portions) => {
+    expect(parseFoodQuery(typed)).toEqual(portions ? { foodName, portions } : { foodName });
+    expect(parseFoodQuery(typed, false).foodName).toBe(typed);
+  });
+
   it('parses "6oz chicken breast"', () => {
     expect(parseFoodQuery('6oz chicken breast')).toEqual({
       quantity: 6,
