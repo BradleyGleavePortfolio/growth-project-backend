@@ -22,6 +22,7 @@ import {
 } from './trial-copy';
 
 import { trialErrorClass, trialPushCode } from './trial-diagnostics';
+import { chargeLeftOut, type PausableSubscription, pausedUntil } from '../../checkout/billing-pause';
 import { trialNoticeSkipCode, type TrialNoticeSkipCode } from './trial-notice-truth';
 
 export { willChargeCard } from './trial-copy';
@@ -129,6 +130,7 @@ export type TrialNoticeSource = 'trial_will_end' | 'trial_start' | 'sweep';
 
 /** B-672-3 — retirements an out-of-order event can cause; see reopen(). */
 const REOPENABLE_SKIPS = new Set([
+  'skip:billing_paused',
   'skip:trial_ended',
   'skip:trial_not_started',
   'skip:trial_superseded',
@@ -172,6 +174,7 @@ type NoticePurchase = Pick<
 /** What a channel delivery reads of the purchase (B-672-3: trial truth too). */
 const DELIVERY_PURCHASE_SELECT = {
   id: true,
+  billing_paused_until: true,
   cancel_at_period_end: true,
   card_on_file: true,
   status: true,
@@ -215,7 +218,7 @@ export function subscriptionHasPaymentMethod(sub: {
 }
 
 /** The Stripe subscription fields the notice reads (2024-09-30.acacia). */
-export interface TrialWillEndSubscription {
+export interface TrialWillEndSubscription extends PausableSubscription {
   id?: string;
   status?: string;
   trial_end?: number | null;
@@ -304,6 +307,8 @@ export class TrialNoticeService {
     // yet. The notice is not lost: the trial start (recordIfDue) or the
     // reconciler records it as soon as the trial really starts.
     if (!purchase.entitlement_active) return null;
+    // PAUSE-TRUE: nothing is charged at this end. Once the pause is off, the reconciler records it.
+    if (chargeLeftOut(pausedUntil(sub), trialEndsAt, now)) return null;
     // B-656-5 — card authority is tri-state; unknown (a failed read) never
     // becomes "no card". The reconciler records it once the read succeeds.
     const cardOnFile = await this.cardAuthority(
@@ -346,6 +351,7 @@ export class TrialNoticeService {
     if (!end) return null;
     const left = end.getTime() - now.getTime();
     if (left <= 0 || left > TRIAL_NOTICE_LEAD_MS) return null;
+    if (chargeLeftOut(pausedUntil(args.sub), end, now)) return null;
     const cardOnFile = await this.cardAuthority(
       subscriptionHasPaymentMethod(args.sub),
       args.purchase.client_user_id,
@@ -621,6 +627,7 @@ export class TrialNoticeService {
           cancel_at_period_end: true,
           card_on_file: true,
           trial_ends_at: true,
+          billing_paused_until: true,
         },
       });
       if (candidates.length === 0) return recorded;
@@ -639,7 +646,10 @@ export class TrialNoticeService {
   private async reconcilePage(
     candidates: Array<
       NoticePurchase &
-        Pick<ClientPurchase, 'cancel_at_period_end' | 'card_on_file' | 'trial_ends_at'>
+        Pick<
+          ClientPurchase,
+          'cancel_at_period_end' | 'card_on_file' | 'trial_ends_at' | 'billing_paused_until'
+        >
     >,
     now: Date,
     clock: () => Date,
@@ -652,7 +662,7 @@ export class TrialNoticeService {
     let recorded = 0;
     for (const p of candidates) {
       const end = p.trial_ends_at;
-      if (!end) continue;
+      if (!end || chargeLeftOut(p.billing_paused_until, end, now)) continue;
       const prior = have.get(`${p.id}:${end.getTime()}`);
       try {
         if (prior) {

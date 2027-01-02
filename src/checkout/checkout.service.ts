@@ -23,11 +23,7 @@ import { paidJoinAllowed } from '../invite-codes/invite-codes.service';
 import { keepPaidJoinCode } from '../invite-codes/join-package';
 import { BUYER_VISIBLE_DROP_STATUSES, buyerDropStatus } from '../packages/drop-status';
 import { CheckoutContractGate } from '../contracts/checkout-contract-gate.service';
-import {
-  CLIENT_PURCHASE_LIST_SELECT,
-  type ClientPurchaseView,
-  toClientPurchaseView,
-} from './client-purchases.select';
+import { CLIENT_PURCHASE_LIST_SELECT, toClientPurchaseView } from './client-purchases.select';
 import { purchaseTrialView, type PurchaseTrialView } from '../packages/trials/trial-view';
 import { COACH_PURCHASE_SELECT, type CoachPurchaseView } from './coach-payments.select';
 import { keepMoneyRecordsOnly, type MoneyRecord } from './moved-client-money';
@@ -46,6 +42,7 @@ import {
 import { parseCheckoutTerms, termsStillOffered } from './subscription-terms';
 import { inProgress, keyOtherPlan } from './subscription-errors';
 import { errorLabel } from './error-label';
+import { askPause } from './billing-pause';
 import { dunningGraceWhere, NOT_DUNNING_LOCKED } from './dunning-v2/dunning-grace';
 import { closedUnpaidPlans } from './dunning-v2/unpaid-plan-pieces';
 import { type AttemptReads, refuseWhileAttemptUnclear } from './unclear-attempt-guard';
@@ -1183,9 +1180,7 @@ export class CheckoutService {
     clientUserId: string,
     opts: { cursor?: string; limit?: number } = {},
   ): Promise<{
-    items: Array<
-      ClientPurchaseView & { first_charge_cents: number | null; trial: PurchaseTrialView }
-    >;
+    items: Array<ReturnType<typeof toClientPurchaseView> & { trial: PurchaseTrialView }>;
     hasMore: boolean;
   }> {
     const take = Math.min(opts.limit ?? 50, 100);
@@ -1198,6 +1193,7 @@ export class CheckoutService {
     });
     const hasMore = rows.length > take;
     const page = hasMore ? rows.slice(0, take) : rows;
+    await askPause(this.prisma, this.stripeConnect, page);
     // B-TRIALS (OR-113-2) — derived trial status for Home / Your plan.
     // B-TRIALS-3 (B-656-5) — the trial view also needs the customer's default
     // card and whether a purchase lost the one-trial race; both are read only

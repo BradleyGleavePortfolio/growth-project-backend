@@ -25,6 +25,7 @@ import { DunningEscalationClassifier } from './dunning-escalation.classifier';
 import { effectiveLock, otherLiveAccessWhere } from './dunning-effective-access';
 import { closedUnpaidPlans } from './unpaid-plan-pieces';
 import { dunningErrorCode } from './dunning-v2.safe-error';
+import { type PausableSubscription, pausedUntil } from '../billing-pause';
 import { formatMinor } from '../client-billing.money';
 import { planEndedAt } from '../plan-renewal/plan-renewal.state';
 import { DISPUTE_CLOSED, DISPUTE_KEEPS_SALE } from '../dispute-status';
@@ -1666,7 +1667,7 @@ export class DunningV2Service {
       });
     });
     run.resumeTried = true;
-    let sub: { status: string; current_period_end?: number };
+    let sub: { status: string; current_period_end?: number } & PausableSubscription;
     try {
       sub = await stripe.resumeSubscriptionCollection({
         subscriptionId: purchase.stripe_subscription_id as string,
@@ -1732,6 +1733,7 @@ export class DunningV2Service {
         data: {
           entitlement_active: true,
           status,
+          billing_paused_until: pausedUntil(sub),
           ...(accessExpiresAt ? { access_expires_at: accessExpiresAt } : {}),
         },
       });

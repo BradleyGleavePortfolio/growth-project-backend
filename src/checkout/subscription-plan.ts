@@ -9,6 +9,7 @@ import {
   StripeConnectApiError,
   type StripeSubscriptionCheckoutObject,
 } from '../connect/stripe-connect-api.service';
+import { chargeLeftOut } from './billing-pause';
 import { parseCheckoutTerms, planPriceFromTerms } from './subscription-terms';
 import { CLIENT_PLAN_DUNNING, clientPlanStatus } from './dunning-v2/coach-account-hold';
 
@@ -223,8 +224,10 @@ export interface ClientPlanView {
   interval: 'week' | 'month' | 'year' | null;
   interval_count: number;
   current_period_end: string | null;
-  /** Next charge date; null when no further charge is scheduled. */
+  /** Next charge date; null when no further charge is scheduled, and while billing is paused. */
   next_charge_at: string | null;
+  /** PAUSE-TRUE: "Billing is paused. Nothing is charged." is true of this plan now. */
+  billing_paused: boolean;
   cancel_at_period_end: boolean;
   /** When access ends (scheduled cancel or ended plan); null while renewing. */
   access_ends_at: string | null;
@@ -432,6 +435,11 @@ export function planView(row: PlanRow, pkg: CoachPackage | null): ClientPlanView
         )
       : 1;
   const periodEnd = row.current_period_end;
+  // PAUSE-TRUE: null = not known (Stripe was not reached), so no date is named then. A payment that failed before the
+  // pause is still owed and tried again, so such a plan is never told that nothing is charged.
+  const renewing = live && !row.cancel_at_period_end;
+  const leftOut = chargeLeftOut(row.billing_paused_until, periodEnd);
+  const paused = renewing && state !== 'past_due' && leftOut === true;
   return {
     purchase_id: row.id,
     package_id: row.package_id,
@@ -445,7 +453,8 @@ export function planView(row: PlanRow, pkg: CoachPackage | null): ClientPlanView
     interval,
     interval_count: intervalCount,
     current_period_end: iso(periodEnd),
-    next_charge_at: live && !row.cancel_at_period_end ? iso(periodEnd) : null,
+    next_charge_at: renewing && leftOut === false ? iso(periodEnd) : null,
+    billing_paused: paused,
     cancel_at_period_end: row.cancel_at_period_end,
     access_ends_at: ended
       ? iso(row.canceled_at ?? row.access_expires_at)
@@ -453,8 +462,9 @@ export function planView(row: PlanRow, pkg: CoachPackage | null): ClientPlanView
         ? iso(periodEnd)
         : null,
     trial_days: row.trial_days ?? null,
-    trial_ends_at: state === 'trialing' ? iso(periodEnd) : null,
-    can_cancel: live && !row.cancel_at_period_end,
+    // Phones 11 and 12 say "Free trial until ..., then $99.00 a month" from this date.
+    trial_ends_at: state === 'trialing' && !paused ? iso(periodEnd) : null,
+    can_cancel: renewing,
     can_resume: live && row.cancel_at_period_end && !keepBarred(row),
     can_resubscribe: ended,
     last_payment_error:

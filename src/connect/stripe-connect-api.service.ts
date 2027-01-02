@@ -118,6 +118,7 @@ export interface StripeSubscriptionObject {
   current_period_end?: number;
   cancel_at_period_end?: boolean;
   canceled_at?: number | null;
+  pause_collection?: { behavior?: string; resumes_at?: number | null } | null;
   items?: { data?: Array<{ price?: { id?: string } }> };
   metadata?: Record<string, string>;
   [k: string]: unknown;

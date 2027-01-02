@@ -21,6 +21,7 @@ import {
   type CancelPlanResult,
 } from './client-billing.service';
 import type { CoachRefundDto } from './coach-client-payments.controller';
+import { keepPause } from './billing-pause';
 import { COACH_PURCHASE_SELECT } from './coach-payments.select';
 import { movedAwayClientIds } from './moved-client-money';
 import { isBillingPauseReason } from './dunning-v2/dunning-v2.service';
@@ -36,6 +37,7 @@ import { RefundDisputeHandlerService } from './refund-dispute-handler.service';
 const PLAN_SELECT = {
   ...COACH_PURCHASE_SELECT,
   stripe_subscription_id: true,
+  billing_paused_until: true,
   package: { select: { name: true } },
   dunning: { select: { status: true, last_failure_reason: true } },
   settlements: {
@@ -308,6 +310,8 @@ export class CoachClientPaymentsService {
     if (!row.stripe_subscription_id) return 'unknown';
     try {
       const live = sub ?? (await this.stripe.retrieveSubscription(row.stripe_subscription_id));
+      // PAUSE-TRUE: what the coach reads here (also right after Pause and Resume), the client reads too.
+      await keepPause(this.prisma, row, live);
       return live.pause_collection ? 'paused' : 'running';
     } catch (err) {
       this.logger.warn(
