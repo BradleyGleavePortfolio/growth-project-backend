@@ -8,6 +8,7 @@ import {
   type LocalClock,
 } from '../roman/context/roman-client-context.service';
 import {
+  asJson,
   lineKey,
   lineOf,
   logBoxView,
@@ -29,7 +30,7 @@ const LOG_BACK_ROWS = 500;
 /** The food search may wait for outside services; the client is waiting for Roman's answer. */
 const SEARCH_WAIT_MS = 8000;
 
-type MessageRow = { id: string; copilot?: Prisma.JsonValue | null };
+type MessageRow = { id: string; copilot?: object | Prisma.JsonValue | null };
 
 /** ROMAN-LOGS: fills the log box with foods of the app's food list, and reads how it stands. Logs nothing. */
 @Injectable()
@@ -161,11 +162,12 @@ export class LogBoxService {
     const next: StoredLogBox = lines?.length
       ? { ...box, removed: [...new Set([...box.removed, ...lines])] }
       : { ...box, dismissed_at: box.dismissed_at ?? new Date().toISOString() };
-    const copilot = { ...(row.copilot as object), box: next } as unknown as Prisma.InputJsonObject;
-    await this.prisma.romanMessage.update({ where: { id: row.id }, data: { copilot } });
-    const view = (
-      await this.views(clientId, [{ id: row.id, copilot: copilot as Prisma.JsonValue }])
-    ).get(row.id);
+    const kept = { ...row, copilot: { ...(row.copilot as Prisma.JsonObject), box: next } };
+    await this.prisma.romanMessage.update({
+      where: { id: row.id },
+      data: { copilot: asJson(kept.copilot) },
+    });
+    const view = (await this.views(clientId, [kept])).get(row.id);
     if (!view) throw new NotFoundException('Box not found');
     return view;
   }

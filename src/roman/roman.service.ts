@@ -139,6 +139,7 @@ import {
   type StoredCopilot,
 } from '../copilot/copilot-turn';
 import {
+  asJson,
   LOG_SAY,
   LOG_SECTION,
   splitLogReply,
@@ -1029,7 +1030,7 @@ export class RomanService implements OnModuleDestroy {
         model_id: data.modelId ?? null,
         interrupted: data.interrupted ?? false,
         parent_message_id: data.parentMessageId ?? null,
-        ...(data.copilot ? { copilot: data.copilot as unknown as Prisma.InputJsonObject } : {}),
+        ...(data.copilot ? { copilot: asJson(data.copilot) } : {}),
       },
     });
   }

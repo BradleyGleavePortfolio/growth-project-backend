@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { LoggedFoodEntry, FoodItem } from '@prisma/client';
+import type { LoggedFoodEntry, FoodItem, Prisma } from '@prisma/client';
 import { BUILT_TAG } from '../food/built-meal';
 import { CHAIN_TAG } from '../food/food-truth';
 import type { FoodResult } from '../food/food.service';
@@ -181,6 +181,8 @@ export interface StoredLogBox {
   removed: number[];
   lines: LogLine[];
 }
+/** What the message keeps, as plain JSON. */
+export const asJson = (value: object): Prisma.InputJsonObject => JSON.parse(JSON.stringify(value));
 export const storedLogBoxOf = (copilot: unknown): StoredLogBox | null => {
   const box = (copilot as { box?: StoredLogBox } | null | undefined)?.box;
   return box?.v === 1 && Array.isArray(box.lines) ? box : null;
