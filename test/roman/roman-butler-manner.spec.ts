@@ -13,6 +13,7 @@ import { ROMAN_MANNER } from '../../src/roman/voice/roman-manner';
 import { buildRomanSystemPrompt } from '../../src/roman/roman.prompts';
 import { ROMAN_V2, SURFACE_KEYS } from '../../src/roman/voice/voice-policy.constants';
 import {
+  buildFallbackNarrative,
   buildHeadCoachSystemPrompt,
   buildSoloCoachSystemPrompt,
 } from '../../src/coach/brief/coach-brief.service';
@@ -43,6 +44,7 @@ import {
   ROMAN_CONTEXT_FAILED_MESSAGE,
   ROMAN_CONTEXT_UNAVAILABLE_MESSAGE,
 } from '../../src/roman/context/roman-context.errors';
+import { makeBriefContext, makeHeadCoachContext } from '../_fixtures/coach-brief-mocks';
 import { renderHelpPage } from '../../src/public-pages/help-pages.html';
 import { renderTrustPage } from '../../src/public-pages/trust-pages.html';
 
@@ -206,7 +208,36 @@ const dunning = Object.values<unknown>(dunningCopy).filter(
   (v): v is { straight: unknown; dryRoman: unknown } =>
     !!v && typeof v === 'object' && 'straight' in v && 'dryRoman' in v,
 );
+/** The brief the app writes itself when the model is away: a thin day, a full one, a new coach, a team. */
+const BRIEFS = [
+  makeBriefContext({ checked_in_today: 0, workouts_completed_today: 0 }),
+  makeBriefContext({
+    paid_today_count: 2,
+    revenue_today_cents: 9800,
+    dunning_in_progress: 1,
+    dunning_locked: 2,
+    dunning_on_hold: 1,
+    coach_account_waiting: 1,
+    weight_logs_flagged: 1,
+    unread_messages: 3,
+  }),
+  makeBriefContext({ roster_size: 0, checked_in_today: 0, workouts_completed_today: 0 }),
+  makeHeadCoachContext({
+    dunning_locked: 1,
+    dunning_locked_amount_cents: 4900,
+    dunning_on_hold: 1,
+  }),
+  makeHeadCoachContext({
+    team_size: 0,
+    total_revenue_today_cents: 0,
+    paid_today_count: 0,
+    dunning_in_progress: 0,
+    dunning_amount_cents: 0,
+  }),
+].map(buildFallbackNarrative);
+
 const STRAIGHT = [
+  ...BRIEFS,
   ...SURFACE_KEYS.map((key) => ROMAN_V2[key]),
   ...dunning.flatMap((d) => strings(d.straight)),
   REMINDER_TITLE,
