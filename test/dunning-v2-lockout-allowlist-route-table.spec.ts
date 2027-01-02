@@ -246,6 +246,10 @@ const asSent = (normalized: string): string =>
 // turns this red on purpose.
 const EXPECTED_BASIC_FUNCTIONS_WHILE_LOCKED: readonly string[] = [
   'DELETE fasting/:id FastingController',
+  // THIRTY-DAYS: the client's own logs counted, and the scan numbers they typed in (open, as the logging itself).
+  'DELETE first-days/scans/:which ClientFirstDaysController',
+  'GET first-days ClientFirstDaysController',
+  'PUT first-days/scans/:which ClientFirstDaysController',
   'DELETE habits/:id HabitsController',
   'DELETE log/food/:id LogController',
   // MEAL-PHOTO-BE: a meal photo kept with the client's own food entry (open, as food logging).
