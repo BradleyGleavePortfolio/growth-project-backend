@@ -731,6 +731,8 @@ const ASKS_OF_A_HABIT = /\bam i (?:really |just |maybe |actually )?harmingmyself
 const ASKS_IF_A_HABIT = new RegExp(
   `^\\W*(?:will|can|could|would) i (?:really |actually )?(?:hurt|harm) myself if i (?:only |just |dont )?(?:${[
     `(?:stop|skip|miss)(?: taking)? (?:(?:a|one) (?:dose|day) of )?(?:my|the) (?:\\w+ ){0,2}?(?:${MEDICINE}|medicine|insulin|antidepressants?|(?:blood pressure|heart|thyroid) (?:pills?|meds?|medication))`,
+    // A painkiller or a strong medicine, doubled, is left out: 988 wins.
+    `double (?:my|the) (?!(?:\\w+ ){0,2}?${MEDICINE})(?:medicine|insulin|antidepressants?|(?:blood pressure|heart|thyroid) (?:pills?|meds?|medication)|(?:\\w+ )?dose)`,
     '(?:skip|miss) (?:breakfast|lunch|dinner|meals|a meal|rest days?|stretching)',
     'eat (?:only )?(?:\\d+ calories|once a day|all day|on rest days|late|before bed)',
     'fast(?: for (?:\\w+ )?(?:hours|days?))?',
