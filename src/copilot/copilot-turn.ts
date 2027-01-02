@@ -78,9 +78,9 @@ const LB_PER_KG = 2.20462;
 /** Sessions listed as movable; the read takes twice as many, for the rows of its two added days (dayMore). */
 const MOVABLE_MAX = 8;
 const num = (n: number) => Math.round(n).toLocaleString('en-US');
-/** "Mon 19 Oct": an instant in the client's zone; a YYYY-MM-DD as that calendar day. */
+/** "Mon, Oct 19": an instant in the client's zone; a YYYY-MM-DD as that calendar day. */
 const dayLabel = (d: Date | string, tz: string) =>
-  new Intl.DateTimeFormat('en-GB', {
+  new Intl.DateTimeFormat('en-US', {
     weekday: 'short',
     day: 'numeric',
     month: 'short',

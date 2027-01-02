@@ -5,6 +5,8 @@ import { CoachService } from './coach.service';
 import { ClientFollowsService } from './client-follows.service';
 import { CallPageController } from './call-page.controller';
 import { CallPageService } from './call-page.service';
+import { ClientFirstDaysController, CoachFirstDaysController } from './first-days.controller';
+import { FirstDaysService } from './first-days.service';
 import { CoachEffectivenessService } from './coach-effectiveness.service';
 import { CoachEffectivenessScheduler } from './coach-effectiveness.scheduler';
 import { CoachAlertsService } from './coach-alerts.service';
@@ -89,6 +91,9 @@ import { ChurnInterventionService } from './command-center/churn-intervention.se
     CoachController,
     // CALL-PAGE: the page before the weekly call, and the coach's private notes on a client.
     CallPageController,
+    // THIRTY-DAYS: the first 30 days of a package, for the client and for their coach.
+    ClientFirstDaysController,
+    CoachFirstDaysController,
     // GUIDE-READ-128: GET /coach/my-guidelines for the client (student role).
     ClientGuidelinesController,
     CoachAlertsController,
@@ -110,6 +115,7 @@ import { ChurnInterventionService } from './command-center/churn-intervention.se
     // CLIENT-FOLLOWS-BE: what a client follows now and their past sessions.
     ClientFollowsService,
     CallPageService,
+    FirstDaysService,
     CoachEffectivenessService,
     CoachEffectivenessScheduler,
     CoachAlertsService,

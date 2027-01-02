@@ -88,8 +88,16 @@ export class BuiltMealsService {
     return shown(row);
   }
 
-  /** "Your usual at ...", one for each chain at most, with the day it was last logged. */
+  /**
+   * "Your usual at ...", one for each chain at most, with the day it was last logged. `no_usual`: the chains where this
+   * client turned it off. A phone that reads the field knows that `usual: false` is understood here.
+   */
   async usuals(userId: string) {
+    const chains = await this.prisma.builtMeal.groupBy({
+      by: ['chain'],
+      where: { user_id: userId },
+      orderBy: { chain: 'asc' },
+    });
     const rows = await this.prisma.builtMeal.findMany({
       where: { user_id: userId, usual: true },
       include: {
@@ -116,6 +124,9 @@ export class BuiltMealsService {
             : null,
         };
       }),
+      no_usual: chains
+        .map(({ chain }) => chain)
+        .filter((chain) => !rows.some((row) => row.chain === chain)),
     };
   }
 
@@ -166,8 +177,16 @@ export class BuiltMealsService {
             parts,
           },
         }));
-      // The first meal at a chain is its usual, and so is the next one when no line of the usual is left.
       const at = { user_id: userId, chain: menu.key, usual: true };
+      if (data.usual === false) {
+        // By its picks: with the numbers of an older menu the same meal is another row.
+        await tx.builtMeal.updateMany({
+          where: { ...at, start: start.key, count, picks: { equals: picks } },
+          data: { usual: false },
+        });
+        return row;
+      }
+      // Nothing said: the first meal at a chain is its usual, and so is the next one when no line of the usual is left.
       const logged = { food_item: { log_entries: { some: { user_id: userId } } } };
       const other = { ...at, id: { not: row.id }, ...(data.usual ? {} : logged) };
       if (row.usual || (!data.usual && (await tx.builtMeal.count({ where: other })))) return row;

@@ -21,6 +21,7 @@ import {
 } from './client-ai-context.types';
 import { everyoneInBlockWith, notInBlockWith } from '../messaging/block-pair';
 import { authorReadableBy } from '../common/count-rule';
+import { countNotKnown, foodsWithoutNumber } from '../food/food-not-known';
 import { askedSoreness } from '../check-ins/soreness';
 import { WEIGH_INS_OLDEST_FIRST } from '../weight/weight-order';
 
@@ -536,7 +537,12 @@ export class ClientAIContextService {
 
   private summarizeDay(
     entries: Array<{
-      food_item: { calories: number; protein_g: number; carbs_g: number; fat_g: number };
+      food_item: {
+        calories: number;
+        protein_g: number;
+        carbs_g: number | null;
+        fat_g: number | null;
+      };
       quantity_multiplier: number;
     }>,
     date: string,
@@ -549,8 +555,8 @@ export class ClientAIContextService {
     for (const e of entries) {
       cal += e.food_item.calories * e.quantity_multiplier;
       pro += e.food_item.protein_g * e.quantity_multiplier;
-      carb += e.food_item.carbs_g * e.quantity_multiplier;
-      fat += e.food_item.fat_g * e.quantity_multiplier;
+      carb += (e.food_item.carbs_g ?? 0) * e.quantity_multiplier;
+      fat += (e.food_item.fat_g ?? 0) * e.quantity_multiplier;
     }
     cal = Math.round(cal);
     pro = Math.round(pro);
@@ -562,6 +568,7 @@ export class ClientAIContextService {
       protein_g: pro,
       carbs_g: carb,
       fat_g: fat,
+      ...foodsWithoutNumber(entries),
       remaining_calories:
         prescribed.calories != null ? Math.round(prescribed.calories - cal) : null,
       remaining_protein_g:
@@ -576,7 +583,12 @@ export class ClientAIContextService {
   private summarizeAdherenceWindow(
     entries: Array<{
       date: Date;
-      food_item: { calories: number; protein_g: number; carbs_g: number; fat_g: number };
+      food_item: {
+        calories: number;
+        protein_g: number;
+        carbs_g: number | null;
+        fat_g: number | null;
+      };
       quantity_multiplier: number;
     }>,
     from: Date,
@@ -598,8 +610,9 @@ export class ClientAIContextService {
         } as DailyAdherence);
       cur.calories += e.food_item.calories * e.quantity_multiplier;
       cur.protein_g += e.food_item.protein_g * e.quantity_multiplier;
-      cur.carbs_g += e.food_item.carbs_g * e.quantity_multiplier;
-      cur.fat_g += e.food_item.fat_g * e.quantity_multiplier;
+      cur.carbs_g += (e.food_item.carbs_g ?? 0) * e.quantity_multiplier;
+      cur.fat_g += (e.food_item.fat_g ?? 0) * e.quantity_multiplier;
+      countNotKnown(cur, e.food_item);
       cur.meal_count += 1;
       byDay.set(day, cur);
     }

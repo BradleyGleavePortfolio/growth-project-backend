@@ -591,6 +591,8 @@ model User {
   // client. Server only; erased with the account.
   coach_notes_written    CoachClientNote[]    @relation("CoachClientNoteCoach")
   coach_notes_about      CoachClientNote[]    @relation("CoachClientNoteClient")
+  // THIRTY-DAYS: the numbers of two body scans the client typed in; erased with the account.
+  first_days_scans       FirstDaysScan[]
   roman_client_notes     RomanClientNote[]    @relation("RomanClientNoteClient")
   roman_client_summaries RomanClientSummary[] @relation("RomanClientSummaryClient")
   roman_memory_state     RomanMemoryState?    @relation("RomanMemoryStateClient")
@@ -988,8 +990,9 @@ model FoodItem {
   serving_size_grams  Float
   calories            Float
   protein_g           Float
-  carbs_g             Float
-  fat_g               Float
+  // QUICK-ADD: null when the person who typed the food did not know it, never 0 (src/food/food-not-known.ts).
+  carbs_g             Float?
+  fat_g               Float?
   saturated_fat_g     Float?
   mono_fat_g          Float?
   poly_fat_g          Float?
@@ -1211,6 +1214,26 @@ model CoachClientNote {
   updated_at DateTime @updatedAt
 
   @@index([coach_id, client_id, written_at])
+  @@index([client_id])
+}
+
+// THIRTY-DAYS: the numbers of a body scan as the client typed them in, for the first 30 days of one purchase: the first
+// scan and the second one, from day 30. No file and no picture. Row rules: 20270502017000_first_days (the client alone
+// reads them; the coach's page goes through the API, which asks what the client shares; only the server writes). No text
+// a model reads, no push and no log may take them: test/first-days-scans-stay-private.spec.ts.
+model FirstDaysScan {
+  purchase_id  String
+  purchase     ClientPurchase @relation(fields: [purchase_id], references: [id], onDelete: Cascade)
+  which        String // first | second
+  client_id    String
+  client       User           @relation(fields: [client_id], references: [id], onDelete: Cascade)
+  day          DateTime       @db.Date
+  body_fat_pct Float
+  lean_mass_lb Float?
+  created_at   DateTime       @default(now())
+  updated_at   DateTime       @updatedAt
+
+  @@id([purchase_id, which])
   @@index([client_id])
 }
 
@@ -4483,6 +4506,10 @@ model CoachPackage {
   // picked (welcomeInstead, join-package.ts). Off until the coach turns it on; at most one per coach, by a partial
   // unique index Prisma cannot express (20270502016500).
   welcome            Boolean   @default(false)
+  // THIRTY-DAYS: clients on this package, and their coach, see their first 30 days counted (src/coach/first-days.service.ts).
+  // Off until the coach turns it on. first_days_scan: the page also asks for the numbers of two body scans.
+  first_days         Boolean   @default(false)
+  first_days_scan    Boolean   @default(false)
 
   // PR-6 — operator decision #1 second-price config. A package can
   // have a one-time price (the existing amount_cents/billing_type
@@ -4807,6 +4834,7 @@ model ClientPurchase {
   // bookkeeping row tracking the package→schedule materialisation job.
   scheduled_drops ScheduledDrop[]
   fanout          PurchaseFanout?
+  first_days_scans FirstDaysScan[]
 
   // B5 — Digital Contracts. One signed envelope binds to one realized
   // purchase. Nullable + @unique: existing purchases keep null (no

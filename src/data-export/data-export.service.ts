@@ -1560,6 +1560,7 @@ export class DataExportService {
       assignedWorkouts,
       assignedMealPlans,
       wearablePreferences,
+      firstDaysScans,
     ] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: userId },
@@ -1772,6 +1773,11 @@ export class DataExportService {
       ),
       this._assignedMealPlans(userId),
       this._streamAll('wearableUserMetricPreference', { user_id: userId }),
+      // THIRTY-DAYS: at most two rows per purchase, and no id to page on.
+      this.prisma.firstDaysScan.findMany({
+        where: { client_id: userId },
+        orderBy: [{ day: 'asc' }, { which: 'asc' }],
+      }),
     ]);
 
     // The push token is a send credential for the user's phone: the archive
@@ -1866,6 +1872,7 @@ export class DataExportService {
       assigned_workouts: assignedWorkouts,
       assigned_meal_plans: assignedMealPlans,
       wearable_metric_preferences: wearablePreferences,
+      first_days_scans: firstDaysScans,
     };
 
     const jsonForHash = JSON.stringify(archive);

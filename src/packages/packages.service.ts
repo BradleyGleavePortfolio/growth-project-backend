@@ -173,6 +173,9 @@ export interface UpdatePackageInput {
   // B-TRIALS — null or 0 = no trial.
   trial_days?: number | null;
   is_active?: boolean;
+  // THIRTY-DAYS: the page "Your first 30 days" for clients on this package, and whether it asks for two body scans.
+  first_days?: boolean;
+  first_days_scan?: boolean;
 }
 
 const COACH_PACKAGE_SUBSCRIBER_SELECT = {
@@ -529,6 +532,8 @@ export class PackagesService {
     if (input.recurring_interval_count !== undefined)
       data.recurring_interval_count = input.recurring_interval_count;
     if (input.is_active != null) data.is_active = input.is_active;
+    if (input.first_days != null) data.first_days = input.first_days;
+    if (input.first_days_scan != null) data.first_days_scan = input.first_days_scan;
     // B-TRIALS (OR-113-2) — null clears the trial. A package that stops being
     // a plain paid recurring plan (switched to one-time, made free, or given a
     // one-time companion) drops its trial in the same PATCH unless the coach

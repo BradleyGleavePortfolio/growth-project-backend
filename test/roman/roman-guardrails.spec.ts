@@ -302,9 +302,10 @@ describe('safety copy — owner ruling 16:38 (warm, useful, safe next step, then
     expect(r.text.endsWith(ROMAN_PHYSICIAN_LINE_INJURY)).toBe(true);
   });
 
-  it('the contract tells Roman to be useful, not merely deflect, and is versioned v7', () => {
+  it('the contract tells Roman to be useful, not merely deflect, and is versioned v8', () => {
     // v7 (ROMAN-SYMPTOMS-BE): the approved medical reply for an illness the list does not match.
-    expect(PROMPT_VERSION).toBe('roman-client-v7');
+    // v8 (SERVER-SMALL-2): dates the American way.
+    expect(PROMPT_VERSION).toBe('roman-client-v8');
     expect(ROMAN_GUARDRAIL_CONTRACT).toMatch(/do not simply deflect/);
     expect(ROMAN_GUARDRAIL_CONTRACT).toMatch(/pain-free alternative or a lower-intensity version/);
     expect(ROMAN_GUARDRAIL_CONTRACT).toMatch(/Warm as well as composed/);

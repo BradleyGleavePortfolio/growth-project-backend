@@ -38,6 +38,64 @@ describe('amountInFront and servingsCounted', () => {
 });
 
 describe('parseFoodQuery', () => {
+  it('SEARCH-2: "a couple slices" of any food is read as "2 slices", with no second search for it', () => {
+    const typed = 'a couple slices of ezekiel bread';
+    expect(parseFoodQuery(typed)).toEqual(parseFoodQuery('2 slices of ezekiel bread'));
+    expect([amountInFront(typed), parseFoodQuery(typed, false).foodName]).toEqual([null, typed]);
+  });
+
+  it.each([
+    ['a glass of milk', 'milk', 1],
+    ['2 Glasses of almond milk', 'almond milk', 2],
+    ['a half glass of milk', 'a half glass of milk', undefined],
+    ['half a can of tuna', 'tuna', 0.5],
+    ['a couple glasses of milk', 'milk', 2],
+    ['couple of bottles of beer', 'beer', 2],
+    ['1 can progresso soup', 'progresso soup', 1],
+    ['bottle of beer', 'beer', 1],
+    // The drink is meant and no powder, and a noodle bowl.
+    ['premier protein 1 bottle', 'premier protein 1 bottle', undefined],
+    ['1 bowl noodle soup', '1 bowl noodle soup', undefined],
+    ['glass of red wine', 'red wine', 1],
+    ['1 can seltzer', '1 can seltzer', undefined],
+    ['canned tuna', 'canned tuna', undefined],
+    ['pb&j', 'peanut butter and jelly sandwich', undefined],
+  ])('SEARCH-2: "%s" is %s, portions %s', (typed, foodName, portions) => {
+    const { vessel: _vessel, ...read } = parseFoodQuery(typed);
+    expect(read).toEqual(portions ? { foodName, portions } : { foodName });
+    expect(parseFoodQuery(typed, false).foodName).toBe(typed);
+  });
+
+  it.each([
+    ['2 cans of coke 12 oz', 24, 'oz', 'coke'],
+    ['two 12 oz cans of coke', 24, 'oz', 'coke'],
+    ['2 x 12oz cans coke', 24, 'oz', 'coke'],
+    ['half a can of coke 12 oz', 6, 'oz', 'coke'],
+    ['can of coke 12 oz', 12, 'oz', 'coke'],
+    // A plate is no package: its weight is the whole amount.
+    ['2 bowls of chili 300 g', 300, 'g', 'chili'],
+    ['2 bowls of chili 300 g each', 600, 'g', 'chili'],
+  ])('SEARCH-3: "%s" is %s %s', (typed, quantity, unit, foodName) => {
+    expect(parseFoodQuery(typed)).toMatchObject({ quantity, unit, foodName });
+  });
+
+  it.each([
+    ['2 chicken breasts 4 oz each', 8, 'oz', 'chicken breasts'],
+    ['two steaks 8 oz each', 16, 'oz', 'steaks'],
+    ['2 steaks 1 lb 8 oz each', 48, 'oz', 'steaks'],
+    ['3 potatoes 1/2 lb each', 24, 'oz', 'potatoes'],
+    ['2 slices of bread 30 g each', 60, 'g', 'bread'],
+    ['chicken breast 4 oz each', 4, 'oz', 'chicken breast'],
+  ])('SEARCH-3: so many of a size each, "%s": %s %s', (typed, quantity, unit, foodName) => {
+    const read = parseFoodQuery(amountInFront(typed) ?? typed);
+    expect([read.quantity, read.unit, read.foodName]).toEqual([quantity, unit, foodName]);
+  });
+
+  it.each(['a dozen eggs 50 g each', 'tuna 2 cans 5 oz each'])(
+    'SEARCH-3: a number that is not read leaves "%s" as it was typed',
+    (typed) => expect(parseFoodQuery(typed)).toEqual({ foodName: typed }),
+  );
+
   it('parses "6oz chicken breast"', () => {
     expect(parseFoodQuery('6oz chicken breast')).toEqual({
       quantity: 6,

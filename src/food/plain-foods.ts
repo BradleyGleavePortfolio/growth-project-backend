@@ -33,8 +33,19 @@ interface Weights {
   kinds?: true;
   /** The raw or dry row: ounces and grams are weighed before cooking, as the label on the package counts them. */
   weighed?: Row;
+  /**
+   * SEARCH-3: the row before cooking, for who writes dry, uncooked or raw. Such a food is weighed cooked on a plate and in a
+   * bowl, and where the text says cooked.
+   */
+  dry?: Row;
+  /** The cooked row, where the word alone is the dry one: "bowl of oats 250 g". */
+  cooked?: Row;
   /** So many grams at most are weighed dry: "40 g oatmeal" are oats, "300 g oatmeal" is the cooked bowl. */
   dryTo?: number;
+  /** SEARCH-3: the word of the list for the one without alcohol. */
+  free?: string;
+  /** A whole bottle, where one is a glass. */
+  bottle?: number;
   /** The row that is counted, where the word alone is a dish of many ("2 hash browns"). */
   counted?: Row;
   /** The row a slice is one of, where the word alone is carved or whole ("slice of turkey"). */
@@ -47,6 +58,11 @@ const cut = (slice: number, whole: number, rest: Weights = {}): Weights => ({
   ...{ one: slice, slice, piece: slice, whole },
   ...rest,
 });
+/** Of the weight of a fluid ounce: USDA's serving of wine has five, and a bottle of 750 ml holds five such glasses. */
+const wine = (ounce: number): Weights => ({
+  ...{ one: 5 * ounce, bare: 5 * ounce, bottle: 25 * ounce },
+  free: 'non alcoholic wine',
+});
 const sizes = (small: number, medium: number, large: number, rest: Weights = {}): Weights => ({
   one: medium,
   small,
@@ -57,23 +73,37 @@ const sizes = (small: number, medium: number, large: number, rest: Weights = {})
 
 export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   // Grains
-  ['rice, white rice, cooked rice, steamed rice', 'Rice, white, long-grain, cooked'],
-  ['brown rice', 'Rice, brown, long-grain, cooked'],
+  [
+    'rice, white rice, cooked rice, steamed rice, long grain rice, jasmine rice, basmati rice',
+    'Rice, white, long-grain, cooked',
+    { dry: 168877 },
+  ],
+  ['brown rice', 'Rice, brown, long-grain, cooked', { dry: 169703 }],
   ['fried rice', 167668],
-  ['oatmeal, porridge', 171675, { weighed: 'Oats, rolled, dry', dryTo: 100 }],
+  [
+    'oatmeal, porridge',
+    171675,
+    { weighed: 'Oats, rolled, dry', dry: 'Oats, rolled, dry', dryTo: 100 },
+  ],
   ['cooked oatmeal, cooked oats', 171675],
-  ['oats, rolled oats', 'Oats, rolled, dry'],
-  ['quinoa', 'Quinoa, cooked'],
-  ['couscous', 169700, { weighed: 169699 }],
+  [
+    'oats, rolled oats',
+    'Oats, rolled, dry',
+    { dry: 'Oats, rolled, dry', cooked: 171675, dryTo: 100 },
+  ],
+  ['quinoa', 'Quinoa, cooked', { dry: 168874 }],
+  ['couscous', 169700, { weighed: 169699, dry: 169699 }],
   ['grits', 171655],
+  // Corn flakes: a cup of cold cereal has about these calories, whichever it is.
+  ['cereal, breakfast cereal', 174648],
   [
     'pasta, spaghetti, macaroni, penne, linguine, fettuccine, rigatoni, ziti',
     'Pasta, cooked, plain',
-    { weighed: 'Pasta, dry' },
+    { weighed: 'Pasta, dry', dry: 'Pasta, dry' },
   ],
   ['cooked pasta', 'Pasta, cooked, plain'],
-  ['noodles, egg noodles', 169732, { weighed: 169731 }],
-  ['rice noodles', 168914, { weighed: 169742 }],
+  ['noodles, egg noodles', 169732, { weighed: 169731, dry: 169731 }],
+  ['rice noodles', 168914, { weighed: 169742, dry: 169742 }],
   // Breads and breakfast
   ['bread, white bread', 'Bread, white', piece(28, { most: 4 })],
   ['whole wheat bread', 'Bread, whole wheat', piece(28, { most: 4 })],
@@ -97,7 +127,9 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['egg white', 'Egg white, raw', piece(33)],
   ['boiled egg, hard boiled egg', 173424, piece(50, { bare: 50 })],
   ['scrambled egg', 172187, piece(61)],
-  ['fried egg', 173423, piece(46)],
+  ['fried egg, egg over easy, over easy egg, sunny side up egg', 173423, piece(46)],
+  // The number in front counts the eggs: "3 egg omelet".
+  ['egg omelet, egg omelette', 172185, piece(61, { bare: 61 })],
   ['poached egg', 172186, piece(50)],
   // Meat
   [
@@ -120,7 +152,10 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['chicken wing, wing', 171523, piece(53, { weighed: 2727568 })],
   ['chicken drumstick, drumstick', 173612, piece(105, { weighed: 2727566 })],
   ['ground chicken', 171117, { kinds: true, weighed: 171116 }],
-  ['fried chicken', 170756, piece(203)],
+  // Of a bucket: a thigh is the piece nearest to the middle of the four.
+  ['fried chicken', 170756, piece(136, { counted: 170359 })],
+  // One is the whole bird, weighed as `chicken` has it above; a piece is a thigh.
+  ['rotisserie chicken', 171123, piece(598, { counted: 171450, piece: 89 })],
   ['chicken nugget, nugget', 172112, piece(20)],
   ['chicken tender, chicken strip', 173321, piece(30)],
   ['orange chicken', 167679, piece(648, { piece: 21 })],
@@ -131,6 +166,9 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['ground beef, hamburger meat', 171799, { kinds: true, weighed: 'Ground beef, 80/20, raw' }],
   ['steak, beef steak, sirloin, sirloin steak', 168727, piece(85, { weighed: 168726 })],
   ['ribeye, ribeye steak, rib eye steak', 173392, piece(291, { weighed: 2646172 })],
+  // By weight: a lean piece as it is bought, neither tenderloin nor ground beef.
+  ['beef', 168727, { kinds: true, weighed: 168726 }],
+  ['corned beef', 170200],
   ['meatball', 171638, piece(56 / 3)],
   ['beef jerky, jerky', 167536],
   ['ham', 173864, piece(28, { slice: 28, most: 10 })],
@@ -179,6 +217,8 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['sour cream', 171257],
   ['half and half', 171255, { kinds: true }],
   ['butter', 'Butter, salted'],
+  ['stick of butter, butter stick', 'Butter, salted', piece(113, { bare: 113 })],
+  ['pat of butter, butter pat', 'Butter, salted', piece(5, { bare: 5 })],
   // Fruit
   ['banana', 'Banana, raw', sizes(101, 118, 136)],
   ['apple', 'Apple, raw, with skin', sizes(149, 182, 223)],
@@ -240,13 +280,14 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['edamame', 168411],
   ['pickle, dill pickle', 168558, piece(35)],
   // Beans, nuts and seeds
-  ['black bean', 'Black beans, cooked'],
-  ['kidney bean', 175242],
-  ['pinto bean', 175200],
+  // Cooked beans of any kind have nearly the same calories.
+  ['black bean, bean, cooked bean', 'Black beans, cooked', { dry: 173734 }],
+  ['kidney bean', 175242, { dry: 173744 }],
+  ['pinto bean', 175200, { dry: 175199 }],
   ['baked bean', 175182],
   ['refried bean', 172438],
-  ['lentil', 'Lentils, cooked'],
-  ['chickpea, garbanzo bean', 'Chickpeas, cooked'],
+  ['lentil', 'Lentils, cooked', { dry: 172420 }],
+  ['chickpea, garbanzo bean', 'Chickpeas, cooked', { dry: 173756 }],
   ['hummus', 'Hummus, plain'],
   ['almond', 'Almonds, raw', piece(1.2)],
   ['walnut', 'Walnuts, raw'],
@@ -302,6 +343,7 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['popcorn', 167959],
   ['cracker', 174982, piece(3.2)],
   ['saltine, saltine cracker', 172746, piece(3)],
+  ['trail mix', 167561, { bare: 28.35 }],
   ['granola', 171646],
   ['granola bar', 167542, piece(21)],
   // Drinks
@@ -310,10 +352,31 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   ['green tea', 171917, piece(245)],
   ['orange juice', 169098, piece(248)],
   ['apple juice', 173933, piece(248)],
+  // Eight of USDA's fluid ounces.
+  ['gatorade', 173660, piece(244, { bare: 244 })],
   ['lemonade', 173217, piece(247, { bare: 247 })],
   ['hot chocolate, hot cocoa', 171277, piece(250)],
   ['cola', 174852, piece(370, { bare: 370 })],
-  ['beer', 168746, piece(356, { bare: 356 })],
+  ['ginger ale', 174846, piece(366, { bare: 366 })],
+  ['beer', 168746, piece(356, { bare: 356, free: 'non alcoholic beer' })],
+  ['light beer, lite beer', 168749, piece(354, { bare: 354, free: 'non alcoholic beer' })],
+  ['non alcoholic beer', 174863, piece(355, { bare: 355 })],
+  // Wine by its grape or kind. A kind that USDA has no row of is the plain red or white one.
+  ['wine, table wine', 173185, wine(29.6)],
+  ['red wine, dry red wine, malbec, tempranillo, chianti, bordeaux, rioja', 173190, wine(29.4)],
+  ['white wine, dry white wine, sparkling wine, prosecco, champagne', 174837, wine(29.4)],
+  ['rose, rose wine, rosé, rosé wine', 171908, wine(30.3)],
+  ['chardonnay', 174110, wine(29.3)],
+  ['sauvignon blanc', 173201, wine(29.3)],
+  ['riesling', 173200, wine(29.6)],
+  ['pinot grigio, pinot gris', 174841, wine(29.3)],
+  ['moscato, muscat', 174849, wine(30)],
+  ['merlot', 171925, wine(29.4)],
+  ['pinot noir', 174835, wine(29.4)],
+  ['cabernet, cabernet sauvignon', 174833, wine(29.4)],
+  ['syrah, shiraz', 174836, wine(29.4)],
+  ['zinfandel', 173192, wine(29.4)],
+  ['non alcoholic wine', 174157, wine(29)],
   // Fats, sweeteners and sauces
   ['olive oil', 'Olive oil, extra virgin'],
   ['coconut oil', 'Coconut oil'],
@@ -353,6 +416,32 @@ const byWord = new Map(
   ),
 );
 
+// SEARCH-3: how a food is weighed, and no word of its name.
+const DRY_RE = /\b(?:dry|dried|uncooked|raw)\b/i;
+const DRIED_RE = /\b(?:dry|dried)\b/i;
+const COOKED_RE = /\bcooked\b/i;
+const FREE_RE =
+  /\b(?:non[\s-]?alcoholic|no[\s-]alcohol|(?:alcohol|zero)[\s-](?:free|removed|alcohol))\b/i;
+
+/** The weights of the cooked food are none of the one before cooking: a number counts nothing there. */
+const UNCOUNTED: Weights = {};
+
+const foodOf = (words: string) => byWord.get(foldedWords(words).join(' '));
+
+/** SEARCH-3: the food of a word that says how it is weighed, or that it is without alcohol: "dry pasta", "alcohol free merlot". */
+function toldApart(word: string) {
+  const isDry = DRY_RE.test(word);
+  const free = foodOf(word.replace(FREE_RE, ''))?.weights.free;
+  if (free) return foodOf(free);
+  const name = word.replace(DRY_RE, '').replace(COOKED_RE, '');
+  const food = foodOf(name);
+  // Dried beef is not the fresh raw one: it has a row of its own, which the word search finds.
+  const raw = DRIED_RE.test(word) ? undefined : food?.weights.weighed;
+  const before = food?.weights.dry ?? raw;
+  if (!food || !before) return undefined;
+  return isDry ? { row: before, weights: UNCOUNTED } : (foodOf(`cooked ${name}`) ?? food);
+}
+
 /** So much of one food is no portion. */
 const MOST_GRAMS = 5000;
 const OUNCE = 28.35;
@@ -367,23 +456,25 @@ const ASKED_RE =
  * read off the text before ("6 pieces", "2 slices").
  */
 export function plainFood(text: string, asked: Partial<ParsedFoodQuery> = {}): PlainFood | null {
-  const foodOf = (words: string) => byWord.get(foldedWords(words).join(' '));
   const [, number, typedSize, rest] = ASKED_RE.exec(text.trim()) ?? [];
   // "whole milk" and "whole wheat bread" are foods, "whole cheesecake" is all of one.
   const isName = typedSize && foodOf(`${typedSize} ${rest}`);
   const [size, word] = isName
     ? [undefined, `${typedSize} ${rest}`]
     : [typedSize?.toLowerCase(), rest];
-  const found = word ? foodOf(word) : undefined;
+  const found = word ? (foodOf(word) ?? toldApart(word)) : undefined;
   if (!found) return null;
   const { row, weights } = found;
   const { unit, quantity = 1 } = asked;
-  if (!size && !number && !unit) return { word, row, grams: weights.bare, counted: false };
+  const bare = (asked.vessel === 'bottle' && weights.bottle) || weights.bare;
+  if (!size && !number && !unit) return { word, row, grams: bare, counted: false };
   const typed = number ? (parseNumeric(number) ?? 0) : 1;
   const isWhole = size === 'whole';
   // "2 whole avocados" are two, "whole almonds" are no single one.
   if (isWhole && !number && !weights.whole && !weights.piece) return null;
   const isCount = (!size || isWhole) && !unit;
+  // "6 raw chicken wings"
+  if (weights === UNCOUNTED && (isCount || unit === 'piece' || unit === 'slice')) return null;
   const isPart = isCount && (isWhole || typed < 1);
   const each = isPart
     ? (weights.whole ?? weights.one)
@@ -406,8 +497,12 @@ export function plainFood(text: string, asked: Partial<ParsedFoodQuery> = {}): P
   if (!(count > 0) || (isCount && count > (weights.most ?? count)) || (grams ?? 0) > MOST_GRAMS)
     return null;
   const weight = unit === 'g' ? count : unit === 'oz' ? count * OUNCE : undefined;
+  const isMade = COOKED_RE.test(word) || (asked.vessel === 'plate' && !!weights.dry);
+  const mostDry = weights.dryTo ?? (isMade ? 0 : Infinity);
   const other = weight
-    ? weight <= (weights.dryTo ?? weight) && weights.weighed
+    ? weight <= mostDry
+      ? weights.weighed
+      : isMade && weights.cooked
     : (isPart && weights.parts) ||
       ((isCount || unit === 'piece') && weights.counted) ||
       (unit === 'slice' && weights.sliced);
