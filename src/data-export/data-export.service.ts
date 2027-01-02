@@ -416,6 +416,7 @@ const ONBOARDING_INTAKE_EXPORT_SELECT: Record<string, true> = {
   disclaimer_accepted_at: true,
   screening_any_yes: true,
   screening_flagged_at: true,
+  physician_ok_at: true,
   saved_at: true,
   first_session_date: true,
   preferred_training_time: true,

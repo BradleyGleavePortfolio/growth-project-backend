@@ -41,6 +41,7 @@ import {
   profileClearsFromPatch,
   profileFieldsFromAnswers,
   renewalOffersChoice,
+  SCREENING_KEYS,
   screeningAnyYes,
   validateAnswerPatch,
   type Answers,
@@ -402,7 +403,7 @@ export class OnboardingService {
     clientId: string,
     revision?: number,
     now = new Date(),
-  ): Promise<ConsultationView & { client_name: string | null }> {
+  ): Promise<ConsultationView & { client_name: string | null; physician_ok_at: string | null }> {
     if (!(await this.canCoachRead(readerId, clientId)))
       throw new NotFoundException('Consultation not found');
     const intake = await this.prisma.clientOnboardingIntake.findUnique({
@@ -438,7 +439,11 @@ export class OnboardingService {
       { submitted_at: intake.completed_at, saved_at: rev.created_at },
       now,
     );
-    return { ...view, client_name: client?.name?.trim() || null };
+    return {
+      ...view,
+      client_name: client?.name?.trim() || null,
+      physician_ok_at: intake.physician_ok_at?.toISOString() ?? null,
+    };
   }
 
   /** Revision list for the coach view (newest first). */
@@ -585,6 +590,10 @@ export class OnboardingService {
     const data = {
       ...snapshot,
       saved_at: now,
+      // OK-KEPT: the OK was for the answers of then. A question that is a yes only now asks again.
+      ...(SCREENING_KEYS.some((k) => merged[k] === 'yes' && stored[k] !== 'yes')
+        ? { physician_ok_at: null }
+        : {}),
       first_session_date:
         typeof merged.C1 === 'string' ? new Date(`${merged.C1}T00:00:00.000Z`) : null,
       preferred_training_time: typeof merged.S2 === 'string' ? merged.S2 : null,
@@ -661,6 +670,26 @@ export class OnboardingService {
     await writeProfileWithTargets(tx, clientId, fields, now, 'allow_incomplete', clears);
   }
 
+  // ─── POST /me/onboarding/physician-ok ──────────────────────────────────
+  /**
+   * OK-KEPT: the client says that their physician's OK is there. The day of the first time stands, so the call can be
+   * sent again. Kept only beside a yes among the health questions; without one nothing waits, and null comes back.
+   */
+  async sayPhysicianOk(
+    clientId: string,
+    now = new Date(),
+  ): Promise<{ physician_ok_at: string | null }> {
+    await this.prisma.clientOnboardingIntake.updateMany({
+      where: { client_id: clientId, screening_any_yes: true, physician_ok_at: null },
+      data: { physician_ok_at: now },
+    });
+    const intake = await this.prisma.clientOnboardingIntake.findUnique({
+      where: { client_id: clientId },
+      select: { physician_ok_at: true },
+    });
+    return { physician_ok_at: intake?.physician_ok_at?.toISOString() ?? null };
+  }
+
   // ─── GET /me/onboarding ────────────────────────────────────────────────
   async getOnboarding(clientId: string) {
     const intake = await this.prisma.clientOnboardingIntake.findUnique({
@@ -680,6 +709,7 @@ export class OnboardingService {
       saved_at: intake?.saved_at?.toISOString() ?? null,
       completed: Boolean(intake?.completed_at),
       completed_at: intake?.completed_at?.toISOString() ?? null,
+      physician_ok_at: intake?.physician_ok_at?.toISOString() ?? null,
       result: intake?.completed_at && intake.completion_result ? intake.completion_result : null,
       // S-REVENUE-124 (B-REV-1), kept for older apps: whether POST /complete
       // can finish for this client today. CONSULT-ALL-BE-133: true for every
