@@ -11,7 +11,7 @@ const DB_URL = liveTestDatabaseUrl();
 if (!DB_URL && process.env.CI === 'true') {
   throw new Error('second-step-rls: CI=true but no TEST_DATABASE_URL; refusing to skip.');
 }
-const DIR = join(__dirname, '..', '..', 'prisma', 'migrations', '20270502016600_second_step');
+const DIR = join(__dirname, '..', '..', 'prisma', 'migrations', '20270502017100_second_step');
 const statements = (file: string) =>
   readFileSync(join(DIR, file), 'utf8')
     .replace(/^--.*$/gm, '')
