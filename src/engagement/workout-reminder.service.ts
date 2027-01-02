@@ -209,7 +209,7 @@ export class WorkoutReminderService {
     // Pass 1: which local day is it, and does it carry a plan workout?
     const probe = decideReminder({ ...clockInput, planDates: new Set<string>() });
     const dayStart = dateFromKey(probe.localDate);
-    const assignments = await dayAssignments(this.prisma, clientId, dayStart);
+    const assignments = await dayAssignments(this.prisma, clientId, dayStart, timezone);
     const decision = decideReminder({
       now,
       timezone,

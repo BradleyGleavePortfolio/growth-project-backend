@@ -66,6 +66,7 @@ const clampStr = (s: string | null | undefined, max: number): string | null => {
 // through. The previous implementation called `String(value)` on objects which
 // produced "[object Object]" and discarded the data — the leak the test caught.
 const STRING_LEAF_MAX = 400;
+const DAY_MS = 86_400_000;
 const sanitizeJsonValue = (value: unknown): unknown => {
   if (value == null) return null;
   if (typeof value === 'string') return sanitizePromptInput(value, STRING_LEAF_MAX);
@@ -96,13 +97,6 @@ export class ClientContextService {
   // With none given it is the client's coach, whose thread it is.
   // `windowDays` is how many days back a look asks for: more than seven reads more planned days.
   async build(clientId: string, viewerId?: string, windowDays?: number): Promise<ClientContext> {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const ninetyDaysAgo = new Date(today);
-    ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
-    const sevenDaysAgo = new Date(today);
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-
     const user = await this.prisma.user.findUnique({
       where: { id: clientId },
       include: {
@@ -122,6 +116,10 @@ export class ClientContextService {
       (await resolveRecipientTimeZone(this.prisma, viewerId ?? user.coach_id ?? clientId)) ??
       'America/Los_Angeles';
     const week = clientWeek(new Date(), zone);
+    // EVENING: food and weigh-ins carry that day at 00:00 UTC.
+    const today = new Date(week.today);
+    const ninetyDaysAgo = new Date(today.getTime() - 90 * DAY_MS);
+    const sevenDaysAgo = new Date(today.getTime() - 7 * DAY_MS);
     const ahead = plannedFrom(week.tomorrow, week.tomorrowFrom);
     const read = daysRead(windowDays);
     const { snapshot, adjustment_proposals } = PLANNED_DAY;

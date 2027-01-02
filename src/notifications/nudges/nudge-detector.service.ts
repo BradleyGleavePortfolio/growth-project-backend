@@ -16,6 +16,8 @@ import { PrismaService } from '../../prisma.service';
 import { NudgeCandidate, NudgeTriggerType } from './nudge.types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** The schema default, for a user without a preferences row. */
+const DEFAULT_TZ = 'America/Los_Angeles';
 
 /**
  * Subscription states that mean the user is *not* paying / not entitled
@@ -139,29 +141,36 @@ export class NudgeDetectorService {
   /**
    * Missed daily check-in 2+ days (spec §1a).
    * Owns the 2–6 day window so it does not stomp the 7-day inactivity detector.
+   * EVENING: the days since are calendar days where the client is.
    */
   async detectMissedCheckin(now: Date): Promise<NudgeCandidate[]> {
+    // A day more on both sides than the window: which day it is depends on the client's zone, read below.
     const minThreshold = new Date(
-      now.getTime() - DETECTOR_WINDOWS.missedCheckinMaxDays * DAY_MS,
+      now.getTime() - (DETECTOR_WINDOWS.missedCheckinMaxDays + 1) * DAY_MS,
     );
     const maxThreshold = new Date(
-      now.getTime() - DETECTOR_WINDOWS.missedCheckinMinDays * DAY_MS,
+      now.getTime() - (DETECTOR_WINDOWS.missedCheckinMinDays - 1) * DAY_MS,
     );
 
-    // Users whose most-recent check-in date sits within (minThreshold, maxThreshold].
     // We pull each user's most recent check-in, then filter.
     const rows = await this.prisma.checkIn.groupBy({
       by: ['user_id'],
       _max: { date: true },
     });
 
+    const near = rows.flatMap((row) => {
+      const last = row._max.date;
+      return last && last >= minThreshold && last < maxThreshold ? [{ ...row, last }] : [];
+    });
+    if (near.length === 0) return [];
+    const tzByUser = await this.zonesOf(near.map((row) => row.user_id));
+
     const candidates: NudgeCandidate[] = [];
-    for (const row of rows) {
-      const lastDate = row._max.date;
-      if (!lastDate) continue;
-      if (lastDate < minThreshold) continue; // covered by inactivity
-      if (lastDate >= maxThreshold) continue; // still fresh
-      const todayKey = isoDate(now);
+    for (const row of near) {
+      const todayKey = localDateKey(now, tzByUser.get(row.user_id) ?? DEFAULT_TZ);
+      const days = daysSinceDate(todayKey, row.last);
+      if (days < DETECTOR_WINDOWS.missedCheckinMinDays) continue; // still fresh
+      if (days >= DETECTOR_WINDOWS.missedCheckinMaxDays) continue; // covered by inactivity
       candidates.push({
         user_id: row.user_id,
         trigger_type: NudgeTriggerType.MISSED_CHECKIN,
@@ -187,8 +196,10 @@ export class NudgeDetectorService {
    * 86_400_000)` which silently mis-counts on DST transition days (a 23h
    * or 25h local day rounds the wrong way and either fires a day late
    * or skips a candidate entirely). Now we pull each user's tz from
-   * NotificationPreferences, format every check-in date and `now` to a
-   * YYYY-MM-DD string in that zone, and difference the date strings.
+   * NotificationPreferences, format `now` to a YYYY-MM-DD string in that
+   * zone, and difference the date strings. EVENING: a check-in's `date` is
+   * the client's calendar day already (@db.Date, 00:00 UTC), so it is read as
+   * written: shown in an American zone it would be the day before.
    * Same fallback default ('America/Los_Angeles') as the rest of the
    * notifications stack so users without a prefs row are still handled.
    */
@@ -211,31 +222,24 @@ export class NudgeDetectorService {
 
     // Batch-fetch timezone for every candidate user (one round-trip).
     // Users without a prefs row fall back to the schema default.
-    const userIds = Array.from(byUser.keys());
-    const prefRows = await this.prisma.notificationPreferences.findMany({
-      where: { user_id: { in: userIds } },
-      select: { user_id: true, timezone: true },
-    });
-    const tzByUser = new Map<string, string>();
-    for (const r of prefRows) tzByUser.set(r.user_id, r.timezone);
+    const tzByUser = await this.zonesOf(Array.from(byUser.keys()));
 
     const candidates: NudgeCandidate[] = [];
     for (const [user_id, dates] of byUser) {
-      const tz = tzByUser.get(user_id) ?? 'America/Los_Angeles';
+      const todayKey = localDateKey(now, tzByUser.get(user_id) ?? DEFAULT_TZ);
       // dates are desc-sorted, calendar-date rows.
       const latest = dates[0];
       if (!latest) continue;
-      const daysSinceLatest = calendarDayDiff(now, latest, tz);
+      const daysSinceLatest = daysSinceDate(todayKey, latest);
       // "Just broken": today missed, yesterday or day-before was the
       // last entry. Outside that window we're either still on streak
       // or so stale that inactivity owns it.
       if (daysSinceLatest < 1 || daysSinceLatest > 2) continue;
 
-      // Walk backwards counting consecutive-day entries in the user's
-      // local calendar.
+      // Walk backwards counting consecutive-day entries.
       let priorStreak = 1;
       for (let i = 1; i < dates.length; i++) {
-        const gap = calendarDayDiff(dates[i - 1], dates[i], tz);
+        const gap = daysSinceDate(isoDate(dates[i - 1]), dates[i]);
         if (gap === 1) priorStreak++;
         else break;
       }
@@ -244,11 +248,20 @@ export class NudgeDetectorService {
       candidates.push({
         user_id,
         trigger_type: NudgeTriggerType.STREAK_BROKEN,
-        signal_key: `streak_broken:${localDateKey(latest, tz)}:${priorStreak}`,
+        signal_key: `streak_broken:${isoDate(latest)}:${priorStreak}`,
         context: { prior_streak_length: priorStreak },
       });
     }
     return candidates;
+  }
+
+  /** Each user's zone, in one round trip; who has no row is not in it. */
+  private async zonesOf(userIds: string[]): Promise<Map<string, string>> {
+    const rows = await this.prisma.notificationPreferences.findMany({
+      where: { user_id: { in: userIds } },
+      select: { user_id: true, timezone: true },
+    });
+    return new Map(rows.map((r) => [r.user_id, r.timezone]));
   }
 
   /**
@@ -381,16 +394,14 @@ function isoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-function floorDays(later: Date, earlier: Date): number {
-  const ms = later.getTime() - earlier.getTime();
-  return Math.floor(ms / DAY_MS);
-}
+/** Calendar days from a date-only column's day to `day` (YYYY-MM-DD). */
+const daysSinceDate = (day: string, date: Date) => calendarDayDiff(new Date(day), date, 'UTC');
 
 /**
  * Calendar-day difference in a given IANA timezone.
  *
  * Returns the integer number of local-calendar days between `earlier`
- * and `later` (later - earlier). Unlike `floorDays`, this is immune to
+ * and `later` (later - earlier). Unlike whole 24 hours, this is immune to
  * DST transitions because we project both timestamps onto their local
  * YYYY-MM-DD label and difference the labels as UTC midnights — DST
  * doesn't move calendar days, only the clock.

@@ -49,7 +49,16 @@ const FOUR = [
 ];
 // Weigh-ins 183.3 > 182.2 > 181.1 (newest first: rising), check-in 82.4 kg,
 // profile current 184.4 and target 166.6 lbs.
-const WEIGHT = ['183.3', '182.2', '181.1', '82.4', '184.4', '166.6', 'weight_increasing', 'weight_flag'];
+const WEIGHT = [
+  '183.3',
+  '182.2',
+  '181.1',
+  '82.4',
+  '184.4',
+  '166.6',
+  'weight_increasing',
+  'weight_flag',
+];
 const seen = (out: unknown) => WEIGHT.filter((w) => JSON.stringify(out).includes(w));
 
 // Minimal Prisma where-matcher: AND, equality, null, date, in, gte, lte; a
@@ -76,33 +85,75 @@ function group(rows: Row[], a: GroupArgs) {
   return [...new Set(hit.map((r) => r[key]))].map((k) => {
     const rs = hit.filter((r) => r[key] === k);
     const max = (f: string) => rs.map((r) => r[f]).reduce((x, y) => (num(y) > num(x) ? y : x));
-    return { [key]: k, _count: { _all: rs.length }, _max: Object.fromEntries(Object.keys(a._max ?? {}).map((f) => [f, max(f)])) };
+    return {
+      [key]: k,
+      _count: { _all: rs.length },
+      _max: Object.fromEntries(Object.keys(a._max ?? {}).map((f) => [f, max(f)])),
+    };
   });
 }
 
 function world(weighInsShared: boolean) {
   const grant = (coach_id: string, scope: string, on: boolean) => ({
-    client_id: J, coach_id, scope, granted_at: ago(60), revoked_at: on ? null : ago(1),
+    client_id: J,
+    coach_id,
+    scope,
+    granted_at: ago(60),
+    revoked_at: on ? null : ago(1),
   });
   const profile = {
-    id: 'profile-j', user_id: J, goal_type: 'fat_loss', activity_level: 'active', workout_experience: 'beginner',
-    current_weight_lbs: 184.4, target_weight_lbs: 166.6, height_cm: 170, preferred_snacks: [], equipment_access: [],
+    id: 'profile-j',
+    user_id: J,
+    goal_type: 'fat_loss',
+    activity_level: 'active',
+    workout_experience: 'beginner',
+    current_weight_lbs: 184.4,
+    target_weight_lbs: 166.6,
+    height_cm: 170,
+    preferred_snacks: [],
+    equipment_access: [],
   };
   const t: Record<string, Row[]> = {
-    user: [{
-      id: J, name: 'Jordan Lee', role: 'student', coach_id: NOW_COACH, archived_at: null, deleted_at: null,
-      created_at: ago(90), profile, coach_messages_as_client: [],
-    }],
+    user: [
+      {
+        id: J,
+        name: 'Jordan Lee',
+        role: 'student',
+        coach_id: NOW_COACH,
+        archived_at: null,
+        deleted_at: null,
+        created_at: ago(90),
+        profile,
+        coach_messages_as_client: [],
+      },
+    ],
     userProfile: [profile],
     clientCoachConsent: [
-      ...FOUR.map((s) => grant(NOW_COACH, s, s !== ConsentScope.FITNESS_BODY_METRICS || weighInsShared)),
+      ...FOUR.map((s) =>
+        grant(NOW_COACH, s, s !== ConsentScope.FITNESS_BODY_METRICS || weighInsShared),
+      ),
       ...FOUR.map((s) => grant(FORMER, s, true)),
     ],
-    weightLog: [183.3, 182.2, 181.1].map((weight_lbs, i) => ({ id: `weigh-in-${i}`, user_id: J, date: ago(i + 1), weight_lbs })),
-    checkIn: [{
-      id: 'check-in-1', user_id: J, coach_id: NOW_COACH, date: ago(1), mood: 4, energy: 3, sleep_hours: 7,
-      weight_kg: 82.4, notes: 'Slept well', reviewed_by_coach: false,
-    }],
+    weightLog: [183.3, 182.2, 181.1].map((weight_lbs, i) => ({
+      id: `weigh-in-${i}`,
+      user_id: J,
+      date: ago(i + 1),
+      weight_lbs,
+    })),
+    checkIn: [
+      {
+        id: 'check-in-1',
+        user_id: J,
+        coach_id: NOW_COACH,
+        date: ago(1),
+        mood: 4,
+        energy: 3,
+        sleep_hours: 7,
+        weight_kg: 82.4,
+        notes: 'Slept well',
+        reviewed_by_coach: false,
+      },
+    ],
     loggedFoodEntry: [],
     workoutSession: [],
     clientWorkoutAssignment: [],
@@ -111,10 +162,18 @@ function world(weighInsShared: boolean) {
     coachAlert: [],
   };
   const model = (name: string) => ({
-    findMany: jest.fn(async (a: { where?: Where } = {}) => t[name].filter((r) => matches(r, a.where))),
-    findFirst: jest.fn(async (a: { where?: Where } = {}) => t[name].find((r) => matches(r, a.where)) ?? null),
-    findUnique: jest.fn(async (a: { where: Where }) => t[name].find((r) => matches(r, a.where)) ?? null),
-    count: jest.fn(async (a: { where?: Where } = {}) => t[name].filter((r) => matches(r, a.where)).length),
+    findMany: jest.fn(async (a: { where?: Where } = {}) =>
+      t[name].filter((r) => matches(r, a.where)),
+    ),
+    findFirst: jest.fn(
+      async (a: { where?: Where } = {}) => t[name].find((r) => matches(r, a.where)) ?? null,
+    ),
+    findUnique: jest.fn(
+      async (a: { where: Where }) => t[name].find((r) => matches(r, a.where)) ?? null,
+    ),
+    count: jest.fn(
+      async (a: { where?: Where } = {}) => t[name].filter((r) => matches(r, a.where)).length,
+    ),
     groupBy: jest.fn(async (a: GroupArgs) => group(t[name], a)),
   });
   return Object.fromEntries(Object.keys(t).map((name) => [name, model(name)]));
@@ -123,8 +182,14 @@ function world(weighInsShared: boolean) {
 async function routes(weighInsShared: boolean) {
   const prisma = world(weighInsShared);
   // Who coaches J now (SubCoachScopeService.getAuthorizedClientIds): NOW_COACH only.
-  const coaches = stub<SubCoachScopeService>({ getAuthorizedClientIds: jest.fn(async (id: string) => (id === NOW_COACH ? [J] : [])) });
-  const consent = new ConsentService(stub<PrismaService>(prisma), stub<AuditService>({ write: jest.fn() }), coaches);
+  const coaches = stub<SubCoachScopeService>({
+    getAuthorizedClientIds: jest.fn(async (id: string) => (id === NOW_COACH ? [J] : [])),
+  });
+  const consent = new ConsentService(
+    stub<PrismaService>(prisma),
+    stub<AuditService>({ write: jest.fn() }),
+    coaches,
+  );
   const mod = await Test.createTestingModule({
     providers: [
       CheckInsService,
@@ -134,15 +199,33 @@ async function routes(weighInsShared: boolean) {
       { provide: ConsentService, useValue: consent },
     ],
   }).compile();
-  const service = new CoachService(stub<PrismaService>(prisma), stub<AuditService>({ write: jest.fn(async () => {}) }), consent);
+  const service = new CoachService(
+    stub<PrismaService>(prisma),
+    stub<AuditService>({ write: jest.fn(async () => {}) }),
+    consent,
+  );
   // The provider double answers with the prompt it was sent: whatever the model saw can reach the coach.
-  const gateway = stub<AiGatewayService>({ invoke: jest.fn(async (a: { systemPrompt: string }) => ({ reply: a.systemPrompt })) });
+  const gateway = stub<AiGatewayService>({
+    invoke: jest.fn(async (a: { systemPrompt: string }) => ({ reply: a.systemPrompt })),
+  });
   return {
-    coach: new CoachController(service, stub<AnalyticsService>({ capture: jest.fn() }), stub<AdminPtmService>({})),
+    coach: new CoachController(
+      service,
+      stub<AnalyticsService>({ capture: jest.fn() }),
+      stub<AdminPtmService>({}),
+    ),
     checkIns: new CoachCheckInsController(mod.get(CheckInsService)),
-    ai: new AiGatewayController(gateway, stub<AiApprovalService>({}), mod.get(PrivateContextService)),
+    ai: new AiGatewayController(
+      gateway,
+      stub<AiApprovalService>({}),
+      mod.get(PrivateContextService),
+    ),
     ownCheckIns: mod.get(CheckInsService),
-    weight: new WeightService(stub<PrismaService>(prisma), stub<PtmService>({}), stub<ClientAIContextService>({})),
+    weight: new WeightService(
+      stub<PrismaService>(prisma),
+      stub<PtmService>({}),
+      stub<ClientAIContextService>({}),
+    ),
   };
 }
 
@@ -151,18 +234,38 @@ type Read = (r: Routes, callerId: string) => Promise<unknown>;
 const caller = (id: string, role = 'coach', coach_id: string | null = null) =>
   stub<AuthedRequest>({ user: { id, role, coach_id }, headers: {} });
 const ASK = stub<ListCheckInsQueryDto>({});
-const run = (read: Read, r: Routes, id: string) => read(r, id).catch((e: Error) => ({ refused: e.message }));
+const run = (read: Read, r: Routes, id: string) =>
+  read(r, id).catch((e: Error) => ({ refused: e.message }));
 
 // The path list (PR body, "Path table"), every coach read here that can return a weight.
 const COACH_READS: Array<[string, Read]> = [
   ['GET /coach/clients (profile weights)', (r, id) => r.coach.getClients(caller(id))],
-  ['GET /coach/clients/:id/summary (weigh-ins, profile weights)', (r, id) => r.coach.getClientSummary(caller(id), J)],
-  ['GET /coach/clients/:id/timeline (weigh-ins, check-in rows, events)', (r, id) => r.coach.getClientTimeline(caller(id), J)],
-  ['GET /coach/clients/:client_id/check-ins (check-in rows)', (r, id) => r.checkIns.list(caller(id), J, ASK)],
+  [
+    'GET /coach/clients/:id/summary (weigh-ins, profile weights)',
+    (r, id) => r.coach.getClientSummary(caller(id), J),
+  ],
+  [
+    'GET /coach/clients/:id/timeline (weigh-ins, check-in rows, events)',
+    (r, id) => r.coach.getClientTimeline(caller(id), J),
+  ],
+  [
+    'GET /coach/clients/:client_id/check-ins (check-in rows)',
+    (r, id) => r.checkIns.list(caller(id), J, ASK),
+  ],
   ['GET /coach/alerts (weight_increasing)', (r, id) => r.coach.getAlerts(caller(id))],
-  ['GET /coach/dashboard/summary (weight_flag)', (r, id) => r.coach.getDashboardSummary(caller(id))],
-  ['POST /ai/gateway/invoke about a client (AI context)', (r, id) =>
-    r.ai.invoke(caller(id), { capability: 'client_path_summary', message: 'How is the week going?', subject_user_id: J })],
+  [
+    'GET /coach/dashboard/summary (weight_flag)',
+    (r, id) => r.coach.getDashboardSummary(caller(id)),
+  ],
+  [
+    'POST /ai/gateway/invoke about a client (AI context)',
+    (r, id) =>
+      r.ai.invoke(caller(id), {
+        capability: 'client_path_summary',
+        message: 'How is the week going?',
+        subject_user_id: J,
+      }),
+  ],
 ];
 
 describe.each(COACH_READS)('C8-S %s', (_path, read) => {
@@ -186,7 +289,10 @@ describe('C8-S an old Weigh-ins switch-off (#SHARE-SIMPLE)', () => {
     const r = await routes(false);
     const row = { id: 'check-in-1', mood: 4, weight_kg: 82.4 };
     const timeline = await r.coach.getClientTimeline(caller(NOW_COACH), J);
-    expect(timeline).toMatchObject({ checkIns: [row], consent: { body_metrics: true, habits_progress: true } });
+    expect(timeline).toMatchObject({
+      checkIns: [row],
+      consent: { body_metrics: true, habits_progress: true },
+    });
     expect((timeline as { weights: unknown[] }).weights).toHaveLength(3);
     expect(await r.checkIns.list(caller(NOW_COACH), J, ASK)).toMatchObject([row]);
   });
@@ -195,10 +301,19 @@ describe('C8-S an old Weigh-ins switch-off (#SHARE-SIMPLE)', () => {
 const OWN_READS: Array<[string, (r: Routes) => Promise<unknown>]> = [
   ['GET /check-ins', (r) => r.ownCheckIns.listForClient(J, ASK)],
   ['GET /weight/history', (r) => r.weight.getHistory(J)],
-  ['POST /ai/gateway/invoke about themselves', (r) =>
-    r.ai.invoke(caller(J, 'student', NOW_COACH), { capability: 'chat.client_self', message: 'How am I doing?' })],
+  [
+    'POST /ai/gateway/invoke about themselves',
+    (r) =>
+      r.ai.invoke(caller(J, 'student', NOW_COACH), {
+        capability: 'chat.client_self',
+        message: 'How am I doing?',
+      }),
+  ],
 ];
 
-it.each(OWN_READS)('C8-S the client always sees their own weight, Weigh-ins off: %s', async (_path, read) => {
-  expect(seen(await read(await routes(false)))).not.toEqual([]);
-});
+it.each(OWN_READS)(
+  'C8-S the client always sees their own weight, Weigh-ins off: %s',
+  async (_path, read) => {
+    expect(seen(await read(await routes(false)))).not.toEqual([]);
+  },
+);
