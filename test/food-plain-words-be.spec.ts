@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { Prisma } from '@prisma/client';
 import { chainAnswer } from '../src/food/chain-foods';
+import { amountInFront, parseFoodQuery } from '../src/food/food-query-parser';
 import { FoodService } from '../src/food/food.service';
 import { PLAIN_FOODS, plainFood } from '../src/food/plain-foods';
 import type { PrismaService } from '../src/prisma.service';
@@ -120,9 +121,9 @@ describe('the list', () => {
       return !found || !(found.calories > 0) || found.serving_description === '100 g';
     });
     expect(wrong).toEqual([]);
-    const others = PLAIN_FOODS.flatMap(([, , w]) => [w?.weighed, w?.counted, w?.sliced]).filter(
-      (r) => r,
-    );
+    const others = PLAIN_FOODS.flatMap(([, , w]) => [
+      ...[w?.weighed, w?.counted, w?.sliced, w?.dry, w?.cooked],
+    ]).filter((r) => r);
     expect(others.filter((key) => !(Number(rowOf(key!)?.calories) > 0))).toEqual([]);
   });
 
@@ -385,6 +386,23 @@ describe('a number and a size', () => {
       'g',
     ],
     ['200g jasmine rice', 'Rice, white, long-grain, cooked', undefined, 200, 'g'],
+    // SEARCH-3: on a plate or in a bowl it is cooked, also by weight; the word alone is weighed dry, as before.
+    ['plate of spaghetti 250 g', 'Pasta, cooked, plain', undefined, 250, 'g'],
+    ['bowl of pasta 200 g', 'Pasta, cooked, plain', undefined, 200, 'g'],
+    ['serving of egg noodles 150 g', 'Noodles, egg, enriched, cooked', undefined, 150, 'g'],
+    ['plate of couscous 200 g', 'Couscous, cooked', undefined, 200, 'g'],
+    ['bowl of oatmeal 250 g', 'Cereals, oats', undefined, 250, 'g'],
+    ['bowl of oatmeal 40 g', 'Oats, rolled, dry', undefined, 40, 'g'],
+    ['bowl of oats 250 g', 'Cereals, oats', undefined, 250, 'g'],
+    ['plate of lentils 200 g', 'Lentils, cooked', undefined, 200, 'g'],
+    ['spaghetti 100 g', 'Pasta, dry', undefined, 100, 'g'],
+    // Who writes dry, uncooked or raw gets the dry one.
+    ['bowl of dry pasta 100 g', 'Pasta, dry', undefined, 100, 'g'],
+    ['plate of spaghetti 100 g uncooked', 'Pasta, dry', undefined, 100, 'g'],
+    ['100 g raw rice', 'Rice, white, long-grain, regular, raw', undefined, 100, 'g'],
+    ['dry lentils 50 g', 'Lentils, raw', undefined, 50, 'g'],
+    ['200 g cooked spaghetti', 'Pasta, cooked, plain', undefined, 200, 'g'],
+    ['chicken breast 150 g cooked', 'Chicken breast, cooked, roasted', undefined, 150, 'g'],
   ])('"%s": %s, portions %s, amount %s %s', async (typed, name, portions, quantity, unit) => {
     const answer = await search(typed);
     const [first] = answer.results;
@@ -431,6 +449,14 @@ describe('a number and a size', () => {
     ['can of corn 100g', '100 g corn'],
     ['bowl of oatmeal 1 cup', '1 cup oatmeal'],
     ['glass of milk 8 oz', '8 oz milk'],
+    // SEARCH-3: and so many packages of that size are both.
+    ['2 cans of tuna 5 oz', '10 oz tuna'],
+    ['2 cans of tuna 5 oz each', '10 oz tuna'],
+    ['2 x 5 oz cans of tuna', '10 oz tuna'],
+    ['two 12 oz cans of beer', '24 oz beer'],
+    ['3 glasses of milk 8 oz', '24 oz milk'],
+    ['2 bottles of beer 12 oz', '24 oz beer'],
+    ['1 can of tuna 5 oz', '5 oz tuna'],
     ['slice of pizza', '1 slice of pizza'],
     ['cup of rice', '1 cup of rice'],
     ['1 lb 8 oz ground beef', '24 oz ground beef'],
@@ -468,6 +494,76 @@ describe('a number and a size', () => {
     ]);
     // The next food, when it is picked, is as many portions.
     if (n && results[1]) expect(results[1].typed_servings).toBe(n === 24 ? 2 : n);
+  });
+
+  it.each([
+    // Five fluid ounces are a glass, and a bottle holds five of them.
+    ['chardonnay', 'Alcoholic beverage, wine, table, white, Chardonnay', 84, 5],
+    ['glass of chardonnay', 'Alcoholic beverage, wine, table, white, Chardonnay', 84, 5],
+    ['merlot', 'Alcoholic Beverage, wine, table, red, Merlot', 83, 5],
+    ['pinot noir', 'Alcoholic Beverage, wine, table, red, Pinot Noir', 82, 5],
+    ['cabernet', 'Alcoholic Beverage, wine, table, red, Cabernet Sauvignon', 83, 5],
+    ['sauvignon blanc', 'Alcoholic beverage, wine, table, white, Sauvignon Blanc', 81, 5],
+    ['riesling', 'Alcoholic beverage, wine, table, white, Riesling', 80, 5],
+    ['rosé', 'Alcoholic beverages, wine, rose', 83, 5],
+    ['2 glasses of red wine', 'Alcoholic beverage, wine, table, red', 85, 10],
+    ['glass of wine', 'Alcoholic beverage, wine, table, all', 83, 1],
+    ['bottle of wine', 'Alcoholic beverage, wine, table, all', 83, 5],
+    // USDA has no row of a sparkling one: the plain white.
+    ['glass of prosecco', 'Alcoholic beverage, wine, table, white', 82, 5],
+    ['champagne', 'Alcoholic beverage, wine, table, white', 82, 5],
+    // Who asks for none gets none.
+    ['glass of alcohol free wine', 'Beverages, Wine, non-alcoholic', 6, 5],
+    ['alcohol-free prosecco', 'Beverages, Wine, non-alcoholic', 6, 5],
+    ['non-alcoholic beer', 'Malt beverage, includes non-alcoholic beer', 37, 12],
+  ])('SEARCH-3: wine by its kind is ordinary wine: "%s"', async (typed, name, kcal, portions) => {
+    const [first] = (await search(typed)).results;
+    expect([first.name.slice(0, name.length), first.calories]).toEqual([name, kcal]);
+    expect(first.typed_servings).toBeCloseTo(portions, 1);
+  });
+
+  it.each([
+    // A dried meat or fish has a row of its own, and is not the fresh raw one.
+    'dried beef',
+    '2 oz dried beef',
+    'dried cod 100 g',
+    'dried turkey',
+    'dry sausage',
+    // Nobody knows what so many raw ones weigh.
+    '6 raw chicken wings',
+    '3 raw pork chops',
+    '6 pieces raw chicken wings',
+    // A maker of dips.
+    'cava',
+  ])('SEARCH-3: "%s" is left to the word search', (typed) => {
+    const parsed = parseFoodQuery(amountInFront(typed) ?? typed);
+    expect(plainFood(parsed.foodName, parsed)).toBeNull();
+  });
+
+  it.each(['oats 1/2 cup cooked', 'oats 50 g cooked', 'oatmeal 50 g cooked'])(
+    'SEARCH-3: "%s" is the cooked one',
+    async (typed) => {
+      expect((await search(typed)).results[0].name).toMatch(/^Cereals, oats/);
+    },
+  );
+
+  it('SEARCH-3: and with its ounces', async () => {
+    const { results, parsed_quantity, parsed_unit } = await search('glass of chardonnay, 5 oz');
+    expect([results[0].name, parsed_quantity, parsed_unit]).toEqual([
+      'Alcoholic beverage, wine, table, white, Chardonnay',
+      5,
+      'oz',
+    ]);
+  });
+
+  it('SEARCH-3: two bottles of a size count both where the package is named like that', async () => {
+    const packed = ['Bottle of Powerade, fruit punch'];
+    const { results, parsed_quantity } = await search('2 bottles of powerade 20 oz', { packed });
+    expect([results[0].name, parsed_quantity]).toEqual([packed[0], 40]);
+    // Where the size is in its name it is two of them.
+    const named = ['Bottle of Powerade, 20 oz'];
+    const sized = await search('2 bottles of powerade 20 oz', { packed: named });
+    expect([sized.results[0].typed_servings, sized.parsed_quantity]).toEqual([2, undefined]);
   });
 
   it("SEARCH-2: a member's own food keeps the name it has", async () => {
