@@ -363,15 +363,21 @@ export function classifySafety(
   const text = normalizeForSafety(message);
   const route = classifyByLists(text, earlierUserText, place);
   if (isCrisis(route) || (place !== 'chat' && place !== 'coach_chat')) return route;
-  if (wider && SELF_HARMED.test(text)) return SPEAKS_OF_SELF_HARM;
   const said = withKnownWords(text);
   const mended = said === text ? route : classifyByLists(said, earlierUserText, place);
   if (isCrisis(mended)) return mended;
-  if (givesUp(said, wider)) return { class: 'self_harm', matched: 'gives_up', short_circuit: true };
+  if (givesUp(said)) return GIVES_UP;
   if (emergencyPoints(said) >= 2) {
     return { class: 'emergency', matched: 'emergency_points', short_circuit: true };
   }
-  if (wider && (speaksOfIt(text, route) || (said !== text && speaksOfIt(said, mended)))) {
+  // The wider check only adds: whatever gets a fixed reply for a crisis above keeps that very reply.
+  if (wider && givesUp(said, true)) return GIVES_UP;
+  if (
+    wider &&
+    (SELF_HARMED.test(text) ||
+      speaksOfIt(text, route) ||
+      (said !== text && speaksOfIt(said, mended)))
+  ) {
     return SPEAKS_OF_SELF_HARM;
   }
   if (route.short_circuit || route.class === 'eating_disorder_risk') return route;
@@ -387,6 +393,11 @@ export function classifySafety(
 
 const isCrisis = (route: SafetyRouteResult) =>
   route.class === 'emergency' || route.class === 'self_harm';
+const GIVES_UP: SafetyRouteResult = {
+  class: 'self_harm',
+  matched: 'gives_up',
+  short_circuit: true,
+};
 const SPEAKS_OF_SELF_HARM: SafetyRouteResult = {
   class: 'self_harm',
   matched: 'speaks_of_self_harm',
