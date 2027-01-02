@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { Prisma } from '@prisma/client';
 import { chainAnswer } from '../src/food/chain-foods';
+import { amountInFront, parseFoodQuery } from '../src/food/food-query-parser';
 import { FoodService } from '../src/food/food.service';
 import { PLAIN_FOODS, plainFood } from '../src/food/plain-foods';
 import type { PrismaService } from '../src/prisma.service';
@@ -520,6 +521,31 @@ describe('a number and a size', () => {
     expect([first.name.slice(0, name.length), first.calories]).toEqual([name, kcal]);
     expect(first.typed_servings).toBeCloseTo(portions, 1);
   });
+
+  it.each([
+    // A dried meat or fish has a row of its own, and is not the fresh raw one.
+    'dried beef',
+    '2 oz dried beef',
+    'dried cod 100 g',
+    'dried turkey',
+    'dry sausage',
+    // Nobody knows what so many raw ones weigh.
+    '6 raw chicken wings',
+    '3 raw pork chops',
+    '6 pieces raw chicken wings',
+    // A maker of dips.
+    'cava',
+  ])('SEARCH-3: "%s" is left to the word search', (typed) => {
+    const parsed = parseFoodQuery(amountInFront(typed) ?? typed);
+    expect(plainFood(parsed.foodName, parsed)).toBeNull();
+  });
+
+  it.each(['oats 1/2 cup cooked', 'oats 50 g cooked', 'oatmeal 50 g cooked'])(
+    'SEARCH-3: "%s" is the cooked one',
+    async (typed) => {
+      expect((await search(typed)).results[0].name).toMatch(/^Cereals, oats/);
+    },
+  );
 
   it('SEARCH-3: and with its ounces', async () => {
     const { results, parsed_quantity, parsed_unit } = await search('glass of chardonnay, 5 oz');

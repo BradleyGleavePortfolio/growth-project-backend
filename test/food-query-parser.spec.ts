@@ -78,6 +78,21 @@ describe('parseFoodQuery', () => {
     expect(parseFoodQuery(typed)).toMatchObject({ quantity, unit, foodName });
   });
 
+  it.each([
+    ['2 chicken breasts 4 oz each', 8, 'oz', 'chicken breasts'],
+    ['two steaks 8 oz each', 16, 'oz', 'steaks'],
+    ['2 steaks 1 lb 8 oz each', 48, 'oz', 'steaks'],
+    ['3 potatoes 1/2 lb each', 24, 'oz', 'potatoes'],
+    ['2 slices of bread 30 g each', 60, 'g', 'bread'],
+    ['2 bowls of rice 200 g each', 400, 'g', 'rice'],
+    ['chicken breast 4 oz each', 4, 'oz', 'chicken breast'],
+    // A number that is not read leaves the text as it was typed.
+    ['a dozen eggs 50 g each', undefined, undefined, 'a dozen eggs 50 g each'],
+  ])('SEARCH-3: so many of a size each, "%s": %s %s', (typed, quantity, unit, foodName) => {
+    const read = parseFoodQuery(amountInFront(typed) ?? typed);
+    expect([read.quantity, read.unit, read.foodName]).toEqual([quantity, unit, foodName]);
+  });
+
   it('parses "6oz chicken breast"', () => {
     expect(parseFoodQuery('6oz chicken breast')).toEqual({
       quantity: 6,
