@@ -1861,6 +1861,7 @@ export class CoachMoneyService {
         select: { id: true },
         take: 1,
       },
+      settlements: { select: { gross_cents: true, refunded_cents: true } },
       dunning: CLIENT_PLAN_DUNNING,
     } as const;
   }
@@ -1885,6 +1886,7 @@ export class CoachMoneyService {
     refunds: Array<{ amount_cents: number }>;
     disputes: Array<{ status: string; amount_cents: number }>;
     splits: Array<{ id: string }>;
+    settlements?: Array<{ gross_cents: number; refunded_cents: number }>;
     dunning?: { status: string; last_failure_reason: string | null } | null;
   }): MoneyChargeDto {
     const refunded = r.refunds.reduce((acc, x) => acc + x.amount_cents, 0);
@@ -1900,15 +1902,24 @@ export class CoachMoneyService {
     // HOLD-FU-BE (LS-1195 C2): a renewal held on the coach's account is owed, not failed.
     // HELD-RENEWAL-BE: paid before or not (the Failed filter's NOT_HELD_RENEWAL).
     const held = failed && isHeldRenewal(r.dunning);
+    // MONEY-WALK: amount_cents is one payment, `refunded` the refunds of every payment on the plan.
+    // A plan is refunded when its status says so or every payment went back, never for one month.
+    const payments = r.settlements ?? [];
+    const allBack =
+      refunded > 0 &&
+      (r.status === REFUNDED_PURCHASE_STATUS ||
+        (payments.length > 0
+          ? payments.every((x) => x.refunded_cents >= x.gross_cents)
+          : refunded >= r.amount_cents));
     let state: MoneyChargeDto['state'];
     // B-641-2: a lost chargeback is checked first — the ledger keeps its
     // (reversed) destination slice, which must never read as `paid`.
     if (chargedBack) state = 'charged_back';
     else if (openDispute) state = 'disputed';
-    else if (refunded > 0 && refunded >= r.amount_cents) state = 'refunded';
-    else if (refunded > 0) state = 'partially_refunded';
+    else if (allBack) state = 'refunded';
     else if (held) state = 'pending';
     else if (failed) state = 'failed';
+    else if (refunded > 0) state = 'partially_refunded';
     else if (
       (PAID_PURCHASE_STATUSES as readonly string[]).includes(r.status) ||
       r.splits.length > 0
