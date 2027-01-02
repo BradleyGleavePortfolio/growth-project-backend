@@ -6,6 +6,9 @@ import { DigestService } from '../src/notifications/digest.service';
 import { NudgeDetectorService } from '../src/notifications/nudges/nudge-detector.service';
 import type { PrismaService } from '../src/prisma.service';
 import { RomanService } from '../src/roman/roman.service';
+import { clientWeek } from '../src/coach/client-week';
+import { ProgramDeliveryService } from '../src/workout-builder/program-delivery.service';
+import { plannedDay } from '../src/workout/planned-day';
 import { FakeTable, cast } from './engagement/_fake-db';
 
 /**
@@ -170,5 +173,60 @@ describe.each(MOMENTS)('%s', (_when, now, zone, today) => {
     expect((await open()).id).toBe(id);
     jest.setSystemTime(new Date(noon.getTime() + DAY));
     expect((await open()).id).not.toBe(id);
+  });
+});
+
+describe('a program of a package, given late in the evening', () => {
+  const given = async (now: string, zone: string, stamped = true) => {
+    clockAt(now);
+    const tables: Record<string, unknown> = Object.create(db(people(zone)).prisma);
+    const saved: Array<{ scheduled_for: Date }> = [];
+    const write = async () => ({});
+    const master = { id: 'master', name: 'Base', is_template: true };
+    const plan = { name: 'Lower A', type: 'strength', day_index: 0, exercises: [] };
+    Object.assign(tables, {
+      $executeRaw: write,
+      user: { findFirst: async () => ({ id: 'jordan' }), findUnique: async () => null },
+      workoutProgram: {
+        findUnique: async () => null,
+        findFirst: async () => master,
+        create: write,
+      },
+      workoutPlan: {
+        findMany: async () => [0, 1, 2, 3].map((week_index) => ({ ...plan, week_index })),
+        createMany: write,
+      },
+      workoutPlanRevision: { createMany: write },
+      workoutProgramRevision: { create: write },
+      clientWorkoutAssignmentSnapshot: { createMany: write },
+      clientWorkoutAssignment: {
+        createMany: async ({ data }: { data: typeof saved }) => saved.push(...data),
+      },
+      ...(stamped ? {} : { notificationPreferences: new FakeTable() }),
+    });
+    await new ProgramDeliveryService(cast(tables)).deliverInTx(cast(tables), {
+      ...{ masterProgramId: 'master', tenantCoachId: 'sam', actingUserId: 'sam' },
+      ...{ authorKind: 'coach', clientId: 'jordan', deliveryKey: 'pkg:one', source: 'package' },
+      startAt: new Date(),
+    });
+    return saved.map((row) => row.scheduled_for);
+  };
+  const shown = (days: Date[], zone: string) =>
+    days.map((at) => plannedDay(at, clientWeek(new Date(), zone).dayOf));
+
+  it('keeps its weekday when the clocks change', async () => {
+    // Sunday the 28th of February, half past eleven at night; the clocks change on the 14th of March.
+    expect(shown(await given('2027-03-01T07:30:00Z', LA), LA)).toEqual([
+      ...['2027-02-28', '2027-03-07', '2027-03-14', '2027-03-21'],
+    ]);
+    // Monday the 18th of October, half past midnight; the clocks change on the 31st.
+    expect(shown(await given('2027-10-17T22:30:00Z', BERLIN), BERLIN)).toEqual([
+      ...['2027-10-18', '2027-10-25', '2027-11-01', '2027-11-08'],
+    ]);
+  });
+
+  it('with no zone known yet, begins at the moment it is given, as before', async () => {
+    const now = '2027-03-01T07:30:00Z';
+    expect((await given(now, LA, false))[0]).toEqual(new Date(now));
   });
 });
