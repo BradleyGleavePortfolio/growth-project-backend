@@ -173,16 +173,20 @@ describe('CALL-PAGE: the body of a note', () => {
       }
     });
 
-    it("neither A's nor F's download, nor the log of who looked, holds a word of it", async () => {
+    it("F's own download holds the notes F wrote; A's, K's, S's and the log of who looked hold no word of them", async () => {
       const exporter = new DataExportService(prisma);
       const build = Reflect.get(exporter, '_buildArchive') as (
         who: string,
         id: string,
       ) => Promise<{ buffer: Buffer }>;
-      for (const who of [A, F]) {
-        const text = (await build.call(exporter, who, randomUUID())).buffer.toString('utf8');
-        expect(text).not.toContain(SECRET);
-      }
+      const archive = async (who: string) =>
+        (await build.call(exporter, who, randomUUID())).buffer.toString('utf8');
+      const own = JSON.parse(await archive(F)).coach_client_notes as Array<Record<string, unknown>>;
+      expect(own.map((n) => [n.client_id, n.body])).toEqual([
+        [A, 'Protein at breakfast, daily.'],
+        [A, SECRET],
+      ]);
+      for (const who of [A, K, S]) expect(await archive(who)).not.toContain(SECRET);
       expect(JSON.stringify(audit.write.mock.calls)).not.toContain(SECRET);
     });
 
