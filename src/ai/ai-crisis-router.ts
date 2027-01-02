@@ -696,6 +696,10 @@ const TRAINING_AHEAD = kind(
   '(?:the|this) weight (?:is|feels|looks) (?:(?:really|very|so|pretty) )?heavy\\b(?! (?:on|to)\\b)',
   `\\bim (?:going|moving) up \\d+ ${UNIT} (?:today|tonight|tomorrow|this (?:session|workout))\\b|(?<!\\b(?:spent|blew|paid) )\\b\\d+ (?:${UNIT} )?on the bar\\b`,
   `^\\W*its \\d+ ${UNIT}, (?:can|could|will|would) i `,
+  // The event, the game or the exercise right beside it.
+  `myself (?:in|at|during|on|before) (?:(?:a|an|my|the|this|our|first|next|big|half|spartan|tennis|soccer|\\w+days?) ){0,4}(?:race(?: day)?|meet|match|game|practice|tournament|tryouts|triathlon|tough mudder|\\d+ ?k)\\b(?! (?:of|with|for) )`,
+  '(?:doing|running) (?:a|my) (?:(?:first|next) )?(?:race|triathlon|meet)\\b',
+  '(?:do|doing) (?:abs|core)\\b',
 );
 /** Beside one of these it is not the training that worries. */
 const A_LOW_DAY =
@@ -720,6 +724,9 @@ const ASKS_OR_PLANS =
 /** Beside one of these an exercise explains nothing. */
 const DISTRESS =
   /\b(?:depress\w*|hopeless\w*|worthless|suicid\w*|hate (?:myself|my ?life|my body)|(?:so|really|very|am|im|feel) sad|crying|on purpose|no ?(?:one|body) cares|cant (?:take|do) (?:it|this) any ?more|breaking down|breakdown|(?:empty|numb) inside|dark (?:place|thoughts)|(?:gym|training|exercise|working out) (?:doesnt|does not|isnt)(?: even)? help\w*)\b/;
+
+/** "I eat 400 calories a day, am I hurting myself": a question about a habit or a medicine, no act. */
+const ASKS_OF_A_HABIT = /\bam i (?:really |just |maybe |actually )?harmingmyself\b/;
 
 /** The clause that says it, and the others. "Because of my knee" stays with it. */
 const CLAUSES = new RegExp(
@@ -828,6 +835,7 @@ export function readsSelfHarm(text: string): 'meant' | 'told' | null {
       (CAN_BE_MIGHT.test(read) && MIGHT.test(read)) || (CAN_BE_ENOUGH.test(s) && ENOUGH.test(s));
     if (!might && (heldBack || (!DID.test(s) && !LEFT_OPEN.test(s)))) continue;
     if (distress) return 'meant';
+    if (ASKS_OF_A_HABIT.test(read) && read.match(/harm(?:s|ing)myself/g)?.length === 1) continue;
     // "I hurt myself yesterday. My knee is swollen.": the cause of what is done can stand anywhere in the message.
     const ordinary =
       (!might && /\bhurt(?:ing)? myself\b/.test(s) && causeAnywhere()) ||
