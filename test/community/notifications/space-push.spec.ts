@@ -13,6 +13,7 @@ import {
   type NotificationsService,
 } from '../../../src/notifications/notifications.service';
 import type { PrismaService } from '../../../src/prisma.service';
+import { HOURS_21_TO_8 } from '../../utils/picked-hours';
 import type { CommunityRealtimeService } from '../../../src/community/realtime/community-realtime.service';
 import { CommunitySpacePushService } from '../../../src/community/space-push/community-space-push.service';
 import {
@@ -172,11 +173,12 @@ describe('SC-PUSH policy', () => {
     ).toBe('Sam replied to your message in Team');
   });
 
-  it('quiet hours: a space push sent at 23:00 local waits for 08:00; at noon it goes now', () => {
+  it('picked quiet hours: a space push sent at 23:00 local waits for 08:00; at noon it goes now', () => {
     const tz = 'America/Los_Angeles';
     const night = quietHoursFor({
       kind: NotificationKind.COMMUNITY_MESSAGE_RECEIVED,
       timeZone: tz,
+      picked: HOURS_21_TO_8,
       now: new Date('2026-10-23T06:00:00Z'),
     });
     expect(night).toEqual({
@@ -186,15 +188,21 @@ describe('SC-PUSH policy', () => {
     });
     const noon = new Date('2026-10-23T19:00:00Z');
     expect(
-      quietHoursFor({ kind: NotificationKind.COMMUNITY_MESSAGE_RECEIVED, timeZone: tz, now: noon }),
+      quietHoursFor({
+        kind: NotificationKind.COMMUNITY_MESSAGE_RECEIVED,
+        timeZone: tz,
+        picked: HOURS_21_TO_8,
+        now: noon,
+      }),
     ).toEqual({ deliverAt: noon, deferred: false, reason: 'open' });
   });
 
-  it("quiet hours are the app window 21:00-08:00 in the member's own zone (#168-14 record 6353457468)", () => {
+  it("quiet hours are the ones the member picked, here 21:00-08:00, in the member's own zone (QUIET-ZERO)", () => {
     const at = (iso: string, timeZone = 'America/Los_Angeles') =>
       quietHoursFor({
         kind: NotificationKind.COMMUNITY_MESSAGE_RECEIVED,
         timeZone,
+        picked: HOURS_21_TO_8,
         now: new Date(iso),
       });
     expect(at('2026-10-24T03:59:00Z').deferred).toBe(false); // 20:59 PDT

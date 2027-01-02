@@ -34,6 +34,7 @@ import { SupabaseService } from '../../src/supabase/supabase.service';
 import { ProgramDeliveryService } from '../../src/workout-builder/program-delivery.service';
 import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
+import { PICKED_21_TO_8 } from '../utils/picked-hours';
 import { stub } from '../utils/trial-fakes';
 
 const DB_URL = liveTestDatabaseUrl();
@@ -250,20 +251,28 @@ class Phones extends PushDeliveryService {
     ]);
   });
 
-  it('21: due at 5:00 on the client clock, it is in the chat at 5:00 and the phone rings at 8:00, once', async () => {
-    const pkg = await newPackage();
-    // PACKAGE-DAYS-BE: the hour is the coach's now, not the one of the purchase.
-    await add(pkg, { text: 'Today is a rest day.', day: 1, at: '05:00' });
-    const maya = await person('Maya Lopez', kim);
-    await buy(maya, pkg, { at: clock(0, 5) });
-    await tick(clock(1, 5));
-    const rang = rings(maya).map((r) => `${r.kind} ${reads(r.at)}`);
-    expect([await chat(maya), rang, await inbox(maya)]).toEqual([
-      ['Today is a rest day.'],
-      ['message_received day 1 at 8:00'],
-      ['message_received'],
-    ]);
-  });
+  // QUIET-ZERO: the phone rings with it, unless the client picked quiet hours.
+  it.each<[string, Partial<typeof PICKED_21_TO_8>, string]>([
+    ['the phone rings with it, once', {}, '5:00'],
+    ['the phone of who picked quiet hours until 8:00 rings at 8:00, once', PICKED_21_TO_8, '8:00'],
+  ])(
+    '21: due at 5:00 on the client clock, it is in the chat at 5:00; %s',
+    async (_what, hours, rung) => {
+      const pkg = await newPackage();
+      // PACKAGE-DAYS-BE: the hour is the coach's now, not the one of the purchase.
+      await add(pkg, { text: 'Today is a rest day.', day: 1, at: '05:00' });
+      const maya = await person('Maya Lopez', kim);
+      await prisma.notificationPreferences.update({ where: { user_id: maya }, data: hours });
+      await buy(maya, pkg, { at: clock(0, 5) });
+      await tick(clock(1, 5));
+      const rang = rings(maya).map((r) => `${r.kind} ${reads(r.at)}`);
+      expect([await chat(maya), rang, await inbox(maya)]).toEqual([
+        ['Today is a rest day.'],
+        [`message_received day 1 at ${rung}`],
+        ['message_received'],
+      ]);
+    },
+  );
 
   // Attack a. A worker takes a row, sends, writes the marker (first send only), then the row.
   const took = async (row: ScheduledDrop, marked: boolean) => {

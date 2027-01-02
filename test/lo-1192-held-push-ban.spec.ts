@@ -15,6 +15,7 @@ import { NotificationKind } from '../src/notifications/notification-kind';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import type { ExpoPushClient } from '../src/notifications/push/expo-push-client';
 import { PushDeliveryService } from '../src/notifications/push/push-delivery.service';
+import { PICKED_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 import { stub } from './utils/trial-fakes';
 
@@ -35,7 +36,13 @@ function rig() {
   const clock = { at: new Date(NIGHT) };
   const world = pushOutboxWorld({
     now: () => clock.at,
-    prefs: { [MEMBER]: { timezone: LA, timezone_updated_at: new Date('2026-01-01T00:00:00Z') } },
+    prefs: {
+      [MEMBER]: {
+        timezone: LA,
+        timezone_updated_at: new Date('2026-01-01T00:00:00Z'),
+        ...PICKED_21_TO_8,
+      },
+    },
   });
   world.tokens[MEMBER] = 'lo1192-device-member';
   const bans: Array<{ workspace_id: string; user_id: string }> = [];
@@ -106,7 +113,7 @@ describe('LO-1192 B1: a held community push re-checks a ban when it goes', () =>
       deepLink: `tgp://community/dms/${MEMBER}:${SENDER}`,
       otherUserId: SENDER,
     });
-    // Held for quiet hours (the PR's own rule).
+    // Held for the quiet hours the member picked.
     expect(r.world.rows).toHaveLength(1);
     expect(r.world.rows[0]).toMatchObject({
       status: 'pending',

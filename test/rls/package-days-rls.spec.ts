@@ -339,10 +339,10 @@ class Phones extends PushDeliveryService {
 
     const hey = 'Hey Maya. Today you might feel pretty sore, if so, let me know.';
     expect(table).toEqual([
-      'day 1 23:00 | the program, "Hi Maya, good to have you here." | rings: day 2 8:00, day 2 8:00 | inbox: 2',
+      'day 1 23:00 | the program, "Hi Maya, good to have you here." | rings: day 1 23:00, day 1 23:00 | inbox: 2',
       'day 2 0:00 | the day plan | rings: day 2 8:00 | inbox: 3',
       `day 3 18:30 | "${hey}" | rings: day 3 18:30 | inbox: 4`,
-      'day 7 5:00 | "How was week one?" with a check_in card | rings: day 7 8:00 | inbox: 5',
+      'day 7 5:00 | "How was week one?" with a check_in card | rings: day 7 5:00 | inbox: 5',
       'Kim changes the words of Day 12',
       'day 12 9:00 | "New words, Maya." | rings: day 12 9:00 | inbox: 6',
       'Maya gets the money back',

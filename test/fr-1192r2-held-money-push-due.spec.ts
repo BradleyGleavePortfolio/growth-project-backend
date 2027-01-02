@@ -1,5 +1,5 @@
 // FR-1192R2 (own tests, written red before the fix): a money push held for
-// quiet hours is checked again when it goes, by the check its sender used
+// the morning is checked again when it goes, by the check its sender used
 // when it queued it. Operator ruling R3 (owner #186-P1): a reminder whose
 // cycle ended (paid or renewed, canceled, or over) is not owed, so not sent;
 // one still owed is held to 08:00 and sent once.
@@ -127,7 +127,7 @@ function trialRig() {
     expect(o.world.rows).toHaveLength(1);
     expect(o.world.rows[0]).toMatchObject({
       status: 'pending',
-      deferred_reason: 'quiet_hours',
+      deferred_reason: 'daytime',
       not_before: MORNING,
     });
   };
@@ -266,7 +266,7 @@ describe('FR-1192R2: a live dunning cycle still gets its reminder, held to 08:00
     expect(r.world.rows).toHaveLength(1);
     expect(r.world.rows[0]).toMatchObject({
       status: 'pending',
-      deferred_reason: 'quiet_hours',
+      deferred_reason: 'daytime',
       not_before: MORNING,
     });
     r.clock.at = SEVEN_59;
@@ -288,7 +288,7 @@ describe('FR-1192R2: the coach Day 7 payment alert held overnight is not sent on
     expect(r.world.rows[0]).toMatchObject({
       user_id: 'dun-coach',
       status: 'pending',
-      deferred_reason: 'quiet_hours',
+      deferred_reason: 'daytime',
     });
     r.clock.at = THREE_AM;
     r.state.status = 'resolved';
