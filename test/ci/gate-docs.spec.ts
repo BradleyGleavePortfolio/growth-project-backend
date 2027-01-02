@@ -37,6 +37,7 @@ const MOVED_TO_SECRETS_ENV = [
   'clips-load',
   'recipes-load',
   'food-list',
+  'house-words',
 ].map((f) => ({
   file: `.github/workflows/${f}.yml`,
   present: [/production-secrets/, /ALM-D11\s+op\s+1/],
