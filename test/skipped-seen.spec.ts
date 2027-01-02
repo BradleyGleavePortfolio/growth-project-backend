@@ -564,7 +564,8 @@ describe('SKIPPED-SEEN: the coach reads what was asked for and not done', () => 
     expect(answer.recent_workouts).toEqual([{ ...row, ...words, ...more }]);
     const all = await timeline();
     expect(Object.keys(all)).toEqual([
-      ...['client', 'meals', 'workouts', 'weights', 'checkIns', 'fasts', 'events', 'consent'],
+      ...['client', 'meals', 'workouts', 'weights', 'checkIns'],
+      ...['fasts', 'client_time_zone', 'events', 'consent'],
     ]);
     expect(all.workouts).toEqual([{ ...row, ...more }]);
     expect(all.events).toEqual([{ type: 'workout', date: row.date, ref: { ...row, ...more } }]);

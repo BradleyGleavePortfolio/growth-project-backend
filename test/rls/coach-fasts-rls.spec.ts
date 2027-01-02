@@ -110,9 +110,13 @@ if (!DB_URL && process.env.CI === 'true') {
       expect([await rows(F), await rows(K), await rows(U)]).toEqual([105, 0, 0]);
       expect([await refused(K), await refused(U)]).toEqual([REFUSED, REFUSED]);
 
+      const phone = { timezone: 'America/New_York', timezone_updated_at: new Date() };
+      await prisma.notificationPreferences.create({ data: { user_id: A, ...phone } });
       await prisma.user.update({ where: { id: A }, data: { coach_id: K } });
       expect([await rows(F), await rows(K), await rows(U)]).toEqual([0, 105, 0]);
       expect(await page(K)).toHaveLength(100);
+      const told = await coach.getClientTimeline(K, A, 90, 'coach');
+      expect(told).toMatchObject({ client_time_zone: phone.timezone });
       expect([await refused(F), await refused(U)]).toEqual([REFUSED, REFUSED]);
     });
   },

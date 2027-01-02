@@ -527,7 +527,7 @@ export class CoachService {
     // timeline still renders. Owners bypass the check.
     const flags = await this.loadFitnessConsents(coachId, clientId, callerRole);
 
-    const [foodRows, workoutRows, weights, sharedCheckIns, fasts] = await Promise.all([
+    const [foodRows, workoutRows, weights, sharedCheckIns, fasting] = await Promise.all([
       flags.food
         ? this.prisma.loggedFoodEntry.findMany({
             // Use `date` (the actual eat date the user recorded) for timeline
@@ -575,10 +575,10 @@ export class CoachService {
             ...(opts.checkInsCursor ? { cursor: { id: opts.checkInsCursor }, skip: 1 } : {}),
           })
         : Promise.resolve<CheckInRow[]>([]),
-      // A fast reaches whom the food log reaches. Not in `events`: installed phones draw those.
+      // A fast and the client's zone reach whom the food log reaches. Not in `events`: installed phones draw those.
       flags.food
         ? clientFasts(this.prisma, { clientId, coachId }, now, ninetyDaysAgo, opts.fastsCursor)
-        : [],
+        : { fasts: [], client_time_zone: undefined },
     ]);
     const meals = this.mealPhotos ? await this.mealPhotos.withPhotos(foodRows) : foodRows;
     const dayOf = await this.plannedDays(clientId, workoutRows);
@@ -603,7 +603,8 @@ export class CoachService {
       workouts,
       weights,
       checkIns,
-      fasts,
+      fasts: fasting.fasts,
+      client_time_zone: fasting.client_time_zone,
       events,
       consent: {
         workouts: flags.workouts,
