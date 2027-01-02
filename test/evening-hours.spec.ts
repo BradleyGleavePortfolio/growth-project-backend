@@ -176,6 +176,14 @@ describe.each(MOMENTS)('%s', (_when, now, zone, today) => {
   });
 });
 
+it("a coach in Berlin sees the food of their client's evening in Los Angeles, not of the coach's own day", async () => {
+  clockAt('2027-01-16T02:00:00Z');
+  const tables = { ...people(LA), loggedFoodEntry: food('2027-01-15') };
+  tables.notificationPreferences[1].timezone = BERLIN;
+  const seen = await new ClientContextService(db(tables).prisma).build('jordan', 'sam');
+  expect(seen.today).toMatchObject({ date: '2027-01-15', calories: 500 });
+});
+
 describe('a program of a package, given late in the evening', () => {
   const given = async (now: string, zone: string, stamped = true) => {
     clockAt(now);
