@@ -1,0 +1,6 @@
+test/rls/start-self-rls.spec.ts
+test/rls/churn-nudge-inbox-rls.spec.ts
+test/rls/house-join-rls.spec.ts
+test/rls/roman-quiet-rls.spec.ts
+test/rls/community-text-alert-rls.spec.ts
+test/rls/first-payment-second-purchase-rls.spec.ts
