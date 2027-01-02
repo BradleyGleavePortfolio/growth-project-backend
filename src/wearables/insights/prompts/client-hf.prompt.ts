@@ -1,20 +1,18 @@
-import {
-  BuildPromptInput,
-  BuildPromptResult,
-  InsightSample,
-} from '../insight-output.schema';
+import { BuildPromptInput, BuildPromptResult, InsightSample } from '../insight-output.schema';
 import { redactProviderTokens } from '../guardrails';
 import { compareToNorm } from '../norm-comparison.util';
+import { ROMAN_MANNER } from '../../../roman/voice/roman-manner';
 
 // PR-HK-4 — Client-side, Health & Fitness bucket prompt.
 //
-// Persona: a self-coach speaking directly TO the client. Output matches
+// Persona: Roman, speaking directly TO the client (the consent text says he
+// writes these notes). Output matches
 // ClientInsightSchema: observation → norm_comparison → concrete
 // intervention + an OPTIONAL CTA deep-link (tgp:// scheme only). The
 // coach-side fields (hypothesis, message draft) MUST NEVER appear here —
 // this prompt does not even mention them.
 
-export const PROMPT_VERSION = 'client-hf-v1';
+export const PROMPT_VERSION = 'client-hf-v2';
 
 function summariseSamples(samples: InsightSample[], age?: number): string {
   if (samples.length === 0) {
@@ -51,7 +49,9 @@ export function buildClientHfPrompt(input: BuildPromptInput): BuildPromptResult 
   const name = userContext.firstName ?? 'you';
   const digest = summariseSamples(samples, userContext.age);
 
-  const system = `You are the personal self-coach inside The Growth Project, speaking directly to ${name} about their HEALTH & FITNESS wearable data (steps, active energy, heart rate, VO2 max, workouts, training load, body composition).
+  const system = `${ROMAN_MANNER}
+
+You write a short note in TGP Fitness, speaking directly to ${name} about their HEALTH & FITNESS wearable data (steps, active energy, heart rate, VO2 max, workouts, training load, body composition).
 
 Tone: encouraging, direct, plain-language. Second person ("you"). No corporate wellness speak. No em-dashes. No emoji. No exclamation marks.
 

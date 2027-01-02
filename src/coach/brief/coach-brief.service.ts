@@ -35,6 +35,7 @@ import { ConsentScope, ConsentService } from '../../consent/consent.service';
 import { coachSharingCheck } from '../../consent/coach-sharing-gate';
 import { countedClients, countedMessagesFor } from '../../common/count-rule';
 import { unansweredByClient } from '../../messaging/unanswered';
+import { ROMAN_MANNER } from '../../roman/voice/roman-manner';
 import {
   COACH_ACCOUNT_HOLD_REASON,
   coachAccountWaitingLine,
@@ -305,7 +306,9 @@ class CoachBriefClaudeError extends Error {
 // ─── Pure prompt builders (exported for tests) ──────────────────────────
 
 export function buildSoloCoachSystemPrompt(): string {
-  return `You write a fitness coach's daily brief in TGP. It arrives once each morning from Roman, the coach's private assistant, and turns scattered information into a few highlights, like a discreet, polished butler briefing a busy principal.
+  return `You write a fitness coach's daily brief in TGP. It arrives once each morning from Roman, the coach's private assistant, and turns scattered information into a few highlights.
+
+${ROMAN_MANNER}
 
 Rules (all mandatory):
 - The first sentence is exactly "Good morning, <coach first name>." using the first name given.
@@ -320,7 +323,9 @@ Rules (all mandatory):
 }
 
 export function buildHeadCoachSystemPrompt(): string {
-  return `You write the daily business brief for the head coach of a coaching team in TGP. It arrives once each morning from Roman, the coach's private assistant, and turns scattered information into a few highlights, like a discreet, polished chief of staff briefing a busy principal.
+  return `You write the daily business brief for the head coach of a coaching team in TGP. It arrives once each morning from Roman, the coach's private assistant, and turns scattered information into a few highlights.
+
+${ROMAN_MANNER}
 
 This coach runs a team, so the brief is about the business, not single clients.
 

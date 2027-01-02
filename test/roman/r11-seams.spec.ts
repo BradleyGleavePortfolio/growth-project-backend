@@ -74,10 +74,11 @@ describe('R11-00 prompt seam', () => {
   // Re-pinned for ROMAN-SYMPTOMS-BE, the three client ones: one line in the crisis section (roman-client-v7).
   // Re-pinned for SERVER-SMALL-2, all four: dates the American way (roman-client-v8, roman-coach-v3).
   // Its audit C1, the three without client_data: a turn that is not told the day writes no weekday.
+  // Re-pinned for ROMAN-BUTLER-BE, all four: ROMAN_MANNER in the voice contract (roman-coach-v4); the client contract is unchanged.
   const MAIN = {
     client_plain: {
       input: { surface: 'client' as const, voice: v0 },
-      hash: '8fa141af3a869d650ffc41092cb8a41010fc44cf430f699608b424a792bd32e8',
+      hash: '77525ec7c19cbd75e3d5906280323a6601d422dfa0f23a040c4d1a200d6b98c0',
     },
     coach_plain: {
       input: {
@@ -86,7 +87,7 @@ describe('R11-00 prompt seam', () => {
         subjectContext: 'Weekly brief for the coach.',
       },
       // Re-pinned for COACH-ROMAN-SURFACE-130 (coach framing: no client data, no invented numbers).
-      hash: '910e6b5ed315258408466f2948ce288a591d19823da814e0077b7f0a43412422',
+      hash: 'a239f722eccbf06ec9d126f2ae392712d854021e92a094b2ef6cb6757600b9d8',
     },
     client_data: {
       input: {
@@ -95,11 +96,11 @@ describe('R11-00 prompt seam', () => {
         routerHint: 'Hint line.',
         clientData: CLIENT_DATA,
       },
-      hash: '220d9b1b5e75edcaf7f207cd22b692f5e473ad1ddc4fc0ee993d88108344b6ee',
+      hash: '3980441da037648718a42722eb680d4acc4f7306d77eb2604db4f763a398eaaf',
     },
     client_unavailable: {
       input: { surface: 'client' as const, voice: v1, clientDataUnavailable: true },
-      hash: '26d4d60ec242c1f6a44db74fdf11c7d3f4e84f9c819c7b344562d898edc897fa',
+      hash: 'a2ef173781137c36dd967e1dc86f022c31096dbf82661e43e4f0f55c7083c974',
     },
   };
 

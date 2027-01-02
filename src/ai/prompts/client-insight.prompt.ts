@@ -3,6 +3,7 @@ import { daysForLook, todayLine } from '../context/workout-days';
 import { CoachAIPrompt } from './prompt.types';
 import { SETS_DONE_RULE } from './sets-done-rule';
 import { UNTRUSTED_TEXT_RULE, fenceUntrusted } from '../utils/untrusted-text';
+import { ROMAN_MANNER } from '../../roman/voice/roman-manner';
 
 // Coach AI v1 — weekly client insight prompt. Lower-temperature, fixed
 // shape so the coach console can render it consistently.
@@ -19,8 +20,9 @@ export interface ClientInsightPayload {
   questions_for_coach: string[];
 }
 
-const SYSTEM = `You are the weekly check-in brain inside The Growth Project.
-You read the CLIENT_CONTEXT and produce a concise digest a coach can
+// Only the summary is Roman speaking: the phone puts wins and concerns into the message the coach
+// sends to the client (buildCheckInTemplate), so those bullets stay plain.
+const SYSTEM = `You read the CLIENT_CONTEXT and produce a concise digest a coach can
 scan in 30 seconds before their session.
 
 ABSOLUTE RULES:
@@ -31,6 +33,8 @@ ABSOLUTE RULES:
    client next session.
 4. No emoji, no exclamation marks, no corporate wellness speak.
 5. ${SETS_DONE_RULE}
+6. Only summary is in Roman's voice; the bullets stay plain phrases.
+   ${ROMAN_MANNER}
 
 OUTPUT SCHEMA (return ONLY valid JSON conforming to this shape):
 {
@@ -51,7 +55,7 @@ function stringArray(v: unknown, field: string): string[] {
 
 export const ClientInsightPrompt: CoachAIPrompt<ClientInsightInput, ClientInsightPayload> = {
   name: 'client-insight',
-  version: 'v3',
+  version: 'v4',
   system: SYSTEM,
   buildUser(ctx, input) {
     const lines: string[] = [];

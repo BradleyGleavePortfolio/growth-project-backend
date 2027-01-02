@@ -55,7 +55,7 @@ export interface CheckInDraftRequest {
 }
 
 /** The app's own words for "Roman will not draft this" (mobile DraftSheets.tsx). */
-export const CHECK_IN_CANNOT_DRAFT = "Roman can't write this right now. Nothing was sent.";
+export const CHECK_IN_CANNOT_DRAFT = 'Roman cannot write this right now. Nothing was sent.';
 
 const CHECK_IN_DRAFT_ASK =
   "Write a short, warm reply from me, their coach, to this client's check-in. " +
