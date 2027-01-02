@@ -161,6 +161,8 @@ The Timeline's `fasts` are the client's own fasting timer, for the same days as 
 
 - `day` (YYYY-MM-DD) is the client's own day the fast ended on. `end_time` is `null` while it runs; its `day` is their
   today.
+- `client_time_zone` beside the list names the zone of `day`: the client's phone, else their coach's, else Pacific.
+  It is there without a fast too, and absent when the food log is not shared.
 - A hundred a page; the next page is `fastsCursor`, the last `id`.
 - Who reads the food log reads the fasts, nobody else; food log not shared is `[]`, as `meals`.
 - A fast the client removes is gone here too. They are not in `events`, which installed phones draw.
