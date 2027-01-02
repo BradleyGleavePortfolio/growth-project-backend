@@ -163,6 +163,10 @@ the user actually typed. Coach views render "6 oz chicken" instead of
 `fills_usual_meal` marks a coachless "Your usual day" meal. Both are
 optional on `POST /log/food`, returned by `GET /log/daily`, never editable.
 
+`GET /log/daily?date=D&days=7` also returns `before`: the caller's entries of
+the days before `D` (up to six, newest first, `{ date, entries }`, an empty
+day as empty), so the Food page reads its week in one answer.
+
 ### Redis cache for searches
 
 `FoodService` caches the merged + scored search result list in Redis
