@@ -76,14 +76,14 @@ import {
 //     coach alert) never collapses with another. A per-user burst cap
 //     (USER_WINDOW_MAX per USER_WINDOW_MS) DEFERS non-urgent pushes to when
 //     the window has room; it never drops.
-//   - Every message rings (PUSH-PROOF, owner #DYN-E119): a message of a person
-//     (rings()) is neither folded into a push already sent nor held by the
-//     burst cap.
 //   - Quiet hours (OR-113-5): 21:00-08:00 in the recipient's zone, non-urgent
 //     pushes wait until 08:00 local; urgent ones go now (push-quiet-hours.ts).
 //     A deferred booking reminder is re-checked when it is sent (the session
 //     must still be scheduled at that time) and its lock-screen line is
 //     rendered then, so "today" / "tomorrow" stay true.
+//   - Every message rings (PUSH-PROOF, owner #DYN-E119): a message of a person
+//     (rings()) is neither folded into a push already sent nor held by the
+//     burst cap.
 //   - Deadlines (B-648-6): every Expo call is aborted after SEND_DEADLINE_MS /
 //     RECEIPT_DEADLINE_MS. A timed-out send is not retried (Expo may have
 //     accepted it: at most once). HTTP 429/5xx means Expo did not accept the
