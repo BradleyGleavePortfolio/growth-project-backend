@@ -38,6 +38,12 @@ const DEFAULT_TZ = 'America/Los_Angeles';
 const ACTIVE_COACH_SUB_STATES = new Set(['active', 'trialing']);
 
 /**
+ * NUDGE-ROLE: every nudge speaks to a client, and its link opens a client page. An account has one role: a coach who
+ * was a client before, and a sub-coach with a head coach of their own, are coaches.
+ */
+const CLIENT = { role: 'student' } as const;
+
+/**
  * Spec §1 windows. Centralised so tests and detectors agree on the
  * exact boundaries. Tweaking a window must come with a test update.
  */
@@ -189,6 +195,7 @@ export class NudgeDetectorService {
     // We pull each user's most recent check-in, then filter.
     const rows = await this.prisma.checkIn.groupBy({
       by: ['user_id'],
+      where: { user: CLIENT },
       _max: { date: true },
     });
 
@@ -242,7 +249,7 @@ export class NudgeDetectorService {
     // Pull users whose most recent check-in is 1 or 2 days stale —
     // narrow enough to keep the lookback affordable.
     const recent = await this.prisma.checkIn.findMany({
-      where: { date: { gte: lookbackStart } },
+      where: { user: CLIENT, date: { gte: lookbackStart } },
       orderBy: [{ user_id: 'asc' }, { date: 'desc' }],
       select: { user_id: true, date: true },
     });
@@ -300,7 +307,7 @@ export class NudgeDetectorService {
 
   /**
    * Onboarding abandoned (spec §1c).
-   * User created 48–96h ago, profile.onboardingCompleted is not true.
+   * Client created 48–96h ago, profile.onboardingCompleted is not true.
    * The lower bound prevents nudging brand-new users who are still
    * mid-flow; the upper bound caps the window so a long-abandoned user
    * is not re-nudged forever (inactivity will cover them later).
@@ -315,6 +322,7 @@ export class NudgeDetectorService {
 
     const users = await this.prisma.user.findMany({
       where: {
+        ...CLIENT,
         created_at: { gte: floor, lte: ceiling },
         archived_at: null,
         deleted_at: null,
@@ -347,18 +355,15 @@ export class NudgeDetectorService {
    * notification groupBy. Merge happens in memory.
    */
   async detectInactive(now: Date): Promise<NudgeCandidate[]> {
-    const oldest = new Date(
-      now.getTime() - DETECTOR_WINDOWS.inactiveMaxDays * DAY_MS,
-    );
-    const newest = new Date(
-      now.getTime() - DETECTOR_WINDOWS.inactiveMinDays * DAY_MS,
-    );
+    const oldest = new Date(now.getTime() - DETECTOR_WINDOWS.inactiveMaxDays * DAY_MS);
+    const newest = new Date(now.getTime() - DETECTOR_WINDOWS.inactiveMinDays * DAY_MS);
 
     // Users with no activity newer than `newest`. We scope to users who
     // have any history at all (created_at older than the inactive window)
     // so brand-new sign-ups don't show up here.
     const users = await this.prisma.user.findMany({
       where: {
+        ...CLIENT,
         created_at: { lte: newest },
         archived_at: null,
         deleted_at: null,
@@ -450,11 +455,7 @@ function usualGap(days: Date[]): number {
  *
  * Used by detectStreakBroken (audit P2-2). Exported for testing.
  */
-export function calendarDayDiff(
-  later: Date,
-  earlier: Date,
-  timezone: string,
-): number {
+export function calendarDayDiff(later: Date, earlier: Date, timezone: string): number {
   const laterKey = localDateKey(later, timezone);
   const earlierKey = localDateKey(earlier, timezone);
   // Reinterpret the two YYYY-MM-DD strings as UTC midnights so we can
