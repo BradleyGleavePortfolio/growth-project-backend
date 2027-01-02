@@ -8,6 +8,7 @@ import {
   ArrayMaxSize,
   Min,
   Max,
+  ValidateIf,
 } from 'class-validator';
 
 // SECURITY: allow-list DTO for user-submitted food items. Previously the
@@ -55,15 +56,18 @@ export class CreateFoodDto {
   @Max(5000)
   protein_g!: number;
 
+  /** QUICK-ADD: null says "not known". Left out it is refused as before, so a forgotten field is never stored. */
+  @ValidateIf((food: CreateFoodDto) => food.carbs_g !== null)
   @IsNumber()
   @Min(0)
   @Max(5000)
-  carbs_g!: number;
+  carbs_g!: number | null;
 
+  @ValidateIf((food: CreateFoodDto) => food.fat_g !== null)
   @IsNumber()
   @Min(0)
   @Max(5000)
-  fat_g!: number;
+  fat_g!: number | null;
 
   @IsOptional()
   @IsNumber()

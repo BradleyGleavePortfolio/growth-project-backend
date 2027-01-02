@@ -17,6 +17,8 @@
  * or `null` meaning "unknown". Strings are clamped; lists use recency windows.
  */
 
+import type { FoodsWithoutNumber } from '../../food/food-not-known';
+
 export const ROMAN_CONTEXT_VERSION = 'ctx-v3';
 
 export interface RomanCtxIdentity {
@@ -110,6 +112,8 @@ export interface RomanCtxDayTotals {
   protein_g: number;
   carbs_g: number;
   fat_g: number;
+  /** QUICK-ADD: the foods of the day whose carbs or fat is not known; the totals leave them out. Absent when none. */
+  foods_without_number?: FoodsWithoutNumber;
   meals_logged: number;
 }
 

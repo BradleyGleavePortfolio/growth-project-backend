@@ -17,6 +17,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { PrismaService } from '../../prisma.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
+import { foodsWithoutNumber } from '../../food/food-not-known';
 import { addDays, dateOnly, localClock } from '../context/roman-client-context.service';
 import { localDayStart } from '../context/roman-client-context.service';
 import { RomanTimelineReader } from '../memory/roman-timeline.reader';
@@ -171,7 +172,13 @@ export interface FoodEntryRow {
   meal_type: string | null;
   quantity_multiplier: number;
   logged_at: Date;
-  food_item: { name: string; calories: number; protein_g: number; carbs_g: number; fat_g: number };
+  food_item: {
+    name: string;
+    calories: number;
+    protein_g: number;
+    carbs_g: number | null;
+    fat_g: number | null;
+  };
 }
 
 /**
@@ -187,8 +194,8 @@ export function foodDayOf(rows: readonly FoodEntryRow[], tz: string) {
     const f = e.food_item;
     sum.kcal += f.calories * q;
     sum.protein_g += f.protein_g * q;
-    sum.carbs_g += f.carbs_g * q;
-    sum.fat_g += f.fat_g * q;
+    sum.carbs_g += (f.carbs_g ?? 0) * q;
+    sum.fat_g += (f.fat_g ?? 0) * q;
     const meal = String(e.meal_type ?? 'meal').toLowerCase();
     meals.add(meal);
     return {
@@ -197,24 +204,32 @@ export function foodDayOf(rows: readonly FoodEntryRow[], tz: string) {
       name: sanitizePromptInput(f.name, 60).trim() || 'Food',
       kcal: Math.round(f.calories * q),
       protein_g: Math.round(f.protein_g * q),
-      carbs_g: Math.round(f.carbs_g * q),
-      fat_g: Math.round(f.fat_g * q),
+      // QUICK-ADD: null is "not known" for Roman as well.
+      carbs_g: f.carbs_g === null ? null : Math.round(f.carbs_g * q),
+      fat_g: f.fat_g === null ? null : Math.round(f.fat_g * q),
     };
   });
   const r = Math.round;
   const totals = { kcal: r(sum.kcal), protein_g: r(sum.protein_g), carbs_g: r(sum.carbs_g) };
   return {
-    totals: { ...totals, fat_g: r(sum.fat_g), entries: rows.length, meals: meals.size },
+    totals: {
+      ...totals,
+      fat_g: r(sum.fat_g),
+      ...foodsWithoutNumber(rows),
+      entries: rows.length,
+      meals: meals.size,
+    },
     entries,
   };
 }
 
-type Grams = Record<'protein_g' | 'carbs_g' | 'fat_g', number>;
+type Grams = Record<'protein_g' | 'carbs_g' | 'fat_g', number | null>;
+const known = (grams: readonly (number | null)[]) => grams.filter((g) => g !== null);
 /** R11-T3: the macro grams shown, per macro, for the post-check (past days only). */
 const gramsOf = (rows: readonly Grams[]): RomanToolGrams => ({
-  protein_g: rows.map((g) => g.protein_g),
-  carbs_g: rows.map((g) => g.carbs_g),
-  fat_g: rows.map((g) => g.fat_g),
+  protein_g: known(rows.map((g) => g.protein_g)),
+  carbs_g: known(rows.map((g) => g.carbs_g)),
+  fat_g: known(rows.map((g) => g.fat_g)),
 });
 
 const days = (a: string, b: string) => Math.round((+dateOnly(b) - +dateOnly(a)) / DAY_MS) + 1;
