@@ -25,8 +25,14 @@ const logBox = () => {
   return new LogBoxService(fakeOf<PrismaService>(prisma), foodSearch(prisma));
 };
 const storedBox = (): StoredLogBox => ({
-  ...{ v: 1, day: '2026-12-28', meal: 'breakfast', replaces_text: true, lines: [], removed: [] },
-  ...{ expires_at: '2026-12-30T08:00:00.000Z', dismissed_at: null },
+  v: 1,
+  day: '2026-12-28',
+  meal: 'breakfast',
+  replaces_text: true,
+  expires_at: '2026-12-30T08:00:00.000Z',
+  dismissed_at: null,
+  removed: [],
+  lines: [],
 });
 async function turn(reply: string, opts: { message?: string; logBox?: boolean } = {}) {
   const w = makeWorld(undefined, { logBox: logBox() });

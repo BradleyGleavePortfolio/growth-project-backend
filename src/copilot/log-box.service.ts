@@ -176,7 +176,9 @@ export class LogBoxService {
     if (!olds.some(Boolean)) return foods.map(() => null);
     const rows = await this.prisma.romanMessage.findMany({
       where: {
-        ...{ session_id: chatId, user_id: clientId, role: 'roman' },
+        session_id: chatId,
+        user_id: clientId,
+        role: 'roman',
         copilot: { path: ['box', 'v'], equals: 1 },
       },
       orderBy: { created_at: 'desc' },
