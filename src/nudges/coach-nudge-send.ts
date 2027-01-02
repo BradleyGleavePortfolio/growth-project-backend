@@ -123,7 +123,7 @@ export async function sendCoachNudge(
             notification_id: inboxNotificationId,
           },
           undefined,
-          // PF-3-BE: the one send path: held to 08:00 in quiet hours, Mute
+          // PF-3-BE: the one send path: it waits for quiet hours the client picked, Mute
           // all and a block with the coach read again when it goes, never
           // posted twice for one nudge.
           {
