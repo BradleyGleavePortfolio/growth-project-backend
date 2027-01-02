@@ -61,6 +61,11 @@ const tables: Record<string, Row[]> = {
     { id: 'md-c', coach_id: A, client_id: C, body: 'C draft' },
     { id: 'md-d', coach_id: A, client_id: D, body: 'D draft' },
   ],
+  coachClientNote: [
+    { id: 'n-c', coach_id: A, client_id: C, body: 'C private note', agreed: false },
+    { id: 'n-d', coach_id: A, client_id: D, body: 'D private note', agreed: true },
+    { id: 'n-other', coach_id: B, client_id: D, body: 'Other coach on D', agreed: false },
+  ],
   coachGuideline: [
     { id: 'cg-c', coach_id: A, client_id: C, body: 'C guideline' },
     { id: 'cg-d', coach_id: A, client_id: D, body: 'D guideline' },
@@ -134,6 +139,7 @@ const SECTIONS = [
   'meal_plans',
   'coach_nudges',
   'message_drafts',
+  'coach_client_notes',
   'coach_guidelines',
   'coach_messages',
 ];
@@ -178,6 +184,23 @@ describe('former coach export (B-DP-4-1, owner decision 4)', () => {
       expect(archive.message_drafts).toEqual([]);
       expect(JSON.stringify(archive)).not.toContain(draft);
       expect(ids(archive, 'coach_messages')).toContain(sent);
+    }
+  });
+
+  // OWNER-LIST-COACH, owner's word #CABO-E55: a coach's private notes are in that coach's own download.
+  it("gives a coach their own private notes on the clients they coach now, never another coach's", async () => {
+    const notes = (await exportOf(A)).coach_client_notes;
+    expect(notes.map((n) => [n.id, n.client_id, n.body, n.agreed])).toEqual([
+      ['n-d', D, 'D private note', true],
+    ]);
+    expect((await exportOf(B)).coach_client_notes).toEqual([]);
+  });
+
+  it("holds no word of a coach's private note in the client's own export, former or current coach", async () => {
+    for (const client of [C, D]) {
+      const archive = await exportOf(client);
+      expect(archive.coach_client_notes).toEqual([]);
+      expect(JSON.stringify(archive)).not.toMatch(/private note|Other coach on D/);
     }
   });
 });

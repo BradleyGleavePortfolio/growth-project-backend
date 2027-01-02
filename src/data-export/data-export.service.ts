@@ -1522,6 +1522,7 @@ export class DataExportService {
       coachMessages,
       coachNudges,
       messageDrafts,
+      coachClientNotes,
       mealPlans,
       communityWins,
       coachGuidelines,
@@ -1628,6 +1629,13 @@ export class DataExportService {
       // Owner C-3: a draft is the coach's unsent reply, so it is coach-side
       // only and never in the client's export. It always names its client.
       this._streamAll('messageDraft', { coach_id: userId, ...currentClient }),
+      // #CABO-E55: a coach's private notes are in that coach's own download, with the reach of the
+      // page before the call (the writer's own, on clients they coach now). Never in a client's.
+      this._streamAll(
+        'coachClientNote',
+        { coach_id: userId, ...currentClient },
+        { orderBy: [{ written_at: 'asc' }, { id: 'asc' }] },
+      ),
       this._streamAll('mealPlan', coachOrClient),
       this._streamAll('communityWin', { user_id: userId }),
       this._streamAll('coachGuideline', coachOrClient),
@@ -1821,6 +1829,7 @@ export class DataExportService {
       coach_messages: coachMessages,
       coach_nudges: coachNudges,
       message_drafts: messageDrafts,
+      coach_client_notes: coachClientNotes,
       meal_plans: mealPlans,
       community_wins: communityWins,
       coach_guidelines: coachGuidelines,
