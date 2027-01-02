@@ -11,7 +11,7 @@ const files = (dir: string): string[] =>
     f.isDirectory() ? files(join(dir, f.name)) : f.name.endsWith('.ts') ? [join(dir, f.name)] : [],
   );
 
-it('only the page before the call reads them, and account deletion removes them', () => {
+it("only the page before the call and the coach's own download read them, and account deletion removes them", () => {
   const naming = files(SRC)
     .filter((f) => /CoachClientNote|coach_notes_(written|about)/i.test(readFileSync(f, 'utf8')))
     .map((f) => relative(SRC, f))
@@ -19,5 +19,6 @@ it('only the page before the call reads them, and account deletion removes them'
   expect(naming).toEqual([
     'account-deletion/account-deletion.manifest.ts',
     'coach/call-page.service.ts',
+    'data-export/data-export.service.ts',
   ]);
 });
