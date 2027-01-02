@@ -468,10 +468,12 @@ describe('S-DUNNING-R2: native card update, owner rulings 1A / 2A (stateful Stri
       });
       expectIntegerCents(res.amount_paid_cents, res.amount_due_cents);
       expect(w.stripe.charges).toEqual([
-        { invoice: 'in_dv2_renewal_1', payment_method: 'pm_new_ok', amount: 15000, by: 'tgp_pay' },
+        // CLOSED-PLAN-BE: the old bill is void since Day 10; this is one month from today.
+        { invoice: 'in_bill2', payment_method: 'pm_new_ok', amount: 15000, by: 'tgp_pay' },
       ]);
+      expect(w.stripe.invoices.get('in_dv2_renewal_1')?.status).toBe('void');
       const [pay] = w.stripe.callsOf('payInvoice');
-      expect(pay.key).toMatch(/^tgp-1a-pay-in_dv2_renewal_1-seti_/);
+      expect(pay.key).toMatch(/^tgp-1a-pay-in_bill2-seti_/);
       // Future retries/renewals use the new card: subscription default moved.
       expect(w.stripe.subs.get('sub_dv2_client')?.default_payment_method).toBe('pm_new_ok');
 
@@ -506,7 +508,7 @@ describe('S-DUNNING-R2: native card update, owner rulings 1A / 2A (stateful Stri
       expect(w.stripe.callsOf('cancelSubscription')).toHaveLength(0);
     });
 
-    it('1A-d. the new card is declined too: truthful outcome, invoice stays open, still locked, nothing charged', async () => {
+    it('1A-d. the new card is declined too: truthful outcome, no bill stays open, still locked, nothing charged', async () => {
       await driveToLocked(w);
       const res = await updateCardInApp(w, 'pm_new_declined');
       expect(res).toMatchObject({
@@ -520,7 +522,7 @@ describe('S-DUNNING-R2: native card update, owner rulings 1A / 2A (stateful Stri
       expect(res.message).toMatch(/declined the payment of \$150\.00, so nothing was charged/);
       expect(res.message).not.toMatch(/!/);
       expect(w.stripe.charges).toHaveLength(0);
-      expect(w.stripe.invoices.get('in_dv2_renewal_1')?.status).toBe('open');
+      expect([...w.stripe.invoices.values()].filter((i) => i.status === 'open')).toEqual([]);
       expect(stateRow(w)).toMatchObject({ status: 'active' });
       expect(leaseRow(w)).toMatchObject({ holder: null });
       expect(stateRow(w)?.locked_out_at).toBeInstanceOf(Date);
@@ -572,7 +574,8 @@ describe('S-DUNNING-R2: native card update, owner rulings 1A / 2A (stateful Stri
     });
 
     it('R1. card update races Stripe own retry: the invoice is charged exactly once and access returns', async () => {
-      await driveToLocked(w);
+      // CLOSED-PLAN-BE: inside the ten days; a closed plan is not retried.
+      await failRenewal(w);
       // Stripe's retry (on the NEW subscription default) lands between our
       // list and our pay: our pay then finds the invoice already paid.
       w.stripe.beforePay = () => {
@@ -731,7 +734,8 @@ describe('S-DUNNING-R2: native card update, owner rulings 1A / 2A (stateful Stri
       await driveToLocked(w);
       jest.setSystemTime(at(11 * DAY));
       const res = await w.billing.cancelPlan('client-1', 'purchase-1');
-      expect(res).toMatchObject({ outcome: 'ended', voided_amount_cents: 15000 });
+      // CLOSED-PLAN-BE: that bill is void since Day 10.
+      expect(res).toMatchObject({ outcome: 'ended', voided_amount_cents: 0 });
       expect(stateRow(w)).toMatchObject({ status: 'abandoned', locked_out_at: null });
       expect(await lockVerdict(w, '/api/v1/workouts')).toBe('allowed');
       expect(await entitlementVerdict(w)).toBe(402);

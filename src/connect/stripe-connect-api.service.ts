@@ -1340,6 +1340,39 @@ export class StripeConnectApiService {
   }
 
   /**
+   * CLOSED-PLAN-BE: what one period costs from today, as Stripe would bill it (discount, tax and credit in it).
+   * A preview: nothing is made or changed. Docs: Create a preview invoice; Prorations (proration_behavior none).
+   */
+  async previewPeriodFromToday(subscriptionId: string): Promise<StripeInvoiceObject> {
+    const q = new URLSearchParams({
+      subscription: subscriptionId,
+      'subscription_details[billing_cycle_anchor]': 'now',
+      'subscription_details[proration_behavior]': 'none',
+    });
+    return this.get(`/invoices/upcoming?${q.toString()}`);
+  }
+
+  /**
+   * CLOSED-PLAN-BE: collection goes on and the billing date moves to today, without proration: one bill for one period
+   * from today (`latest_invoice`). default_incomplete: Stripe tries no card for it; the caller pays it.
+   */
+  async restartSubscriptionPeriod(args: {
+    subscriptionId: string;
+    idempotencyKey: string;
+  }): Promise<StripeSubscriptionObject> {
+    return this.post<StripeSubscriptionObject>(
+      `/subscriptions/${encodeURIComponent(args.subscriptionId)}`,
+      {
+        pause_collection: '',
+        billing_cycle_anchor: 'now',
+        proration_behavior: 'none',
+        payment_behavior: 'default_incomplete',
+      },
+      args.idempotencyKey,
+    );
+  }
+
+  /**
    * Stop collection on an open invoice without forgiving it: Stripe makes
    * no further attempt; it can still be paid by hand.
    */
