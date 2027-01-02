@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../prisma.service';
 import { CoachMoneyController } from './coach-money.controller';
 import { CoachMoneyService } from './coach-money.service';
 
@@ -8,7 +7,7 @@ import { CoachMoneyService } from './coach-money.service';
 // @Global SecurityGuardsModule.
 @Module({
   controllers: [CoachMoneyController],
-  providers: [CoachMoneyService, PrismaService],
+  providers: [CoachMoneyService],
   exports: [CoachMoneyService],
 })
 export class CoachMoneyModule {}

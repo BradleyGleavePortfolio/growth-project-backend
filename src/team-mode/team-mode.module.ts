@@ -3,7 +3,6 @@ import { JwtAuthGuard } from '../auth/auth.guard';
 import { CoachGuard } from '../auth/coach.guard';
 import { JwksVerifierService } from '../auth/jwks.service';
 import { StripeApiService } from '../billing/stripe-api.service';
-import { PrismaService } from '../prisma.service';
 import { SchedulingModule } from '../scheduling/scheduling.module';
 import { HeadCoachOnlyGuard } from '../sub-coaches/head-coach-only.guard';
 import { TeamModeService } from './team-mode.service';
@@ -20,7 +19,6 @@ import { TeamModeTierResolverService } from './tier-resolver.service';
     TeamModeService,
     TeamModeTierResolverService,
     StripeApiService,
-    PrismaService,
     JwtAuthGuard,
     CoachGuard,
     JwksVerifierService,

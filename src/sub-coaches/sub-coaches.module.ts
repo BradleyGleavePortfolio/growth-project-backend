@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { CoachGuard } from '../auth/coach.guard';
 import { JwksVerifierService } from '../auth/jwks.service';
-import { PrismaService } from '../prisma.service';
 import { SchedulingModule } from '../scheduling/scheduling.module';
 import { TeamModule } from '../team/team.module';
 import { SubCoachAnalyticsService } from './sub-coach-analytics.service';
@@ -24,7 +23,6 @@ import { HeadCoachOnlyGuard } from './head-coach-only.guard';
     SubCoachesService,
     SubCoachInviteService,
     SubCoachAnalyticsService,
-    PrismaService,
     JwtAuthGuard,
     CoachGuard,
     JwksVerifierService,

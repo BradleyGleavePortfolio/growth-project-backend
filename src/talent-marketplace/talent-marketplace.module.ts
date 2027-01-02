@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { JwksVerifierService } from '../auth/jwks.service';
-import { PrismaService } from '../prisma.service';
 import { AntiBotModule } from './anti-bot/anti-bot.module';
 import { TalentConnectAdapterModule } from './connect-adapter.module';
 import { ApplyController } from './apply.controller';
@@ -63,7 +62,6 @@ import { SpecialtyAlertsService } from './specialty-alerts.service';
     ApplyService,
     MarketplaceIdempotencyService,
     PublicListingService,
-    PrismaService,
     JwtAuthGuard,
     JwksVerifierService,
     HirerVerifiedGuard,

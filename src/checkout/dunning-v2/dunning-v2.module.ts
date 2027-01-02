@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../../prisma.service';
 import { AnalyticsModule } from '../../analytics/analytics.module';
 import { ConnectModule } from '../../connect/connect.module';
 import { EmailModule } from '../../email/email.module';
@@ -38,7 +37,6 @@ import { CoachAccountHoldService } from './coach-account-hold.service';
   imports: [AnalyticsModule, ConnectModule, EmailModule, NotificationsModule, VoiceModule],
   controllers: [DunningStatusController, DunningRestartController],
   providers: [
-    PrismaService,
     DunningEscalationClassifier,
     DunningV2Renderer,
     DunningV2Telemetry,

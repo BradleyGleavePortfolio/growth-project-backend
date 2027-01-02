@@ -3,7 +3,6 @@ import { JwtAuthGuard } from '../auth/auth.guard';
 import { CoachGuard } from '../auth/coach.guard';
 import { JwksVerifierService } from '../auth/jwks.service';
 import { NotificationsModule } from '../notifications/notifications.module';
-import { PrismaService } from '../prisma.service';
 import {
   ClientMealPlanController,
   CoachDailyMealPlansController,
@@ -22,7 +21,6 @@ import { RealMealPlansService } from './real-meal-plans.service';
   ],
   providers: [
     RealMealPlansService,
-    PrismaService,
     JwtAuthGuard,
     CoachGuard,
     JwksVerifierService,

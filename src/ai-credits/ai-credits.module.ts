@@ -1,6 +1,5 @@
 import { Global, Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
-import { PrismaService } from '../prisma.service';
 import { AuthModule } from '../auth/auth.module';
 import { StripeApiService } from '../billing/stripe-api.service';
 import { CoachAIBudgetService } from './coach-ai-budget.service';
@@ -19,17 +18,14 @@ import { CallerPurchasePolicyInterceptor } from './client-purchase-policy';
 // StripeApiService is provided here too because the Pack service depends
 // on it; we don't import BillingModule to avoid the circular dependency
 // (BillingService -> CoachAiCreditPackService for the webhook dispatch
-// path, and the pack service needs Stripe). The PrismaService and
-// StripeApiService are both providers without dependencies on Billing,
-// so duplicating their provider entry is safe — Nest's DI gives each
-// module its own instance, but PrismaService is the @Global one shared
-// across the app.
+// path, and the pack service needs Stripe). StripeApiService has no
+// dependency on Billing, so its own entry here is safe. PrismaService is
+// not listed: it comes from the @Global PrismaModule (one connection pool).
 @Global()
 @Module({
   imports: [AuthModule],
   controllers: [CoachAiController, AdminCoachAiController],
   providers: [
-    PrismaService,
     StripeApiService,
     CoachAIBudgetService,
     CoachAiCreditPackService,

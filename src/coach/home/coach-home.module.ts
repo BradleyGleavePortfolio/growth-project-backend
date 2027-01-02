@@ -9,13 +9,12 @@
 import { Module } from '@nestjs/common';
 import { CoachHomeController } from './coach-home.controller';
 import { CoachHomeService } from './coach-home.service';
-import { PrismaService } from '../../prisma.service';
 import { AuthModule } from '../../auth/auth.module';
 
 @Module({
   imports: [AuthModule],
   controllers: [CoachHomeController],
-  providers: [PrismaService, CoachHomeService],
+  providers: [CoachHomeService],
   exports: [CoachHomeService],
 })
 export class CoachHomeModule {}

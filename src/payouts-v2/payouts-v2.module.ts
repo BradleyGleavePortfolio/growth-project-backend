@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { JwksVerifierService } from '../auth/jwks.service';
-import { PrismaService } from '../prisma.service';
 import { PayoutMethodController } from './payout-method.controller';
 import { PayoutMethodService } from './payout-method.service';
 import { PayoutRoutingService } from './payout-routing.service';
@@ -42,7 +41,6 @@ import {
 @Module({
   controllers: [PayoutMethodController, PayoutsV2WebhookController],
   providers: [
-    PrismaService,
     PlatformFeeService,
     PayoutMethodService,
     PayoutRoutingService,
