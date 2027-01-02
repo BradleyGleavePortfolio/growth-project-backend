@@ -16,6 +16,7 @@ const FILES: Array<[file: string, atLeast: number]> = [
   ['src/roman/guardrails/red-flags.ts', 100],
   ['src/roman/guardrails/dose-questions.ts', 20],
   ['src/ai/ai-crisis-router.ts', 70],
+  ['src/roman/guardrails/more-ways.ts', 40],
   ['src/roman/guardrails/everyday-emergency.ts', 25],
   ['src/roman/guardrails/emergency-points.ts', 25],
 ];
