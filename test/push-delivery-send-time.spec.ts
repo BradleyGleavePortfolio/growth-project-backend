@@ -19,6 +19,7 @@
  * Round 6 (fails on 53796f1e), Sol B-648-8 reopened: the final token read
  * ran after the handoff CAS, so a lapsed or swept claim, or an erased row or
  * token, still reached Expo.
+ * QUIET-ZERO: here everybody picked quiet hours, 21:00 to 08:00.
  * Verification (passes before and after): a coach message, the welcome
  * included, reaches the client's lock screen with quiet copy.
  */
@@ -34,6 +35,7 @@ import { NotificationsService } from '../src/notifications/notifications.service
 import { NotificationKind } from '../src/notifications/notification-kind';
 import { MessageReceivedEmitter } from '../src/notifications/emitters/message-received.emitter';
 import { BookingEmitter } from '../src/notifications/emitters/booking.emitter';
+import { HOURS_21_TO_8, PICKED_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 
 const TOKEN = 'ExponentPushToken[abcdefghijklmnopqrstuv]';
@@ -78,7 +80,7 @@ function world(opts: { clock?: Date; prefs?: Record<string, Record<string, unkno
   const w = pushOutboxWorld({
     now: () => clock.at,
     tokens: { 'client-1': TOKEN, 'u-1': TOKEN },
-    prefs: opts.prefs,
+    prefs: opts.prefs ?? { 'u-1': { ...PICKED_21_TO_8 } },
   });
   const worker = (client = expo()) => {
     const svc = new Clocked(Object.create(w.db), client);
@@ -102,6 +104,7 @@ const message = (over: Partial<Parameters<PushDeliveryService['enqueue']>[0]> = 
   data: { actionScreen: 'Messages', deepLink: 'tgp://messages/u-1' },
   collapseKey: `${NotificationKind.MESSAGE_RECEIVED}:tgp://messages/u-1`,
   timeZone: NY,
+  picked: HOURS_21_TO_8,
   ...over,
 });
 
@@ -358,7 +361,11 @@ describe('B-648-10: quiet hours are decided again at the moment of sending', () 
     await a.svc.enqueue(message());
     expect(w.rows[0].not_before.toISOString()).toBe(NY_0800.toISOString());
     // The device reported its new zone (PUT /notifications/timezone).
-    w.prefs['u-1'] = { timezone: LA, timezone_updated_at: at(NY_2300, 60_000) };
+    w.prefs['u-1'] = {
+      ...PICKED_21_TO_8,
+      timezone: LA,
+      timezone_updated_at: at(NY_2300, 60_000),
+    };
     w.clock.at = NY_0800;
     expect(await a.svc.drain()).toBe(0);
     expect(w.rows[0].not_before.toISOString()).toBe(LA_0800.toISOString());
@@ -495,7 +502,13 @@ describe('B-648-10 (round 4): the window is checked on the clock at the Expo han
 function serviceWorld(clock: Date) {
   const w = world({
     clock,
-    prefs: { 'client-1': { timezone: NY, timezone_updated_at: new Date('2026-06-01T00:00:00Z') } },
+    prefs: {
+      'client-1': {
+        ...PICKED_21_TO_8,
+        timezone: NY,
+        timezone_updated_at: new Date('2026-06-01T00:00:00Z'),
+      },
+    },
   });
   const inbox: Array<Record<string, unknown>> = [];
   const db = {

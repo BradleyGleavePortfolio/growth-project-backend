@@ -31,11 +31,7 @@ import type {
   BriefContextHeadCoach,
   CoachBriefResponse,
 } from '../src/coach/brief/coach-brief.types';
-import {
-  CoachBriefScheduler,
-  briefPushPreview,
-  briefSendTime,
-} from '../src/coach/brief/coach-brief.scheduler';
+import { CoachBriefScheduler, briefPushPreview } from '../src/coach/brief/coach-brief.scheduler';
 import { CoachDailyLogService } from '../src/coach/brief/coach-daily-log.service';
 import { CoachBriefPreferencesService } from '../src/coach/brief/coach-brief-preferences.service';
 import {
@@ -2196,7 +2192,7 @@ describe('CoachBriefScheduler.maybeDispatch', () => {
     expect(brief.getOrGenerateTodaysBrief).not.toHaveBeenCalled();
   });
 
-  it('a saved time inside quiet hours (05:00) is held to 08:00 (B-766-1)', async () => {
+  it('a saved 05:00 is the column default nobody picked: the brief goes at 08:00 (QUIET-ZERO)', async () => {
     const prisma = makeMockPrisma();
     readyLedger(prisma);
     const push = {
@@ -2216,12 +2212,23 @@ describe('CoachBriefScheduler.maybeDispatch', () => {
     expect(push.pushToUser).toHaveBeenCalledTimes(1);
   });
 
-  it('briefSendTime keeps open-hours times and holds quiet-hours times to 08:00', () => {
-    expect(briefSendTime('09:30')).toBe('09:30');
-    expect(briefSendTime('20:59')).toBe('20:59');
-    expect(briefSendTime('21:00')).toBe('08:00');
-    expect(briefSendTime('05:00')).toBe('08:00');
-    expect(briefSendTime('07:59')).toBe('08:00');
+  it('a picked 06:30 goes at 06:30: the brief has no quiet hours of its own (QUIET-ZERO)', async () => {
+    const prisma = makeMockPrisma();
+    readyLedger(prisma);
+    const push = {
+      pushToUser: jest.fn().mockResolvedValue({ delivered: true, code: 'delivered' }),
+    };
+    const scheduler = makeScheduler(prisma, makeSchedulerBriefService(), push);
+    await scheduler.maybeDispatch(
+      {
+        coach_id: 'coach1',
+        notification_time: '06:30',
+        timezone: 'America/Los_Angeles',
+        coach: { id: 'coach1', name: 'S', expo_push_token: 'ExpoToken' },
+      },
+      new Date('2026-05-25T13:30:00Z'), // 06:30 PT
+    );
+    expect(push.pushToUser).toHaveBeenCalledTimes(1);
   });
 });
 

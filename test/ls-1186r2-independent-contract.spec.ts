@@ -25,6 +25,7 @@ import {
   LS_1186_FIXTURE_REL,
 } from './utils/notify-sender-forms';
 import { scanSenders, scanText } from './utils/notify-sender-scan';
+import { HOURS_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 import { stub } from './utils/trial-fakes';
 
@@ -155,7 +156,7 @@ describe('LS-1186R2 closure: new independent forms, real scan and real architect
   );
 });
 
-describe('LS-1186R2 deterministic recipient-local quiet hours', () => {
+describe('LS-1186R2 deterministic recipient-local quiet hours, picked as 21:00 to 08:00', () => {
   it.each([
     ['America/New_York', '2026-06-03T03:30:00Z', '2026-06-03T12:00:00.000Z'],
     ['America/Los_Angeles', '2026-06-03T06:30:00Z', '2026-06-03T15:00:00.000Z'],
@@ -166,6 +167,7 @@ describe('LS-1186R2 deterministic recipient-local quiet hours', () => {
     const actual = quietHoursFor({
       kind: NotificationKind.WORKOUT_ASSIGNED,
       timeZone,
+      picked: HOURS_21_TO_8,
       now: new Date(now),
     });
     expect([actual.deferred, actual.deliverAt.toISOString()]).toEqual([true, expected]);
