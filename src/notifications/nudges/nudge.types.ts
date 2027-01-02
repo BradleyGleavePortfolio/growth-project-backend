@@ -15,8 +15,7 @@ export const NudgeTriggerType = {
   ONBOARDING_ABANDONED: 'onboarding_abandoned',
   INACTIVE: 'inactive',
 } as const;
-export type NudgeTriggerType =
-  (typeof NudgeTriggerType)[keyof typeof NudgeTriggerType];
+export type NudgeTriggerType = (typeof NudgeTriggerType)[keyof typeof NudgeTriggerType];
 
 /** Every nudge decision lands in NudgeLog under exactly one of these statuses. */
 export const NudgeStatus = {
@@ -80,6 +79,6 @@ export function capBucketStart(now: Date): Date {
   return new Date(Math.floor(ms / NUDGE_FREQUENCY_CAP_MS) * NUDGE_FREQUENCY_CAP_MS);
 }
 
-/** Quiet hours (spec §4). Local clock, user timezone. */
+/** The nudges' own schedule (spec §4), no quiet hours of the person. Local clock, user timezone. */
 export const NUDGE_QUIET_HOURS_START = 21; // 9pm — first hour of suppression
-export const NUDGE_QUIET_HOURS_END = 8;   // 8am — first hour open again
+export const NUDGE_QUIET_HOURS_END = 8; // 8am — first hour open again

@@ -13,6 +13,7 @@ import {
   type MuteAllPass,
   type RenewalOffer,
 } from '../../src/notifications/push/push-preferences';
+import type { DaytimeContext } from '../../src/notifications/push/push-quiet-hours';
 import type { SendVia } from './notify-sender-scan';
 
 /**
@@ -26,8 +27,9 @@ import type { SendVia } from './notify-sender-scan';
  *   (MONEY_NOTIFICATION_KINDS) and a push whose context passes (MUTE_ALL_PASS, or a safety alert key of
  *   SAFETY_ALERT_PUSH_BODY, owner #168-18). It never stops an in-app row. A renewal offer (RENEWAL_OFFER,
  *   STORE-B2) is not a money pass: Mute all stops it, and it is sent only after the person's yes in the app.
- * - Quiet hours (21:00 to 08:00 in the recipient's zone, OR-113-5): a push waits to 08:00 unless it is urgent
- *   (quietHoursFor in push-quiet-hours.ts, or the nudge QuietHoursPolicy for the senders that use it).
+ * - Quiet hours (QUIET-ZERO): nobody has any unless they picked them; then a push waits to their end in the
+ *   recipient's zone unless it is urgent (quietHoursFor in push-quiet-hours.ts). With nothing picked a push at
+ *   11 pm goes at once, except a reminder TGP itself makes up (`ownReminder`): it keeps to 08:00-21:00.
  * - Thread and space mute: a muted or left thread or space hears nothing from there.
  * - Block and ban: nothing crosses a block either way between the person who acted and the recipient, and a
  *   banned member causes no push.
@@ -47,7 +49,7 @@ export interface Rule {
 export interface FunnelPush {
   kind: NotificationKindValue;
   /** FR-1186R2 (LO-1186R2 B2): the same type sendPush takes, so a renewal offer (RENEWAL_OFFER) can be declared. */
-  context?: (PushContext & MuteAllPass & RenewalOffer) | null;
+  context?: (PushContext & MuteAllPass & RenewalOffer & DaytimeContext) | null;
   urgent?: boolean;
   /**
    * FR-1186R2 (LO-1186R2 B2, LS-1186R2 B2): `needed` when the push goes only to a person who said yes in the
@@ -57,8 +59,10 @@ export interface FunnelPush {
   consent?: 'needed';
   /** Mute all on: `stops` (nothing queued) or `passes` (queued). */
   muteAll: 'stops' | 'passes';
-  /** Inside quiet hours: `held` (waits to 08:00 local) or `passes` (due now). */
+  /** Inside quiet hours the person picked: `held` (waits to their end) or `passes` (due now). */
   quietHours: 'held' | 'passes';
+  /** QUIET-ZERO: TGP's own clock sends it: at 11 pm with nothing picked it waits to 08:00; any other push goes at once. */
+  ownReminder?: true;
   note: string;
 }
 
@@ -82,6 +86,8 @@ export interface SenderRow {
   sends: string;
   muteAll: Rule;
   quietHours: Rule;
+  /** As FunnelPush.ownReminder, for a sender that queues through pushToUser. */
+  ownReminder?: true;
   mute: Rule;
   blockBan: Rule;
   recipient: string;
@@ -112,7 +118,7 @@ export type KnownGapId =
   // there and deleted here (KT-4 items 4 and 7).
   'KG-AI-SEND-PUSH';
 
-/** An outcome the spec measures: a push sent now, a push held to 08:00 local, or nothing. */
+/** An outcome the spec measures: a push sent now, a push held to 08:00 local (the end of the picked hours too), or nothing. */
 export type Outcome = 'sent' | 'held' | 'none';
 
 export interface KnownGap {
@@ -136,11 +142,11 @@ export interface KnownGap {
 export const THIS_PR = 'https://github.com/BradleyGleavePortfolio/growth-project-backend/pull/1186';
 /**
  * FR-1192R3: pushToUser (and sendCommunityPush, which calls it) queues through PushDeliveryService.enqueue since
- * b#1192, so a push inside quiet hours waits for 08:00 like every funnel push.
+ * b#1192, so a push inside picked quiet hours waits for their end like every funnel push.
  */
 const QH_OUTBOX: Rule = {
   does: 'held',
-  why: 'held to 08:00 by the one push outbox (b#1192): pushToUser queues it, quietHoursFor (the QuietHoursPolicy window) sets not_before',
+  why: 'held to the end of the hours the person picked by the one push outbox (b#1192): pushToUser queues it, quietHoursFor sets not_before',
 };
 
 export const KNOWN_GAPS: Record<KnownGapId, KnownGap> = {
@@ -179,7 +185,10 @@ const MUTE_NO_PUSH: Rule = {
   does: 'n/a',
   why: 'a row on the push channel shows in the inbox; no device push is sent, and Mute all never stops a row (owner #171-3)',
 };
-const QH_CORE: Rule = { does: 'held', why: 'held to 08:00 in the recipient zone (quietHoursFor)' };
+const QH_CORE: Rule = {
+  does: 'held',
+  why: 'held to the end of the hours the person picked, in their zone (quietHoursFor)',
+};
 const QH_ROW: Rule = { does: 'n/a', why: 'an inbox row makes no sound' };
 const NO_MUTE: Rule = { does: 'n/a', why: 'not sent from a thread or a space' };
 const NO_ACTOR: Rule = {
@@ -329,7 +338,7 @@ const BOOKING_FUNNEL: FunnelPush[] = [
     context: BOOKING_LATER,
     muteAll: 'stops',
     quietHours: 'held',
-    note: 'a session days away waits to 08:00',
+    note: 'a session days away waits to the end of picked hours',
   },
   {
     kind: NotificationKind.BOOKING_REMINDER_1H,
@@ -348,7 +357,7 @@ const bookingRow = (file: string, fn: string, recipient: string): SenderRow => (
   muteAll: MUTE_CORE,
   quietHours: {
     does: 'held',
-    why: 'held to 08:00, except booking_reminder_1h and a booking whose session starts before 08:00 + 2 h (quietHoursFor)',
+    why: 'held to the end of picked hours, except booking_reminder_1h and a booking whose session starts before that end + 2 h (quietHoursFor)',
   },
   mute: NO_MUTE,
   blockBan: OWN_COACH,
@@ -476,6 +485,7 @@ export const SENDERS: SenderRow[] = [
         context: MUTE_ALL_PASS,
         muteAll: 'passes',
         quietHours: 'held',
+        ownReminder: true,
         note: 'coach_alert with MUTE_ALL_PASS',
       },
     ],
@@ -503,6 +513,7 @@ export const SENDERS: SenderRow[] = [
     sends: 'push (pushToUser)',
     muteAll: { does: 'passes', why: 'money notice; pushToUser reads no preference (owner #171-3)' },
     quietHours: QH_OUTBOX,
+    ownReminder: true,
     mute: NO_MUTE,
     blockBan: NO_ACTOR,
     recipient: 'the client whose payment failed',
@@ -530,6 +541,7 @@ export const SENDERS: SenderRow[] = [
         context: MUTE_ALL_PASS,
         muteAll: 'passes',
         quietHours: 'held',
+        ownReminder: true,
         note: 'coach_alert with MUTE_ALL_PASS',
       },
     ],
@@ -574,6 +586,7 @@ export const SENDERS: SenderRow[] = [
       why: 'money: pushToUser route with passesMuteAll (README note 1); Mute all never stops a row',
     },
     quietHours: QH_OUTBOX,
+    ownReminder: true,
     mute: NO_MUTE,
     blockBan: NO_ACTOR,
     recipient: 'the owner account (daily money check, counts only)',
@@ -616,6 +629,7 @@ export const SENDERS: SenderRow[] = [
         kind: NotificationKind.PLAN_RENEWAL,
         muteAll: 'passes',
         quietHours: 'held',
+        ownReminder: true,
         note: 'Day 0: the plan ended (money kind; needs no yes)',
       },
       {
@@ -624,6 +638,7 @@ export const SENDERS: SenderRow[] = [
         consent: 'needed',
         muteAll: 'stops',
         quietHours: 'held',
+        ownReminder: true,
         note: 'Day 1 and Day 7: a renewal offer (STORE-B2): needs the yes, and Mute all stops it',
       },
     ],
@@ -713,7 +728,7 @@ export const SENDERS: SenderRow[] = [
     muteAll: MUTE_CORE,
     quietHours: {
       does: 'held',
-      why: 'deliverOne defers the whole copy (message, row, push) to 08:00 in the client zone (nudge QuietHoursPolicy) unless the run is urgent',
+      why: 'the copy is in the chat at the picked time, at any hour; only its push waits, to the end of the hours the client picked (quietHoursFor)',
     },
     mute: {
       does: 'stops',
@@ -805,7 +820,7 @@ export const SENDERS: SenderRow[] = [
     muteAll: { does: 'stops', why: 'reads muted itself and sends nothing' },
     quietHours: {
       does: 'held',
-      why: 'the nudge QuietHoursPolicy: a brief due in quiet hours waits to 08:00',
+      why: 'it goes at the time the coach picked (08:00 by default); hours the coach picked hold the push (quietHoursFor)',
     },
     mute: NO_MUTE,
     blockBan: { does: 'n/a', why: 'the coach is told about their own day' },
@@ -824,7 +839,7 @@ export const SENDERS: SenderRow[] = [
     },
     quietHours: {
       does: 'passes',
-      why: "urgent when the alert's severity is critical; a warning waits to 08:00",
+      why: "urgent when the alert's severity is critical; a warning waits to the end of picked hours",
     },
     mute: NO_MUTE,
     blockBan: { does: 'n/a', why: 'a safety alert about a client must reach their coach' },
@@ -849,6 +864,7 @@ export const SENDERS: SenderRow[] = [
         kind: NotificationKind.COACH_ALERT,
         muteAll: 'stops',
         quietHours: 'held',
+        ownReminder: true,
         note: 'any other coach alert',
       },
     ],
@@ -1014,7 +1030,10 @@ export const SENDERS: SenderRow[] = [
     kinds: ['community_message_received'],
     sends: 'push (no inbox row), behind FEATURE_COMMUNITY_SPACE_PUSH',
     muteAll: MUTE_CORE,
-    quietHours: { does: 'held', why: 'held to 08:00, a High alert too (not urgent)' },
+    quietHours: {
+      does: 'held',
+      why: 'held to the end of picked hours, a High alert too (not urgent)',
+    },
     mute: {
       does: 'stops',
       why: 'a left space, a space set to off, and a muted or left thread hear nothing (a muted thread still hears a High alert); planned again at send time',
@@ -1045,8 +1064,8 @@ export const SENDERS: SenderRow[] = [
     sends: 'inapp + push (pushToUser)',
     muteAll: { does: 'stops', why: 'pushAllowedByPreferences before pushToUser; the row stays' },
     quietHours: {
-      does: 'passes',
-      why: 'own time by the owner\'s "Push: agreed" (PF-3-BE, 10-30): "The 7th, the morning workout reminder (07:00, the client\'s own answer "morning"), keeps 07:00." pushToUser queues it in the one outbox (b#1192), where quietHoursFor never moves workout_reminder',
+      does: 'held',
+      why: 'it goes at 07:00, the client\'s own answer "morning" (owner, 10-30), with nothing picked; hours the client picked hold it (quietHoursFor)',
     },
     mute: NO_MUTE,
     blockBan: { does: 'n/a', why: "the client's own plan" },
@@ -1081,8 +1100,9 @@ export const SENDERS: SenderRow[] = [
     muteAll: { does: 'stops', why: 'muteAllStops before the push and the email; the row stays' },
     quietHours: {
       does: 'held',
-      why: 'QuietHoursPolicy defers the nudge (deferred_until the morning)',
+      why: 'the engine keeps to 08:00-21:00 (its own schedule, QuietHoursPolicy); hours the person picked hold the push (quietHoursFor)',
     },
+    ownReminder: true,
     mute: NO_MUTE,
     blockBan: { does: 'n/a', why: "the user's own activity" },
     recipient: 'the user a detector picks (README note 3)',
@@ -1122,7 +1142,7 @@ export const SENDERS: SenderRow[] = [
     muteAll: MUTE_CORE,
     quietHours: {
       does: 'held',
-      why: 'held to 08:00, except booking_reminder_1h and a session before 08:00 + 2 h',
+      why: 'held to the end of picked hours, except booking_reminder_1h and a session before that end + 2 h',
     },
     mute: NO_MUTE,
     blockBan: OWN_COACH,
@@ -1158,7 +1178,18 @@ export const SENDERS: SenderRow[] = [
       mute: NO_MUTE,
       blockBan: { does: 'n/a', why: 'no caller on main' },
       recipient: 'no caller on main (README)',
-      funnel: [{ kind, muteAll: 'stops', quietHours: 'held', note: 'no caller on main' }],
+      funnel: [
+        {
+          kind,
+          muteAll: 'stops',
+          quietHours: 'held',
+          ...(kind === NotificationKind.MISSED_CHECKIN ||
+          kind === NotificationKind.WEIGHT_TREND_ALERT
+            ? { ownReminder: true as const }
+            : {}),
+          note: 'no caller on main',
+        },
+      ],
       covered: 'funnel table here',
     }),
   ),
@@ -1172,7 +1203,10 @@ export const SENDERS: SenderRow[] = [
       does: 'stops',
       why: 'stops unless the context passes: a safety alert key or MUTE_ALL_PASS',
     },
-    quietHours: { does: 'held', why: 'held to 08:00 unless the safety alert is critical (urgent)' },
+    quietHours: {
+      does: 'held',
+      why: 'held to the end of picked hours unless the safety alert is critical (urgent)',
+    },
     mute: NO_MUTE,
     blockBan: { does: 'n/a', why: 'its callers above' },
     recipient: 'the coach its caller names',
@@ -1187,15 +1221,18 @@ export const SENDERS: SenderRow[] = [
       },
       {
         kind: NotificationKind.COACH_ALERT,
-        context: MUTE_ALL_PASS,
+        context: { ...MUTE_ALL_PASS, daytime: true },
         muteAll: 'passes',
         quietHours: 'held',
+        ownReminder: true,
         note: 'MUTE_ALL_PASS',
       },
       {
         kind: NotificationKind.COACH_ALERT,
+        context: { daytime: true },
         muteAll: 'stops',
         quietHours: 'held',
+        ownReminder: true,
         note: 'ordinary alert',
       },
     ],
@@ -1321,7 +1358,15 @@ export const SENDERS: SenderRow[] = [
         kind: NotificationKind.DRIP_RELEASED,
         muteAll: 'stops',
         quietHours: 'held',
-        note: 'not money',
+        note: 'a piece at a picked hour (not money)',
+      },
+      {
+        kind: NotificationKind.DRIP_RELEASED,
+        context: { daytime: true },
+        muteAll: 'stops',
+        quietHours: 'held',
+        ownReminder: true,
+        note: 'a piece that opens on a day, at no picked hour',
       },
     ],
     covered: 'funnel table here',
@@ -1389,6 +1434,7 @@ export const SENDERS: SenderRow[] = [
     sends: 'push (pushToUser)',
     muteAll: { does: 'passes', why: 'money: pushAllowedByPreferences with MUTE_ALL_PASS' },
     quietHours: QH_OUTBOX,
+    ownReminder: true,
     mute: NO_MUTE,
     blockBan: NO_ACTOR,
     recipient: 'the client whose trial ends',

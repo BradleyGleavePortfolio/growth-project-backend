@@ -66,7 +66,8 @@ export class UpsertBroadcastDto {
   recurrence?: Record<string, unknown> | null;
 
   @ApiPropertyOptional({
-    description: 'Bypasses recipient quiet hours. Use for time-critical notices only.',
+    description:
+      'Stored only. Every copy is in the chat at its time; its push waits only for quiet hours the client picked.',
   })
   @IsOptional()
   @IsBoolean()

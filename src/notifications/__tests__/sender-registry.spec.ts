@@ -86,6 +86,7 @@ import { MessageReceivedEmitter } from '../emitters/message-received.emitter';
 import { NotificationKind, type NotificationKindValue } from '../notification-kind';
 import { NotificationsService } from '../notifications.service';
 import { type ExpoPushClient, PushDeliveryService } from '../push/push-delivery.service';
+import { PICKED_21_TO_8 } from '../../../test/utils/picked-hours';
 import { pushOutboxWorld } from '../../../test/utils/push-outbox-fake';
 import { spaceAtSendTime } from '../../../test/utils/space-push-send-time-fake';
 import {
@@ -205,9 +206,9 @@ describe('KT-4 sender registry: the send sites in src/', () => {
         r.kinds.length > 0,
       ]).toEqual([r.file, r.fn, true, true, true]);
       if (r.driver) expect([r.fn, r.driver in DRIVERS]).toEqual([r.fn, true]);
-      // A direct pushToUser sender has no funnel quiet hours: its row must say how it keeps them, or name the gap.
+      // A direct pushToUser sender has no funnel entry: its row must say how it keeps quiet hours, or name the gap.
       if (r.via.includes('pushToUser') && r.quietHours.does === 'held' && !r.quietHours.gap) {
-        expect([r.fn, r.quietHours.why]).toEqual([r.fn, expect.stringMatching(/QuietHoursPolicy/)]);
+        expect([r.fn, r.quietHours.why]).toEqual([r.fn, expect.stringMatching(/quietHoursFor/)]);
       }
     }
   });
@@ -218,7 +219,7 @@ describe('KT-4 sender registry: the send sites in src/', () => {
 const TOKEN = 'ExponentPushToken[kt4senderregistry00001]';
 const ZONE = 'America/New_York';
 const DAY = new Date('2026-06-02T18:00:00Z'); // 14:00 in New York
-const NIGHT = new Date('2026-06-03T03:30:00Z'); // 23:30 in New York: quiet hours
+const NIGHT = new Date('2026-06-03T03:30:00Z'); // 23:30 in New York
 const MORNING = new Date('2026-06-03T12:00:00Z'); // 08:00 the next morning in New York
 const COACH = 'coach-a';
 const CLIENT = 'client-1';
@@ -226,17 +227,19 @@ const CLIENT = 'client-1';
 type Scenario =
   | 'baseline'
   | 'muteAll'
-  | 'quietHours'
+  | 'quietHours' // 23:30, and the person picked quiet hours to 08:00
+  | 'night' // QUIET-ZERO: 23:30, and they picked none
   | 'blocked'
   | 'banned'
   | 'threadMuted'
   | 'spaceMuted';
-const nowOf = (s: Scenario): Date => (s === 'quietHours' ? NIGHT : DAY);
+const nowOf = (s: Scenario): Date => (s === 'quietHours' || s === 'night' ? NIGHT : DAY);
 // timezone_updated_at: the zone is the person's own (recipient-timezone.ts trusts only a supplied zone).
 const prefsOf = (s: Scenario): Record<string, unknown> => ({
   muted: s === 'muteAll',
   timezone: ZONE,
   timezone_updated_at: DAY,
+  ...(s === 'quietHours' ? PICKED_21_TO_8 : {}),
 });
 
 let expoSend: jest.SpyInstance<Promise<ExpoPushTicket[]>, [ExpoPushMessage[]]>;
@@ -317,7 +320,7 @@ function core(user: string, scenario: Scenario, extraPrefs: Record<string, unkno
 /** A broadcast copy to CLIENT: the real deliverOne, the real MessageReceivedEmitter, the real core. */
 async function broadcast(s: Scenario): Promise<string> {
   const c = core(CLIENT, s);
-  const settle = jest.fn(async (_a: { data: { deliver_after?: Date } }) => ({ count: 1 }));
+  const settle = jest.fn(async () => ({ count: 1 }));
   const tx = {
     $queryRaw: jest.fn(async () => [{ status: 'sending' }]),
     coachMessage: { create: jest.fn(async () => ({ id: 'm1' })) },
@@ -366,18 +369,9 @@ async function broadcast(s: Scenario): Promise<string> {
     stub<BroadcastThreadMuteProbe>({ isThreadMuted: jest.fn(async () => s === 'threadMuted') }),
   );
   const status = await svc.deliverOne('d1', nowOf(s));
-  expect([s, status]).toEqual([
-    s,
-    s === 'blocked' ? 'skipped_blocked' : s === 'quietHours' ? 'deferred' : 'delivered',
-  ]);
+  // QUIET-ZERO: in the chat at any hour; quiet hours the client picked hold only the push (c.outcome).
+  expect([s, status]).toEqual([s, s === 'blocked' ? 'skipped_blocked' : 'delivered']);
   if (s === 'threadMuted') expect(c.rows()).toEqual([]); // a muted thread gets the message, no row and no push
-  if (status === 'deferred') {
-    // deliverOne holds the whole copy (message, row and push) to 08:00 in the client's zone.
-    const until = settle.mock.calls
-      .map(([a]) => a.data.deliver_after)
-      .find((d): d is Date => d instanceof Date);
-    return until && until.getTime() === MORNING.getTime() ? 'held' : `held to ${String(until)}`;
-  }
   return c.outcome();
 }
 
@@ -591,7 +585,7 @@ async function spacePush(s: Scenario): Promise<string> {
 
 /**
  * FR-1186R2 (LO-1186R2 C2; KG-HELD-BLOCK-MESSAGE, fixed by b#1192): a coach's message push to CLIENT through the real
- * MessageReceivedEmitter and the real funnel, held at 23:30 by quiet hours. In `blocked`, CLIENT blocks the
+ * MessageReceivedEmitter and the real funnel, held at 23:30 by the hours CLIENT picked. In `blocked`, CLIENT blocks the
  * coach while it waits. At 08:00 the real outbox worker runs: 'sent' when it hands the push to the transport.
  */
 async function heldMessage(s: Scenario): Promise<string> {
@@ -616,21 +610,31 @@ const DRIVERS: Record<
 > = {
   broadcast: {
     run: broadcast,
-    scenarios: ['baseline', 'muteAll', 'quietHours', 'blocked', 'threadMuted'],
+    scenarios: ['baseline', 'muteAll', 'quietHours', 'night', 'blocked', 'threadMuted'],
   },
   churnIntervention: {
     run: churnIntervention,
-    scenarios: ['baseline', 'muteAll', 'quietHours', 'blocked'],
+    scenarios: ['baseline', 'muteAll', 'quietHours', 'night', 'blocked'],
   },
-  scoutImport: { run: scoutImport, scenarios: ['baseline', 'muteAll', 'quietHours'] },
-  communityPush: { run: communityPush, scenarios: ['baseline', 'muteAll', 'quietHours'] },
-  dunningClientPush: { run: dunningClientPush, scenarios: ['baseline', 'muteAll', 'quietHours'] },
+  scoutImport: {
+    run: scoutImport,
+    scenarios: ['baseline', 'muteAll', 'quietHours', 'night'],
+  },
+  communityPush: {
+    run: communityPush,
+    scenarios: ['baseline', 'muteAll', 'quietHours', 'night'],
+  },
+  dunningClientPush: {
+    run: dunningClientPush,
+    scenarios: ['baseline', 'muteAll', 'quietHours', 'night'],
+  },
   spacePush: {
     run: spacePush,
     scenarios: [
       'baseline',
       'muteAll',
       'quietHours',
+      'night',
       'blocked',
       'banned',
       'spaceMuted',
@@ -642,6 +646,7 @@ const DRIVERS: Record<
 
 /** What the registry row says must happen in this case; a KNOWN GAP case expects what the code does today. */
 function expected(row: SenderRow, s: Scenario): { outcome: Outcome; gap?: KnownGapId } {
+  if (s === 'night') return { outcome: row.ownReminder ? 'held' : 'sent' };
   const rule: Rule | undefined =
     s === 'muteAll'
       ? row.muteAll
@@ -805,13 +810,14 @@ describe('KT-4 sender registry: the funnel holds every registered push kind to i
   const pushes = SENDERS.flatMap((r) =>
     (r.funnel ?? []).map((p) => [r, p, sentValues(byRow.get(r), p)] as const),
   );
-  type FunnelCase = 'baseline' | 'muteAll' | 'quietHours' | 'noConsent';
+  type FunnelCase = 'baseline' | 'muteAll' | 'quietHours' | 'night' | 'noConsent';
   const cases = pushes.flatMap(([row, p, sent]) => {
     const consentRow = (row.funnel ?? []).some((e) => e.consent === 'needed');
     const scenarios: FunnelCase[] = [
       'baseline',
       'muteAll',
       'quietHours',
+      'night',
       ...(consentRow ? (['noConsent'] as const) : []),
     ];
     const from =
@@ -830,7 +836,7 @@ describe('KT-4 sender registry: the funnel holds every registered push kind to i
               ? p.muteAll === 'stops'
                 ? 'none'
                 : 'sent'
-              : p.quietHours === 'held'
+              : (s === 'night' ? p.ownReminder : p.quietHours === 'held')
                 ? 'held'
                 : 'sent';
       return [

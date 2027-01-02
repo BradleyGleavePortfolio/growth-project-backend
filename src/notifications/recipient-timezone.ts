@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { COACH_ZONE_SELECT, knownCoachZone } from '../scheduling/coach-calendar-zone';
 import { usableTimeZone } from './local-time';
+import { type QuietHours, QUIET_HOURS_SELECT, pickedQuietHours } from './push/push-quiet-hours';
 
 // The time zone notification copy (and quiet hours) use for one recipient
 // (B-643-1; Opus B-647-1, Sol B-647-2: zone provenance). Order:
@@ -18,7 +19,7 @@ import { usableTimeZone } from './local-time';
 // does: the coach's profile, else the zone the coach's own phone gave.
 // UTC aliases and invalid names are skipped (see usableTimeZone). Returns
 // null when nothing usable is known; callers then write copy without a
-// clock time and do not apply quiet hours. Never a silent Pacific default.
+// clock time, and picked quiet hours cannot be placed. Never a silent Pacific default.
 // Never throws: a lookup failure must not block a notification.
 
 type TimeZoneReader = Pick<
@@ -111,4 +112,27 @@ export async function resolveRecipientTimeZone(
 ): Promise<string | null> {
   const resolved = await resolveRecipientTimeZoneWithSource(prisma, recipientUserId, sessionId);
   return resolved?.timeZone ?? null;
+}
+
+/**
+ * QUIET-ZERO: the quiet hours the recipient picked, or null. Never throws, as above: the push worker reads them again
+ * when it sends.
+ */
+export async function resolveRecipientQuietHours(
+  prisma: TimeZoneReader,
+  recipientUserId: string,
+): Promise<QuietHours | null> {
+  try {
+    return pickedQuietHours(
+      await prisma.notificationPreferences.findUnique({
+        where: { user_id: recipientUserId },
+        select: QUIET_HOURS_SELECT,
+      }),
+    );
+  } catch (err) {
+    logger.warn(
+      `quiet hours lookup failed for user=${recipientUserId}; the worker asks again: ${(err as Error).name}`,
+    );
+    return null;
+  }
 }

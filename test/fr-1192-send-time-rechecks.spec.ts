@@ -21,6 +21,7 @@ import type { ExpoPushClient } from '../src/notifications/push/expo-push-client'
 import { PushDeliveryService } from '../src/notifications/push/push-delivery.service';
 import type { PrismaService } from '../src/prisma.service';
 import type { SupabaseService } from '../src/supabase/supabase.service';
+import { PICKED_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 import { stub } from './utils/trial-fakes';
 
@@ -40,7 +41,11 @@ afterEach(() => {
 
 function rig() {
   const clock = { at: new Date(NIGHT) };
-  const zone = { timezone: LA, timezone_updated_at: new Date('2026-01-01T00:00:00Z') };
+  const zone = {
+    timezone: LA,
+    timezone_updated_at: new Date('2026-01-01T00:00:00Z'),
+    ...PICKED_21_TO_8,
+  };
   const world = pushOutboxWorld({
     now: () => clock.at,
     prefs: { [CLIENT]: { ...zone }, [COACH]: { ...zone } },
@@ -181,7 +186,7 @@ function broadcastFor(r: ReturnType<typeof rig>, authorId: string) {
     attempts: 0,
     recipient_id: CLIENT,
     run: {
-      urgent: true, // the message goes at 23:00; its push still waits for 08:00
+      urgent: true, // the message goes at 23:00; its push waits for the end of the hours the client picked
       body: 'Morning {first_name}, new block starts Monday.',
       card: null,
       segment: {},

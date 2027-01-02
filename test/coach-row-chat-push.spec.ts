@@ -29,6 +29,7 @@ import { PtmService } from '../src/ptm/ptm.service';
 import { SupabaseService } from '../src/supabase/supabase.service';
 import { fakeOf } from './ai-egress/ai-egress.fakes';
 import { whereMatches } from './utils/notification-where';
+import { PICKED_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld, type FakeOutboxRow } from './utils/push-outbox-fake';
 
 const COACH = '3b6f2d4e-8a1c-4f5e-9b7d-0c2a4e6f8a10';
@@ -43,7 +44,10 @@ const NY = 'America/New_York';
 const NOON = new Date('2026-06-02T16:00:00Z'); // 12:00 New York
 const NIGHT = new Date('2026-06-03T03:00:00Z'); // 23:00 New York
 const MORNING = new Date('2026-06-03T12:30:00Z'); // 08:30 New York
-const MESSAGE_LOCK_SCREEN = { title: 'New message', body: 'You have a new message. Open the app to read it.' };
+const MESSAGE_LOCK_SCREEN = {
+  title: 'New message',
+  body: 'You have a new message. Open the app to read it.',
+};
 const KEYS_ALLOWED = ['actionParams', 'actionScreen', 'deepLink', 'kind'];
 
 const savedEnv = { ...process.env };
@@ -58,20 +62,36 @@ const flush = async () => {
 
 type Row = Record<string, unknown>;
 const table = <T extends object>(rows: T[]) => ({
-  findFirst: jest.fn(async ({ where }: { where?: unknown }) => rows.find((r) => whereMatches(r, where ?? {})) ?? null),
-  findMany: jest.fn(async ({ where }: { where?: unknown }) => rows.filter((r) => whereMatches(r, where ?? {}))),
+  findFirst: jest.fn(
+    async ({ where }: { where?: unknown }) =>
+      rows.find((r) => whereMatches(r, where ?? {})) ?? null,
+  ),
+  findMany: jest.fn(async ({ where }: { where?: unknown }) =>
+    rows.filter((r) => whereMatches(r, where ?? {})),
+  ),
 });
 
 function world(at: Date = NOON) {
   const clock = { at };
-  const person = (id: string, role: string, coach_id: string | null, name: string) => ({ id, role, coach_id, name, deleted_at: null });
+  const person = (id: string, role: string, coach_id: string | null, name: string) => ({
+    id,
+    role,
+    coach_id,
+    name,
+    deleted_at: null,
+  });
   const people = [
     person(COACH, 'coach', null, 'Coach Penhallow'),
     person(OTHER_COACH, 'coach', null, 'Coach Tavistock'),
     person(CLIENT, 'student', COACH, CLIENT_NAME),
     person(OTHER_CLIENT, 'student', OTHER_COACH, 'Orla Fenwick'),
   ];
-  const zone = { timezone: NY, timezone_updated_at: new Date('2026-01-01T00:00:00Z'), muted: false };
+  const zone = {
+    timezone: NY,
+    timezone_updated_at: new Date('2026-01-01T00:00:00Z'),
+    muted: false,
+    ...PICKED_21_TO_8,
+  };
   const w = pushOutboxWorld({
     now: () => clock.at,
     tokens: Object.fromEntries(people.map((p) => [p.id, TOKEN(p.id)])),
@@ -105,7 +125,17 @@ function world(at: Date = NOON) {
     userBlock: { findFirst: jest.fn(async () => null) },
     coachThreadState: {
       findUnique: jest.fn(
-        async ({ where }: { where: { CoachThreadState_user_thread_key: { user_id: string; coach_id: string; client_id: string } } }) => {
+        async ({
+          where,
+        }: {
+          where: {
+            CoachThreadState_user_thread_key: {
+              user_id: string;
+              coach_id: string;
+              client_id: string;
+            };
+          };
+        }) => {
           const k = where.CoachThreadState_user_thread_key;
           const until = mutes.get(`${k.user_id}|${k.coach_id}|${k.client_id}`);
           return until ? { muted_until: until } : null;
@@ -114,11 +144,17 @@ function world(at: Date = NOON) {
     },
     coachMessage: {
       findFirst: jest.fn(async () => null),
-      create: jest.fn(async ({ data }: { data: Row }) => ({ ...data, id: `m-${(seq += 1)}`, created_at: clock.at })),
+      create: jest.fn(async ({ data }: { data: Row }) => ({
+        ...data,
+        id: `m-${(seq += 1)}`,
+        created_at: clock.at,
+      })),
     },
   };
   const prisma = fakeOf<PrismaService>(Object.create(db));
-  const send = jest.fn(async (m: ExpoPushMessage[]) => m.map((_, i) => ({ status: 'ok' as const, id: `t-${i}` })));
+  const send = jest.fn(async (m: ExpoPushMessage[]) =>
+    m.map((_, i) => ({ status: 'ok' as const, id: `t-${i}` })),
+  );
   class Clocked extends PushDeliveryService {
     protected now(): Date {
       return new Date(clock.at.getTime());
@@ -157,7 +193,25 @@ function world(at: Date = NOON) {
     const p = people.find((u) => u.id === client);
     if (p) p.coach_id = to;
   };
-  return { clock, w, db, people, inbox, mutes, notifications, delivery, emitter, messaging, clientWrites, coachWrites, sendNow, outboxFor, sentTo, move, send };
+  return {
+    clock,
+    w,
+    db,
+    people,
+    inbox,
+    mutes,
+    notifications,
+    delivery,
+    emitter,
+    messaging,
+    clientWrites,
+    coachWrites,
+    sendNow,
+    outboxFor,
+    sentTo,
+    move,
+    send,
+  };
 }
 type World = ReturnType<typeof world>;
 
@@ -167,7 +221,8 @@ const TODAY = (client: string) => ({
   deepLink: `tgp://messages/${client}`,
   kind: NotificationKind.MESSAGE_RECEIVED,
 });
-const linkId = (data: Record<string, unknown>) => String(data.deepLink).slice('tgp://messages/'.length);
+const linkId = (data: Record<string, unknown>) =>
+  String(data.deepLink).slice('tgp://messages/'.length);
 
 /** A broadcast delivery to CLIENT, faked like test/fr-1192-send-time-rechecks.spec.ts; its push goes through `r`. */
 function broadcastFor(r: World) {
@@ -180,23 +235,36 @@ function broadcastFor(r: World) {
       body: 'Morning {first_name}, the new block starts Monday.',
       card: null,
       segment: {},
-      broadcast: { id: 'b1', coach_id: COACH, author_user_id: COACH, status: 'sending', urgent: true },
+      broadcast: {
+        id: 'b1',
+        coach_id: COACH,
+        author_user_id: COACH,
+        status: 'sending',
+        urgent: true,
+      },
     },
   };
   const tx = {
-    $queryRaw: jest.fn(async (sql: TemplateStringsArray) => (sql.join('?').includes('"coach_broadcasts"') ? [{ status: 'sending' }] : [])),
+    $queryRaw: jest.fn(async (sql: TemplateStringsArray) =>
+      sql.join('?').includes('"coach_broadcasts"') ? [{ status: 'sending' }] : [],
+    ),
     coachMessage: { create: jest.fn(async () => ({ id: 'bm1' })) },
     coachMessageCard: { create: jest.fn(async () => ({})) },
     coachBroadcastDelivery: { updateMany: jest.fn(async () => ({ count: 1 })) },
   };
   const prisma = {
-    coachBroadcastDelivery: { updateMany: jest.fn(async () => ({ count: 1 })), findUnique: jest.fn(async () => delivery) },
+    coachBroadcastDelivery: {
+      updateMany: jest.fn(async () => ({ count: 1 })),
+      findUnique: jest.fn(async () => delivery),
+    },
     user: {
       findFirst: jest.fn(async () => ({ id: CLIENT, name: CLIENT_NAME })),
       findUnique: jest.fn(async () => ({ name: 'Coach Penhallow' })),
     },
     userBlock: { findFirst: jest.fn(async () => null) },
-    notificationPreferences: { findUnique: jest.fn(async () => ({ timezone: NY, muted: false, message_push: true })) },
+    notificationPreferences: {
+      findUnique: jest.fn(async () => ({ timezone: NY, muted: false, message_push: true })),
+    },
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   };
   return new BroadcastDispatcherService(
@@ -212,18 +280,23 @@ describe('COACH-ROW-CHAT-BE: a client writes to their coach (messaging.service.t
   it.each([
     ['1. messaging core v2 off', false],
     ['2. messaging core v2 on, the thread not muted', true],
-  ])('%s: the coach\'s push data is today\'s plus actionParams { clientId } equal to the deep link id', async (_name, v2) => {
-    if (v2) process.env.FEATURE_MESSAGING_CORE_V2 = 'true';
-    else delete process.env.FEATURE_MESSAGING_CORE_V2;
-    const r = world();
-    await r.clientWrites();
-    const [row] = r.outboxFor(COACH);
-    expect(r.outboxFor(COACH)).toHaveLength(1);
-    expect(row.data).toEqual({ ...TODAY(CLIENT), actionParams: { clientId: CLIENT } });
-    expect((row.data.actionParams as { clientId: string }).clientId).toBe(linkId(row.data));
-    await r.sendNow();
-    expect(r.sentTo(COACH).map((m) => m.data)).toEqual([{ ...TODAY(CLIENT), actionParams: { clientId: CLIENT } }]);
-  });
+  ])(
+    "%s: the coach's push data is today's plus actionParams { clientId } equal to the deep link id",
+    async (_name, v2) => {
+      if (v2) process.env.FEATURE_MESSAGING_CORE_V2 = 'true';
+      else delete process.env.FEATURE_MESSAGING_CORE_V2;
+      const r = world();
+      await r.clientWrites();
+      const [row] = r.outboxFor(COACH);
+      expect(r.outboxFor(COACH)).toHaveLength(1);
+      expect(row.data).toEqual({ ...TODAY(CLIENT), actionParams: { clientId: CLIENT } });
+      expect((row.data.actionParams as { clientId: string }).clientId).toBe(linkId(row.data));
+      await r.sendNow();
+      expect(r.sentTo(COACH).map((m) => m.data)).toEqual([
+        { ...TODAY(CLIENT), actionParams: { clientId: CLIENT } },
+      ]);
+    },
+  );
 
   it('3. held for quiet hours, then sent: the Expo message carries the same actionParams under the fixed message template', async () => {
     const r = world(NIGHT);
@@ -267,30 +340,39 @@ describe('COACH-ROW-CHAT-BE guards: everything else stays as it was', () => {
   it.each([
     ['v2 off', false],
     ['v2 on', true],
-  ])('6. no user text (%s): the client\'s name is in no data, context, title or body, and only the allowed keys are there', async (_n, v2) => {
-    if (v2) process.env.FEATURE_MESSAGING_CORE_V2 = 'true';
-    else delete process.env.FEATURE_MESSAGING_CORE_V2;
-    const r = world(NIGHT);
-    await r.clientWrites();
-    await r.coachWrites();
-    await r.sendNow(MORNING);
-    const rows = [...r.outboxFor(COACH), ...r.outboxFor(CLIENT)];
-    expect(rows).toHaveLength(2);
-    const words = [CLIENT_NAME, ...CLIENT_NAME.split(' '), TEXT];
-    for (const row of rows) {
-      const stored = JSON.stringify({ data: row.data, context: row.context, title: row.title, body: row.body });
-      for (const w of words) expect(stored).not.toContain(w);
-      expect(Object.keys(row.data).every((k) => KEYS_ALLOWED.includes(k))).toBe(true);
-      if (row.data.actionParams !== undefined) expect(Object.keys(row.data.actionParams as object)).toEqual(['clientId']);
-    }
-    const sent = r.send.mock.calls.flatMap((c) => c[0]);
-    expect(sent).toHaveLength(2);
-    for (const m of sent) {
-      const out = JSON.stringify({ data: m.data, title: m.title, body: m.body });
-      for (const w of words) expect(out).not.toContain(w);
-      expect(Object.keys(m.data ?? {}).every((k) => KEYS_ALLOWED.includes(k))).toBe(true);
-    }
-  });
+  ])(
+    "6. no user text (%s): the client's name is in no data, context, title or body, and only the allowed keys are there",
+    async (_n, v2) => {
+      if (v2) process.env.FEATURE_MESSAGING_CORE_V2 = 'true';
+      else delete process.env.FEATURE_MESSAGING_CORE_V2;
+      const r = world(NIGHT);
+      await r.clientWrites();
+      await r.coachWrites();
+      await r.sendNow(MORNING);
+      const rows = [...r.outboxFor(COACH), ...r.outboxFor(CLIENT)];
+      expect(rows).toHaveLength(2);
+      const words = [CLIENT_NAME, ...CLIENT_NAME.split(' '), TEXT];
+      for (const row of rows) {
+        const stored = JSON.stringify({
+          data: row.data,
+          context: row.context,
+          title: row.title,
+          body: row.body,
+        });
+        for (const w of words) expect(stored).not.toContain(w);
+        expect(Object.keys(row.data).every((k) => KEYS_ALLOWED.includes(k))).toBe(true);
+        if (row.data.actionParams !== undefined)
+          expect(Object.keys(row.data.actionParams as object)).toEqual(['clientId']);
+      }
+      const sent = r.send.mock.calls.flatMap((c) => c[0]);
+      expect(sent).toHaveLength(2);
+      for (const m of sent) {
+        const out = JSON.stringify({ data: m.data, title: m.title, body: m.body });
+        for (const w of words) expect(out).not.toContain(w);
+        expect(Object.keys(m.data ?? {}).every((k) => KEYS_ALLOWED.includes(k))).toBe(true);
+      }
+    },
+  );
 
   it('7. the inbox row is unchanged: kind, body, payload { senderName, threadId }, deep_link', async () => {
     const r = world();
@@ -312,7 +394,11 @@ describe('COACH-ROW-CHAT-BE guards: everything else stays as it was', () => {
     const r = world();
     await r.emitter.emit(COACH, { senderName: CLIENT_NAME });
     const [row] = r.outboxFor(COACH);
-    expect(row.data).toEqual({ actionScreen: 'Messages', deepLink: 'tgp://messages', kind: NotificationKind.MESSAGE_RECEIVED });
+    expect(row.data).toEqual({
+      actionScreen: 'Messages',
+      deepLink: 'tgp://messages',
+      kind: NotificationKind.MESSAGE_RECEIVED,
+    });
   });
 
   it('9. the collapse key and dedupe key are unchanged; two messages from one client collapse into one push', async () => {
@@ -321,7 +407,10 @@ describe('COACH-ROW-CHAT-BE guards: everything else stays as it was', () => {
     await r.clientWrites(CLIENT, 'Second note.');
     const rows = r.outboxFor(COACH);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ collapse_key: `${NotificationKind.MESSAGE_RECEIVED}:tgp://messages/${CLIENT}`, dedupe_key: null });
+    expect(rows[0]).toMatchObject({
+      collapse_key: `${NotificationKind.MESSAGE_RECEIVED}:tgp://messages/${CLIENT}`,
+      dedupe_key: null,
+    });
     await r.sendNow(MORNING);
     expect(r.sentTo(COACH)).toHaveLength(1);
   });
@@ -332,11 +421,24 @@ describe('COACH-ROW-CHAT-BE guards: everything else stays as it was', () => {
     await r.clientWrites(OTHER_CLIENT);
     r.move(CLIENT, OTHER_COACH);
     await r.sendNow(MORNING);
-    expect(r.outboxFor(COACH).map((x) => [x.status, x.result_code])).toEqual([['dropped', 'obsolete']]);
+    expect(r.outboxFor(COACH).map((x) => [x.status, x.result_code])).toEqual([
+      ['dropped', 'obsolete'],
+    ]);
     expect(r.sentTo(COACH)).toHaveLength(0);
     // Every queued push names, if anything, a client of its own coach at the time it was queued.
-    expect(r.outboxFor(COACH).map((x) => (x.data.actionParams as { clientId?: string } | undefined)?.clientId ?? CLIENT)).toEqual([CLIENT]);
-    expect(r.outboxFor(OTHER_COACH).map((x) => (x.data.actionParams as { clientId?: string } | undefined)?.clientId ?? OTHER_CLIENT)).toEqual([OTHER_CLIENT]);
+    expect(
+      r
+        .outboxFor(COACH)
+        .map((x) => (x.data.actionParams as { clientId?: string } | undefined)?.clientId ?? CLIENT),
+    ).toEqual([CLIENT]);
+    expect(
+      r
+        .outboxFor(OTHER_COACH)
+        .map(
+          (x) =>
+            (x.data.actionParams as { clientId?: string } | undefined)?.clientId ?? OTHER_CLIENT,
+        ),
+    ).toEqual([OTHER_CLIENT]);
     expect(r.sentTo(OTHER_COACH).map((m) => m.to)).toEqual([TOKEN(OTHER_COACH)]);
   });
 

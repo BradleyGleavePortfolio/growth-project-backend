@@ -5,7 +5,7 @@
  * the real dispatcher, the message goes through MessagingService, its emitter, NotificationsService and
  * PushDeliveryService, and the address of a phone arrives through UsersService as the app sends it. Only the last
  * step, the service that rings the phones, is stood in for: it writes down what it was asked to ring. The clients give
- * a zone in which it is noon now, so no quiet hours are in the way but where a test wants them.
+ * a zone in which it is noon now; one of them has picked quiet hours.
  * Runs in rls-live-tests. Gate: TEST_DATABASE_URL (CI=true without it fails).
  */
 import { randomBytes, randomUUID } from 'crypto';
@@ -377,8 +377,12 @@ const phone = () => `ExponentPushToken[${randomBytes(11).toString('hex')}]`;
     }
   });
 
-  it('at night it waits for eight in the morning', async () => {
+  it('in the quiet hours she picked it waits for their end', async () => {
     const maya = await client('Maya Lopez', 23);
+    await prisma.notificationPreferences.update({
+      where: { user_id: maya },
+      data: { quiet_hours_enabled: true, quiet_hours_start: '22:00', quiet_hours_end: '08:00' },
+    });
     await writes(maya, 'Hello.');
     await prisma.pushOutbox.updateMany({
       where: { user_id: maya },
