@@ -9,6 +9,7 @@ import { NotificationKind } from '../notifications/notification-kind';
 import { REFUND_STOPS } from './drop-status';
 import { pieceName } from './given-pieces';
 import { heldForHour, nobodyToSendTo, textToSend, type TextStop } from './text-gate';
+import { startsAt, trainAfterRunning } from './welcome-package';
 import { isLiveAccess, liveAccessWhere } from '../checkout/dunning-v2/dunning-grace';
 
 // PR-10 — DripDispatcherCron.
@@ -97,6 +98,9 @@ export class DripDispatcherCron {
     }
     this.running = true;
     try {
+      await trainAfterRunning(this.prisma).catch((err: unknown) =>
+        this.logger.warn(`welcome training not placed: ${err instanceof Error ? err.name : ''}`),
+      );
       const stats = await this.runOnce();
       if (stats.delivered > 0 || stats.retried > 0 || stats.failed_permanently > 0) {
         this.logger.log(
@@ -414,6 +418,7 @@ export class DripDispatcherCron {
         clientPurchaseId: isResend ? null : purchase.id,
         contentId: isResend ? null : drop.content_id,
         pieceId: drop.content_id,
+        startAt: await startsAt(this.prisma, drop, purchase.client_user_id),
         // Cron path: no ambient outer $transaction — the resolver writes
         // commit on this.prisma directly.
       });

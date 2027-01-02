@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { FoodService } from '../food/food.service';
+import { countNotKnown } from '../food/food-not-known';
 import { LogFoodDto, UpdateLogEntryDto } from './log.dto';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { Events } from '../analytics/events';
@@ -131,7 +132,7 @@ export class LogService {
     return slot?.id ?? null;
   }
 
-  async getDaily(userId: string, date: string) {
+  async getDaily(userId: string, date: string, days = 1) {
     const targetDate = new Date(date);
     const entries = await this.prisma.loggedFoodEntry.findMany({
       where: { user_id: userId, date: targetDate },
@@ -158,13 +159,15 @@ export class LogService {
       total_protein_g = 0,
       total_carbs_g = 0,
       total_fat_g = 0;
+    const sum = { foods_without_number: { carbs_g: 0, fat_g: 0 } };
 
     entries.forEach((e) => {
       const q = e.quantity_multiplier;
       total_calories += e.food_item.calories * q;
       total_protein_g += e.food_item.protein_g * q;
-      total_carbs_g += e.food_item.carbs_g * q;
-      total_fat_g += e.food_item.fat_g * q;
+      total_carbs_g += (e.food_item.carbs_g ?? 0) * q;
+      total_fat_g += (e.food_item.fat_g ?? 0) * q;
+      countNotKnown(sum, e.food_item);
     });
 
     return {
@@ -174,6 +177,8 @@ export class LogService {
       total_protein_g: Math.round(total_protein_g),
       total_carbs_g: Math.round(total_carbs_g),
       total_fat_g: Math.round(total_fat_g),
+      // QUICK-ADD: always there, so that the phone knows this server takes a food without its carbs and fat.
+      ...sum,
       remaining_calories: Math.round(tCal - total_calories),
       remaining_protein_g: Math.round(tPro - total_protein_g),
       remaining_carbs_g: Math.round(tCarb - total_carbs_g),
@@ -185,7 +190,23 @@ export class LogService {
         fat_g: tFat,
       },
       macro_targets_source: shown.source,
+      ...(days >= 2 ? { before: await this.daysBefore(userId, targetDate, Math.min(Math.trunc(days), 7) - 1) } : {}),
     };
+  }
+
+  /** FOOD-DAYS: the caller's entries of the `count` days before `date`, newest day first; a day with none is an empty one. */
+  private async daysBefore(userId: string, date: Date, count: number) {
+    const dayAt = (back: number) => new Date(date.getTime() - back * 24 * 60 * 60 * 1000);
+    const found = await this.prisma.loggedFoodEntry.findMany({
+      where: { user_id: userId, date: { gte: dayAt(count), lt: date } },
+      include: { food_item: true },
+      orderBy: { logged_at: 'asc' },
+    });
+    const entries = this.mealPhotos ? await this.mealPhotos.withPhotos(found) : found;
+    return Array.from({ length: count }, (_, i) => dayAt(i + 1)).map((day) => ({
+      date: day.toISOString().split('T')[0],
+      entries: entries.filter((e) => e.date.getTime() === day.getTime()),
+    }));
   }
 
   async updateEntry(userId: string, entryId: string, data: UpdateLogEntryDto) {
@@ -249,8 +270,9 @@ export class LogService {
       if (!byDate[d]) byDate[d] = { date: d, calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
       byDate[d].calories += e.food_item.calories * e.quantity_multiplier;
       byDate[d].protein_g += e.food_item.protein_g * e.quantity_multiplier;
-      byDate[d].carbs_g += e.food_item.carbs_g * e.quantity_multiplier;
-      byDate[d].fat_g += e.food_item.fat_g * e.quantity_multiplier;
+      byDate[d].carbs_g += (e.food_item.carbs_g ?? 0) * e.quantity_multiplier;
+      byDate[d].fat_g += (e.food_item.fat_g ?? 0) * e.quantity_multiplier;
+      countNotKnown(byDate[d], e.food_item);
     });
 
     return Object.values(byDate);

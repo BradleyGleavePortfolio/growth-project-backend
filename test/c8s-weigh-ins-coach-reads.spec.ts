@@ -107,6 +107,7 @@ function world(weighInsShared: boolean) {
     workoutSession: [],
     clientWorkoutAssignment: [],
     message: [],
+    coachMessage: [],
     coachAlert: [],
   };
   const model = (name: string) => ({

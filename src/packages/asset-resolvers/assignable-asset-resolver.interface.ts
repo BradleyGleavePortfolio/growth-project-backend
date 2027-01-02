@@ -81,6 +81,8 @@ export interface AssignableAssetMaterialiseInput {
    * Never a dedup key: that is `contentId`, which a re-send leaves out on purpose.
    */
   pieceId?: string | null;
+  /** WELCOME-AFTER: when training starts that is given before its day; absent: now. */
+  startAt?: Date;
   /**
    * Ambient Prisma transaction. When provided (immediate-at-checkout inline
    * fan-out path), the resolver MUST use it for its own writes and MUST NOT

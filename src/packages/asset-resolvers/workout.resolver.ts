@@ -121,7 +121,7 @@ export class WorkoutAssetResolver implements AssignableAssetResolver {
         actingUserId: acting.tenantCoachId,
         authorKind: 'coach' as const,
         clientId: input.clientId,
-        startAt: new Date(Date.now() + ASSIGN_DEFAULT_OFFSET_MS),
+        startAt: input.startAt ?? new Date(Date.now() + ASSIGN_DEFAULT_OFFSET_MS),
         deliveryKey: this.buildProgramDeliveryKey({
           clientId: input.clientId,
           assetId: input.assetId,
@@ -140,7 +140,7 @@ export class WorkoutAssetResolver implements AssignableAssetResolver {
     // Schedule for "now" by default; PR-9/PR-10 will pass an explicit
     // `scheduled_for` via the fan-out brief. For the resolver-only PR
     // we use the drop's fire-time semantics (drop is firing now).
-    const scheduledFor = new Date(Date.now() + ASSIGN_DEFAULT_OFFSET_MS);
+    const scheduledFor = input.startAt ?? new Date(Date.now() + ASSIGN_DEFAULT_OFFSET_MS);
 
     // Deterministic idempotency key — same purchase+content MUST collapse
     // to one assignment under retry, INCLUDING the rollback-and-retry path

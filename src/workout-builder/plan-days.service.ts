@@ -12,6 +12,7 @@ import { zonedWallTimeToUtc } from '../broadcasts/tz';
 import { clientWeek } from '../coach/client-week';
 import { NotificationsService } from '../notifications/notifications.service';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
+import { welcomeFollowsInTx } from '../onboarding/kept-program';
 import { PrismaService } from '../prisma.service';
 import { openFromToday, plannedDay, plannedMoment } from '../workout/planned-day';
 import {
@@ -314,7 +315,7 @@ export class PlanDaysService {
    * day the client left out is back on the plan; no day of `also` is, and none goes before today. The lock is the one of
    * a save, so a finish, a skip, a client's own move, a save and a removal wait or are seen, and the number of queries
    * does not grow with the days. `key` is kept beside the edits of the day: the same tap again finds what it moved, and
-   * moves nothing. The client is not told, as of a day taken off.
+   * moves nothing. The others are marked as moved too, each with its own dates. The client is not told, as of a day taken off.
    */
   async move(
     caller: Caller,
@@ -359,26 +360,37 @@ export class PlanDaysService {
         // Left out: the day itself alone goes back on the plan, also on its own date. Any other needs another date.
         if (!d || d.completed_at || (d.skipped_at ? one !== id : by === 0)) return [];
         const day = new Date(Date.parse(d.day) + by).toISOString().slice(0, 10);
-        return day < today ? [] : [{ id: one, day }];
+        return day < today ? [] : [{ id: one, was: d.day, day }];
       });
       if (goes.length === 0) return [];
 
       // An old day followed the shared plan until now: from here on it has a copy of its own, as after a save.
       if (!copy) await this.workoutBuilder.writeAssignmentSnapshot(tx, id, a.workout_plan_id);
+      await welcomeFollowsInTx(tx, clientId, new Map(goes.map((d) => [d.id, d.day])));
       const dates = goes.map((d) => ({ id: d.id, at: plannedMoment(d.day, dayOf) }));
       await tx.$executeRaw`
         UPDATE "ClientWorkoutAssignment" AS a SET "scheduled_for" = d."at", "skipped_at" = NULL
         FROM jsonb_to_recordset(${JSON.stringify(dates)}::jsonb) AS d("id" text, "at" timestamp)
         WHERE a."id" = d."id"`;
       const change = { change_id: key, by: caller.id, at: new Date().toISOString() };
-      const part = { moved: { ...change, from, to, ids: goes.map((d) => d.id) } };
+      // Each of them was moved by hand (touchedByCoach). An older one of `also` without a copy has no place for it.
+      const marks = [
+        { id, part: { moved: { ...change, from, to, ids: goes.map((d) => d.id) } } },
+        ...goes
+          .filter((d) => d.id !== id)
+          .map((d) => ({
+            id: d.id,
+            part: { moved: { ...change, from: d.was, to: d.day, ids: [d.id] } },
+          })),
+      ];
       await tx.$executeRaw`
-        UPDATE "ClientWorkoutAssignmentSnapshot"
-        SET "coach_edits_json" = COALESCE("coach_edits_json", '{}') || ${JSON.stringify(part)}::jsonb
-        WHERE "assignment_id" = ${id}`;
+        UPDATE "ClientWorkoutAssignmentSnapshot" AS s
+        SET "coach_edits_json" = COALESCE(s."coach_edits_json", '{}') || m."part"
+        FROM jsonb_to_recordset(${JSON.stringify(marks)}::jsonb) AS m("id" text, "part" jsonb)
+        WHERE s."assignment_id" = m."id"`;
       const what = { change_id: key, days: goes.length, moved: true };
       await this.record(tx, caller, clientId, id, source, what);
-      return goes;
+      return goes.map((d) => ({ id: d.id, day: d.day }));
     });
     const went = new Set(moved.map((d) => d.id));
     return { moved, stayed: ids.slice(1).filter((one) => !went.has(one)) };

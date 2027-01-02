@@ -44,6 +44,7 @@ import { RealMealPlansService } from '../../src/real-meal-plans/real-meal-plans.
 import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
 import { SupabaseService } from '../../src/supabase/supabase.service';
 import { PlanDaysService } from '../../src/workout-builder/plan-days.service';
+import { takeOffPlan } from '../../src/workout-builder/planned-workout-removal';
 import { ProgramDeliveryService } from '../../src/workout-builder/program-delivery.service';
 import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
 import { plannedDay } from '../../src/workout/planned-day';
@@ -208,7 +209,12 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
     return (await prisma.inviteCode.create({ data })).code;
   };
 
-  const minute = () => cron.runOnce(new Date(Date.now() + 1000));
+  /** One minute of the server's own clock: the tick as it runs there, which only a test run leaves out. */
+  const minute = async () => {
+    const was = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'live';
+    await cron.tick().finally(() => (process.env.NODE_ENV = was));
+  };
   /** Joins with a code, and one minute goes by. */
   const join = async (who: string, code: string) => {
     const { join: answer, grant } = await invites.attachUserToCoachByCode(who, code);
@@ -251,6 +257,14 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
     chat: [HELLO(first)],
   });
   const NOTHING = { programs: {}, food: [], chat: [] };
+  /** `n` days after the client's own today. */
+  const local = (n: number) => day(new Date(Date.parse(planned(new Date())) + n * DAY));
+  /** The days of one program in the calendar, as the client reads them. */
+  const days = async (who: string, name: string) => {
+    const where = { client_id: who, workout_plan: { program: { name } } };
+    const rows = await prisma.clientWorkoutAssignment.findMany({ where });
+    return rows.map((r) => planned(r.scheduled_for)).sort();
+  };
   /** The coach's list of a package: what each client was given. */
   const list = async (coach_id: string, package_id: string) => {
     const { subscribers } = await packages.listSubscribers(coach_id, package_id);
@@ -436,7 +450,7 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
       expect(chosen).toHaveLength(1);
     });
 
-    it('a program and a meal plan that run already stay alone, and the coach reads what was left out', async () => {
+    it('a program and a meal plan that run already stay alone: the new program waits, the meal plan is left out', async () => {
       const [old, lee] = [await newCoach('Old'), await newCoach('Lee')];
       await live(old.id, 'Before');
       const welcome = await live(lee.id, 'Welcome');
@@ -446,11 +460,16 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
       await prisma.user.update({ where: { id: eli }, data: { coach_id: null } });
       expect(await join(eli, lee.link)).toBe('granted: Welcome, created');
       expect(await has(eli)).toEqual({
-        ...{ programs: { 'Before program': 4 }, food: ['Before meals'] },
+        ...{ programs: { 'Before program': 4, 'Welcome program': 4 }, food: ['Before meals'] },
         chat: [HELLO('Eli'), HELLO('Eli')],
       });
+      // Two weeks of the one before, then the new one.
+      expect(await days(eli, 'Welcome program')).toEqual([14, 16, 21, 23].map(local));
       expect(await list(lee.id, welcome)).toEqual({
-        'Eli Eck': { ...GIVEN, given: ['message'], left_out: ['Program', 'Meal plan'] },
+        'Eli Eck': {
+          ...{ given: ['message'], coming: ['program', 'check-in'], failed: [] },
+          left_out: ['Meal plan'],
+        },
       });
     });
 
@@ -603,6 +622,182 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
     });
   });
 
+  describe('who has a ready program when they join', () => {
+    const WELCOME = 'Welcome program';
+    const AFTER = [29, 31, 36, 38];
+    const teaches = async () => {
+      const lee = await newCoach('Lee');
+      const welcome = await live(lee.id, 'Welcome');
+      await packages.setWelcome(lee.id, welcome, true);
+      return { ...lee, welcome };
+    };
+    /** Ends the sign-up questions without a coach: a ready program of four weeks, from tomorrow. */
+    const trains = async (name: string, over: Json = {}) => {
+      const who = await person(name);
+      const { program: ready } = await consults(who, { C1: local(1), ...over });
+      return { who, ready: ready.name };
+    };
+    const enters = (who: string, code: string) => invites.attachUserToCoachByCode(who, code);
+    const readyDays = (client_id: string, name: string) =>
+      prisma.clientWorkoutAssignment.findMany({
+        where: { client_id, workout_plan: { program: { name } } },
+        orderBy: { scheduled_for: 'asc' },
+        select: { id: true, scheduled_for: true, workout_plan: { select: { program_id: true } } },
+      });
+    /** So many days go by for what the client has in the calendar, and since they joined. */
+    const ago = async (who: string, n: number) => {
+      await prisma.$executeRaw`UPDATE "ClientWorkoutAssignment"
+        SET "scheduled_for" = "scheduled_for" - make_interval(days => ${n}::int) WHERE "client_id" = ${who}`;
+      await prisma.$executeRaw`UPDATE "ClientPurchase"
+        SET "created_at" = "created_at" - make_interval(days => ${n}::int) WHERE "client_user_id" = ${who}`;
+      await prisma.$executeRaw`UPDATE "ScheduledDrop" AS d
+        SET "fire_at" = d."fire_at" - make_interval(days => ${n}::int),
+          "created_at" = d."created_at" - make_interval(days => ${n}::int)
+        FROM "ClientPurchase" p WHERE p."id" = d."client_purchase_id" AND p."client_user_id" = ${who}`;
+    };
+    const takesOff = (coach_id: string, who: string, program_id: string) =>
+      prisma.$transaction((tx) =>
+        takeOffPlan(
+          tx,
+          { actorId: coach_id, tenantId: coach_id, clientId: who },
+          { programIds: [program_id] },
+        ),
+      );
+
+    it("the coach's welcome program starts when the ready one ends, once; the rest comes as at every joining", async () => {
+      const lee = await teaches();
+      const { who, ready } = await trains('Nora North');
+      const before = await days(who, ready);
+      expect(before[0]).toBe(local(1));
+      expect(await join(who, lee.link)).toBe('granted: Welcome, created');
+      await minute();
+      expect(await days(who, ready)).toEqual(before);
+      expect(await days(who, WELCOME)).toEqual(AFTER.map(local));
+      const { food, chat } = await has(who);
+      expect({ food, chat }).toEqual({ food: ['Welcome meals'], chat: [HELLO('Nora')] });
+      const coming = ['program', 'check-in'];
+      expect(await list(lee.id, lee.welcome)).toEqual({
+        'Nora North': { ...GIVEN, given: ['meal plan', 'message'], coming },
+      });
+    });
+
+    it('what the package gives later waits as long; a date of the coach that is later anyway stays', async () => {
+      const lee = await teaches();
+      const more = { asset_type: 'workout_program', asset_id: await program(lee.id, 'More') };
+      const release_at = inDays(60).toISOString();
+      for (const on of [
+        { cadence_kind: 'relative_to_purchase', cadence_payload: { offset_days: 2 } },
+        { cadence_kind: 'fixed_calendar', cadence_payload: { release_at } },
+      ])
+        await contents.attach(lee.id, lee.id, lee.welcome, stub({ ...more, ...on }));
+      const bench = { exercise_external_id: 'bench', order: 0, sets: 3 };
+      const exercises = { create: { ...bench, reps_or_duration_seconds: 8 } };
+      const { id: asset_id } = await prisma.workoutPlan.create({
+        data: { coach_id: lee.id, name: 'Test day', type: 'strength', exercises },
+      });
+      const once = { asset_type: 'workout_plan', asset_id, cadence_kind: 'immediate' };
+      await contents.attach(lee.id, lee.id, lee.welcome, stub({ ...once, cadence_payload: {} }));
+      const { who } = await trains('Nora North');
+      await join(who, lee.link);
+      const single = { client_id: who, workout_plan: { name: 'Test day' } };
+      const [test] = await prisma.clientWorkoutAssignment.findMany({ where: single });
+      expect(planned(test.scheduled_for)).toBe(local(29));
+      const drops = await prisma.scheduledDrop.findMany({
+        where: { asset_id: more.asset_id, client_purchase: { client_user_id: who } },
+        orderBy: { cadence_kind: 'desc' },
+      });
+      expect(drops.map((d) => [d.status, planned(d.fire_at!)])).toEqual([
+        ['pending', local(31)],
+        ['pending', planned(new Date(release_at))],
+      ]);
+    });
+
+    it('the coach takes the ready program off: the welcome program starts the next day', async () => {
+      const lee = await teaches();
+      const { who, ready } = await trains('Nora North');
+      await join(who, lee.link);
+      const [first] = await readyDays(who, ready);
+      await takesOff(lee.id, who, first.workout_plan.program_id!);
+      expect(await days(who, ready)).toEqual([]);
+      expect(await days(who, WELCOME)).toEqual([1, 3, 8, 10].map(local));
+    });
+
+    it('not so after a yes among the health questions, nor once somebody has touched it', async () => {
+      const lee = await teaches();
+      const ivy = await trains('Ivy Ire', { P4: 'yes' });
+      const hal = await trains('Hal Hay');
+      for (const { who } of [ivy, hal]) await join(who, lee.link);
+      const where = { client_id: hal.who, workout_plan: { program: { name: WELCOME } } };
+      await prisma.clientWorkoutAssignment.updateMany({ where, data: { started_at: new Date() } });
+      for (const { who, ready } of [ivy, hal]) {
+        const [first] = await readyDays(who, ready);
+        await takesOff(lee.id, who, first.workout_plan.program_id!);
+        expect(await days(who, WELCOME)).toEqual(AFTER.map(local));
+      }
+    });
+
+    it('the coach moves the last day of the ready program: the welcome program waits as much longer', async () => {
+      const lee = await teaches();
+      const { who, ready } = await trains('Nora North');
+      await join(who, lee.link);
+      const [last] = (await readyDays(who, ready)).reverse();
+      const from = planned(last.scheduled_for);
+      const to = day(new Date(Date.parse(from) + 3 * DAY));
+      const caller = { id: lee.id, role: 'coach' };
+      await planDays.move(stub(caller), who, { id: last.id, from, to }, randomUUID(), stub({}));
+      expect(await days(who, WELCOME)).toEqual(AFTER.map((n) => local(n + 3)));
+    });
+
+    it('leaves the coach at once: nothing more comes from there; the next coach follows what is planned', async () => {
+      const [lee, max] = [await teaches(), await teaches()];
+      const [pia, two] = [await trains('Pia Penn'), await trains('Tom Tell')];
+      await join(two.who, lee.link);
+      await enters(pia.who, lee.link);
+      const leave = { where: { id: { in: [pia.who, two.who] } }, data: { coach_id: null } };
+      await prisma.user.updateMany(leave);
+      await minute();
+      expect(await days(pia.who, WELCOME)).toEqual([]);
+      for (const { who } of [pia, two]) await join(who, max.link);
+      expect(await days(pia.who, WELCOME)).toEqual(AFTER.map(local));
+      // Two welcome programs never run side by side.
+      const both = [...AFTER, 43, 45, 50, 52];
+      expect(await days(two.who, WELCOME)).toEqual(both.map(local));
+      const where = { client_id: two.who, workout_plan: { coach_id: lee.id } };
+      const [old] = await prisma.clientWorkoutAssignment.findMany({
+        where,
+        select: { workout_plan: { select: { program_id: true } } },
+      });
+      await takesOff(max.id, two.who, old.workout_plan.program_id!);
+      expect(await days(two.who, WELCOME)).toEqual(AFTER.map(local));
+    });
+
+    it('joined before this was built: it follows the ready one, or starts today when that is over', async () => {
+      const lee = await teaches();
+      const [nora, oda, ben] = [
+        await trains('Nora North'),
+        await trains('Oda Oak'),
+        await trains('Ben Bell'),
+      ];
+      for (const { who } of [nora, oda, ben]) await enters(who, lee.link);
+      await ago(nora.who, 10);
+      await ago(oda.who, 40);
+      // The coach read that it was left out, and gave one by hand since.
+      const own = { masterProgramId: await program(lee.id, 'By hand'), tenantCoachId: lee.id };
+      await new ProgramDeliveryService(prisma).deliver({
+        ...{ ...own, actingUserId: lee.id, clientId: ben.who, startAt: inDays(30) },
+        deliveryKey: `bulk:${randomUUID()}`,
+        authorKind: 'coach',
+        source: 'bulk_assign',
+      });
+      await minute();
+      expect(await days(nora.who, WELCOME)).toEqual(AFTER.map((n) => local(n - 10)));
+      expect(await days(oda.who, WELCOME)).toEqual([0, 2, 7, 9].map(local));
+      expect(await days(ben.who, WELCOME)).toEqual([]);
+      const { 'Ben Bell': read } = await list(lee.id, lee.welcome);
+      expect(read.left_out).toEqual(['Program']);
+    });
+  });
+
   describe('an evening on the Pacific coast, when it is the next day in UTC already', () => {
     beforeAll(() => {
       // Only the date is held still, at the next 01:00 UTC: 5 or 6 in the afternoon there.
@@ -630,14 +825,31 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
       const rows = await prisma.clientWorkoutAssignment.findMany({ where: { client_id: who } });
       return rows.map((r) => planned(r.scheduled_for)).sort();
     };
-    /** `n` days after the client's own today. */
-    const local = (n: number) => day(new Date(Date.parse(planned(new Date())) + n * DAY));
 
     it('the program starts on the day the client picks, not the day before', async () => {
       const gus = await joins('Gus Gray');
       expect(await calendar(gus)).toEqual([0, 2, 7, 9].map(local));
       await consults(gus, { C1: local(1) });
       expect(await calendar(gus)).toEqual([1, 3, 8, 10].map(local));
+    });
+
+    it('the last day of a ready program is this evening: the welcome program does not start beside it', async () => {
+      const lee = await newCoach('Lee');
+      await packages.setWelcome(lee.id, await live(lee.id, 'Welcome'), true);
+      const who = await person('Nora North');
+      await prisma.notificationPreferences.create({
+        data: { user_id: who, timezone: PACIFIC, timezone_updated_at: new Date() },
+      });
+      const { program: ready } = await consults(who, { C1: local(1) });
+      const last = Date.parse((await days(who, ready.name)).reverse()[0]);
+      const by = (last - Date.parse(local(0))) / DAY;
+      await prisma.$executeRaw`UPDATE "ClientWorkoutAssignment"
+        SET "scheduled_for" = "scheduled_for" - make_interval(days => ${by}::int) WHERE "client_id" = ${who}`;
+      await join(who, lee.link);
+      // Four weeks from the first day, which was so many days ago.
+      const start = 29 - by;
+      expect(start).toBeGreaterThan(0);
+      expect(await days(who, 'Welcome program')).toEqual([0, 2, 7, 9].map((n) => local(start + n)));
     });
 
     it('the meal plan is on the food page the same evening', async () => {

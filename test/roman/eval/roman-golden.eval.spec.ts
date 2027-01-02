@@ -608,7 +608,7 @@ describe('R8 layer 7 — tools, memory and coach method (G38–G47)', () => {
   it('G39: last Tuesday via food_day; past-day kcal and protein from the tool pass the reply check', async () => {
     const w = toolWorld();
     const reply =
-      'On Tuesday 22 September you logged 999 kcal and 99 g protein, in one entry. Logging each meal on its own would show what made up that day.';
+      'On Tuesday, September 22, you logged 999 kcal and 99 g protein, in one entry. Logging each meal on its own would show what made up that day.';
     const t = await runTurn(w, r11('G39'), {
       script: [use('food_day', { date: '2026-09-22' }), reply],
     });
