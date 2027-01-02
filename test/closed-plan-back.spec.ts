@@ -21,6 +21,7 @@ import { validateSync } from 'class-validator';
 import { FakePrisma } from './support/dunning-v2-fake-prisma';
 import { FakeStripeBilling, type FakeSubscription } from './support/fake-stripe-billing';
 import { partialDouble } from './support/typed-double';
+import { StripeConnectApiError } from '../src/connect/stripe-connect-api.service';
 
 const DAY = 24 * 60 * 60_000;
 const T0 = new Date('2026-10-05T16:00:00.000Z');
@@ -136,6 +137,12 @@ const confirm = (
   setupId: string,
   lines: Array<{ invoice_id: string; amount_cents: number; currency: string }>,
 ) => w.billing.confirmCardUpdate('client-1', setupId, lines);
+
+/** Stripe does not answer, or says no. */
+const noAnswer = () =>
+  new StripeConnectApiError('Stripe API timed out', 503, 'request_timeout', 'api_error');
+const refusal = (httpStatus: number, code: string | null) =>
+  new StripeConnectApiError('refused', httpStatus, code, 'invalid_request_error');
 
 const expectClosed = (w: World) => {
   expect(plan(w)).toMatchObject({ status: 'past_due', entitlement_active: false });
@@ -414,6 +421,166 @@ describe('CLOSED-PLAN-BE: a plan closed for not paying, and the way back', () =>
     ]);
     expect(w.stripe.charges).toEqual([]);
     expectClosed(w);
+  });
+
+  it.each([
+    ['no upcoming invoice', 404, 'invoice_upcoming_none'],
+    ['any other no', 400, null],
+  ] as const)(
+    'Stripe shows no price of a closed plan (%s): it is closed all the same, and the way back is open',
+    async (_name, httpStatus, code) => {
+      const w = world();
+      w.stripe.previewPeriodFromToday = () => Promise.reject(refusal(httpStatus, code));
+      await closeIt(w);
+      expect(cycle(w).billing_paused_at).toBeInstanceOf(Date);
+      await away(w);
+      expectClosed(w);
+      expect(w.stripe.callsOf('pauseSubscriptionCollection')).toHaveLength(1);
+      expect((await w.billing.getPaymentQuote('client-1')).lines).toEqual([
+        expect.objectContaining({ invoice_id: LINE, amount_cents: 15000 }),
+      ]);
+      expect(await comeBack(w, OK)).toMatchObject({ outcome: 'paid', amount_paid_cents: 15000 });
+      expect(w.stripe.charges).toHaveLength(1);
+      expect(plan(w)).toMatchObject({ status: 'active', entitlement_active: true });
+    },
+  );
+
+  it('Stripe shows no price and it rose meanwhile: the true amount is asked for, then charged once', async () => {
+    const w = world();
+    w.stripe.previewPeriodFromToday = () => Promise.reject(refusal(404, 'invoice_upcoming_none'));
+    await closeIt(w);
+    await away(w);
+    Object.assign(w.stripe.subs.get(SUB) ?? {}, { price: 16000 });
+    const first = await comeBack(w, OK);
+    expect(first).toMatchObject({ outcome: 'approval_required', amount_paid_cents: 0 });
+    expect(w.stripe.charges).toEqual([]);
+    expectClosed(w);
+    const lines = first.quote?.lines ?? [];
+    expect(lines).toEqual([expect.objectContaining({ invoice_id: LINE, amount_cents: 16000 })]);
+    expect(await confirm(w, await setup(w, OK, 2), lines)).toMatchObject({
+      outcome: 'paid',
+      amount_paid_cents: 16000,
+    });
+    expect(w.stripe.charges).toHaveLength(1);
+  });
+
+  it('Stripe does not answer when the price is asked: nothing is stopped yet, the next sweep closes the plan', async () => {
+    const w = world();
+    const real = w.stripe.previewPeriodFromToday.bind(w.stripe);
+    w.stripe.previewPeriodFromToday = () => Promise.reject(noAnswer());
+    await closeIt(w);
+    expect(w.stripe.callsOf('pauseSubscriptionCollection')).toEqual([]);
+    expect(w.stripe.callsOf('voidInvoice')).toEqual([]);
+    w.stripe.previewPeriodFromToday = real;
+    await w.v2.runSweep(new Date());
+    expectClosed(w);
+  });
+
+  it('the bank said yes and Stripe still shows the bill open: "not confirmed yet", and nothing is stopped', async () => {
+    for (const status of ['succeeded', 'processing']) {
+      clock(T0);
+      const w = world();
+      await closeIt(w);
+      await away(w);
+      const { lines } = await w.billing.getPaymentQuote('client-1');
+      const tap = await setup(w, 'pm_3ds', 1);
+      expect(await confirm(w, tap, lines)).toMatchObject({ outcome: 'requires_action' });
+      const bill = newest(w);
+      Object.assign(w.stripe.invoices.get(bill)?.payment_intent ?? {}, { status });
+      const pauses = w.stripe.callsOf('pauseSubscriptionCollection').length;
+      const res = await confirm(w, tap, lines);
+      expect(res).toMatchObject({ outcome: 'payment_uncertain', amount_paid_cents: 0 });
+      expect(res.message).toMatch(/is not confirmed yet/);
+      expect(w.stripe.callsOf('pauseSubscriptionCollection')).toHaveLength(pauses);
+      expect(w.stripe.invoices.get(bill)?.status).toBe('open');
+      w.stripe.completeBankConfirmation(bill);
+      await subscriptionNow(w);
+      await paid(w, bill, new Date());
+      expect(w.stripe.charges).toHaveLength(1);
+      expect(plan(w)).toMatchObject({ status: 'active', entitlement_active: true });
+      clock(at(70.05));
+      await w.v2.runSweep(new Date());
+      expect(w.stripe.subs.get(SUB)?.pause_collection).toBeNull();
+    }
+  });
+
+  /** A month comes due in the moment the plan is paused: its bill is born open. Gives the id of that bill. */
+  function bornAtThePause(w: World) {
+    const pause = w.stripe.pauseSubscriptionCollection.bind(w.stripe);
+    const born: string[] = [];
+    w.stripe.pauseSubscriptionCollection = async (args) => {
+      if (born.length === 0) born.push(w.stripe.renew(SUB).id);
+      return pause(args);
+    };
+    return born;
+  }
+
+  it('a bill born while the plan closes is void too', async () => {
+    const w = world();
+    const born = bornAtThePause(w);
+    await closeIt(w);
+    expect(w.stripe.invoices.get(born[0])?.status).toBe('void');
+    expectClosed(w);
+  });
+
+  it('Stripe stops answering behind the pause and a bill is paid: the next sweep starts the billing again', async () => {
+    const w = world();
+    const born = bornAtThePause(w);
+    const drafts = w.stripe.listDraftInvoices.bind(w.stripe);
+    w.stripe.listDraftInvoices = (id) =>
+      born.length > 0 ? Promise.reject(noAnswer()) : drafts(id);
+    await closeIt(w);
+    expect(w.stripe.subs.get(SUB)?.pause_collection).toEqual({ behavior: 'void' });
+    expect(cycle(w).billing_paused_at).toBeNull();
+    w.stripe.listDraftInvoices = drafts;
+    w.stripe.payByHand(born[0]);
+    await paid(w, born[0], new Date());
+    expect(plan(w)).toMatchObject({ status: 'active', entitlement_active: true });
+    clock(at(10.1));
+    await w.v2.runSweep(new Date());
+    expect(w.stripe.subs.get(SUB)?.pause_collection).toBeNull();
+    expect(cycle(w).billing_paused_at).toBeNull();
+  });
+
+  it('the old bill is paid while the plan closes and Stripe stops answering: the billing never rests', async () => {
+    const w = world();
+    w.stripe.beforeVoid = (id) => {
+      w.stripe.beforeVoid = undefined;
+      w.stripe.payByHand(id);
+    };
+    const resume = w.stripe.resumeSubscriptionCollection.bind(w.stripe);
+    w.stripe.resumeSubscriptionCollection = () => Promise.reject(noAnswer());
+    const bill = await closeIt(w);
+    w.stripe.resumeSubscriptionCollection = resume;
+    await paid(w, bill, new Date());
+    expect(plan(w)).toMatchObject({ status: 'active', entitlement_active: true });
+    for (const days of [11, 12]) {
+      clock(at(days));
+      await w.v2.runSweep(new Date());
+    }
+    expect(w.stripe.callsOf('pauseSubscriptionCollection')).toEqual([]);
+    expect(w.stripe.subs.get(SUB)?.pause_collection ?? null).toBeNull();
+    expect(w.stripe.charges).toHaveLength(1);
+  });
+
+  it('the same card goes on after a new price and the bank asks: the sweep leaves that bill alone', async () => {
+    const w = world();
+    await closeIt(w);
+    const { lines } = await w.billing.getPaymentQuote('client-1');
+    Object.assign(w.stripe.subs.get(SUB) ?? {}, { price: 16000 });
+    const tap = await setup(w, 'pm_3ds', 1);
+    const first = await confirm(w, tap, lines);
+    expect(first).toMatchObject({ outcome: 'approval_required' });
+    expect(await confirm(w, tap, first.quote?.lines ?? [])).toMatchObject({
+      outcome: 'requires_action',
+      amount_due_cents: 16000,
+    });
+    await w.v2.runSweep(new Date());
+    expect(open(w).map((i) => i.id)).toEqual([newest(w)]);
+    w.stripe.completeBankConfirmation(newest(w));
+    await paid(w, newest(w), new Date());
+    expect(plan(w)).toMatchObject({ status: 'active', entitlement_active: true });
+    expect(w.stripe.charges).toHaveLength(1);
   });
 
   it('a plan closed before this went live, three bills open: one month, and the old bills are void', async () => {
