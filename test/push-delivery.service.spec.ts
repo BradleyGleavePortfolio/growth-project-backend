@@ -29,6 +29,7 @@ import { quietHoursFor } from '../src/notifications/push/push-quiet-hours';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
 import { BookingEmitter } from '../src/notifications/emitters/booking.emitter';
+import * as spaceStillDue from '../src/community/space-push/space-push-still-due';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 
 const TOKEN = 'ExponentPushToken[abcdefghijklmnopqrstuv]';
@@ -218,6 +219,7 @@ describe('B-648-1: distinct events are never dropped', () => {
       'burst_cap',
     ],
   ])('past the burst cap %s (%s)', async (_what, kind, context, waits) => {
+    jest.spyOn(spaceStillDue, 'spacePushDropReason').mockResolvedValue(null); // the message is still there
     const w = setup({});
     for (let i = 0; i < USER_WINDOW_MAX; i += 1)
       await w.svc.enqueue(
@@ -225,7 +227,7 @@ describe('B-648-1: distinct events are never dropped', () => {
       );
     expect(await w.svc.drain()).toBe(USER_WINDOW_MAX);
     await w.svc.enqueue(base({ kind, context, collapseKey: 'next' }));
-    await w.svc.drain();
+    expect(await w.svc.drain()).toBe(waits ? 0 : 1);
     expect(w.rows[USER_WINDOW_MAX].deferred_reason).toBe(waits);
   });
 

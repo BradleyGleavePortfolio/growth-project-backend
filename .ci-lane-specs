@@ -1,0 +1,8 @@
+test/rls/message-minutes-rls.spec.ts
+test/rls/community-mentions-rls.spec.ts
+test/rls/community-removed-post-search-rls.spec.ts
+test/rls/community-space-settings-rls.spec.ts
+test/rls/dm-block-tell-rls.spec.ts
+test/rls/community-realtime-private-rls.spec.ts
+test/rls/coach-request-push.spec.ts
+test/rls/plan-days-tell-be.spec.ts
