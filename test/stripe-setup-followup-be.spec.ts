@@ -188,6 +188,8 @@ function newPurchaseAlert(a: {
   amountCents: number;
   body: string;
   link: string;
+  /** FREE-PACKAGE-BE: what only the notice of a free package holds. */
+  free?: Row;
 }) {
   const payload = {
     purchase_id: a.purchaseId,
@@ -195,6 +197,7 @@ function newPurchaseAlert(a: {
     package_name: PACKAGE_NAME,
     amount_cents: a.amountCents,
     currency: 'usd',
+    ...a.free,
   };
   const kind = NotificationKind.COACH_NEW_PURCHASE;
   return {
@@ -230,12 +233,27 @@ describe('STRIPE-SETUP-FOLLOWUP-BE G1: a free grant alert opens the client, not 
     coach_link: true,
   });
 
+  // FREE-PACKAGE-BE (#DYN-E133): a package for nothing is not "bought", and who was a client already is not new.
+  const joins = {
+    body: `${CLIENT_NAME} is a new client. Free package: ${PACKAGE_NAME}.`,
+    free: { is_free: true, is_new_client: true, title: 'New client' },
+  };
+  const isGiven = {
+    body: `${CLIENT_NAME} has a new free package: ${PACKAGE_NAME}.`,
+    free: { is_free: true, is_new_client: false, title: 'New free package' },
+  };
   const cases: Array<
-    [label: string, source: string, run: (w: ReturnType<typeof grantWorld>) => Promise<unknown>]
+    [
+      label: string,
+      source: string,
+      said: { body: string; free?: Row },
+      run: (w: ReturnType<typeof grantWorld>) => Promise<unknown>,
+    ]
   > = [
     [
-      'an invite code with a free grant',
+      'a join by an invite code with a free grant',
       GRANT_SOURCE.INVITE_FREE,
+      joins,
       (w) =>
         w.grants.grantForAttachedCode({
           clientUserId: w.client,
@@ -245,8 +263,21 @@ describe('STRIPE-SETUP-FOLLOWUP-BE G1: a free grant alert opens the client, not 
         }),
     ],
     [
+      'a free code used by somebody who is a client already',
+      GRANT_SOURCE.INVITE_FREE,
+      isGiven,
+      (w) =>
+        w.grants.grantForAttachedCode({
+          clientUserId: w.client,
+          coachUserId: w.coach,
+          binding: binding(w, 'free'),
+          redemption: 'replay',
+        }),
+    ],
+    [
       'an invite code with a prepaid grant (paid outside the app)',
       GRANT_SOURCE.INVITE_PREPAID,
+      { body: `${CLIENT_NAME} just bought ${PACKAGE_NAME}` },
       (w) =>
         w.grants.grantForAttachedCode({
           clientUserId: w.client,
@@ -258,14 +289,15 @@ describe('STRIPE-SETUP-FOLLOWUP-BE G1: a free grant alert opens the client, not 
     [
       'a free package claim',
       GRANT_SOURCE.FREE_PACKAGE_CLAIM,
+      isGiven,
       (w) =>
         w.grants.claimFreePackage({ id: w.client, role: 'student', coach_id: w.coach }, w.pkgId),
     ],
   ];
 
   it.each(cases)(
-    '%s: the coach alert links tgp://coach/clients/<client id>; body, kind, channels and payload as at main',
-    async (_label, source, run) => {
+    '%s: the coach alert links tgp://coach/clients/<client id>, and says what happened',
+    async (_label, source, said, run) => {
       const w = grantWorld();
       const outcome = (await run(w)) as { status: string; purchase_id: string };
       await settle();
@@ -283,7 +315,7 @@ describe('STRIPE-SETUP-FOLLOWUP-BE G1: a free grant alert opens the client, not 
           client: w.client,
           purchaseId: outcome.purchase_id,
           amountCents: 0,
-          body: `${CLIENT_NAME} just bought ${PACKAGE_NAME}`,
+          ...said,
           link,
         }),
       );
@@ -305,6 +337,83 @@ describe('STRIPE-SETUP-FOLLOWUP-BE G1: a free grant alert opens the client, not 
     expect(again.status).toBe('already_active');
     expect(w.notifications.createNotification).toHaveBeenCalledTimes(2); // inapp + push row
     expect(w.notifications.sendPush).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('FREE-PACKAGE-BE: the words when somebody gets a free package', () => {
+  const FREE = GRANT_SOURCE.INVITE_FREE;
+  /** One purchase row as it stands in the database, and what the coach reads of it. */
+  const told = async (row: Row, who: Row = {}, pkg: Row = {}) => {
+    const w = grantWorld(pkg);
+    Object.assign((await w.db.user.findUnique({ where: { id: w.client } })) as Row, who);
+    const id = randomUUID();
+    w.db._purchases.push({
+      ...{ id, client_user_id: w.client, coach_user_id: w.coach, package_id: w.pkgId },
+      ...{ amount_cents: 0, currency: 'usd', source: null, created_at: new Date(), ...row },
+    });
+    await w.fanout.onPurchaseEntitled({ id }, { entrypoint: 'invite_grant' }, w.db as never);
+    w.fanout.flushAlerts(id);
+    await settle();
+    const { rows, pushes } = sent(w.notifications);
+    const bodies = [...rows, ...pushes].map((n) => n.body);
+    expect(new Set(bodies).size).toBe(1);
+    return { body: bodies[0], payload: rows[0].payload as Row };
+  };
+  const joined = { source: FREE, grant_metadata: { new_client: true } };
+
+  it("the owner's sentence, letter for letter", async () => {
+    const { body } = await told(joined, { name: 'Tess Howard' }, { name: 'Bad Knee Basics' });
+    expect(body).toBe('Tess Howard is a new client. Free package: Bad Knee Basics.');
+  });
+
+  it.each([
+    [
+      'no name, an address',
+      joined,
+      { name: ' ', email: 'tess@example.com' },
+      {},
+      'tess@example.com is a new client. Free package: Starter Plan.',
+    ],
+    [
+      'no name, a join',
+      joined,
+      { name: ' ' },
+      {},
+      'A new client joined. Free package: Starter Plan.',
+    ],
+    [
+      'no name, a client already',
+      { source: FREE },
+      { name: null },
+      {},
+      'A client has a new free package: Starter Plan.',
+    ],
+    ['the package has no name, a join', joined, {}, { name: '' }, 'Sam Client is a new client.'],
+    [
+      'the package has no name, a client already',
+      { source: FREE },
+      {},
+      { name: '' },
+      'Sam Client has a new free package.',
+    ],
+    [
+      'a package name with its own full stop',
+      joined,
+      {},
+      { name: 'Ready, set, go!' },
+      'Sam Client is a new client. Free package: Ready, set, go!',
+    ],
+  ])('%s: still a whole sentence', async (_what, row, who, pkg, words) => {
+    expect((await told(row, who, pkg)).body).toBe(words);
+  });
+
+  it('a free trial of a paid package is a sale as before: nothing says free, and the title stays', async () => {
+    const trial = { amount_cents: 4900, billing_type: 'recurring', trial_started_at: new Date() };
+    const { body, payload } = await told(trial);
+    expect(body).toMatch(/^Sam Client just bought Starter Plan/);
+    expect(Object.keys(payload)).toEqual(
+      expect.not.arrayContaining(['is_free', 'is_new_client', 'title']),
+    );
   });
 });
 

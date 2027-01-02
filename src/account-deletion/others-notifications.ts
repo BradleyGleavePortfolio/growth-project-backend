@@ -20,10 +20,11 @@ export async function eraseFromOthersNotifications(db: Db, userIds: string[]): P
   const kept = [COACH_NEW_PURCHASE, COACH_CLIENT_MOVED, FIRST_PAYMENT] as string[];
 
   // 1. The text after the name stays ("... just bought Plan ($99.00)"); date and payload are untouched.
+  //    A package given for nothing has its own sentences (packages/free-package-notice.ts).
   const renamed = await db.$executeRaw`
     UPDATE "Notification"
        SET "body" = 'Deleted user' ||
-           COALESCE(substring("body" from ' (?:just bought|has moved to another coach).*$'), '')
+           COALESCE(substring("body" from ' (?:just bought|has moved to another coach|is a new client|has a new free package|joined[.]).*$'), '')
      WHERE "user_id" <> ALL(${userIds}::text[])
        AND "kind" IN (${COACH_NEW_PURCHASE}, ${COACH_CLIENT_MOVED})
        AND COALESCE("payload"->>'buyer_id', "payload"->>'client_id') = ANY(${userIds}::text[])
