@@ -71,6 +71,7 @@ async function build(archivedAt: Date | null) {
     workoutSession: { findMany: jest.fn(async () => []) },
     weightLog: { findMany: jest.fn(async () => []) },
     checkIn: { findMany: jest.fn(async () => []) },
+    fastingWindow: { findMany: jest.fn(async () => []) },
   };
   const mod = await Test.createTestingModule({
     providers: [
