@@ -3348,6 +3348,8 @@ model ClientOnboardingIntake {
   // coach flag. Recomputed on every save.
   screening_any_yes         Boolean   @default(false)
   screening_flagged_at      DateTime?
+  // OK-KEPT: when the client said that their physician's OK is there. Their own word: nobody checked it.
+  physician_ok_at           DateTime?
   saved_at                  DateTime  @default(now())
   // Head of the append-only revision history (ClientOnboardingIntakeRevision).
   current_revision          Int       @default(0)

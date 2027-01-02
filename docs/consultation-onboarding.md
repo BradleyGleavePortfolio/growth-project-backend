@@ -228,6 +228,7 @@ assigned from cannot change underneath it.
   "saved_at": "ISO | null",
   "completed": false,
   "completed_at": "ISO | null",
+  "physician_ok_at": "ISO | null",
   "result": null,
   "consultation_available": true
 }
@@ -241,6 +242,15 @@ coach's own active set, else the house set (below), coachless clients
 included. False only while no set resolves (no house set seeded yet) or the
 client's coach account is no longer live; the app then runs the standard
 onboarding instead of the consultation (S-REVENUE-124 B-REV-1).
+
+### `POST /api/me/onboarding/physician-ok` (OK-KEPT)
+
+No body; `200 { "physician_ok_at": "ISO | null" }`. The client says that their
+physician's OK is there. It is the client's own word: nobody checked it, and no
+text may say that somebody did. The day of the first call stands, so the call
+can be repeated. It is kept only beside a yes among P1 to P7 (else null), and a
+question that turns to yes later clears it. `GET /api/me/onboarding` and the
+coach's `GET /api/coach/clients/:clientId/consultation` send the same field.
 
 ### Program set resolution and the house set (CONSULT-ALL-BE-133)
 
@@ -422,7 +432,8 @@ used by the RLS policies.
     "items": [{ "key": "P2", "question": "...", "answer": "yes", "note": "..." }]
   },
   "consent": { "version": "consult-consent-v3", "agreed_at": "ISO" },
-  "client_name": "string | null"
+  "client_name": "string | null",
+  "physician_ok_at": "ISO | null"
 }
 ```
 

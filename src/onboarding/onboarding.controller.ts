@@ -46,6 +46,13 @@ export class OnboardingController {
   complete(@Request() req: AuthedRequest) {
     return this.onboarding.complete(req.user.id);
   }
+
+  /** OK-KEPT: the client says that their physician's OK is there. No body: the day is the server's. */
+  @Post('physician-ok')
+  @HttpCode(200)
+  physicianOk(@Request() req: AuthedRequest) {
+    return this.onboarding.sayPhysicianOk(req.user.id);
+  }
 }
 
 /**
