@@ -1916,9 +1916,9 @@ export class CoachMoneyService {
     // (reversed) destination slice, which must never read as `paid`.
     if (chargedBack) state = 'charged_back';
     else if (openDispute) state = 'disputed';
-    else if (allBack) state = 'refunded';
     else if (held) state = 'pending';
     else if (failed) state = 'failed';
+    else if (allBack) state = 'refunded';
     else if (refunded > 0) state = 'partially_refunded';
     else if (
       (PAID_PURCHASE_STATUSES as readonly string[]).includes(r.status) ||
