@@ -351,6 +351,15 @@ export function assertFixtureRulesMatch(rules: unknown[]): void {
 const WORK_RE = /\bWORK\./;
 const RPE_RE = /RPE [\d-]+\./;
 
+/** The note of a main exercise with the extra-care words; null for a note they are not added to. */
+export function extraCareNote(
+  note: string | null,
+  overlay: Pick<ExtraCareOverlay, 'notes_rpe_override' | 'notes_suffix'>,
+): string | null {
+  if (!note || !WORK_RE.test(note)) return null;
+  return `${note.replace(RPE_RE, `RPE ${overlay.notes_rpe_override}.`)} ${overlay.notes_suffix}`;
+}
+
 /**
  * Build the client clone's plan list from the master's plans (as read from
  * the database) plus the stored materialisation inputs. Pure and
@@ -393,14 +402,15 @@ export function materialiseClientPlans(
         Object.assign(row, patch);
         if (prescribes && patch.unit === undefined) delete row.unit;
       }
-      if (overlay && row.notes && WORK_RE.test(row.notes)) {
+      const careful = overlay && extraCareNote(row.notes, overlay);
+      if (careful) {
         row.sets = overlay.native_patch.sets;
         const timed = unitOf(row) === 'seconds';
         row.reps_or_duration_seconds = Math.min(
           row.reps_or_duration_seconds,
           timed ? overlay.max_duration_seconds : overlay.max_reps,
         );
-        row.notes = `${row.notes.replace(RPE_RE, `RPE ${overlay.notes_rpe_override}.`)} ${overlay.notes_suffix}`;
+        row.notes = careful;
       }
     }
   }

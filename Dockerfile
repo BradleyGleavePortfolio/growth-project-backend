@@ -63,11 +63,13 @@ RUN --mount=type=secret,id=sentry_auth_token \
 # House-program seed (HOUSE-SEED-134): a compiled copy of
 # scripts/seed-clinic-programs.ts and scripts/seed-exercise-catalog.ts plus the
 # fixture they read, so .github/workflows/house-seed.yml can run them inside a
-# running machine over `flyctl ssh console` with the app's own env. Nothing
-# runs them at boot or release.
+# running machine over `flyctl ssh console` with the app's own env. The same
+# compile makes scripts/swap-program-words.ts for .github/workflows/house-words.yml
+# (PROGRAM-WORDS-LIVE), with its words. Nothing runs them at boot or release.
 RUN npx tsc -p tsconfig.house-seed.json \
     && mkdir -p dist/house-seed/seed \
-    && cp seed/clinic-programs.v1.json dist/house-seed/seed/clinic-programs.v1.json
+    && cp seed/clinic-programs.v1.json dist/house-seed/seed/clinic-programs.v1.json \
+    && cp seed/clinic-programs.words.json dist/house-seed/seed/clinic-programs.words.json
 
 # Built-in foods (FOOD-SEED-BE): a compiled copy of scripts/seed-built-in-foods.ts
 # for scripts/release.sh step 5, which adds the prisma/data/seed-foods.json foods
@@ -129,6 +131,8 @@ RUN node -e "['prisma/package.json','@prisma/client/package.json','@nestjs/core/
     && test -f dist/house-seed/scripts/seed-clinic-programs.js \
     && test -f dist/house-seed/scripts/seed-exercise-catalog.js \
     && test -f dist/house-seed/seed/clinic-programs.v1.json \
+    && test -f dist/house-seed/scripts/swap-program-words.js \
+    && test -f dist/house-seed/seed/clinic-programs.words.json \
     && test -f dist/food-seed/scripts/seed-built-in-foods.js \
     && test -f prisma/data/seed-foods.json \
     && test -f dist/food-seed/scripts/load-usda-foods.js \

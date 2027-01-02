@@ -381,6 +381,7 @@ describe('privileged action refs are pinned to full commit SHAs (S2-B1 / S2-A-07
     '.github/workflows/clips-load.yml',
     '.github/workflows/recipes-load.yml',
     '.github/workflows/food-list.yml',
+    '.github/workflows/house-words.yml',
   ];
   for (const f of files) {
     it(`${f}: every uses: is a 40-hex pin (no @master / @vN)`, () => {
@@ -489,6 +490,7 @@ describe('production-mutating Fly operator workflows are bound to the production
     'clips-load',
     'recipes-load',
     'food-list',
+    'house-words',
   ]) {
     it(`${f}.yml has environment: production-secrets`, () => {
       expect(read(`.github/workflows/${f}.yml`)).toMatch(/^\s+environment: production-secrets$/m);

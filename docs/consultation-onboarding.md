@@ -518,3 +518,21 @@ apply only; upsert first while the production catalog lacks the fixture's
 slugs). It computes `CLINIC_PROGRAMS_SEED_APPROVED` from main's committed
 fixture at run time and stops before the seed if the copy in the running image
 differs (deploy main first). Output: the script's JSON (ids only).
+
+The words of a set that is already in the database (PROGRAM-WORDS-LIVE): neither a
+deploy nor the merge of new words changes them, and the seed would make a second
+set. `scripts/swap-program-words.ts` swaps them in place: each text that is, letter
+for letter, one of the old ones in `seed/clinic-programs.words.json` gets the new
+one, in the sets seeded from the v1 file, their masters with every stored version
+of a day, and the clients' copies. The set is then marked as
+`clinic-programs.v2`, so the seed says `already_seeded`. Not changed: a note a
+coach wrote or changed, a day that is started, done or has a logged set, a day a
+coach changed by hand, and a day with a suggestion of Roman that can still be
+answered or taken back. It counts by default; `--apply` writes in one transaction,
+`--undo` is the other way round, also for clients who got their plan in between.
+In production only `.github/workflows/house-words.yml` runs it, with the guard and
+the approval of the House Seed, and the owner approves each run: `mode` is
+`dry-run`, `apply`, `undo-dry-run` or `undo`. Take a fresh backup the day before
+an `apply`. A client who finishes the consultation in the very second of the run
+can still get old words: a second `apply` changes what is left. Proof:
+`test/rls/program-words-swap-rls.spec.ts`.
