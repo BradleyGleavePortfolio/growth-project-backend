@@ -8,6 +8,7 @@ import { NotificationKind } from '../../../src/notifications/notification-kind';
 import { NotificationsService } from '../../../src/notifications/notifications.service';
 import { PushDeliveryService } from '../../../src/notifications/push/push-delivery.service';
 import type { PrismaService } from '../../../src/prisma.service';
+import { PICKED_21_TO_8 } from '../../utils/picked-hours';
 import { pushOutboxWorld } from '../../utils/push-outbox-fake';
 import { spaceAtSendTime } from '../../utils/space-push-send-time-fake';
 
@@ -15,7 +16,7 @@ type S = ReturnType<typeof spaceAtSendTime>['s'];
 const stub = <T>(v: unknown): T => v as T;
 
 const K = NotificationKind.COMMUNITY_MESSAGE_RECEIVED;
-const NIGHT = new Date('2026-10-24T06:00:00Z'); // 23:00 in Los Angeles: quiet hours, held to 08:00
+const NIGHT = new Date('2026-10-24T06:00:00Z'); // 23:00 in Los Angeles: in the quiet hours both picked, held to 08:00
 const MORNING = new Date('2026-10-24T15:30:00Z'); // 08:30 there
 const token = (c: string) => `ExponentPushToken[${c.repeat(22)}]`;
 let clock = NIGHT;
@@ -52,7 +53,11 @@ const MSG = {
 };
 function world() {
   clock = NIGHT;
-  const w = pushOutboxWorld({ now: () => clock, tokens: { ana: token('a'), bo: token('b') } });
+  const w = pushOutboxWorld({
+    now: () => clock,
+    tokens: { ana: token('a'), bo: token('b') },
+    prefs: { ana: { ...PICKED_21_TO_8 }, bo: { ...PICKED_21_TO_8 } },
+  });
   const at = spaceAtSendTime(w.db);
   at.s.messages.push(
     { ...MSG },

@@ -16,6 +16,7 @@ import { asHeldPushSource } from '../../src/notifications/push/held-push-source'
 import { PushDeliveryService } from '../../src/notifications/push/push-delivery.service';
 import type { PrismaService } from '../../src/prisma.service';
 import { egressWithGrants } from '../ai-egress/ai-egress.fakes';
+import { PICKED_21_TO_8 } from '../utils/picked-hours';
 import { matches, pushOutboxWorld } from '../utils/push-outbox-fake';
 import { stub } from '../utils/trial-fakes';
 
@@ -38,10 +39,15 @@ const WEEK = 7 * 24 * 60 * MINUTE;
 
 type Draft = Record<string, any> & { id: string; status: string; created_at: Date };
 
-/** Coach Kim with two clients, each of whom gets suggestions from Roman and taps Send. */
+/** Coach Kim, who picked quiet hours, with two clients, each of whom gets suggestions from Roman and taps Send. */
 function studio(now: string, prefs: Record<string, unknown> | null = {}) {
   jest.setSystemTime(new Date(now));
-  const own = { timezone: LA, timezone_updated_at: new Date('2026-01-01T00:00:00Z'), ...prefs };
+  const own = {
+    ...PICKED_21_TO_8,
+    timezone: LA,
+    timezone_updated_at: new Date('2026-01-01T00:00:00Z'),
+    ...prefs,
+  };
   const world = pushOutboxWorld({
     now: () => new Date(),
     prefs: prefs ? { [KIM]: own, [LEE]: own } : {},

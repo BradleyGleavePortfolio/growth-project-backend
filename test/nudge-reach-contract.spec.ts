@@ -8,6 +8,7 @@ import { NotificationsService } from '../src/notifications/notifications.service
 import { InboxBlockRule } from '../src/notifications/inbox-block-rule';
 import type { ExpoPushClient } from '../src/notifications/push/expo-push-client';
 import { PushDeliveryService } from '../src/notifications/push/push-delivery.service';
+import { PICKED_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 import { stub } from './utils/trial-fakes';
 
@@ -39,19 +40,24 @@ function matches(row: Row, where: Row | undefined): boolean {
   return Object.entries(where).every(([key, cond]) => {
     if (key === 'OR') return (cond as Row[]).some((w) => matches(row, w));
     if (key === 'AND') return (cond as Row[]).every((w) => matches(row, w));
-    if (key === 'NOT') return !(Array.isArray(cond) ? cond : [cond]).some((w) => matches(row, w as Row));
+    if (key === 'NOT')
+      return !(Array.isArray(cond) ? cond : [cond]).some((w) => matches(row, w as Row));
     const v = row[key] ?? null;
     if (cond === null) return v === null;
     if (typeof cond !== 'object') return v === cond;
     const c = cond as Row;
     if ('path' in c) {
-      const at = (c.path as string[]).reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Row)[k] : undefined), v);
+      const at = (c.path as string[]).reduce<unknown>(
+        (o, k) => (o && typeof o === 'object' ? (o as Row)[k] : undefined),
+        v,
+      );
       return at === c.equals;
     }
     if ('not' in c && (c.not === null ? v === null : v === c.not)) return false;
     if ('in' in c && !(c.in as unknown[]).includes(v)) return false;
     if ('notIn' in c && (c.notIn as unknown[]).includes(v)) return false;
-    if ('startsWith' in c && !(typeof v === 'string' && v.startsWith(c.startsWith as string))) return false;
+    if ('startsWith' in c && !(typeof v === 'string' && v.startsWith(c.startsWith as string)))
+      return false;
     if ('gte' in c && !(v instanceof Date && v >= (c.gte as Date))) return false;
     return true;
   });
@@ -59,7 +65,15 @@ function matches(row: Row, where: Row | undefined): boolean {
 
 let queuedSend: jest.Mock<Promise<ExpoPushTicket[]>, [ExpoPushMessage[]]>;
 
-function world(opts: { muted?: boolean; prefsUnreadable?: boolean; at?: string; zone?: string } = {}) {
+function world(
+  opts: {
+    muted?: boolean;
+    prefsUnreadable?: boolean;
+    at?: string;
+    zone?: string;
+    picked?: boolean;
+  } = {},
+) {
   const clock = { at: opts.at ? new Date(opts.at) : new Date() };
   const inbox: Row[] = [];
   const nudges: Row[] = [];
@@ -95,9 +109,15 @@ function world(opts: { muted?: boolean; prefsUnreadable?: boolean; at?: string; 
   // The client's NotificationPreferences row: Mute all and the zone quiet hours read.
   const pref: Row = {
     ...(opts.muted ? { muted: true } : {}),
-    ...(opts.zone ? { timezone: opts.zone, timezone_updated_at: new Date('2026-01-01T00:00:00Z') } : {}),
+    ...(opts.picked ? PICKED_21_TO_8 : {}),
+    ...(opts.zone
+      ? { timezone: opts.zone, timezone_updated_at: new Date('2026-01-01T00:00:00Z') }
+      : {}),
   };
-  const outbox = pushOutboxWorld({ now: () => clock.at, prefs: Object.keys(pref).length ? { [CLIENT]: pref } : {} });
+  const outbox = pushOutboxWorld({
+    now: () => clock.at,
+    prefs: Object.keys(pref).length ? { [CLIENT]: pref } : {},
+  });
   outbox.tokens[CLIENT] = TOKEN;
   const db = {
     ...outbox.db,
@@ -107,7 +127,9 @@ function world(opts: { muted?: boolean; prefsUnreadable?: boolean; at?: string; 
       findMany: jest.fn(async (a: { where: Row }) => inbox.filter((r) => matches(r, a.where))),
       count: jest.fn(async (a: { where: Row }) => inbox.filter((r) => matches(r, a.where)).length),
       findUnique: jest.fn(async () => null),
-      findFirst: jest.fn(async (a: { where: Row }) => inbox.find((r) => matches(r, a.where)) ?? null),
+      findFirst: jest.fn(
+        async (a: { where: Row }) => inbox.find((r) => matches(r, a.where)) ?? null,
+      ),
     },
     notificationPreferences: {
       findUnique: jest.fn(async (a: { where: { user_id: string } }) => {
@@ -117,7 +139,9 @@ function world(opts: { muted?: boolean; prefsUnreadable?: boolean; at?: string; 
     },
     userBlock: {
       findMany: jest.fn(async (a: { where: Row }) => blocks.filter((b) => matches(b, a.where))),
-      findFirst: jest.fn(async (a: { where: Row }) => blocks.find((b) => matches(b, a.where)) ?? null),
+      findFirst: jest.fn(
+        async (a: { where: Row }) => blocks.find((b) => matches(b, a.where)) ?? null,
+      ),
     },
     user: {
       ...outbox.db.user,
@@ -139,21 +163,33 @@ function world(opts: { muted?: boolean; prefsUnreadable?: boolean; at?: string; 
       }
     }),
   };
-  const transport = stub<ExpoPushClient>({ send: queuedSend, getReceipts: jest.fn(async () => ({})) });
+  const transport = stub<ExpoPushClient>({
+    send: queuedSend,
+    getReceipts: jest.fn(async () => ({})),
+  });
   class Clocked extends PushDeliveryService {
     protected now(): Date {
       return new Date(clock.at.getTime());
     }
   }
-  const delivery = new Clocked(stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db), transport);
+  const delivery = new Clocked(
+    stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db),
+    transport,
+  );
   delivery.autoDrain = false;
   const notifications = new NotificationsService(
-    stub<ConstructorParameters<typeof NotificationsService>[0]>(db), undefined, undefined, delivery,
+    stub<ConstructorParameters<typeof NotificationsService>[0]>(db),
+    undefined,
+    undefined,
+    delivery,
     new InboxBlockRule(stub<ConstructorParameters<typeof InboxBlockRule>[0]>(db)),
   );
   const direct = jest.spyOn(notifications, 'pushToUser');
   // As NudgesModule wires it (positional: PrismaService, NotificationsService).
-  const svc = new (NudgesService as unknown as new (p: unknown, n: unknown) => NudgesService)(db, notifications);
+  const svc = new (NudgesService as unknown as new (p: unknown, n: unknown) => NudgesService)(
+    db,
+    notifications,
+  );
   return {
     clock,
     outboxRows: outbox.rows,
@@ -168,7 +204,9 @@ function world(opts: { muted?: boolean; prefsUnreadable?: boolean; at?: string; 
       svc.createForClient(coachId, clientId, title, body),
     /** What reached the Expo transport, after the fire-and-forget push settles. */
     delivered: async () => {
-      const results = await Promise.all(direct.mock.results.map((r) => Promise.resolve(r.value).catch((e) => e)));
+      const results = await Promise.all(
+        direct.mock.results.map((r) => Promise.resolve(r.value).catch((e) => e)),
+      );
       await delivery.drain(); // PF-3-BE: the outbox sends what was queued
       return { results, sent: queuedSend.mock.calls.flatMap(([chunk]) => chunk) };
     },
@@ -177,7 +215,8 @@ function world(opts: { muted?: boolean; prefsUnreadable?: boolean; at?: string; 
 
 // The coach's own words (the nudge modal: a title and a message).
 const TITLE = 'Check in on your week';
-const BODY = 'Hi Sam, you missed two sessions and your weigh-in is up. Can we talk tonight about the plan?';
+const BODY =
+  'Hi Sam, you missed two sessions and your weigh-in is up. Can we talk tonight about the plan?';
 
 describe('NUDGE-REACH-BE contract: coach nudge -> client inbox row (coach title, whole text) -> one push', () => {
   let warn: jest.SpyInstance;
@@ -188,7 +227,9 @@ describe('NUDGE-REACH-BE contract: coach nudge -> client inbox row (coach title,
   });
   beforeEach(() => {
     warn.mockClear();
-    queuedSend = jest.fn(async (chunk: ExpoPushMessage[]) => chunk.map(() => ({ status: 'ok' as const, id: 'ticket' })));
+    queuedSend = jest.fn(async (chunk: ExpoPushMessage[]) =>
+      chunk.map(() => ({ status: 'ok' as const, id: 'ticket' })),
+    );
   });
   afterAll(() => jest.restoreAllMocks());
 
@@ -222,10 +263,16 @@ describe('NUDGE-REACH-BE contract: coach nudge -> client inbox row (coach title,
       const w = world();
       const first = await w.send(TITLE, BODY);
       const earlierRow = w.nudges[0];
-      earlierRow.created_at = new Date((earlierRow.created_at as Date).getTime() - minutesLater * 60_000);
+      earlierRow.created_at = new Date(
+        (earlierRow.created_at as Date).getTime() - minutesLater * 60_000,
+      );
       const second = await w.send(title2, body2);
       const { sent } = await w.delivered();
-      expect({ nudges: w.nudges.length, inboxRows: w.inbox.length, deliveredPushes: sent.length }).toEqual({
+      expect({
+        nudges: w.nudges.length,
+        inboxRows: w.inbox.length,
+        deliveredPushes: sent.length,
+      }).toEqual({
         nudges: each,
         inboxRows: each,
         deliveredPushes: each,
@@ -233,7 +280,10 @@ describe('NUDGE-REACH-BE contract: coach nudge -> client inbox row (coach title,
       expect(second.id === first.id).toBe(sameRow);
       // Every send takes the one lock for this coach and client first.
       const lock = (w.lockCalls() as unknown[][]).map((c) => c.slice(1));
-      expect(lock).toEqual([[`coach_nudge_send:${COACH}:${CLIENT}`], [`coach_nudge_send:${COACH}:${CLIENT}`]]);
+      expect(lock).toEqual([
+        [`coach_nudge_send:${COACH}:${CLIENT}`],
+        [`coach_nudge_send:${COACH}:${CLIENT}`],
+      ]);
     },
   );
 
@@ -243,7 +293,13 @@ describe('NUDGE-REACH-BE contract: coach nudge -> client inbox row (coach title,
     const { results, sent } = await w.delivered();
 
     // The response is the CoachNudge row, as before.
-    expect(nudge).toMatchObject({ coach_id: COACH, client_id: CLIENT, title: TITLE, body: BODY, read_at: null });
+    expect(nudge).toMatchObject({
+      coach_id: COACH,
+      client_id: CLIENT,
+      title: TITLE,
+      body: BODY,
+      read_at: null,
+    });
     expect(w.nudges).toHaveLength(1);
 
     // One push through the one send path: the new-message line, nothing of the message.
@@ -295,7 +351,10 @@ describe('NUDGE-REACH-BE contract: coach nudge -> client inbox row (coach title,
     expect(results).toEqual([]);
     expect(sent).toEqual([]);
     expect((await w.notifications.listNotifications(CLIENT, {})).items).toEqual([
-      expect.objectContaining({ body: BODY, payload: { title: TITLE, nudge_id: nudge.id, coach_id: COACH } }),
+      expect.objectContaining({
+        body: BODY,
+        payload: { title: TITLE, nudge_id: nudge.id, coach_id: COACH },
+      }),
     ]);
   });
 
@@ -330,7 +389,10 @@ describe('NUDGE-REACH-BE contract: coach nudge -> client inbox row (coach title,
   });
 
   it('a block either way: 403 messaging.blocked, nothing written, no push', async () => {
-    for (const block of [{ blocker_id: CLIENT, blocked_id: COACH }, { blocker_id: COACH, blocked_id: CLIENT }]) {
+    for (const block of [
+      { blocker_id: CLIENT, blocked_id: COACH },
+      { blocker_id: COACH, blocked_id: CLIENT },
+    ]) {
       const w = world();
       w.blocks.push(block);
       await expect(w.send(TITLE, BODY)).rejects.toMatchObject({
@@ -349,7 +411,10 @@ describe('NUDGE-REACH-BE contract: coach nudge -> client inbox row (coach title,
     const w = world();
     await w.send(TITLE, BODY);
     expect((await w.notifications.listNotifications(CLIENT, {})).items).toHaveLength(1);
-    for (const block of [{ blocker_id: CLIENT, blocked_id: COACH }, { blocker_id: COACH, blocked_id: CLIENT }]) {
+    for (const block of [
+      { blocker_id: CLIENT, blocked_id: COACH },
+      { blocker_id: COACH, blocked_id: CLIENT },
+    ]) {
       w.blocks.push(block);
       expect((await w.notifications.listNotifications(CLIENT, {})).items).toEqual([]);
       expect(await w.notifications.getUnreadCount(CLIENT)).toBe(0);
@@ -358,10 +423,14 @@ describe('NUDGE-REACH-BE contract: coach nudge -> client inbox row (coach title,
     }
   });
 
-  it('a client who is not this coach\'s: 404, nothing written, no push', async () => {
+  it("a client who is not this coach's: 404, nothing written, no push", async () => {
     const w = world();
-    await expect(w.send(TITLE, BODY, COACH, OTHER_CLIENT)).rejects.toBeInstanceOf(NotFoundException);
-    await expect(w.send(TITLE, BODY, COACH, 'no-such-user')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(w.send(TITLE, BODY, COACH, OTHER_CLIENT)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(w.send(TITLE, BODY, COACH, 'no-such-user')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
     const { sent } = await w.delivered();
     expect(w.nudges).toEqual([]);
     expect(w.inbox).toEqual([]);
@@ -379,15 +448,19 @@ describe('NUDGE-REACH-BE contract: coach nudge -> client inbox row (coach title,
     expect((await w.notifications.listNotifications(CLIENT, {})).items).toHaveLength(2);
   });
 
-  it('(failed before) inside quiet hours: the inbox row at once, the push held to 08:00 in the client zone', async () => {
+  it('(failed before) inside the quiet hours the client picked: the inbox row at once, the push held to 08:00 in the client zone', async () => {
     // 23:00 PDT on 10-05; the next 08:00 PDT is 15:00Z on 10-06.
-    const w = world({ at: '2026-10-06T06:00:00Z', zone: 'America/Los_Angeles' });
+    const w = world({ at: '2026-10-06T06:00:00Z', zone: 'America/Los_Angeles', picked: true });
     const nudge = await w.send(TITLE, BODY);
     const { results, sent } = await w.delivered();
     expect(results).toEqual([expect.objectContaining({ delivered: true, detail: 'deferred' })]);
     expect(sent).toEqual([]);
     expect(w.outboxRows).toEqual([
-      expect.objectContaining({ status: 'pending', deferred_reason: 'quiet_hours', not_before: new Date('2026-10-06T15:00:00Z') }),
+      expect.objectContaining({
+        status: 'pending',
+        deferred_reason: 'quiet_hours',
+        not_before: new Date('2026-10-06T15:00:00Z'),
+      }),
     ]);
     expect((await w.notifications.listNotifications(CLIENT, {})).items).toHaveLength(1);
     w.clock.at = new Date('2026-10-06T15:00:00Z');

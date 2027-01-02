@@ -1,5 +1,5 @@
 /**
- * QUIET-ZERO (owner #DYN-E121) on real Postgres, migration 20270502016950: nobody has quiet hours unless they picked
+ * QUIET-ZERO (owner #DYN-E121) on real Postgres, migration 20270502017200: nobody has quiet hours unless they picked
  * them. The real NotificationsService, MessageReceivedEmitter and PushDeliveryService; only the service that rings the
  * phones is stood in for. Every person's own clock reads 23:00 to 23:59 now, where no push rang before.
  * Runs in rls-live-tests. Gate: TEST_DATABASE_URL (CI=true without it fails).
@@ -22,7 +22,7 @@ if (!DB_URL && process.env.CI === 'true') {
   throw new Error('quiet-hours-picked-rls: CI=true but no TEST_DATABASE_URL; refusing to skip.');
 }
 
-const MIGRATION = join(__dirname, '../../prisma/migrations/20270502016950_quiet_hours_enabled');
+const MIGRATION = join(__dirname, '../../prisma/migrations/20270502017200_quiet_hours_enabled');
 /** A zone without summer time where the clock reads 23 now ("Etc/GMT" itself counts as no zone: then 22). */
 const EAST = ((23 - new Date().getUTCHours() + 36) % 24) - 12;
 const NIGHT_ZONE = EAST === 0 ? 'Etc/GMT+1' : `Etc/GMT${EAST > 0 ? '-' : '+'}${Math.abs(EAST)}`;

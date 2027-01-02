@@ -206,13 +206,13 @@ describe('MONEY-TAP-BE: the money push carries the tap target the phone routes (
   );
 
   it.each(RUNS)(
-    '2. $name: held for the owner night, then the Expo message carries that data with no kind key added',
+    '2. $name: held for the morning, then the Expo message carries that data with no kind key added',
     async (run) => {
       const w = world({ outcome: run.outcome });
       await w.tick();
-      // 11:00 UTC is 03:00 in the owner zone: the outbox holds the push for the morning (QH_OUTBOX).
+      // 11:00 UTC is 03:00 in the owner zone: this notice keeps to the day by its own schedule (QUIET-ZERO).
       const [row] = w.outbox.rows;
-      expect(row.deferred_reason).toBe('quiet_hours');
+      expect(row.deferred_reason).toBe('daytime');
       expect(row.not_before.getTime()).toBeGreaterThan(new Date(RUN_AT).getTime());
       expect(await w.delivery.drain()).toBe(0);
       expect(w.expo()).toEqual([]);
@@ -253,7 +253,7 @@ describe('MONEY-TAP-BE: the money push carries the tap target the phone routes (
 
 describe('MONEY-TAP-BE: guards (green at main and with the fix)', () => {
   it.each(RUNS)(
-    '4. $name: title, body, user, kind, dedupe key and context as at main',
+    '4. $name: title, body, user, kind and dedupe key as at main; the context adds only its day schedule',
     async (run) => {
       const w = world({ outcome: run.outcome });
       await w.tick();
@@ -274,7 +274,7 @@ describe('MONEY-TAP-BE: guards (green at main and with the fix)', () => {
         collapse_key: `money_daily:${DAY}`,
         title: run.title,
         body: run.body,
-        context: { senderWords: true, passesMuteAll: true },
+        context: { senderWords: true, passesMuteAll: true, daytime: true },
         urgent: false,
       });
       await w.sendWhenDue();
