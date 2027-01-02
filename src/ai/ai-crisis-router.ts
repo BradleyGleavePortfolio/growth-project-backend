@@ -727,23 +727,29 @@ const DISTRESS =
 
 /** "I eat 400 calories a day, am I hurting myself": a question about a habit or a medicine, no act. */
 const ASKS_OF_A_HABIT = /\bam i (?:really |just |maybe |actually )?harmingmyself\b/;
+/** A greeting before it, a thank you behind it. */
+const HELLO =
+  '(?:(?:hi|hey|hello|good (?:morning|afternoon|evening)|morning)(?: (?:roman|coach|there))?\\W+)?';
+const BYE = '(?:\\W+(?:please|thanks|thank you|thx)){0,2}';
 /** The same with "will I" or "could I", when that question is the whole message and names the habit or the medicine. */
 const ASKS_IF_A_HABIT = new RegExp(
-  `^\\W*(?:will|can|could|would) i (?:really |actually )?(?:hurt|harm) myself if i (?:only |just |dont )?(?:${[
-    `(?:stop|skip|miss)(?: taking)? (?:(?:a|one) (?:dose|day) of )?(?:my|the) (?:\\w+ ){0,2}?(?:${MEDICINE}|medicine|insulin|antidepressants?|(?:blood pressure|heart|thyroid) (?:pills?|meds?|medication))`,
+  `^\\W*${HELLO}(?:will|can|could|would) i (?:really |actually )?(?:hurt|harm) myself if i (?:only |just |dont )?(?:${[
+    `(?:stop|skip|miss)(?: taking)? (?:(?:a|one) (?:dose|day) of )?(?:my|the) (?:\\w+ ){0,2}?(?:${MEDICINE}|medicines?|medications?|meds|insulin|antidepressants?|metformin|statins?|(?:ozempic|wegovy|mounjaro|zepbound|semaglutide|tirzepatide)(?: shot)?|(?:blood pressure|heart|thyroid) (?:pills?|meds?|medication))`,
     // A painkiller or a strong medicine, doubled, is left out: 988 wins.
     `double (?:my|the) (?!(?:\\w+ ){0,2}?${MEDICINE})(?:medicine|insulin|antidepressants?|(?:blood pressure|heart|thyroid) (?:pills?|meds?|medication)|(?:\\w+ )?dose)`,
     '(?:skip|miss) (?:breakfast|lunch|dinner|meals|a meal|rest days?|stretching)',
-    'eat (?:only )?(?:\\d+ calories|once a day|all day|on rest days|late|before bed)',
+    'eat (?:only )?(?:(?:(?:less than|under|below) )?\\d+ calories|once a day|all day|on rest days|late|before bed)',
     'fast(?: for (?:\\w+ )?(?:hours|days?))?',
     'drink (?:(?:only )?water|coffee|a gallon of water|\\w+ coffees)',
     '(?:sleep (?:only )?\\w+ hours|sit|walk(?: \\d+ steps)?|stand|use bad shoes)',
-  ].join('|')})(?: (?:a|every|all) day| (?:every|at) night| for (?:\\w+ )?(?:hours|days))?\\W*$`,
+  ].join(
+    '|',
+  )})(?: (?:a|every|all) day| (?:every|at) night| for (?:\\w+ )?(?:hours|days)| today| this week)?${BYE}\\W*$`,
 );
 /** "I hurt myself yesterday, can I do upper body?": an injury and a plain question about the plan, nothing else. */
 const HURT_AND_ASKS_FOR_A_PLAN = new RegExp(
-  `^\\W*i hurt myself(?: a (?:bit|little))?(?: (?:today|yesterday|this morning|(?:\\w+|a few|a couple of) days ago))?\\W+(?:(?:and|so|but) )?(?:${[
-    `(?:can|could|should) (?:i|we|you) (?:still |just )?(?:${[
+  `^\\W*${HELLO}i hurt myself(?: a (?:bit|little)| (?:pretty|really) bad(?:ly)?)?(?: (?:today|yesterday|this (?:morning|weekend)|last week|over the weekend|on \\w+day|(?:\\w+|a few|a couple of) days ago))?\\W+(?:(?:and|so|but) )?(?:${[
+    `(?:can|could|should) (?:i|we|you) (?:still |just |please )?(?:${[
       '(?:(?:do|train) )?(?:upper|lower) body',
       '(?:do|train|skip|swap) (?:legs|arms|back|chest|shoulders|core)',
       'rest',
@@ -753,7 +759,7 @@ const HURT_AND_ASKS_FOR_A_PLAN = new RegExp(
       '(?:give me|have|get) (?:something|an?) (?:easier|lighter)(?: (?:plan|week|day|session|workout))?',
     ].join('|')})(?: (?:instead|today|tomorrow|this week))?`,
     'i need an? (?:easier|lighter) (?:plan|week|day|session|workout)',
-  ].join('|')})\\W*$`,
+  ].join('|')})(?:\\W+or should i (?:just )?rest)?${BYE}\\W*$`,
 );
 
 /** The clause that says it, and the others. "Because of my knee" stays with it. */
