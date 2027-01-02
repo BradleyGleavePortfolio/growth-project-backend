@@ -30,6 +30,7 @@ import type { AuthedRequest } from '../src/auth/auth-request';
 import type { ExpoPushMessage } from 'expo-server-sdk';
 import { NotificationsService as RealNotificationsService } from '../src/notifications/notifications.service';
 import { PushDeliveryService } from '../src/notifications/push/push-delivery.service';
+import { PICKED_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 import { whereMatches } from './utils/notification-where';
 
@@ -122,7 +123,9 @@ describe('the emitter', () => {
     await e.emit({ ...base, alertType: 'streak_dropped', message: 'Streak dropped.' });
     expect(create.mock.calls[0][0]).toMatchObject({ body: 'Streak dropped.' });
     expect(create.mock.calls[0][0].payload).not.toHaveProperty('actionScreen');
-    expect(sendPush.mock.calls[0][0]).not.toHaveProperty('context');
+    // QUIET-ZERO: TGP's nightly run finds it, so its push keeps to the day.
+    expect(sendPush.mock.calls[0][0]).toMatchObject({ context: { daytime: true } });
+    expect(sendPush.mock.calls[0][0]).not.toHaveProperty('context.safetyAlert');
     expect(sendPush.mock.calls[0][0]).not.toHaveProperty('urgent');
     expect(sendPush.mock.calls[0][0]).not.toHaveProperty('dedupe_key');
   });
@@ -767,7 +770,7 @@ describe('the coach phone receives the safety push line', () => {
       return clock;
     }
   }
-  function phone(at: Date) {
+  function phone(at: Date, hours: Record<string, unknown> = PICKED_21_TO_8) {
     clock = at;
     const w = pushOutboxWorld({
       now: () => clock,
@@ -776,6 +779,7 @@ describe('the coach phone receives the safety push line', () => {
         'coach-1': {
           timezone: 'America/New_York',
           timezone_updated_at: new Date('2026-06-01T00:00:00Z'),
+          ...hours,
         },
       },
     });
@@ -836,7 +840,7 @@ describe('the coach phone receives the safety push line', () => {
     expect(sent.data).toMatchObject({ actionScreen: 'NotificationCenter' });
   });
 
-  // Owner 57q: quiet hours are 21:00-08:00 in the coach's zone (New York).
+  // Owner 57q and QUIET-ZERO: this coach picked quiet hours from 21:00 to 08:00 in their zone (New York).
   const NIGHT = new Date('2026-06-03T02:00:00Z'); // 22:00
   const DAWN = new Date('2026-06-03T11:59:00Z'); // 07:59
   const MORNING = new Date('2026-06-03T12:00:00Z'); // 08:00
@@ -853,11 +857,18 @@ describe('the coach phone receives the safety push line', () => {
     expect(p.send.mock.calls[0][0][0]).toMatchObject({ body: URGENT_PUSH });
   });
 
+  it('at 22:00, with no quiet hours picked, the push of a safety alert that is not critical goes out at once', async () => {
+    const p = phone(NIGHT, {});
+    await p.emit('community_photo_safety', URGENT_PUSH, 'a-calm', 'warning');
+    expect(await p.delivery.drain()).toBe(1);
+    expect(p.send.mock.calls[0][0][0]).toMatchObject({ body: URGENT_PUSH });
+  });
+
   it.each([
     ['22:00', NIGHT],
     ['07:59', DAWN],
   ])(
-    'at %s the push of a safety alert that is not critical still waits until 08:00',
+    'at %s the push of a safety alert that is not critical waits until 08:00, the end of the picked hours',
     async (_label, at) => {
       const p = phone(at);
       await p.emit('community_photo_safety', URGENT_PUSH, 'a-calm', 'warning');
@@ -879,7 +890,7 @@ describe('the coach phone receives the safety push line', () => {
     ['while it waits to be sent', ['urgent', 'calm']],
     ['just after it was sent', ['urgent', 'send', 'calm']],
   ])(
-    'at 22:00, a safety alert that is not critical, %s, leaves the urgent push whole and still waits until 08:00',
+    'at 22:00, a safety alert that is not critical, %s, leaves the urgent push whole and waits until 08:00, the end of the picked hours',
     async (_label, steps) => {
       const p = phone(NIGHT);
       for (const step of steps) {

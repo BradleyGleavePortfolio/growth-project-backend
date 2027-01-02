@@ -1,5 +1,5 @@
 // FR-1192R2 (own tests, written red before the fix): a money push held for
-// quiet hours is checked again when it goes, by the check its sender used
+// the morning is checked again when it goes, by the check its sender used
 // when it queued it. Operator ruling R3 (owner #186-P1): a reminder whose
 // cycle ended (paid or renewed, canceled, or over) is not owed, so not sent;
 // one still owed is held to 08:00 and sent once.
@@ -30,7 +30,9 @@ function outbox(prefs: Record<string, Record<string, unknown>>) {
   const clock = { at: NIGHT };
   const world = pushOutboxWorld({ now: () => clock.at, prefs });
   jest.spyOn(Expo, 'isExpoPushToken').mockReturnValue(true);
-  const send = jest.fn(async (messages: unknown[]) => messages.map((_m, i) => ({ status: 'ok' as const, id: `t-${i}` })));
+  const send = jest.fn(async (messages: unknown[]) =>
+    messages.map((_m, i) => ({ status: 'ok' as const, id: `t-${i}` })),
+  );
   const transport = stub<ExpoPushClient>({ send, getReceipts: jest.fn(async () => ({})) });
   return { clock, world, send, transport };
 }
@@ -42,7 +44,10 @@ function wire(db: Record<string, unknown>, o: ReturnType<typeof outbox>) {
       return new Date(clock.at.getTime());
     }
   }
-  const delivery = new Clocked(stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db), o.transport);
+  const delivery = new Clocked(
+    stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db),
+    o.transport,
+  );
   delivery.autoDrain = false;
   const notifications = new NotificationsService(
     stub<ConstructorParameters<typeof NotificationsService>[0]>(db),
@@ -90,7 +95,9 @@ function trialRig() {
           : null;
       }),
     },
-    connectCustomer: { findUnique: jest.fn(async () => ({ default_payment_method_id: 'pm_card' })) },
+    connectCustomer: {
+      findUnique: jest.fn(async () => ({ default_payment_method_id: 'pm_card' })),
+    },
   };
   db.$transaction = jest.fn(async (cb: (tx: unknown) => unknown) => cb(db));
   const { delivery, notifications } = wire(db, o);
@@ -118,26 +125,48 @@ function trialRig() {
     });
     await service.deliver('trial-notice', NIGHT);
     expect(o.world.rows).toHaveLength(1);
-    expect(o.world.rows[0]).toMatchObject({ status: 'pending', deferred_reason: 'quiet_hours', not_before: MORNING });
+    expect(o.world.rows[0]).toMatchObject({
+      status: 'pending',
+      deferred_reason: 'daytime',
+      not_before: MORNING,
+    });
   };
   return { ...o, delivery, purchase, queue };
 }
 
 describe('FR-1192R2: a trial-ending push held overnight goes only while that trial is still the one it is about', () => {
   it.each([
-    ['converted to a paid plan', (p: Record<string, unknown>) => { p.status = 'active'; }],
-    ['canceled at once', (p: Record<string, unknown>) => { p.status = 'canceled'; }],
-    ['canceled by the client (ends with no charge)', (p: Record<string, unknown>) => { p.cancel_at_period_end = true; }],
-  ])('a 23:00 trial-ending push is not sent at 08:00 when the trial was %s at 03:00', async (_label, change) => {
-    const r = trialRig();
-    await r.queue();
-    r.clock.at = THREE_AM;
-    change(r.purchase);
-    r.clock.at = MORNING;
-    await r.delivery.drain();
-    expect(r.send).not.toHaveBeenCalled();
-    expect(r.world.rows[0]).toMatchObject({ status: 'dropped', result_code: 'obsolete' });
-  });
+    [
+      'converted to a paid plan',
+      (p: Record<string, unknown>) => {
+        p.status = 'active';
+      },
+    ],
+    [
+      'canceled at once',
+      (p: Record<string, unknown>) => {
+        p.status = 'canceled';
+      },
+    ],
+    [
+      'canceled by the client (ends with no charge)',
+      (p: Record<string, unknown>) => {
+        p.cancel_at_period_end = true;
+      },
+    ],
+  ])(
+    'a 23:00 trial-ending push is not sent at 08:00 when the trial was %s at 03:00',
+    async (_label, change) => {
+      const r = trialRig();
+      await r.queue();
+      r.clock.at = THREE_AM;
+      change(r.purchase);
+      r.clock.at = MORNING;
+      await r.delivery.drain();
+      expect(r.send).not.toHaveBeenCalled();
+      expect(r.world.rows[0]).toMatchObject({ status: 'dropped', result_code: 'obsolete' });
+    },
+  );
 
   it('control: a trial still running and still to be charged gets its push once, at 08:00', async () => {
     const r = trialRig();
@@ -175,11 +204,16 @@ function dunningRig(opts: { clientMuted?: boolean } = {}) {
   const db = {
     ...o.world.db,
     dunningState: {
-      findUnique: jest.fn(async ({ where }: { where: { id?: string } }) => (where?.id === state.id ? { ...state } : null)),
+      findUnique: jest.fn(async ({ where }: { where: { id?: string } }) =>
+        where?.id === state.id ? { ...state } : null,
+      ),
     },
     notification: {
       findFirst: jest.fn(async () => null),
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'n-1', ...data })),
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+        id: 'n-1',
+        ...data,
+      })),
     },
   };
   const { delivery, notifications } = wire(db, o);
@@ -208,7 +242,13 @@ function dunningRig(opts: { clientMuted?: boolean } = {}) {
         coachUserId: 'dun-coach',
         clientEmail: null,
         coachEmail: null,
-        tokens: { firstName: 'Avery', clientName: 'Avery', coachName: 'Morgan', amount: 'USD 100.00', lockoutDate: 'October 15' },
+        tokens: {
+          firstName: 'Avery',
+          clientName: 'Avery',
+          coachName: 'Morgan',
+          amount: 'USD 100.00',
+          lockoutDate: 'October 15',
+        },
         dunningDetailDeeplink: 'tgp://coach/clients/dun-client',
       },
       undefined,
@@ -224,7 +264,11 @@ describe('FR-1192R2: a live dunning cycle still gets its reminder, held to 08:00
     const r = dunningRig({ clientMuted: true });
     await r.step(0, ['client_push']);
     expect(r.world.rows).toHaveLength(1);
-    expect(r.world.rows[0]).toMatchObject({ status: 'pending', deferred_reason: 'quiet_hours', not_before: MORNING });
+    expect(r.world.rows[0]).toMatchObject({
+      status: 'pending',
+      deferred_reason: 'daytime',
+      not_before: MORNING,
+    });
     r.clock.at = SEVEN_59;
     await r.delivery.drain();
     expect(r.send).not.toHaveBeenCalled();
@@ -241,7 +285,11 @@ describe('FR-1192R2: the coach Day 7 payment alert held overnight is not sent on
     const r = dunningRig();
     await r.step(DAY_7, ['coach_push']);
     expect(r.world.rows).toHaveLength(1);
-    expect(r.world.rows[0]).toMatchObject({ user_id: 'dun-coach', status: 'pending', deferred_reason: 'quiet_hours' });
+    expect(r.world.rows[0]).toMatchObject({
+      user_id: 'dun-coach',
+      status: 'pending',
+      deferred_reason: 'daytime',
+    });
     r.clock.at = THREE_AM;
     r.state.status = 'resolved';
     r.clock.at = MORNING;

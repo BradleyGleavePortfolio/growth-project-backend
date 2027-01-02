@@ -10,11 +10,18 @@ import type { BroadcastScopeService } from '../../src/broadcasts/broadcast-scope
 import type { SegmentResolverService } from '../../src/broadcasts/segment-resolver.service';
 
 /**
- * deliverOne: quiet hours across time zones (OR-113-5), urgent bypass, mute,
+ * deliverOne: at any hour where the recipient is (QUIET-ZERO), mute,
  * blocks, roster departure and the lease fence. Prisma is faked; the live
  * suite (broadcasts-dispatch.live.spec.ts) proves the same rules on Postgres.
  */
-type Prefs = { timezone: string; muted: boolean; message_push: boolean } | null;
+type Prefs = {
+  timezone: string;
+  muted: boolean;
+  message_push: boolean;
+  quiet_hours_enabled?: boolean;
+  quiet_hours_start?: string;
+  quiet_hours_end?: string;
+} | null;
 
 const PAYLOAD = {
   urgent: false,
@@ -147,25 +154,27 @@ afterAll(() => {
 });
 
 describe('BroadcastDispatcherService.deliverOne', () => {
-  // 2027-01-15T03:30Z = 22:30 New York (quiet), 12:30 Tokyo (open), 19:30 Los Angeles (open).
+  // 2027-01-15T03:30Z = 22:30 New York, 12:30 Tokyo, 19:30 Los Angeles.
   const lateNy = new Date('2027-01-15T03:30:00Z');
 
-  it('defers a non-urgent delivery to 08:00 in the RECIPIENT time zone (New York)', async () => {
+  it('QUIET-ZERO: at 22:30 where the client is the copy is in the chat at once; quiet hours are for its push', async () => {
     const h = harness({
-      prefs: { timezone: 'America/New_York', muted: false, message_push: true },
+      prefs: {
+        timezone: 'America/New_York',
+        muted: false,
+        message_push: true,
+        quiet_hours_enabled: true,
+        quiet_hours_start: '22:00',
+        quiet_hours_end: '08:00',
+      },
     });
-    expect(await h.svc.deliverOne('d1', lateNy)).toBe('deferred');
-    // 08:00 EST on 2027-01-15 = 13:00Z.
-    expect(h.settles[0]).toMatchObject({
-      status: 'deferred',
-      defer_reason: 'quiet_hours',
-      deliver_after: new Date('2027-01-15T13:00:00Z'),
-    });
-    expect(h.created).toHaveLength(0);
-    expect(h.emitter.emit).not.toHaveBeenCalled();
+    expect(await h.svc.deliverOne('d1', lateNy)).toBe('delivered');
+    expect(h.created).toHaveLength(1);
+    expect(h.settles.map((s) => s.status)).not.toContain('deferred');
+    expect(h.emitter.emit).toHaveBeenCalledTimes(1); // the outbox holds the push (test/quiet-zero.spec.ts)
   });
 
-  it('the same instant delivers to a recipient whose local time is daytime (Tokyo)', async () => {
+  it('the copy, its card and its push, where it is daytime (Tokyo)', async () => {
     const h = harness({ prefs: { timezone: 'Asia/Tokyo', muted: false, message_push: true } });
     expect(await h.svc.deliverOne('d1', lateNy)).toBe('delivered');
     expect(h.created[0]).toMatchObject({
@@ -181,17 +190,6 @@ describe('BroadcastDispatcherService.deliverOne', () => {
       // FR-1192 (LS C2): the author, so a held push re-checks the block.
       senderId: 'coach-a',
     });
-  });
-
-  it('early morning (06:59 Tokyo) defers to 08:00 the same local day', async () => {
-    const h = harness({ prefs: { timezone: 'Asia/Tokyo', muted: false, message_push: true } });
-    expect(await h.svc.deliverOne('d1', new Date('2027-01-14T21:59:00Z'))).toBe('deferred');
-    expect(h.settles[0]).toMatchObject({ deliver_after: new Date('2027-01-14T23:00:00Z') });
-  });
-
-  it('urgent broadcasts bypass quiet hours', async () => {
-    const h = harness({ urgent: true });
-    expect(await h.svc.deliverOne('d1', lateNy)).toBe('delivered');
   });
 
   it('a muted recipient gets the message silently (no push)', async () => {
@@ -247,12 +245,6 @@ describe('BroadcastDispatcherService.deliverOne', () => {
     expect(await h.svc.deliverOne('d1', lateNy)).toBe('delivered');
     expect(h.created).toHaveLength(1);
     expect(h.created[0].body).toBe('Morning Sarah, new block starts Monday.');
-  });
-
-  it('B-659-1: urgency is the run snapshot too (an edit to urgent does not skip quiet hours)', async () => {
-    const h = harness({ edited: { body: PAYLOAD.body, urgent: true } });
-    expect(await h.svc.deliverOne('d1', lateNy)).toBe('deferred');
-    expect(h.created).toHaveLength(0);
   });
 
   // ---- B-659-8: pause / cancel fence the message transaction ----------------
@@ -349,9 +341,9 @@ describe('BroadcastDispatcherService.deliverOne', () => {
 
   // ---- C-659-3 (same lines as B-659-9): attempts count failed sends only -----
 
-  it('C-659-3: a claim, a quiet-hours deferral and a pause spend no attempt', async () => {
-    const h = harness({});
-    expect(await h.svc.deliverOne('d1', lateNy)).toBe('deferred');
+  it('C-659-3: a claim and a pause spend no attempt', async () => {
+    const h = harness({ duringPrefs: (live) => (live.status = 'paused') });
+    expect(await h.svc.deliverOne('d1', lateNy)).toBe('parked');
     expect(h.claims[0]).not.toHaveProperty('attempts');
     expect(h.settles[0]).not.toHaveProperty('attempts');
   });
@@ -363,6 +355,29 @@ describe('BroadcastDispatcherService.deliverOne', () => {
     const last = harness({ prefs: tokyo, attempts: 4, sendError: new Error('db down') });
     expect(await last.svc.deliverOne('d1', lateNy)).toBe('failed');
     expect(lastOf(last.settles)).toMatchObject({ status: 'failed', attempts: 5 });
+  });
+});
+
+describe('QUIET-ZERO: copies the server before is holding for quiet hours nobody picked', () => {
+  it('are due now, in the next tick, before the due ones are read', async () => {
+    const now = new Date('2027-01-15T03:30:00Z');
+    const updateMany = jest.fn(async () => ({ count: 1 }));
+    const findMany = jest.fn(async () => []);
+    const svc = new BroadcastDispatcherService(
+      stub<PrismaService>({ coachBroadcastDelivery: { updateMany, findMany } }),
+      stub<BroadcastScopeService>({}),
+      stub<SegmentResolverService>({}),
+      stub<SupabaseService>({}),
+      stub<MessageReceivedEmitter>({}),
+    );
+    await svc.deliverDue(now);
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { status: 'deferred', defer_reason: 'quiet_hours', deliver_after: { gt: now } },
+      data: { status: 'pending', defer_reason: null, deliver_after: now },
+    });
+    expect(updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      findMany.mock.invocationCallOrder[0],
+    );
   });
 });
 

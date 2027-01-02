@@ -14,7 +14,10 @@ import { NotificationsService } from '../../notifications/notifications.service'
 import { NotificationKind } from '../../notifications/notification-kind';
 import { quietHoursFor } from '../../notifications/push/push-quiet-hours';
 import { RENEWAL_OFFER } from '../../notifications/push/push-preferences';
-import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone';
+import {
+  resolveRecipientQuietHours,
+  resolveRecipientTimeZone,
+} from '../../notifications/recipient-timezone';
 import { dunningErrorCode } from '../dunning-v2/dunning-v2.safe-error';
 import {
   isPlanRenewalEnabled,
@@ -47,7 +50,8 @@ const refusal = (code: string, message: string) => ({ code, error: code, message
  * database: the claim is a CAS on pushed_step (and status active -> done on
  * Day 7) and the push is enqueued inside that transaction with the dedupe key
  * plan_renewal:<id>:<day> (the outbox's unique key). A step whose notification
- * could only land on a later local day (quiet hours) is claimed and skipped,
+ * could only land on a later local day (it keeps to 08:00-21:00 and to the
+ * quiet hours the client picked) is claimed and skipped,
  * so two steps never arrive together. planRenewalBlock is re-checked right
  * before it goes out (the push worker through planRenewalPushStillDue).
  * STRIPE-RENEWAL-HOLD-BE: each notification also waits while the coach cannot
@@ -169,11 +173,12 @@ export class PlanRenewalService {
     const day = planRenewalDay(row.ended_at, now, tz);
     const step = PLAN_RENEWAL_STEP_DAYS.filter((d) => d <= day).pop();
     if (step === undefined || step <= row.pushed_step) return 'idle';
-    // A step the sweep never saw on its day (flag off, server down), or whose notification quiet hours would hold
-    // past its day, is skipped, never sent late or together with the next one.
+    // A step the sweep never saw on its day (flag off, server down), or whose notification would wait past its day, is
+    // skipped, never sent late or together with the next one.
     const deliverAt = quietHoursFor({
       kind: NotificationKind.PLAN_RENEWAL,
       timeZone: tz,
+      picked: await resolveRecipientQuietHours(this.prisma, row.client_user_id),
       now,
     }).deliverAt;
     const send = day === step && planRenewalDay(row.ended_at, deliverAt, tz) === step;

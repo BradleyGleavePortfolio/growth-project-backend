@@ -732,13 +732,16 @@ export class TrialNoticeService {
           },
           signal,
           // PF-3-BE: the one send path re-reads the same rule when it goes,
-          // holds it to 08:00 in quiet hours, and a retry never posts twice.
+          // keeps it to 08:00-21:00 of the client, and a retry never posts twice.
           // FR-1192R2: it asks this notice's truth again when it goes.
           {
             kind: NotificationKind.TRIAL_ENDING,
             passesMuteAll: true,
             dedupeKey: `trial_notice:${notice.id}:push`,
-            trialNotice: { noticeId: notice.id, cancelAtPeriodEnd: ready.purchase.cancel_at_period_end },
+            trialNotice: {
+              noticeId: notice.id,
+              cancelAtPeriodEnd: ready.purchase.cancel_at_period_end,
+            },
           },
         ),
       );

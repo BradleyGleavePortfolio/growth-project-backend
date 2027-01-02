@@ -235,8 +235,8 @@ export class DunningV2Dispatcher {
       ? { kind: 'dunning_dispute', actionScreen: 'NotificationCenter' }
       : { kind: 'dunning_payment', actionScreen: 'UpdateCard' };
     // LS-PAYFAIL B4 / PF-3-BE: through the one send path. A payment reminder
-    // is money (DUNNING_BLOCKER): it passes Mute all, waits for 08:00 in the
-    // client's zone when sent in quiet hours, and a replay of the same
+    // is money (DUNNING_BLOCKER): it passes Mute all, keeps to 08:00-21:00 in
+    // the client's zone (a reminder of TGP's own), and a replay of the same
     // cycle step is never posted twice (dedupe key). FR-1192R2: it keeps its
     // cycle, so a reminder that waited is not sent once that cycle ended.
     const res = await this.notifications.pushToUser(

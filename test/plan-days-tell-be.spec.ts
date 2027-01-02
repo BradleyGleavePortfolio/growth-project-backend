@@ -17,6 +17,7 @@ import { versionText } from '../src/workout-builder/plan-day-edits';
 import { PlanDaysService } from '../src/workout-builder/plan-days.service';
 import { WorkoutBuilderService } from '../src/workout-builder/workout-builder.service';
 import { devicePushTap, rowTap } from './utils/phone-link-routes';
+import { PICKED_21_TO_8 } from './utils/picked-hours';
 import { matches, pushOutboxWorld } from './utils/push-outbox-fake';
 import { stub } from './utils/trial-fakes';
 
@@ -53,7 +54,11 @@ const MINUTE = 60_000;
 
 function gym(now: string, days: any[], zone = LA) {
   jest.setSystemTime(new Date(now));
-  const own = { timezone: zone, timezone_updated_at: new Date('2026-01-01T00:00:00Z') };
+  const own = {
+    timezone: zone,
+    timezone_updated_at: new Date('2026-01-01T00:00:00Z'),
+    ...PICKED_21_TO_8,
+  };
   const world = pushOutboxWorld({ now: () => new Date(), prefs: { [ANA]: own } });
   world.tokens[ANA] = 'device-ana';
   const live = { deleted_at: null, deletion_scheduled_at: null };
@@ -402,7 +407,7 @@ it('one in ten minutes for one workout; another workout has its own', async () =
   expect(told).toEqual([1, 1, 2, 2, 2, 2, 3, 3]);
 });
 
-describe('at night: held until 08:00 and asked again when it goes', () => {
+describe('at night, with quiet hours picked until 08:00: held, and asked again when it goes', () => {
   it.each<[string, number[], number]>([
     ['three changes', [4, 5, 6], 1],
     ['the second and the third put back', [4, 5, 4], 1],

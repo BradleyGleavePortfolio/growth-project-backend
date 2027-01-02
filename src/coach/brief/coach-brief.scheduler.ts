@@ -36,11 +36,6 @@ import { NotificationsService } from '../../notifications/notifications.service'
 import { CoachBriefService, bucketDateLocal } from './coach-brief.service';
 import { coachBriefEnabled } from './coach-brief-enabled.guard';
 import { usableTimeZone } from '../../notifications/local-time';
-import { QuietHoursPolicy } from '../../notifications/nudges/quiet-hours.policy';
-import {
-  NUDGE_QUIET_HOURS_END,
-  NUDGE_QUIET_HOURS_START,
-} from '../../notifications/nudges/nudge.types';
 
 const CRON_JOB_NAME = 'coach-brief-dispatch';
 const TTL_CRON_JOB_NAME = 'coach-brief-ttl-prune';
@@ -49,9 +44,10 @@ const DEFAULT_CRON = '* * * * *';
 const TTL_PRUNE_CRON = '15 3 * * *';
 const PUSH_TIMEOUT_MS = 10_000;
 // S-BRIEF-124 (B-766-1, operator D1): a coach with no saved brief time gets
-// it at 08:00 in their own zone, the first minute after quiet hours.
+// it at 08:00 in their own zone.
 const DEFAULT_BRIEF_NOTIFICATION_TIME = '08:00';
-const QUIET_HOURS_OPEN_TIME = '08:00';
+// The column's own default (CoachBriefPreferences.notification_time), written by a save that named no time.
+const UNPICKED_BRIEF_TIME = '05:00';
 const DEFAULT_BRIEF_TIMEZONE = 'America/Los_Angeles';
 const PUSH_PREVIEW_MAX_CHARS = 160;
 
@@ -74,18 +70,12 @@ export function briefPushPreview(narrative: string): string {
 // unbounded calls. The budget resets when last_push_attempt_date
 // rolls to a new day.
 /**
- * S-BRIEF-124 (B-766-1): the brief push keeps the app's stated quiet hours,
- * 9:00 PM to 8:00 AM in the coach's zone (QuietHoursPolicy, the window every
- * other push uses). The app offers no way to opt out of them, so a saved time
- * inside the window is held to 08:00.
+ * QUIET-ZERO (owner #DYN-E121): the brief goes at the time the coach picked, at any hour; 08:00 when they picked none.
+ * A saved "05:00" is the column's default, which a switch alone wrote, so nobody picked it. Quiet hours the coach picked
+ * hold the push like every other one (the push outbox).
  */
 export function briefSendTime(saved: string): string {
-  const [hour, minute] = saved.split(':').map((v) => parseInt(v, 10));
-  if (Number.isNaN(hour) || Number.isNaN(minute)) return saved;
-  if (hour < NUDGE_QUIET_HOURS_END || hour >= NUDGE_QUIET_HOURS_START) {
-    return QUIET_HOURS_OPEN_TIME;
-  }
-  return saved;
+  return saved === UNPICKED_BRIEF_TIME ? DEFAULT_BRIEF_NOTIFICATION_TIME : saved;
 }
 
 /** The coach's own zone: the device-supplied one, else their coach profile's. */
@@ -149,8 +139,7 @@ export class CoachBriefScheduler implements OnModuleInit {
   // read at decorator-evaluation time.
   onModuleInit(): void {
     if (!this.schedulerRegistry) return;
-    const cronExpr =
-      this.config.get<string>('COACH_BRIEF_CRON')?.trim() || DEFAULT_CRON;
+    const cronExpr = this.config.get<string>('COACH_BRIEF_CRON')?.trim() || DEFAULT_CRON;
 
     let job: CronJob;
     try {
@@ -158,9 +147,7 @@ export class CoachBriefScheduler implements OnModuleInit {
         cronExpr,
         () => {
           this.dispatchDailyBriefs().catch((err) => {
-            this.logger.error(
-              `coach brief dispatch tick failed: ${errorMessageOf(err)}`,
-            );
+            this.logger.error(`coach brief dispatch tick failed: ${errorMessageOf(err)}`);
           });
         },
         null,
@@ -193,9 +180,7 @@ export class CoachBriefScheduler implements OnModuleInit {
         TTL_PRUNE_CRON,
         () => {
           this.runTtlPrune().catch((err) => {
-            this.logger.error(
-              `coach brief TTL prune tick failed: ${errorMessageOf(err)}`,
-            );
+            this.logger.error(`coach brief TTL prune tick failed: ${errorMessageOf(err)}`);
           });
         },
         null,
@@ -203,9 +188,7 @@ export class CoachBriefScheduler implements OnModuleInit {
         'UTC',
       );
     } catch (err) {
-      this.logger.error(
-        `failed to register coach-brief TTL prune cron: ${errorMessageOf(err)}`,
-      );
+      this.logger.error(`failed to register coach-brief TTL prune cron: ${errorMessageOf(err)}`);
       return;
     }
 
@@ -220,16 +203,11 @@ export class CoachBriefScheduler implements OnModuleInit {
 
   async runTtlPrune(): Promise<void> {
     if (!coachBriefEnabled(this.config)) {
-      this.logger.debug(
-        'coach brief TTL prune skipped — COACH_BRIEF_ENABLED=off',
-      );
+      this.logger.debug('coach brief TTL prune skipped — COACH_BRIEF_ENABLED=off');
       return;
     }
     const retentionDays =
-      parseInt(
-        this.config.get<string>('COACH_BRIEF_RETENTION_DAYS') ?? '7',
-        10,
-      ) || 7;
+      parseInt(this.config.get<string>('COACH_BRIEF_RETENTION_DAYS') ?? '7', 10) || 7;
     await this.briefService.pruneStaleBriefs(retentionDays);
   }
 
@@ -238,14 +216,11 @@ export class CoachBriefScheduler implements OnModuleInit {
     // a no-op; this short-circuits BEFORE we read the prefs table so an
     // operator who disables the feature does not generate scheduler load.
     if (!coachBriefEnabled(this.config)) {
-      this.logger.debug(
-        'coach brief scheduler skipped — COACH_BRIEF_ENABLED=off',
-      );
+      this.logger.debug('coach brief scheduler skipped — COACH_BRIEF_ENABLED=off');
       return;
     }
 
-    const enabled =
-      this.config.get<string>('COACH_BRIEF_NOTIFICATIONS_ENABLED') !== 'off';
+    const enabled = this.config.get<string>('COACH_BRIEF_NOTIFICATIONS_ENABLED') !== 'off';
     if (!enabled) {
       this.logger.debug(
         'coach brief notifications skipped — COACH_BRIEF_NOTIFICATIONS_ENABLED=off',
@@ -338,16 +313,13 @@ export class CoachBriefScheduler implements OnModuleInit {
       }
 
       const hourStr = localParts.find((p) => p.type === 'hour')?.value ?? '0';
-      const minuteStr =
-        localParts.find((p) => p.type === 'minute')?.value ?? '0';
+      const minuteStr = localParts.find((p) => p.type === 'minute')?.value ?? '0';
       let localHour = parseInt(hourStr, 10);
       const localMinute = parseInt(minuteStr, 10);
       // Intl can emit '24' for midnight on some platforms; normalise.
       if (localHour === 24) localHour = 0;
 
       if (localHour !== prefHour || localMinute !== prefMinute) return;
-      // Never inside quiet hours, whatever the zone resolved to.
-      if (!QuietHoursPolicy.evaluate(now, effectiveTimezone).allowed) return;
 
       // No expo token — generation still happens via getOrGenerateTodaysBrief
       // when the coach opens the app, so skip the push silently.
@@ -360,7 +332,9 @@ export class CoachBriefScheduler implements OnModuleInit {
         select: { muted: true },
       });
       if (notificationPrefs?.muted === true) {
-        this.logger.debug(`coach brief push skipped for coach=${prefs.coach_id} — notifications muted`);
+        this.logger.debug(
+          `coach brief push skipped for coach=${prefs.coach_id} — notifications muted`,
+        );
         return;
       }
 
@@ -372,9 +346,7 @@ export class CoachBriefScheduler implements OnModuleInit {
       // attempt here would exhaust the slot for the whole day even
       // though we never call pushToUser. Generate (or read the cached
       // row) first; only proceed when a non-null summary exists.
-      const brief = await this.briefService.getOrGenerateTodaysBrief(
-        prefs.coach_id,
-      );
+      const brief = await this.briefService.getOrGenerateTodaysBrief(prefs.coach_id);
       if (!brief.summary) {
         this.logger.debug(
           `coach brief push deferred for coach=${prefs.coach_id} — summary not ready yet`,
@@ -413,10 +385,9 @@ export class CoachBriefScheduler implements OnModuleInit {
       });
 
       // Step 2: success already recorded today — don't re-send.
-      const ledgerSnapshot =
-        await this.prisma.coachBriefPushLedger.findUnique({
-          where: { coach_id: prefs.coach_id },
-        });
+      const ledgerSnapshot = await this.prisma.coachBriefPushLedger.findUnique({
+        where: { coach_id: prefs.coach_id },
+      });
       if (ledgerSnapshot?.last_push_date === briefDate) {
         this.logger.debug(
           `coach brief push already delivered for coach=${prefs.coach_id} date=${briefDate}`,
@@ -425,11 +396,8 @@ export class CoachBriefScheduler implements OnModuleInit {
       }
 
       // Step 2b: retry budget exhausted for this briefDate? Stop.
-      const isSameDay =
-        ledgerSnapshot?.last_push_attempt_date === briefDate;
-      const attemptsSoFar = isSameDay
-        ? ledgerSnapshot?.push_attempts_today ?? 0
-        : 0;
+      const isSameDay = ledgerSnapshot?.last_push_attempt_date === briefDate;
+      const attemptsSoFar = isSameDay ? (ledgerSnapshot?.push_attempts_today ?? 0) : 0;
       if (attemptsSoFar >= MAX_PUSH_ATTEMPTS) {
         this.logger.warn(
           `coach brief push retry budget exhausted for coach=${prefs.coach_id} date=${briefDate} attempts=${attemptsSoFar}`,
@@ -447,10 +415,7 @@ export class CoachBriefScheduler implements OnModuleInit {
       const leaseClaim = await this.prisma.coachBriefPushLedger.updateMany({
         where: {
           coach_id: prefs.coach_id,
-          OR: [
-            { push_attempt_lease_until: null },
-            { push_attempt_lease_until: { lt: nowTs } },
-          ],
+          OR: [{ push_attempt_lease_until: null }, { push_attempt_lease_until: { lt: nowTs } }],
         },
         data: {
           last_push_attempt_date: briefDate,
@@ -516,10 +481,7 @@ export class CoachBriefScheduler implements OnModuleInit {
         pushDelivered = raceResult.delivered;
         pushOutcome = raceResult.code;
       } catch (err) {
-        pushOutcome =
-          err instanceof CoachBriefPushTimeoutError
-            ? 'timeout'
-            : 'thrown';
+        pushOutcome = err instanceof CoachBriefPushTimeoutError ? 'timeout' : 'thrown';
         this.logger.warn(
           `coach brief push failed or timed out for coach ${prefs.coach_id} on ${briefDate}: ${errorMessageOf(err)}`,
         );
@@ -552,9 +514,7 @@ export class CoachBriefScheduler implements OnModuleInit {
         },
       });
 
-      this.logger.log(
-        `coach brief push sent: coach=${prefs.coach_id} date=${briefDate}`,
-      );
+      this.logger.log(`coach brief push sent: coach=${prefs.coach_id} date=${briefDate}`);
     } catch (err) {
       this.logger.error(
         `coach brief dispatch failed for coach=${prefs.coach_id}: ${errorMessageOf(err)}`,

@@ -11,7 +11,7 @@
  * B1: a muted thread still hears the coach's High alert, a left thread or space does not), each
  * with their own setting for the space and their own unread count. A reply or High alert opens the space at that
  * message; the unread notification opens it at the read line. Delivery is the push outbox
- * (NotificationsService.sendPush): the master switch, quiet hours held to the morning and the lock-screen rule
+ * (NotificationsService.sendPush): the master switch, the quiet hours its reader picked and the lock-screen rule
  * apply as for every other push. Fire-and-forget: it never throws into the write.
  */
 import {

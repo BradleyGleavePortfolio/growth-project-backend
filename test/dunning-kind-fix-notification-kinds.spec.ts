@@ -625,7 +625,9 @@ describe('FR-1154: safety alerts and money senders reach a user with Mute all on
         expect(out.results.coach_push).toEqual({ status: 'sent' });
         await w.delivery.drain();
         // FR-1192R2: the push also keeps its dunning cycle, checked again when it goes.
-        const context = { ...MUTE_ALL_PASS, dunning: { stateId: 'ds-pay', cycleKey: '1' } };
+        // QUIET-ZERO: TGP's own clock sends it, so it keeps to the day.
+        const dunningCycle = { stateId: 'ds-pay', cycleKey: '1' };
+        const context = { ...MUTE_ALL_PASS, dunning: dunningCycle, daytime: true };
         expect(w.rows.map((r) => [r.kind, r.context, r.status])).toEqual([
           [NotificationKind.COACH_ALERT, context, 'sent'],
         ]);
