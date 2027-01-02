@@ -491,6 +491,23 @@ describe('CoachMoneyService.getChargeBreakdown', () => {
     expect(where).toMatchObject({ id: 'foreign', coach_user_id: COACH });
   });
 
+  it('MONEY-WALK: the page of a plan says the same of one refunded month as the list', async () => {
+    const p = buildPrisma();
+    p.clientPurchase.findFirst.mockResolvedValue(
+      chargeRow({
+        refunds: [{ amount_cents: 4900 }],
+        settlements: [
+          { gross_cents: 4900, refunded_cents: 0 },
+          { gross_cents: 4900, refunded_cents: 4900 },
+        ],
+      }),
+    );
+    const out = await svc(p).getChargeBreakdown(COACH, 'p1');
+    expect(out.charge).toMatchObject({ state: 'partially_refunded', refunded_cents: 4900 });
+    const query = p.clientPurchase.findFirst.mock.calls[0][0] as { select: Record<string, unknown> };
+    expect(query.select.settlements).toEqual({ select: { gross_cents: true, refunded_cents: true } });
+  });
+
   it('settled charge: price - processing - TGP 2% = net', async () => {
     const p = buildPrisma();
     p.clientPurchase.findFirst.mockResolvedValue(chargeRow());
