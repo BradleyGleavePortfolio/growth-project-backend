@@ -130,7 +130,7 @@ describe('CopilotTurnService.facts (CP-A-17)', () => {
         kind: 'plan',
         id: T1,
         date: '2026-10-19',
-        label: 'Target 2,150 kcal from Mon 19 Oct, set by Alex',
+        label: 'Target 2,150 kcal from Mon, Oct 19, set by Alex',
         detail: 'Was 2,300 kcal',
       },
       {
@@ -138,8 +138,8 @@ describe('CopilotTurnService.facts (CP-A-17)', () => {
         kind: 'check_in',
         id: null,
         date: '2026-10-18',
-        label: '71.4 kg on Sun 18 Oct',
-        detail: '71.6 kg on Sun 4 Oct',
+        label: '71.4 kg on Sun, Oct 18',
+        detail: '71.6 kg on Sun, Oct 4',
       },
       {
         n: 3,
@@ -197,13 +197,13 @@ describe('CopilotTurnService.facts (CP-A-17)', () => {
     const f = await svc.facts('client-a', ctx, NOW);
     expect(consent.grantedScopesByClient).not.toHaveBeenCalled();
     expect(f.sources.map((s) => s.kind)).toEqual(['plan']);
-    expect(f.sources[0].label).toBe('Target 2,150 kcal from Mon 19 Oct');
+    expect(f.sources[0].label).toBe('Target 2,150 kcal from Mon, Oct 19');
   });
 
   it('an onboarding or profile target (auto-) is never "set by" the coach, though the coach id is on it', async () => {
     const { svc } = build({ targetId: `auto-${T1}` });
     const f = await svc.facts('client-a', ctx, NOW);
-    expect(f.sources[0].label).toBe('Target 2,150 kcal from Mon 19 Oct');
+    expect(f.sources[0].label).toBe('Target 2,150 kcal from Mon, Oct 19');
   });
 
   it('CAC-NAME: a session title reaches the prompt only when its assigner allows AI, a former coach too; a failed read is no grant', async () => {
@@ -246,7 +246,7 @@ const FACTS: CopilotFacts = {
       kind: 'plan',
       id: T1,
       date: '2026-10-19',
-      label: 'Target 2,150 kcal from Mon 19 Oct, set by Alex',
+      label: 'Target 2,150 kcal from Mon, Oct 19, set by Alex',
       detail: null,
     },
     {
@@ -267,9 +267,9 @@ const FACTS: CopilotFacts = {
 describe('the Copilot prompt section and the suggestion line', () => {
   it('lists the facts and the sessions by number, never an id', () => {
     const s = copilotSection(FACTS);
-    expect(s).toContain('[1] Plan: Target 2,150 kcal from Mon 19 Oct, set by Alex');
+    expect(s).toContain('[1] Plan: Target 2,150 kcal from Mon, Oct 19, set by Alex');
     expect(s).toContain('[2] Workout log: 7 of 8 sessions done');
-    expect(s).toContain('S1: Lower body B, Thu 22 Oct (2026-10-22)');
+    expect(s).toContain('S1: Lower body B, Thu, Oct 22 (2026-10-22)');
     expect(s).not.toContain(A1);
     expect(s).not.toContain(T1);
   });

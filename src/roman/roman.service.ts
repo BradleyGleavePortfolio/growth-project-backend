@@ -104,6 +104,7 @@ import {
 } from './guardrails/roman-post-check';
 import { ownWordsOfTurns } from './guardrails/roman-quote-read';
 import { RomanClientContextService } from './context/roman-client-context.service';
+import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { consumeRomanUsage, releaseRomanUsage, type RomanUsageDebit } from './roman-usage';
 import { keyedSendId, keyedWrite } from '../community/messages/message-idempotency';
 import { isDunningV2Enabled } from '../checkout/dunning-v2/dunning-v2.feature';
@@ -116,6 +117,7 @@ import type {
 import {
   buildRomanSystemPrompt,
   romanPromptVersionOf,
+  romanToday,
   RomanSessionVoiceState,
 } from './roman.prompts';
 import {
@@ -1206,8 +1208,11 @@ export class RomanService implements OnModuleDestroy {
       ...(copilot ? [copilotSection(copilot)] : []),
     ];
 
+    // client_data says which day it is; a turn without it is told here.
+    const zone = bundle ? null : await resolveRecipientTimeZone(this.prisma, caller.id);
     const system = buildRomanSystemPrompt({
       surface: session.surface,
+      today: zone ? romanToday(new Date(), zone) : null,
       voice: this.voiceStateOf(session),
       subjectContext:
         typeof session.subject_context_json === 'string' ? session.subject_context_json : null,
