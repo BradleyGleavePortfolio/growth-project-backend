@@ -43,6 +43,12 @@ type Deps = ConstructorParameters<typeof AccountDeletionService>;
     const prisma = new PrismaService({ datasources: { db: { url: DB_URL } } });
     const run = randomUUID().slice(0, 8);
     const DANA = `Dana ${run}`;
+    /** FREE-PACKAGE-BE: what follows the name when a package was given for nothing (the last: a person without one). */
+    const FREE_WORDS = [
+      ' is a new client. Free package: Basics.',
+      ' has a new free package: Basics.',
+      ' joined. Free package: Basics.',
+    ];
     const CASEY = `Casey ${run}`;
     const ids = Object.fromEntries(
       ['K', 'D', 'E', 'M', 'C', 'C2', 'T', 'P', 'P2'].map((tag) => [tag, randomUUID()]),
@@ -164,6 +170,15 @@ type Deps = ConstructorParameters<typeof AccountDeletionService>;
         },
         { created_at: day(5) },
       );
+      // FREE-PACKAGE-BE: the sentences of a package that was given for nothing.
+      const given = [];
+      for (const words of FREE_WORDS) {
+        given.push(
+          await note(K, 'coach_new_purchase', `${DANA}${words}`, {
+            ...{ purchase_id: `f-${who}`, buyer_id: who, package_name: 'Basics', is_free: true },
+          }),
+        );
+      }
       const moved = await note(
         K,
         'coach_client_moved',
@@ -198,7 +213,7 @@ type Deps = ConstructorParameters<typeof AccountDeletionService>;
         data: { coach_id: K, brief_date, brief_context: { client: { user_id: who, name: DANA } } },
       });
       await push(K, 'coach_brief', `${DANA} is on a streak`, {}, `coach_brief:${K}:${brief_date}`);
-      return { plan, moved, paid };
+      return { plan, given, moved, paid };
     };
 
     const person = async (name: string, coach_id: string | null = null): Promise<string> => {
@@ -504,6 +519,12 @@ type Deps = ConstructorParameters<typeof AccountDeletionService>;
           ...dana.plan,
           body: 'Deleted user just bought Strong ($99.00)',
         });
+        for (const [n, words] of FREE_WORDS.entries()) {
+          expect(await row(dana.given[n].id)).toEqual({
+            ...dana.given[n],
+            body: `Deleted user${words}`,
+          });
+        }
         expect(await row(dana.moved.id)).toEqual({
           ...dana.moved,
           body: 'Deleted user has moved to another coach.',

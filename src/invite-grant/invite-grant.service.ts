@@ -80,6 +80,12 @@ export type GrantOutcome = {
     | 'failed';
 };
 
+/**
+ * FREE-PACKAGE-BE: marks the grant a person joined the coach with, so that the coach reads "is a new client" and not
+ * "has a new free package". It stays while the grant waits for the agreement.
+ */
+const NEW_CLIENT = { new_client: true } as const;
+
 /** Status written on revoke. Distinct from Stripe's 'canceled' so churn/subscription readers never see grants. */
 export const GRANT_REVOKED_STATUS = 'revoked';
 
@@ -741,7 +747,11 @@ export class InviteGrantService implements OnModuleInit {
     if (gate !== 'ok' && gate !== 'consent_required') return gate;
     const source =
       binding.grant_mode === 'free' ? GRANT_SOURCE.INVITE_FREE : GRANT_SOURCE.INVITE_PREPAID;
-    const metadata = { ...this.bindingMetadata(binding), ...(input.extraMetadata ?? {}) };
+    const metadata = {
+      ...this.bindingMetadata(binding),
+      ...(input.redemption === 'new' ? NEW_CLIENT : {}),
+      ...(input.extraMetadata ?? {}),
+    };
     const active = gate === 'ok';
     try {
       const outcome = await this.prisma.$transaction(async (tx) => {
@@ -808,7 +818,7 @@ export class InviteGrantService implements OnModuleInit {
         packageId: binding.package_id,
         source:
           binding.grant_mode === 'prepaid' ? GRANT_SOURCE.INVITE_PREPAID : GRANT_SOURCE.INVITE_FREE,
-        metadata: this.bindingMetadata(binding),
+        metadata: { ...this.bindingMetadata(binding), ...NEW_CLIENT },
         active: input.active,
       },
       tx,
