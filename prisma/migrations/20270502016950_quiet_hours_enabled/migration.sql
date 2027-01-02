@@ -1,4 +1,4 @@
--- 20270502017200_quiet_hours_enabled (QUIET-ZERO, owner #DYN-E121): nobody has quiet hours unless they picked them.
+-- 20270502016950_quiet_hours_enabled (QUIET-ZERO, owner #DYN-E121): nobody has quiet hours unless they picked them.
 --
 -- NotificationPreferences.quiet_hours_enabled: true only when the person picked quiet hours in the app. The stored
 -- quiet_hours_start "22:00" and quiet_hours_end "06:00" are column defaults that nobody chose, so they count only next to

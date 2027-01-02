@@ -1,5 +1,5 @@
 /**
- * QUIET-ZERO (owner #DYN-E121) on real Postgres, migration 20270502017200: nobody has quiet hours unless they picked
+ * QUIET-ZERO (owner #DYN-E121) on real Postgres, migration 20270502016950: nobody has quiet hours unless they picked
  * them. The real NotificationsService, MessageReceivedEmitter and PushDeliveryService; only the service that rings the
  * phones is stood in for. Every person's own clock reads 23:00 to 23:59 now, where no push rang before.
  * Runs in rls-live-tests. Gate: TEST_DATABASE_URL (CI=true without it fails).
@@ -22,7 +22,7 @@ if (!DB_URL && process.env.CI === 'true') {
   throw new Error('quiet-hours-picked-rls: CI=true but no TEST_DATABASE_URL; refusing to skip.');
 }
 
-const MIGRATION = join(__dirname, '../../prisma/migrations/20270502017200_quiet_hours_enabled');
+const MIGRATION = join(__dirname, '../../prisma/migrations/20270502016950_quiet_hours_enabled');
 /** A zone without summer time where the clock reads 23 now ("Etc/GMT" itself counts as no zone: then 22). */
 const EAST = ((23 - new Date().getUTCHours() + 36) % 24) - 12;
 const NIGHT_ZONE = EAST === 0 ? 'Etc/GMT+1' : `Etc/GMT${EAST > 0 ? '-' : '+'}${Math.abs(EAST)}`;
@@ -163,18 +163,26 @@ const PICKED = { quiet_hours_enabled: true, quiet_hours_start: '21:45', quiet_ho
     const nobody = [await person(null), await person(), await person()];
     const picked = await person(PICKED);
     const inAnHour = new Date(Date.now() + 60 * 60_000);
-    const held = (user_id: string, kind: string) =>
+    const held = (user_id: string, kind: string, created_at = new Date()) =>
       prisma.pushOutbox.create({
         data: {
           ...{ user_id, kind, title: 'T', body: 'B', data: {}, collapse_key: user_id },
-          ...{ not_before: inAnHour, deferred_reason: 'quiet_hours', time_zone: NIGHT_ZONE },
+          ...{
+            created_at,
+            not_before: inAnHour,
+            deferred_reason: 'quiet_hours',
+            time_zone: NIGHT_ZONE,
+          },
         },
       });
     for (const p of [nobody[0], nobody[1], picked]) await held(p.id, 'message_received');
     await held(nobody[2].id, NotificationKind.TRIAL_ENDING);
+    const old = await person();
+    await held(old.id, 'message_received', new Date(Date.now() - 25 * 60 * 60_000));
     await phones.sweep();
     await phones.sweep();
-    expect([...nobody, picked].map((p) => p.rings())).toEqual([1, 1, 0, 0]);
+    expect([...nobody, picked, old].map((p) => p.rings())).toEqual([1, 1, 0, 0, 0]);
+    expect(await row(old.id)).toMatchObject({ status: 'dropped', result_code: 'obsolete' });
     expect(await row(picked.id)).toMatchObject({
       not_before: inAnHour,
       deferred_reason: 'quiet_hours',

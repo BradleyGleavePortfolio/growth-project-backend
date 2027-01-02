@@ -131,6 +131,8 @@ export const SOURCE_RECHECK_MS = 60_000;
 /** Rows one drain works through at most (the next sweep takes the rest). */
 export const MAX_ROWS_PER_DRAIN = 500;
 export const RETENTION_MS = 30 * 24 * 60 * 60_000;
+/** QUIET-ZERO: a push freed from hours nobody picked rings only for a message that is not older than this. */
+const RING_MAX_AGE_MS = 24 * 60 * 60_000;
 /** Failed token clears one receipt sweep retries at most (B-693-2). */
 export const TOKEN_CLEANUP_BATCH = 100;
 const CLEANUP_PENDING: SendOutcome = 'token-cleanup-pending';
@@ -397,17 +399,22 @@ export class PushDeliveryService {
   /**
    * QUIET-ZERO: a push waits for quiet hours its reader has not picked: the server before held it to 08:00 for
    * everybody, or they turned their hours off while it waited. It goes now (one of TGP's own reminders is then held
-   * to the morning by its own schedule).
+   * to the morning by its own schedule). One of a message older than 24 hours rings no more; the message is in the app.
    */
   private async freeUnpicked(): Promise<void> {
     const now = this.now();
+    const held = {
+      status: 'pending',
+      deferred_reason: 'quiet_hours',
+      not_before: { gt: now },
+      NOT: { user: { is: { notification_prefs: { is: { quiet_hours_enabled: true } } } } },
+    };
     await this.prisma.pushOutbox.updateMany({
-      where: {
-        status: 'pending',
-        deferred_reason: 'quiet_hours',
-        not_before: { gt: now },
-        NOT: { user: { is: { notification_prefs: { is: { quiet_hours_enabled: true } } } } },
-      },
+      where: { ...held, created_at: { lt: new Date(now.getTime() - RING_MAX_AGE_MS) } },
+      data: { status: 'dropped', result_code: 'obsolete', deferred_reason: null },
+    });
+    await this.prisma.pushOutbox.updateMany({
+      where: held,
       data: { not_before: now, deferred_reason: null },
     });
   }

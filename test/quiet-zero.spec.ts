@@ -242,6 +242,25 @@ describe('pushes the server before is holding tonight', () => {
       expect(await w.sweepAt(NIGHT)).toBe(n);
     }
   });
+
+  it('one of a message older than 24 hours rings no more; the message stays in the app', async () => {
+    const w = world(ZONE);
+    const ages = { fresh: 23 * 60 + 59, old: 24 * 60 + 1 };
+    for (const [collapse_key, minutes] of Object.entries(ages)) {
+      const created_at = new Date(NIGHT.getTime() - minutes * 60_000);
+      await w.db.pushOutbox.create({
+        data: {
+          ...{ user_id: ME, kind: 'message_received', title: 'T', body: 'B', data: {} },
+          ...{ collapse_key, created_at, not_before: MORNING, deferred_reason: 'quiet_hours' },
+        },
+      });
+    }
+    expect(await w.sweepAt(NIGHT)).toBe(1);
+    expect(w.rows.map((r) => [r.collapse_key, r.status])).toEqual([
+      ['fresh', 'sent'],
+      ['old', 'dropped'],
+    ]);
+  });
 });
 
 describe('GET and PATCH /notifications/preferences', () => {
