@@ -26,6 +26,8 @@ import {
   formatWeight,
   formatWeightChange,
 } from './digest-stats';
+import { resolveRecipientTimeZone } from './recipient-timezone';
+import { clientWeek } from '../coach/client-week';
 import { WEIGH_INS_NEWEST_FIRST, WEIGH_INS_OLDEST_FIRST } from '../weight/weight-order';
 
 // Handlebars helper: {{gt a b}} — used in templates for conditional plural.
@@ -349,8 +351,9 @@ export class DigestService {
   }
 
   private async _buildCoachDigestData(coachId: string, _type: 'daily' | 'weekly') {
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    // EVENING: the coach's own day. The daily run is at 06:00 UTC, in the evening in America.
+    const zone = await resolveRecipientTimeZone(this.prisma, coachId);
+    const today = new Date(clientWeek(new Date(), zone ?? 'America/Los_Angeles').today);
     const sevenDaysAgo = new Date(today);
     sevenDaysAgo.setDate(today.getDate() - 7);
 
@@ -420,7 +423,7 @@ export class DigestService {
     const needCheckin = _type === 'weekly' ? missedClients.length : 0;
 
     return {
-      date: this._formatDate(now),
+      date: this._formatDate(today),
       rosterStats: {
         activeCount,
         checkinsToday,
