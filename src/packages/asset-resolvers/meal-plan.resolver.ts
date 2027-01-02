@@ -152,10 +152,7 @@ export class MealPlanAssetResolver implements AssignableAssetResolver {
       });
       return created.id;
     } catch (err) {
-      if (
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === 'P2002'
-      ) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         // Loser of the race. Re-read by drop id to return the winner's
         // assignment so ScheduledDrop.materialised_ref converges.
         const winner = await db.dailyMealPlanAssignment.findUnique({

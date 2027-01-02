@@ -110,6 +110,7 @@ import { keyedSendId, keyedWrite } from '../community/messages/message-idempoten
 import { isDunningV2Enabled } from '../checkout/dunning-v2/dunning-v2.feature';
 import { effectiveLock } from '../checkout/dunning-v2/dunning-effective-access';
 import { AuditService } from '../audit/audit.service';
+import { clientWeek } from '../coach/client-week';
 import type {
   RomanClientContext,
   RomanClientContextBundle,
@@ -229,7 +230,7 @@ function eraseGuardFor(row: {
     : { deleted_at: { not: null }, day_key: row.day_key };
 }
 
-/** UTC calendar day-key (YYYY-MM-DD) used for the open-or-resume idempotency. */
+/** UTC calendar day-key (YYYY-MM-DD): the open-or-resume day of a person whose zone nobody knows. */
 export function dayKeyUtc(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
@@ -316,7 +317,9 @@ export class RomanService implements OnModuleDestroy {
     surface: RomanSurface,
     subjectContext?: Prisma.InputJsonValue,
   ): Promise<RomanSession> {
-    const day_key = dayKeyUtc();
+    // EVENING: one chat for the person's own day; in UTC it was cut in the afternoon in America.
+    const zone = await resolveRecipientTimeZone(this.prisma, caller.id);
+    const day_key = zone ? clientWeek(new Date(), zone).today : dayKeyUtc();
     const liveWhere = { user_id: caller.id, surface, day_key, deleted_at: null };
 
     const existing = await this.prisma.romanSession.findFirst({ where: liveWhere });

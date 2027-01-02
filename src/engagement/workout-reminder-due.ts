@@ -2,7 +2,8 @@ import type { PrismaService } from '../prisma.service';
 import { effectiveLock } from '../checkout/dunning-v2/dunning-effective-access';
 import { isDunningV2Enabled } from '../checkout/dunning-v2/dunning-v2.feature';
 import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
-import { dateFromKey } from './workout-reminder.policy';
+import { dayMore, plannedWithin } from '../workout/planned-day';
+import { dateFromKey, dateKey, localClock, resolveTimezone } from './workout-reminder.policy';
 
 // FR-1192R3 (F2): the workout reminder's own send checks, in one place, so
 // the sender (WorkoutReminderService.processClient) and the push worker (a
@@ -25,24 +26,32 @@ export type WorkoutDb = Pick<
   | 'dunningState'
   | 'clientPurchase'
   | 'scheduledDrop'
+  | 'notificationPreferences'
 >;
 
-/** The day's plan workouts that are not skipped, and that the client can open (closedPieces), earliest first. */
+/**
+ * The day's plan workouts that are not skipped, and that the client can open (closedPieces), earliest first. EVENING:
+ * the day is the one the phone shows (plannedDay): a program given in the evening carries that hour, the next day in
+ * UTC.
+ */
 export async function dayAssignments(
   prisma: WorkoutDb,
   clientId: string,
   dayStart: Date,
+  timezone: string,
 ): Promise<Array<{ id: string; completed_at: Date | null }>> {
-  return prisma.clientWorkoutAssignment.findMany({
+  const day = dateKey(dayStart);
+  const near = await prisma.clientWorkoutAssignment.findMany({
     where: {
       client_id: clientId,
-      scheduled_for: { gte: dayStart, lt: new Date(dayStart.getTime() + DAY_MS) },
+      scheduled_for: dayMore(dayStart, new Date(dayStart.getTime() + DAY_MS)),
       skipped_at: null,
       ...openWorkoutsWhere(await closedPieces(prisma, clientId)),
     },
-    select: { id: true, completed_at: true },
+    select: { id: true, completed_at: true, scheduled_for: true },
     orderBy: { scheduled_for: 'asc' },
   });
+  return plannedWithin(near, (at) => localClock(at, timezone).date, day, day);
 }
 
 /**
@@ -95,7 +104,12 @@ export async function workoutReminderStillDue(
   });
   if (!live) return false;
   const dayStart = dateFromKey(held.localDate);
-  const assignments = await dayAssignments(prisma, clientId, dayStart);
+  const prefs = await prisma.notificationPreferences.findUnique({
+    where: { user_id: clientId },
+    select: { timezone: true },
+  });
+  const timezone = resolveTimezone(prefs?.timezone);
+  const assignments = await dayAssignments(prisma, clientId, dayStart, timezone);
   if (held.assignmentId && !assignments.some((a) => a.id === held.assignmentId)) return false;
   return (await workoutReminderSkip(prisma, clientId, dayStart, assignments)) === null;
 }

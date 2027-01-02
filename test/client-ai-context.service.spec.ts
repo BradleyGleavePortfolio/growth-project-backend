@@ -1,3 +1,4 @@
+import { localDateKey } from '../src/notifications/nudges/nudge-detector.service';
 import { ClientAIContextService } from '../src/ai/client-ai-context.service';
 
 // Tests pin the public contract of ClientAIContextService.build:
@@ -178,8 +179,8 @@ describe('ClientAIContextService.buildFresh', () => {
       carbs_g: c,
       fat_g: f,
     });
-    const day1 = new Date();
-    day1.setHours(0, 0, 0, 0);
+    // The days of a person whose zone nobody knows: those of Los Angeles.
+    const day1 = new Date(localDateKey(new Date(), 'America/Los_Angeles'));
     day1.setDate(day1.getDate() - 1);
     const day2 = new Date(day1);
     day2.setDate(day2.getDate() - 1);
