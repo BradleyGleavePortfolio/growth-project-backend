@@ -1,11 +1,13 @@
 import type { Prisma } from '@prisma/client';
 import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
+import { clientWeek } from '../coach/client-week';
+import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { planDay } from '../real-meal-plans/meal-plan-notice';
 import { packageProgramKey } from '../packages/drop-status';
 import { COACH_TOUCH, touchedByCoach } from '../workout-builder/plan-day-edits';
+import { plannedDay, plannedMoment } from '../workout/planned-day';
 
 const DAY_MS = 86_400_000;
-const dayOf = (moment: Date) => Math.floor(moment.getTime() / DAY_MS);
 
 /** What the end of the consultation says of a program it gave itself, filled for one it did not. */
 export interface KeptProgram {
@@ -50,7 +52,8 @@ export async function keptProgramInTx(
   if (!program) return null;
   await startLaterInTx(
     tx,
-    { client_id: clientId, workout_plan: { program_id: program.id } },
+    clientId,
+    { workout_plan: { program_id: program.id } },
     new Date(startDate),
   );
   const { id, name, weeks, days_per_week } = program;
@@ -62,14 +65,17 @@ export async function keptProgramInTx(
 /**
  * Workouts that belong together start on the day `from`, when that is later than the first of them and nobody has
  * touched one: not the client, and not the coach by hand. The gaps stay. The days they moved; 0 when they stay.
+ * A package's day carries the minute it was given, so it is counted as the client reads it (plannedDay, in the zone of
+ * the coach's plan days) and saved as the day alone (plannedMoment): an evening in America is the next day in UTC.
  */
 async function startLaterInTx(
   tx: Prisma.TransactionClient,
-  where: Prisma.ClientWorkoutAssignmentWhereInput,
+  clientId: string,
+  which: Prisma.ClientWorkoutAssignmentWhereInput,
   from: Date,
 ): Promise<number> {
   const days = await tx.clientWorkoutAssignment.findMany({
-    where,
+    where: { client_id: clientId, ...which },
     orderBy: { scheduled_for: 'asc' },
     select: {
       ...{ id: true, scheduled_for: true, started_at: true, completed_at: true, skipped_at: true },
@@ -79,12 +85,19 @@ async function startLaterInTx(
   const touched = days.some(
     (d) => d.started_at || d.completed_at || d.skipped_at || touchedByCoach(d.snapshot),
   );
+  const zone = (await resolveRecipientTimeZone(tx, clientId)) ?? 'America/Los_Angeles';
+  const { dayOf } = clientWeek(new Date(), zone);
+  const on = (at: Date) => Date.parse(plannedDay(at, dayOf)) / DAY_MS;
   // With none given yet, what is to come is counted from today.
-  const later = dayOf(from) - dayOf(days[0]?.scheduled_for ?? new Date());
+  const later = +from / DAY_MS - on(days[0]?.scheduled_for ?? new Date());
   if (touched || later <= 0) return 0;
-  await tx.$executeRaw`UPDATE "ClientWorkoutAssignment"
-    SET "scheduled_for" = "scheduled_for" + make_interval(days => ${later}::int)
-    WHERE "id" = ANY(${days.map((d) => d.id)})`;
+  const dates = days.map((d) => {
+    const day = new Date((on(d.scheduled_for) + later) * DAY_MS).toISOString().slice(0, 10);
+    return { id: d.id, at: plannedMoment(day, dayOf) };
+  });
+  await tx.$executeRaw`UPDATE "ClientWorkoutAssignment" AS a SET "scheduled_for" = d."at"
+    FROM jsonb_to_recordset(${JSON.stringify(dates)}::jsonb) AS d("id" text, "at" timestamp)
+    WHERE a."id" = d."id"`;
   return later;
 }
 
@@ -120,7 +133,7 @@ export async function welcomeAfterInTx(
   const given = {
     OR: [{ id: { in: ids } }, { workout_plan: { program: { delivery_key: { in: keys } } } }],
   };
-  const later = await startLaterInTx(tx, { client_id: clientId, ...given }, from);
+  const later = await startLaterInTx(tx, clientId, given, from);
   const coming = pieces.filter((p) => p.status === 'pending').map((p) => p.id);
   if (later > 0 && coming.length > 0)
     await tx.$executeRaw`UPDATE "ScheduledDrop"

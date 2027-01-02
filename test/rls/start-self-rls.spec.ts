@@ -16,6 +16,7 @@ import { BillingService } from '../../src/billing/billing.service';
 import { CheckoutWebhookHandlerService } from '../../src/checkout/checkout-webhook-handler.service';
 import { CheckoutService } from '../../src/checkout/checkout.service';
 import { PurchaseSplitHandlerService } from '../../src/checkout/purchase-split-handler.service';
+import { clientWeek } from '../../src/coach/client-week';
 import { CoachService } from '../../src/coach/coach.service';
 import { InviteCodesService } from '../../src/invite-codes/invite-codes.service';
 import { InviteGrantService } from '../../src/invite-grant/invite-grant.service';
@@ -45,6 +46,7 @@ import { SupabaseService } from '../../src/supabase/supabase.service';
 import { PlanDaysService } from '../../src/workout-builder/plan-days.service';
 import { ProgramDeliveryService } from '../../src/workout-builder/program-delivery.service';
 import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
+import { plannedDay } from '../../src/workout/planned-day';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 import { stub } from '../utils/trial-fakes';
 
@@ -58,6 +60,9 @@ const DAY = 86_400_000;
 const ROOT = path(__dirname, '../..');
 const newCode = () => `GP-${randomBytes(4).toString('hex').toUpperCase()}`;
 const day = (d: Date) => d.toISOString().slice(0, 10);
+/** The day a workout stands on for the client, as the phone and the coach's page read it: here, on the Pacific coast. */
+const PACIFIC = 'America/Los_Angeles';
+const planned = (d: Date) => plannedDay(d, clientWeek(new Date(), PACIFIC).dayOf);
 const inDays = (n: number) => new Date(Date.now() + n * DAY);
 const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
 
@@ -481,7 +486,7 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
         where: { client_id: who },
         ...order,
       });
-      return day(d!.scheduled_for);
+      return planned(d!.scheduled_for);
     };
 
     it("keeps the program of the coach's package, from the day the client picks; no second one", async () => {
@@ -506,7 +511,7 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
         data: { started_at: new Date() },
       });
       await consults(hal);
-      expect(await first(hal)).toBe(day(one.scheduled_for));
+      expect(await first(hal)).toBe(planned(one.scheduled_for));
       expect(Object.keys((await has(hal)).programs)).toEqual(['Start program']);
     });
 
@@ -521,7 +526,7 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
           orderBy: { id: 'asc' },
           select: { id: true, scheduled_for: true },
         });
-        return rows.map((d) => ({ id: d.id, day: day(d.scheduled_for) }));
+        return rows.map((d) => ({ id: d.id, day: planned(d.scheduled_for) }));
       };
       const [one] = (await days()).sort((a, b) => a.day.localeCompare(b.day));
       const to = day(new Date(Date.parse(one.day) + DAY));
@@ -574,7 +579,7 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
         orderBy: { scheduled_for: 'asc' },
         select: { scheduled_for: true, workout_plan: { select: { program: true } } },
       });
-      const own = rows.map((r) => `${r.workout_plan.program?.name} ${day(r.scheduled_for)}`);
+      const own = rows.map((r) => `${r.workout_plan.program?.name} ${planned(r.scheduled_for)}`);
       const gentle = own.filter((r) => r.startsWith(shown.name));
       expect(gentle[0]).toBe(`${shown.name} ${day(inDays(1))}`);
       // Four weeks of the gentle one, then the package's own, its days as far apart as the coach made them.
@@ -595,6 +600,50 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
       const { program: shown } = await consults(jo);
       expect(shown.why).toHaveLength(3);
       expect(Object.keys((await has(jo)).programs)).toEqual([shown.name]);
+    });
+  });
+
+  describe('an evening on the Pacific coast, when it is the next day in UTC already', () => {
+    beforeAll(() => {
+      // Only the date is held still, at the next 01:00 UTC: 5 or 6 in the afternoon there.
+      const timers = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] as const;
+      const ticks = ['setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask'] as const;
+      jest.useFakeTimers({
+        now: Date.parse(day(inDays(1))) + DAY / 24,
+        doNotFake: [...timers, ...ticks, 'performance', 'hrtime'],
+      });
+    });
+    afterAll(() => {
+      jest.useRealTimers();
+    });
+    const joins = async (name: string) => {
+      const mia = await newCoach('Mia');
+      await live(mia.id, 'Start');
+      const who = await person(name);
+      await prisma.notificationPreferences.create({
+        data: { user_id: who, timezone: PACIFIC, timezone_updated_at: new Date() },
+      });
+      await join(who, mia.link);
+      return who;
+    };
+    const calendar = async (who: string) => {
+      const rows = await prisma.clientWorkoutAssignment.findMany({ where: { client_id: who } });
+      return rows.map((r) => planned(r.scheduled_for)).sort();
+    };
+    /** `n` days after the client's own today. */
+    const local = (n: number) => day(new Date(Date.parse(planned(new Date())) + n * DAY));
+
+    it('the program starts on the day the client picks, not the day before', async () => {
+      const gus = await joins('Gus Gray');
+      expect(await calendar(gus)).toEqual([0, 2, 7, 9].map(local));
+      await consults(gus, { C1: local(1) });
+      expect(await calendar(gus)).toEqual([1, 3, 8, 10].map(local));
+    });
+
+    it('the meal plan is on the food page the same evening', async () => {
+      const bea = await joins('Bea Bell');
+      const { assignments } = await meals.getTodayForClient(bea, local(0));
+      expect(assignments.map((a) => a.daily_meal_plan.name)).toEqual(['Start meals']);
     });
   });
 
