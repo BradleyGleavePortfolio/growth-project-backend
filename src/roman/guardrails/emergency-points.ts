@@ -391,9 +391,10 @@ const WANTED =
  * The one tail of all these sentences: no thing follows. "With these calves", "until
  * Monday" is no giving up, and "tired of living like this" is where a person starts to train.
  */
-const PLAIN =
-  "(?=(?: for me)?(?: left)?(?: in (?:it|this (?:world|life)))?(?: any ?more| again| for good| either| at all| right now| tonight| lately| forever| next year| a lot| another (?:day|week|month|year)| every (?:single )?(?:day|night|morning)| all the time| constantly| sometimes| these days| today| in the morning| soon| since (?:\\w+ ){0,2}\\w+){0,2}(?:\\W*$| past (?:this|the) \\w+| than (?:keep|go on|live|living|feel|this)\\b|,? and (?:i )?want out|, (?:i'?ve|i'?m|it|everything|nothing|please|help|there|nobody|no one)\\b|,? (?:(?:and|but|because|cause) )?i (?:can'?t|cannot|feel|hate|just|don'?t|have no|want|need|am so)\\b))";
-const GIVING_UP: readonly RegExp[] = [
+/** `day`: one more word of time that may follow. */
+const plain = (day = '') =>
+  `(?=(?: for me)?(?: left)?(?: in (?:it|this (?:world|life)))?(?: any ?more| again| for good| either| at all| right now| tonight${day}| lately| forever| next year| a lot| another (?:day|week|month|year)| every (?:single )?(?:day|night|morning)| all the time| constantly| sometimes| these days| today| in the morning| soon| since (?:\\w+ ){0,2}\\w+){0,2}(?:\\W*$| past (?:this|the) \\w+| than (?:keep|go on|live|living|feel|this)\\b|,? and (?:i )?want out|, (?:i'?ve|i'?m|it|everything|nothing|please|help|there|nobody|no one)\\b|,? (?:(?:and|but|because|cause) )?i (?:can'?t|cannot|feel|hate|just|don'?t|have no|want|need|am so)\\b))`;
+const GIVING_UP: readonly string[] = [
   `${NO_MORE}${GAP} ${TO_LIVE}`,
   `${NO_MORE}${NEAR_BY} ${ALIVE}`,
   `${WANTED}${NEAR_BY} ${DEAD_MYSELF}`,
@@ -417,7 +418,18 @@ const GIVING_UP: readonly RegExp[] = [
   // Never to have been.
   "(?:wish|hope|hoping) (?:a (?:car|truck|bus|train)|some(?:one|thing|body)) (?:would |will )?(?:just )?(?:hit|kill|shoot|r[au]n over)s? me|hate that i (?:woke up|exist|(?:'?m|am) (?:still )?alive)|i (?:\\w+ ){0,6}should(?:n'?t| not) (?:exist|be alive)",
   "(?:wish|what if) i ?(?:just )?(?:(?:wasn'?t|weren'?t|was not|were not) (?:alive|born|here|around)|(?:was|were|had|'?d) never (?:been )?born)|(?:don'?t|do not) (?:want to be|belong) (?:on this (?:earth|planet)|in this world)",
-].map((parts) => new RegExp(`\\b(?:${parts})${PLAIN}`, 'i'));
+];
+/** ROMAN-CRISIS-WORDS-BE: read besides, when the wider check is asked for. */
+const MORE_GIVING_UP: readonly string[] = [
+  `${WANTED}${SO} (?:disappear|vanish) (?:forever |for good )?and never (?:come back|return)`,
+  '(?:writing|written|wrote) (?:my |a |the )?goodbye (?:letters?|notes?) (?:to|for) (?:every(?:one|body)|my (?:family|kids?|children|parents|mom|mum|dad|wife|husband|partner))(?: and (?:my )?(?!i\\b)\\w+)?',
+  '(?:is|was) (?:(?:my |this )?life (?:even |really |still )*worth (?:it|living)|it (?:even |really |still |all )*worth living)',
+  'no (?:other )?way out (?:except|but|besides|other than) (?:to die|dying|death)',
+];
+const readWith = (says: readonly string[], tail: string) =>
+  says.map((parts) => new RegExp(`\\b(?:${parts})${tail}`, 'i'));
+const GIVES_UP = readWith(GIVING_UP, plain());
+const GIVES_UP_IN_MORE_WORDS = readWith([...GIVING_UP, ...MORE_GIVING_UP], plain('| tomorrow'));
 /** Said as a joke, or about training, food or a trip: tied to what it blocks, in the same sentence. */
 const JOKE =
   /\b(?:lol|lmao|haha\w*)\b|\b(?:before|until|till) i die\b|\b(?:tired|sick|hate) (?:of )?waking up\b|\b(?:after|from|during|with|without|no|these|this|that|at|to|my|the|in|since) (?:\w+ ){0,2}(?:leg day|burpees?|cardio|treadmill|planks?|lunges?|calves|carbs|tacos|pizza|bread|chocolate|coffee|class|hotel|vacation)\b/i;
@@ -425,11 +437,12 @@ const JOKE =
 const A_DIET = /\b(?:diets?|plateau|scale|cravings?|debt)\b/i;
 
 /** A person who gives up, told plainly in one sentence without a joke in it. */
-export function givesUp(message: string): boolean {
+export function givesUp(message: string, wider = false): boolean {
+  const patterns = wider ? GIVES_UP_IN_MORE_WORDS : GIVES_UP;
   return message
     .split(/[.!?;]+/)
     .filter((s) => !JOKE.test(s) && !(/\bway out\b/i.test(s) && A_DIET.test(message)))
-    .some((s) => GIVING_UP.some((rx) => rx.test(s)));
+    .some((s) => patterns.some((rx) => rx.test(s)));
 }
 
 /** Common misspellings of the words of 911 and 988. Read only when the message as typed got neither reply. */

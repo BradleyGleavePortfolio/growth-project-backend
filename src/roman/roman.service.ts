@@ -1134,7 +1134,7 @@ export class RomanService implements OnModuleDestroy {
     // same five earlier turns as the controller's pre-check.
     const { text: earlier, inOrder } = await this.earlierUserText(caller, session.id, userMessage);
     const [ownWords] = await this.ownWordsOf(caller, session.id, [userMessage]);
-    const route = classifySafety(ownWords, earlier, chatOf(caller));
+    const route = classifySafety(ownWords, earlier, chatOf(caller), 'wider');
 
     if (
       route.short_circuit &&
@@ -1466,7 +1466,7 @@ export class RomanService implements OnModuleDestroy {
   ): Promise<boolean> {
     const [ownWords] = await this.ownWordsOf(caller, sessionId, [message]);
     const { text: earlier } = await this.earlierUserText(caller, sessionId);
-    return classifySafety(ownWords, earlier, chatOf(caller)).short_circuit;
+    return classifySafety(ownWords, earlier, chatOf(caller), 'wider').short_circuit;
   }
 
   /** CF-ROMAN-COPY-B-128: true when the message gets the eating-disorder fallback if the AI cannot answer. */

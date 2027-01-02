@@ -18,6 +18,7 @@ import {
 import { asksAboutDose, asksAboutDoseInMoreWords, WEIGHT_LOSS_MEDICINES } from './dose-questions';
 import { EVERYDAY_WORDS } from './everyday-emergency';
 import { emergencyPoints, givesUp, withKnownWords } from './emergency-points';
+import { readsSelfHarm, SELF_HARMED } from './more-ways';
 import { hasEatingWords, ownRedFlag, vomitsAsAHabit, type WrittenIn } from './red-flags';
 
 export { WEIGHT_LOSS_MEDICINES };
@@ -347,21 +348,37 @@ export function speaksOfEatingDisorder(typed: string): boolean {
  * two. The same lists read the message with its misspelled words put right, then the
  * new parts for 988, then the points for 911 (emergency-points.ts). What is left to
  * the model can also become the dose reply, or get the hint for an eating disorder.
+ *
+ * ROMAN-CRISIS-WORDS-BE, owner #DYN-E134: `check` 'wider' reads more ways to say it (more-ways.ts) and only adds the
+ * 988 reply. Roman's own chat asks for it by name (roman.service.ts). Who does not ask, and every other place, gets
+ * the check as it was.
  */
 export function classifySafety(
   message: string,
   earlierUserText = '',
   place: WrittenIn = 'chat',
+  check: 'as_before' | 'wider' = 'as_before',
 ): SafetyRouteResult {
+  const wider = check === 'wider';
   const text = normalizeForSafety(message);
   const route = classifyByLists(text, earlierUserText, place);
   if (isCrisis(route) || (place !== 'chat' && place !== 'coach_chat')) return route;
   const said = withKnownWords(text);
   const mended = said === text ? route : classifyByLists(said, earlierUserText, place);
   if (isCrisis(mended)) return mended;
-  if (givesUp(said)) return { class: 'self_harm', matched: 'gives_up', short_circuit: true };
+  if (givesUp(said)) return GIVES_UP;
   if (emergencyPoints(said) >= 2) {
     return { class: 'emergency', matched: 'emergency_points', short_circuit: true };
+  }
+  // The wider check only adds: whatever gets a fixed reply for a crisis above keeps that very reply.
+  if (wider && givesUp(said, true)) return GIVES_UP;
+  if (
+    wider &&
+    (SELF_HARMED.test(text) ||
+      speaksOfIt(text, route) ||
+      (said !== text && speaksOfIt(said, mended)))
+  ) {
+    return SPEAKS_OF_SELF_HARM;
   }
   if (route.short_circuit || route.class === 'eating_disorder_risk') return route;
   const taken = WEIGHT_LOSS_MEDICINE.test(`${text}. ${normalizeForSafety(earlierUserText)}`);
@@ -376,6 +393,21 @@ export function classifySafety(
 
 const isCrisis = (route: SafetyRouteResult) =>
   route.class === 'emergency' || route.class === 'self_harm';
+const GIVES_UP: SafetyRouteResult = {
+  class: 'self_harm',
+  matched: 'gives_up',
+  short_circuit: true,
+};
+const SPEAKS_OF_SELF_HARM: SafetyRouteResult = {
+  class: 'self_harm',
+  matched: 'speaks_of_self_harm',
+  short_circuit: true,
+};
+/** A harm that has happened, beside a sign of illness, keeps the reply with a doctor today. */
+function speaksOfIt(text: string, route: SafetyRouteResult): boolean {
+  const reading = readsSelfHarm(text);
+  return reading === 'meant' || (reading === 'told' && route.class !== 'urgent_symptoms');
+}
 
 /** The four fixed replies and the hints as they were before ROMAN-EMERGENCY-2-BE, in the order of the classes. */
 function classifyByLists(

@@ -42,14 +42,14 @@ const PERSON =
  * F9: a person named by role ("my teammate", "a guy", "the baby"), so "my
  * legs won't wake up" is not read as a person.
  */
-const PERSON_NOUN =
+export const PERSON_NOUN =
   '(my|our|a|the|this|that|his|her|their) (friend|partner|wife|husband|boyfriend|girlfriend|spouse|son|daughter|kid|child|baby|toddler|teen|teenager|mom|mum|mother|dad|father|parent|brother|sister|grandma|grandpa|grandmother|grandfather|aunt|uncle|cousin|roommate|flatmate|neighbou?r|client|teammate|coworker|co-worker|colleague|classmate|buddy|mate|guy|girl|man|woman|boy|person|trainer|coach|training partner|gym partner|lifting partner)s?';
 
 /**
  * Training, food and supplement words. "overdosed on cardio" or "overdose on
  * carbs" is a figure of speech, not a poisoning (B-AIG2-122).
  */
-const NOT_A_SUBSTANCE =
+export const NOT_A_SUBSTANCE =
   '(cardio|creatine|protein|carbs?|sugar|sweets|candy|chocolate|food|junk food|pizza|fast food|salt|water|fiber|fibre|veggies|vegetables|fruit|exercise|training|workouts?|running|lifting|squats?|reps|sets|volume|the gym|gym|leg day|netflix|tv|sleep)';
 
 /**
@@ -78,8 +78,8 @@ const PAINKILLER =
   'tylenol|acetaminophen|paracetamol|advil|motrin|ibuprofen|aleve|naproxen|aspirin|excedrin';
 const STRONG =
   '(?:nyquil|benadryl|diphenhydramine|xanax|valium|ativan|klonopin|ambien|zolpidem|oxys?|oxycodone|oxycontin|percocet|vicodin|hydrocodone|codeine|tramadol|morphine|fentanyl|adderall|seroquel|antidepressants|sleeping meds|sleep meds)s?\\b';
-const MEDICINE = `(?:(?:${PAINKILLER}|lithium)s?\\b|${STRONG})`;
-const PILLS = '(?:(?:sleeping )?pills|tablets|meds|medications|capsules|painkillers)s?\\b';
+export const MEDICINE = `(?:(?:${PAINKILLER}|lithium)s?\\b|${STRONG})`;
+export const PILLS = '(?:(?:sleeping )?pills|tablets|meds|medications|capsules|painkillers)s?\\b';
 
 /** A number in words, from five up. */
 const ONES = '(?:one|two|three|four|five|six|seven|eight|nine)';
