@@ -449,6 +449,34 @@ describe('CoachMoneyService.listCharges', () => {
     ]);
     expect(out.charges[1].refunded_cents).toBe(2000);
   });
+
+  it('MONEY-WALK: one month given back is not a refunded plan, and a failed month is never hidden behind it', async () => {
+    const paid = { gross_cents: 4900, refunded_cents: 0 };
+    const back = { gross_cents: 4900, refunded_cents: 4900 };
+    const p = buildPrisma();
+    p.clientPurchase.findMany.mockResolvedValue([
+      // Paid in May and June, June given back, the coach let the plan go on, July paid.
+      chargeRow({ id: 'goes-on', refunds: [{ amount_cents: 4900 }], settlements: [paid, back, paid] }),
+      // Part of one month given back; the newest renewal did not go through.
+      chargeRow({
+        id: 'failed-now',
+        status: 'past_due',
+        refunds: [{ amount_cents: 1500 }],
+        settlements: [paid, { gross_cents: 4900, refunded_cents: 1500 }],
+      }),
+      // The whole last month given back: the plan itself is refunded and paused.
+      chargeRow({ id: 'paused', status: 'refunded', refunds: [{ amount_cents: 4900 }], settlements: [paid, back] }),
+      // Every payment given back, then the plan was canceled.
+      chargeRow({ id: 'all-back', status: 'canceled', refunds: [{ amount_cents: 4900 }], settlements: [back] }),
+    ]);
+    const out = await svc(p).listCharges(COACH, { status: 'all' });
+    expect(out.charges.map((c) => [c.id, c.state])).toEqual([
+      ['goes-on', 'partially_refunded'],
+      ['failed-now', 'failed'],
+      ['paused', 'refunded'],
+      ['all-back', 'refunded'],
+    ]);
+  });
 });
 
 describe('CoachMoneyService.getChargeBreakdown', () => {
