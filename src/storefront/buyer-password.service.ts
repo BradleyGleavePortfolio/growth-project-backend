@@ -1,4 +1,5 @@
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { passedSecondStep } from '../auth/second-step';
 import { SupabaseService } from '../supabase/supabase.service';
 
 // WEB-BUYER-FLOW (owner #172-7 op 1) — a new web buyer sets the password on
@@ -41,6 +42,7 @@ const CLAIM_TTL_MS = 60 * 60 * 1000;
 interface TokenClaims {
   session_id?: unknown;
   amr?: unknown;
+  aal?: unknown;
 }
 
 function readClaims(jwt: string): TokenClaims | null {
@@ -77,6 +79,7 @@ export class BuyerPasswordService {
     const client = this.supabase.getClient();
     let userId: string;
     let source: unknown;
+    let hasSecondStep = false;
     try {
       const { data, error } = await client.auth.getUser(accessToken);
       if (error) {
@@ -86,6 +89,7 @@ export class BuyerPasswordService {
       }
       if (!data?.user?.id) throw this.linkInvalid();
       userId = data.user.id;
+      hasSecondStep = (data.user.factors ?? []).some((f) => f.status === 'verified');
       source = (data.user.user_metadata as Record<string, unknown> | undefined)?.source;
     } catch (err) {
       if (err instanceof HttpException) throw err;
@@ -95,6 +99,8 @@ export class BuyerPasswordService {
     const claims = readClaims(accessToken);
     const sid = typeof claims?.session_id === 'string' ? claims.session_id : '';
     if (!sid || !fromEmailLink(claims?.amr) || source !== 'guest_checkout') throw this.linkInvalid();
+    // As Supabase's own rule: an account with a second step takes a new password only from a session that passed it.
+    if (hasSecondStep && !passedSecondStep(claims)) throw this.linkInvalid();
 
     const now = Date.now();
     for (const [k, exp] of this.claims) if (exp <= now) this.claims.delete(k);

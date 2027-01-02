@@ -174,6 +174,7 @@ const EXPECTED_REACHABLE_WHILE_LOCKED: readonly string[] = [
   'auth/recent-auth-token',
   'auth/register',
   'auth/resend-verification', // HUNT-02 — public signup confirmation recovery, like forgot-password
+  'auth/second-step', // TWO-STEP-BE: the caller's own second step at sign-in
   'auth/select-role',
   'auth/signup-policy',
   'auth/signup-with-code',

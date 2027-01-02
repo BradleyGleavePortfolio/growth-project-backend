@@ -50,6 +50,7 @@ import {
   THROTTLER_ROUTE_LIMITS,
 } from '../throttler/throttler.config';
 import { AllowBeforeAgeConfirmed } from './client-age';
+import { appAsksSecondStep } from './second-step';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -119,7 +120,7 @@ export class AuthController {
   async login(@Body() body: LoginDto, @Request() req: AuditableRequest) {
     // The per-account failure lock (check, count, own-account clear) runs
     // inside AuthService._passwordLogin, shared with /auth/extension/login.
-    return this.authService.login(body.email, body.password, auditContext(req));
+    return this.authService.login(body.email, body.password, signInContext(req));
   }
 
   @ApiOperation({
@@ -219,7 +220,7 @@ export class AuthController {
       // Fix round (Opus C5 / Grok B1): the signup-time role audit row needs
       // the request IP / user-agent on the Google path too. throttleIp (Opus
       // C13-C1): the coach-signup ceiling keys on the trusted Fly-Client-IP.
-      { ...auditContext(req), throttleIp: extractIp(req) },
+      { ...signInContext(req), throttleIp: extractIp(req) },
       body.coach_sharing_notice,
       body.create_account,
     );
@@ -260,7 +261,7 @@ export class AuthController {
       resolveAppleIdentityToken(body),
       body.full_name,
       body.invite_code,
-      { ...auditContext(req), throttleIp: extractIp(req) },
+      { ...signInContext(req), throttleIp: extractIp(req) },
       body.raw_nonce,
       body.intended_role,
       body.coach_sharing_notice,
@@ -430,6 +431,43 @@ export class AuthController {
 
   @ApiBearerAuth('bearer')
   @ApiOperation({
+    summary: 'The second step at sign-in: may the app show it, and is it on',
+    description: 'available is false while SECOND_STEP_ENABLED is off, and for a client.',
+  })
+  @ApiResponse({ status: 200, description: '{ available, on }' })
+  @ApiResponse({ status: 401, description: 'Missing or invalid bearer token.' })
+  @Get('second-step')
+  @UseGuards(JwtAuthGuard)
+  getSecondStep(@Request() req: AuthedRequest) {
+    return this.authService.secondStepState(req.user);
+  }
+
+  @ApiBearerAuth('bearer')
+  @ApiOperation({
+    summary: 'Take over what Supabase says about the second step of the caller',
+    description:
+      'Called after the app added or removed the step at Supabase. No body; the server asks Supabase itself. ' +
+      'Idempotent. Rate-limited 20/min.',
+  })
+  @ApiResponse({ status: 200, description: '{ available, on }' })
+  @ApiResponse({ status: 401, description: 'Missing or invalid bearer token.' })
+  @ApiResponse({ status: 403, description: 'Not available (SECOND_STEP_NOT_AVAILABLE).' })
+  @ApiResponse({ status: 409, description: 'Six digits first (SECOND_STEP_CODE_NEEDED).' })
+  @ApiResponse({ status: 503, description: 'Supabase did not answer (SECOND_STEP_NO_ANSWER).' })
+  @Post('second-step')
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ [THROTTLER_NAMES.DEFAULT]: { ttl: 60_000, limit: 20 } })
+  @HttpCode(HttpStatus.OK)
+  async syncSecondStep(@Request() req: AuthedRequest) {
+    return this.authService.syncSecondStep(
+      req.user,
+      req.second_step_passed === true,
+      auditContext(req),
+    );
+  }
+
+  @ApiBearerAuth('bearer')
+  @ApiOperation({
     summary: 'Self-elevate to coach role',
     description:
       'Requires re-entering the current password. Gated by COACH_SELF_ELEVATION_ENABLED.',
@@ -546,6 +584,12 @@ export class AuthController {
 // ---------------------------------------------------------------------------
 // Private helpers
 // ---------------------------------------------------------------------------
+
+// The audit context of a sign-in, plus whether this app can ask for the second step. An app that does not say so gets the
+// same context as before.
+function signInContext(req: AuditableRequest) {
+  return { ...auditContext(req), ...(appAsksSecondStep(req) ? { asksSecondStep: true } : {}) };
+}
 
 // Best-effort extraction of remote IP + User-Agent for audit-log context.
 function auditContext(req: AuditableRequest): { ip: string | null; userAgent: string | null } {

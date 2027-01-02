@@ -45,6 +45,8 @@ This document records every controller route, its intended role(s), and the deco
 | POST | /auth/validate-invite-code | global JWT | — | `@Public()` | Public preview |
 | POST | /auth/forgot-password | global JWT | — | `@Public()` | Public reset |
 | GET | /auth/me | JwtAuthGuard | authenticated | `@UseGuards(JwtAuthGuard)` | Any authenticated user |
+| GET | /auth/second-step | JwtAuthGuard | authenticated | `@UseGuards(JwtAuthGuard)` | Second step at sign-in: may the app show it, is it on |
+| POST | /auth/second-step | JwtAuthGuard | authenticated | `@UseGuards(JwtAuthGuard)` | Takes over what Supabase says for the caller |
 | POST | /auth/become-coach | JwtAuthGuard | authenticated | `@UseGuards(JwtAuthGuard)` | Self-elevation (gated by env flag) |
 | POST | /auth/signup-with-code | global JWT | — | `@Public()` | Public signup |
 | POST | /auth/recent-auth-token | JwtAuthGuard | authenticated | `@UseGuards(JwtAuthGuard)` | **New.** Issues re-auth HMAC token |

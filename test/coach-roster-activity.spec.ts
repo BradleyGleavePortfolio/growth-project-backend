@@ -31,6 +31,7 @@ function rosterRow(id: string, name: string) {
     deletion_token_hash: 'hash-secret',
     full_name_shown: true,
     full_name_coach_id: 'an-earlier-coach',
+    second_step_on: false,
     deletion_token_expires_at: day('2026-12-01'),
     expo_push_token: 'ExponentPushToken[secret]',
     profile: { id: `p-${id}`, current_weight_lbs: 180, injuries: ['knee'] },
@@ -210,6 +211,7 @@ describe('GET /coach/clients roster activity (UX-COACHLOOKUP-124)', () => {
       expect(r).not.toHaveProperty('expo_push_token');
       expect(r).not.toHaveProperty('full_name_shown'); // NAMES-OPT-IN
       expect(r).not.toHaveProperty('full_name_coach_id');
+      expect(r).not.toHaveProperty('second_step_on'); // TWO-STEP-BE: the answer stays as it was
       expect(r).toEqual(
         expect.objectContaining({
           name: expect.any(String),
