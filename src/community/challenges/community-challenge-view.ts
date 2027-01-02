@@ -24,6 +24,8 @@ const ChallengeCardSchema = ChallengeSchema.extend({
   // first_name: null when none is saved (savedNameOrNull), so a page can say it in words of its own.
   created_by: z.object({ first_name: z.string().nullable(), is_coach: z.boolean() }).strict(),
   space: z.object({ id: z.guid(), name: z.string() }).strict().nullable(),
+  // LAST-MENDS-8: `correct` at PUT .../progress is taken now (takesCorrection).
+  can_correct_total: z.boolean(),
 });
 
 /** How many share their progress, of the people the caller may see. A number only: never who. */
