@@ -26,6 +26,10 @@ export function assertRuns(c: Life, now: Date): void {
   if (hasEnded(c, now)) throw refused('ended');
 }
 
+/** LAST-MENDS-8: lowering the own total: while it runs, so a result that is out stays. */
+export const takesCorrection = (c: Life, now: Date): boolean =>
+  hasStarted(c, now) && !hasEnded(c, now);
+
 /** Logging: from the start until a day after the end. */
 export function assertTakesLog(c: Life, now: Date): void {
   if (!hasStarted(c, now)) throw refused('not_started');
