@@ -63,6 +63,7 @@ function fullPurchase(over: Row): Row {
     entitlement_active: true,
     access_expires_at: null,
     current_period_end: new Date('2026-11-01T00:00:00Z'),
+    billing_paused_until: new Date(0), // PAUSE-TRUE: Stripe bills it (read, never sent)
     cancel_at_period_end: false,
     canceled_at: null,
     idempotency_key: 'idem_PLANTED',

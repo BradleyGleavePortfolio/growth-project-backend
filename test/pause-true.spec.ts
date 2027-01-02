@@ -74,13 +74,15 @@ describe('PAUSE-TRUE: the client reads the pause', () => {
     await w.coach.pause(COACH, 'client', 'p1', KEY);
     expect(await w.plan()).toMatchObject({
       state: 'active', entitlement_active: true, next_charge_at: null, billing_paused: true, can_cancel: true,
+      // Phones 11 and 12 say "Renews at $99.00 a month." of a plan without a next charge: the name above it says the rest.
+      package_name: 'Monthly coaching. Billing is paused. Nothing is charged.', plan_name: 'Monthly coaching',
     });
     // Phones 11 and 12 build "Renews ..." from current_period_end and, without it, "Access until ..." from the other.
     expect(await w.bought()).toMatchObject({
       status: 'active', entitlement_active: true, current_period_end: null, access_expires_at: null, billing_paused: true,
     });
     await w.coach.resume(COACH, 'client', 'p1', KEY);
-    expect(await w.plan()).toMatchObject({ next_charge_at: iso(END), billing_paused: false });
+    expect(await w.plan()).toMatchObject({ next_charge_at: iso(END), billing_paused: false, package_name: 'Monthly coaching' });
     expect((await w.bought()).current_period_end).toEqual(new Date(END * 1000));
     // Access itself was never touched.
     expect(w.row()).toMatchObject({ status: 'active', entitlement_active: true, access_expires_at: new Date((END + DAY) * 1000) });

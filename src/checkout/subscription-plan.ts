@@ -214,7 +214,13 @@ export type CheckoutState =
 export interface ClientPlanView {
   purchase_id: string;
   package_id: string;
+  /**
+   * The plan's name. While billing is paused it says so too: phones 11 and 12 write "Renews at $99.00 a month." under
+   * it when there is no next charge, and have no other place for the truth.
+   */
   package_name: string;
+  /** PAUSE-TRUE: the name alone, for a phone that reads billing_paused. */
+  plan_name: string;
   coach_user_id: string;
   state: PlanState;
   status: string;
@@ -440,10 +446,12 @@ export function planView(row: PlanRow, pkg: CoachPackage | null): ClientPlanView
   const renewing = live && !row.cancel_at_period_end;
   const leftOut = chargeLeftOut(row.billing_paused_until, periodEnd);
   const paused = renewing && state !== 'past_due' && leftOut === true;
+  const name = pkg?.name ?? '';
   return {
     purchase_id: row.id,
     package_id: row.package_id,
-    package_name: pkg?.name ?? '',
+    package_name: paused ? `${name}. Billing is paused. Nothing is charged.` : name,
+    plan_name: name,
     coach_user_id: row.coach_user_id,
     state,
     status,
