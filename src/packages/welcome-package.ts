@@ -76,7 +76,7 @@ export async function trainingOver(
       7 - (d.workout_plan.day_index ?? 6),
     );
   });
-  return ends.sort().at(-1) ?? null;
+  return ends.sort().reverse()[0] ?? null;
 }
 
 /** WELCOME-AFTER: the day a piece of training starts that waits for what ran at the joining; in the client's row only. */

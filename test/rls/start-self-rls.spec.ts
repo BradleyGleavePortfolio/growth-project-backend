@@ -740,7 +740,7 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
       const lee = await teaches();
       const { who, ready } = await trains('Nora North');
       await join(who, lee.link);
-      const last = (await readyDays(who, ready)).at(-1)!;
+      const [last] = (await readyDays(who, ready)).reverse();
       const from = planned(last.scheduled_for);
       const to = day(new Date(Date.parse(from) + 3 * DAY));
       const caller = { id: lee.id, role: 'coach' };
@@ -784,8 +784,10 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
       // The coach read that it was left out, and gave one by hand since.
       const own = { masterProgramId: await program(lee.id, 'By hand'), tenantCoachId: lee.id };
       await new ProgramDeliveryService(prisma).deliver({
-        ...{ ...own, actingUserId: lee.id, authorKind: 'coach', clientId: ben.who },
-        ...{ startAt: inDays(30), deliveryKey: `bulk:${randomUUID()}`, source: 'bulk_assign' },
+        ...{ ...own, actingUserId: lee.id, clientId: ben.who, startAt: inDays(30) },
+        deliveryKey: `bulk:${randomUUID()}`,
+        authorKind: 'coach',
+        source: 'bulk_assign',
       });
       await minute();
       expect(await days(nora.who, WELCOME)).toEqual(AFTER.map((n) => local(n - 10)));
@@ -839,7 +841,7 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
         data: { user_id: who, timezone: PACIFIC, timezone_updated_at: new Date() },
       });
       const { program: ready } = await consults(who, { C1: local(1) });
-      const last = Date.parse((await days(who, ready.name)).at(-1)!);
+      const last = Date.parse((await days(who, ready.name)).reverse()[0]);
       const by = (last - Date.parse(local(0))) / DAY;
       await prisma.$executeRaw`UPDATE "ClientWorkoutAssignment"
         SET "scheduled_for" = "scheduled_for" - make_interval(days => ${by}::int) WHERE "client_id" = ${who}`;
