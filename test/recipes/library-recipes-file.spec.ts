@@ -31,7 +31,7 @@ describe('the two checks', () => {
     expect(faultsOfLibrary(recipes)).toEqual([]);
   });
 
-  it('there are 508: 69 of the 80 of the phone, whose titles and lines are unchanged, 11 more, the 207 people type, and 221 of the coach', () => {
+  it('there are 508: 69 of the 80 of the phone, with their titles and all lines but one, 11 more, the 207 people type, and 221 of the coach', () => {
     const phone = JSON.parse(readFileSync(join(__dirname, 'phone-copy.json'), 'utf8')) as {
       recipes: Record<string, [number, number, string]>;
     };
@@ -41,7 +41,9 @@ describe('the two checks', () => {
         .digest('hex');
     const old = recipes.filter((r) => phone.recipes[r.library_key]);
     expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([508, 69, 80]);
-    expect(old.filter((r) => !sum(r).startsWith(phone.recipes[r.library_key][2]))).toEqual([]);
+    // Its cup of egg noodles is printed with the 38 g of USDA now, no longer with 57.
+    const reworded = old.filter((r) => !sum(r).startsWith(phone.recipes[r.library_key][2]));
+    expect(reworded.map(slug)).toEqual(['beef-noodle-stew']);
 
     // More than 5 percent from the phone's copy: its pork counted the sauce that is thrown away.
     const off = (now: number, then: number) => Math.abs(now - then) > then * 0.05;
@@ -475,6 +477,9 @@ describe('true to its words', () => {
     /parmesan|pesto|gelatin|pecorino|gruyere|asiago|provolone|ravioli|tortellini/i,
   ];
 
+  const alcohol =
+    /\b(wine|sherry|champagne)\b(?! vinegar)|\b(beer|ale|stout|hard cider|rum|brandy|cognac|bourbon|whiske?y|vodka|tequila|gin|liqueur|kahlua|amaretto|marsala|madeira|vermouth|sake|mirin)\b/i;
+
   it.each<[string, (r: LibraryRecipe) => boolean]>([
     ['low-carb', (r) => r.carbs <= 15],
     ['high-protein', (r) => r.protein >= 25],
@@ -483,6 +488,8 @@ describe('true to its words', () => {
     // Pepperoni and kielbasa are made of both; a bought pie crust is often made with lard.
     ['has-pork', (r) => lineOf(r, /pork|bacon|\bham\b|sausage|kielbasa|pepperoni|pie crust/)],
     ['has-beef', (r) => lineOf(r, /beef|steak|kielbasa|pepperoni/)],
+    // A drink that is cooked in it; vinegar and the drops of an extract are none.
+    ['has-alcohol', (r) => lineOf(r, alcohol)],
     ['pescatarian', (r) => !lineOf(r, meat)],
     ['vegetarian', (r) => !none.some((word) => lineOf(r, word))],
     [
@@ -710,6 +717,22 @@ describe('true to its words', () => {
       }),
     );
     expect(cups).toEqual([]);
+  });
+
+  it('a cup of dry egg noodles is 38 g, the weight USDA gives for that food', () => {
+    const noodles = recipes.flatMap((r) =>
+      r.ingredients.flatMap((line) => {
+        const { name, grams, quantity, unit } = readIngredientLine(line);
+        if (!/egg noodles/.test(name) || !grams || !quantity || !/^cups?$/.test(unit ?? ''))
+          return [];
+        return [[slug(r), grams / quantity]];
+      }),
+    );
+    expect(noodles).toEqual([
+      ['beef-noodle-stew', 38],
+      ['chicken-noodle-soup', 38],
+      ['lemon-chicken-noodle-soup-with-kale', 38],
+    ]);
   });
 
   it('dry pasta says so: whoever types "pasta" finds the dish', () => {
