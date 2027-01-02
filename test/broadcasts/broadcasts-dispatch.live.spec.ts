@@ -326,7 +326,7 @@ itLive('A4 broadcasts on a live database', () => {
 
   it('QUIET-ZERO: a copy the server before is holding to 08:00 goes with the first tick, once', async () => {
     const { service } = build(db);
-    const text = `Held overnight ${tag}.`;
+    const text = 'Held overnight by the server before.';
     const created = await service.create(
       id.coach,
       {
