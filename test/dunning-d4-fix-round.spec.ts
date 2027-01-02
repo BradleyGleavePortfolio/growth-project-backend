@@ -205,6 +205,7 @@ describe('B-D34-116 dunning D4 fix round (#690)', () => {
 
   it('B-690-1 control: a live update with no cancel applies (paid meanwhile)', async () => {
     const w = world();
+    w.state()!.locked_out_at = null; // CLOSED-PLAN-BE: only a payment opens a closed plan
     await w.handler.handle(updated('evt_live', 'active'));
     expect(w.purchase()).toMatchObject({ status: 'active', entitlement_active: true });
   });
