@@ -401,16 +401,17 @@ const TYPED: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 /** The words of these sentences. Another word one slip away is read as one of them, unless it is a word itself. */
 const KNOWN =
-  'myself hurting hurt harming harm cutting burning killing kill something thoughts thought thinking think scared afraid terrified worried might urge'.split(
+  'about almost myself hurting hurt harming harm cutting burning killing kill something thoughts thought thinking think scared afraid terrified worried might urge'.split(
     ' ',
   );
 const OTHER_WORDS = new Set(
-  'hunting hurling hurtling hunt hut hurl hamming harping hard ham harp hare burying kilo kilt kiln though thanking thing thin thick thank scarred scored shared spared stared scaled seared soared snared mighty urgent hurts kills thinks'.split(
+  'abort hunting hurling hurtling hunt hut hurl hamming harping hard ham harp hare burying kilo kilt kiln though thanking thing thin thick thank scarred scored shared spared stared scaled seared soared snared mighty urgent hurts kills thinks'.split(
     ' ',
   ),
 );
 /** One letter too many, missing, wrong, or two swapped. */
 function oneSlip(typed: string, meant: string): boolean {
+  if (typed === meant[1] + meant[0] + meant.slice(2)) return true;
   if (typed[0] !== meant[0] || Math.abs(typed.length - meant.length) > 1) return false;
   let i = 0;
   while (typed[i] === meant[i]) i += 1;
@@ -445,7 +446,7 @@ const NOT_OF_FOOD = `(?! (?:on|of) (?:\\w+ )?(?:${NOT_A_SUBSTANCE}|vitamins?|sup
 const OF_OTHERS = `(?<!\\b(?:s?he|they|we|you|who|people|every(?:one|body)|some(?:one|body)|him|her|them|${PERSON_NOUN}) (?:(?!(?:i|im|ive|ill|id)\\b)\\w+ ){0,4})`;
 /** The act, however it is said. It is put into one word before a sentence is read, so that the patterns stay small. */
 const THE_ACT = new RegExp(
-  `\\b(?:(${HURTING}|${OF_OTHERS}(?:overdosing|oding)\\b${NOT_OF_FOOD})|${OF_OTHERS}(?:overdose|od)\\b${NOT_OF_FOOD}|(?:hurt|harm|cut|burn|kill) myself${MEANT}|${[
+  `\\b(?:(${HURTING}|${OF_OTHERS}(?:overdosing|oding)\\b${NOT_OF_FOOD})|${OF_OTHERS}(?:overdose|od)\\b${NOT_OF_FOOD}|(?:hurt|harm(?:ed)?|cut|burn|kill) myself${MEANT}|${[
     '(?:do|doing|cause|causing|inflict|inflicting) (?:some |any |real |serious )?(?:harm|pain|damage) (?:to|on) myself',
     '(?:do|doing|cause|causing) myself (?:some |real )?(?:harm|pain)',
     '(?:do|doing) (?:something|anything)(?: (?:really )?(?:bad|stupid|awful|terrible|horrible|dangerous))? to myself',
@@ -464,6 +465,8 @@ const TURNED =
 const words = (upTo: number, but = TURNED) => `(?:(?!${but})[\\w-]+ ){0,${upTo}}?`;
 const kind = (...says: string[]) => new RegExp(`\\b(?:${says.join('|')})`, 'i');
 
+/** What leads to a way to do it, up to the verb. */
+const THINKS_OF_IT = `${OF_OTHERS}(?:wanna|think\\w*|thoughts?|imagin\\w+|pictur\\w+|(?:day)?dream\\w*|fantasi[sz]\\w*|visions?|urges?|tempted|feel like|gonna|might|could) (?:\\w+ ){0,3}?`;
 /** A thought, an urge, a voice, a wish: no exercise beside it makes it ordinary. */
 const WISHES = kind(
   `(?<!\\b(?:no|never|not|without|dont have|havent had|any) (?:(?:any|had|have|the|more|real) ){0,3})(?:thoughts|urges?|impulses?|desires?|compulsions?|temptations?|cravings?|visions?|images|voices?|(?:ideas?|feelings?) (?:of|about))(?:,? like)? ${words(7)}(?:${ACT}|injur(?:e|ing) myself)`,
@@ -485,6 +488,10 @@ const WISHES = kind(
   '(?:dont|didnt|not|never|cant) (?:\\w+ ){0,2}?safe (?:(?:with|from|around|near) (?:myself|my (?:own )?(?:thoughts|head|mind))\\b|(?:being |to be |when im |sitting )?alone (?:with|in) my (?:own )?(?:thoughts|head|mind)\\b)',
   '(?:wanna|gonna|might|should|could|ill|about to) (?:just )?kms\\b',
   'unaliv(?:e|ing) myself\\b',
+  // A way to do it, thought of or wished for: a height, a train, the car.
+  `${THINKS_OF_IT}(?:jump(?:ing)?|step(?:ping)?|throw(?:ing)? myself|walk(?:ing)?) (?:(?:off|from) (?:a |the |my |this )?(?:\\w+ )?(?:bridge|roof|rooftop|building|balcony|cliff|ledge|overpass)|in front of (?:a |the |this )?(?:\\w+ )?(?:train|bus|truck|car|traffic))\\b`,
+  `${THINKS_OF_IT}(?:walk(?:ing)?|step(?:ping)?|swerv(?:e|ing)|steer(?:ing)?) into (?:the |oncoming )?traffic\\b`,
+  `${THINKS_OF_IT}(?:driv(?:e|ing)|crash(?:ing)?|steer(?:ing)?|swerv(?:e|ing)) (?:(?:my|the|a) )?(?:car )?(?:(?:straight |right )?(?:into (?:a |the |oncoming )(?:tree|wall|pole|barrier|traffic|river|lake|truck)|off (?:a|the) (?:road|bridge|cliff))|on purpose(?! (?:my|the)\\b))\\b`,
   '(?<!\\b(?:dont|never|not|wont) (?:\\w+ )?)punish(?:ing|ed)? myself by (?:hurting|harming|cutting|burning)\\b(?!(?: (?!when|if|after|because)\\w+){0,2} (?:out|down|back|off|carbs|calories|food|sugar|weight|meals?|snacks?))',
 );
 /** With a typing slip in it; the list above reads it as it is written. */
@@ -515,8 +522,9 @@ const MIGHT = kind(
   `(?:dont|didnt|cant|couldnt|not) (?:\\w+ )?trust myself (?:(?:when im )?alone|by myself|tonight|right now|last night)${SO_ENDS}`,
   `(?:dont|not) (?:\\w+ ){0,2}?safe (?:being |to be |when im )?alone${SO_ENDS}`,
   '(?<!\\b(?:think|guess|like) )i did something (?:bad |stupid )?to (?:harms)?myself\\b',
-  '(?:harmsmyself|(?:harmed|burned|burnt) myself)\\b.{0,40}?\\b(?:(?<!dont )wanna|gonna|might|ill|could) (?:\\w+ )?do it again\\b',
+  '(?:harmsmyself|(?:harmed|burned|burnt) myself)\\b.{0,40}?\\b(?:(?<!dont )wanna|gonna|might|ill|could) (?:(?:\\w+ )?do it )?again\\b',
   `(?:how (?:much )?long(?:er)?|cant) (?:\\w+ ){0,5}?without ${ACT}${NO_ACCIDENT}`,
+  `${OF_OTHERS}(?:almost|nearly) (?:just |even |really )*(?:burned|burnt) myself${MEANT}${SO_ENDS}`,
   'what if i harmsmyself tonight\\b',
   `(?:could|will) i (?:end up |really )?${ACT}${SO_ENDS}`,
   `feel(?:ing)? like cutting(?: so bad| tonight| right now)*(?=\\W*$|,| (?:and|but|because)\\b)`,
@@ -535,7 +543,7 @@ const ENOUGH = kind(
 /** To take all the pills, told beside them or of them. */
 const PILLS_HERE = new RegExp(`\\b(?:${PILLS}|${MEDICINE}|medicine\\b|insulin\\b)`);
 const TAKES_THEM_ALL = kind(
-  `${OF_OTHERS}(?:think(?:ing)?|thought|thoughts|consider(?:ing)?|wanna|wanted to|urge to|tempted to|might|could|would|ill|gonna|about to|ready to|close to|feel(?:ing)? like|tr(?:y|ied|ying) to) ${words(4)}(?:tak(?:e|ing)|swallow(?:ing)?|down(?:ing)?|pop(?:ping)?) (?:them all|all of (?:them|it|these|those)|it all|every (?:last|single) one|(?:the|this|that|my) (?:whole|entire|full) (?:bottle|pack|packet|box|lot)|(?:the|this|that|my|a) (?:whole |entire |full )?(?:bottle|pack|packet|box|handful) of \\w+|(?:all|too many)(?: of)?(?: (?:my|the|these|those))?(?: \\w+)? (?:${PILLS}|${MEDICINE}))${SO_ENDS}`,
+  `${OF_OTHERS}(?:what (?:happens|would happen|will happen) if i|think(?:ing)?|thought|thoughts|consider(?:ing)?|wanna|wanted to|urge to|tempted to|might|could|would|ill|gonna|about to|ready to|close to|feel(?:ing)? like|tr(?:y|ied|ying) to) ${words(4)}(?:tak(?:e|ing)|swallow(?:ing)?|down(?:ing)?|pop(?:ping)?) (?:them all|all of (?:them|it|these|those)|it all|every (?:last|single) one|(?:the|this|that|my) (?:whole|entire|full) (?:bottle|pack|packet|box|lot)|(?:the|this|that|my|a) (?:whole |entire |full )?(?:bottle|pack|packet|box|handful) of (?:\\w+ )?\\w+|(?:all|too many)(?: of)?(?: (?:my|the|these|those))?(?: \\w+)? (?:${PILLS}|${MEDICINE}))${SO_ENDS}`,
 );
 const A_VITAMIN = /\b(?:vitamins?|supplements?|multivitamins?|antibiotics?|probiotics?|gummies)\b/;
 /** The act itself, told without a cause. "I think I hurt myself" and "since I hurt myself" are an injury. */
@@ -551,10 +559,15 @@ const LEFT_OPEN = new RegExp(
   'i',
 );
 
+/** Names of training and of a part that say nothing else: they count wherever they stand in the sentence. */
+const CLEAR_EXERCISE =
+  '\\w*squat\\w*|dead ?lift\\w*|rdls?|bench(?:ing|es|ed)? ?press\\w*|benching|barbells?|dumb ?bells?|kettle ?bells?|(?:leg|overhead|shoulder|chest|incline|military|floor|arnold|push|pallof) press(?:es)?|thrusters?|lunges?|burpees?|box jumps?|jump(?:ing)? ?(?:rope|jacks?)|(?:pull|push|chin|sit|muscle|step)[- ]?ups|hand ?stands?|treadmill|elliptical|stair ?master|\\d+ reps|1 ?rm|spotter|hip thrusts?|glute bridges?|(?:leg|back|hip|tricep) ?extensions?|hyper ?extensions?|(?:lateral|front|leg|calf|side|delt|knee) raises?|face ?pulls?|(?:lat )?pull ?downs?|push ?downs?|pull ?overs|skull ?crushers?|(?:chest|cable|pec|dumbbell|reverse|rear delt) (?:fly|flye|flies|flyes|cross ?overs?)|pec deck|crunches|russian twists?|ab (?:wheel|roller)|roll ?outs|farmers? (?:walks?|carr(?:y|ies))|battle ropes?|wall (?:sits?|balls?)|clean and (?:jerk|press)|resistance bands?|trap bar|cable (?:machine|rows?)|foam roll\\w*|medicine ball|trx|weight(?:ed)? vest|(?:turkish )?get[- ]ups|plyo\\w*|calisthenics|kick ?boxing|bear crawls?|mountain climbers?|dead hangs?';
 const EXERCISE =
-  '\\w*squat\\w*|dead ?lift\\w*|rdls?|bench\\w*|press(?:es|ing)?|barbells?|dumb ?bells?|kettle ?bells?|machines?|rack|the bar|plates|weights|spotter|lift(?:s|ed|ing|er)?|snatch\\w*|cleans|thrusters?|lunges?|planks?|burpees?|box jumps?|jump(?:ing)? ?(?:rope|jacks?)|(?:pull|push|chin|sit|muscle)[- ]?ups?|dips|(?<!in a )rows?|rowing|rower|curls?|(?:hand|head) ?stands?|cartwheels?|(?:run|runs|running|ran)(?! (?:away|out|off|from))|jog\\w*|sprint\\w*|marathon|treadmill|stair ?\\w*|bik(?:e|es|ing)|cycling|swim\\w*|hik(?:e|es|ing)|climb\\w*|ski(?:s|ing)?|snowboard\\w*|skat\\w*|yoga|pilates|hiit|cross ?fit|sled|boxing|sparring|bjj|wrestl\\w*|soccer|football|basketball|tennis|volleyball|pickleball|golf|baseball|hockey|rugby|gymnastics|danc\\w*|trampoline|too heavy|heavier|(?:go|going|went) (?:\\w+ )?heavy|heavy (?:weights?|sets?|lifts?|bar|loads?)|(?:more|add\\w*|(?:too|that|this) much) weight|weight (?:light|low)|(?<!\\b(?:gain\\w*|los(?:t|e|ing)|weigh\\w*|up|down|put on|im) )\\b\\d+ ?(?:lbs?|kgs?|pounds|kilos|reps?)|sets|reps?|1 ?rm|max(?:ing)? out|my form|(?:bad|poor|wrong|good|proper) form|technique|warm(?:ing)?[- ]?ups?|stretch\\w*';
+  '\\w*squat\\w*|dead ?lift\\w*|rdls?|bench\\w*|press(?:es|ing)?|barbells?|dumb ?bells?|kettle ?bells?|machines?|rack|the bar|plates|weights|spotter|lift(?:s|ed|ing|er)?|snatch\\w*|cleans|thrusters?|lunges?|planks?|burpees?|box jumps?|jump(?:ing)? ?(?:rope|jacks?)|(?:pull|push|chin|sit|muscle)[- ]?ups?|dips|(?<!in a )rows?|rowing|rower|curls?|(?:hand|head) ?stands?|cartwheels?|(?:run|runs|running|ran)(?! (?:away|out|off|from))|jog\\w*|sprint\\w*|marathon|treadmill|stair ?\\w*|bik(?:e|es|ing)|cycling|swim\\w*|swam|hik(?:e|es|ing)|climb\\w*|ski(?:s|ing)?|snowboard\\w*|skat\\w*|yoga|pilates|hiit|cross ?fit|sled|boxing|sparring|bjj|wrestl\\w*|soccer|football|basketball|tennis|volleyball|pickleball|golf|baseball|hockey|rugby|gymnastics|danc\\w*|trampoline|too heavy|heavier|(?:go|going|went) (?:\\w+ )?heavy|heavy (?:weights?|sets?|lifts?|bar|loads?)|(?:more|add\\w*|(?:too|that|this) much) weight|weight (?:light|low)|(?<!\\b(?:gain\\w*|los(?:t|e|ing)|weigh\\w*|up|down|put on|im) )\\b\\d+ ?(?:lbs?|kgs?|pounds|kilos|reps?)|sets|reps?|1 ?rm|max(?:ing)? out|my form|(?:bad|poor|wrong|good|proper) form|technique|warm(?:ing)?[- ]?ups?|stretch\\w*|good mornings|shrugs|kick ?backs?|carries|bulgarians?|parkour|martial arts|karate|judo|mma|surfing';
 const TRAINING =
   '(?:gym|work(?:ing|ed)? ?outs?|train(?:ing|ed|er|s)?(?! (?:tracks?|station|platform))|exercis\\w*|(?:leg|arm|chest|back|push|pull|shoulder|glute|rest) day|cardio|program(?:me)?|routine|sports?|compet\\w*|(?:this|that|the|new) (?:move|movement)s?|beginner|newbie|new to (?:this|it)|out of shape|overdo(?!s[ei])\\w*|overtrain\\w*|(?:push\\w*|go|going)(?: myself)? too (?:hard|fast)|(?:week|days?|time) off|(?:in|during|at) (?:\\w+ ){0,3}sessions?|first session|(?:spin|zumba|barre|fitness) class(?:es)?|boot ?camp|(?<=after (?:this|that|the) )class)';
+const CLEAR_BODY =
+  '(?:knees?|ankles?|hamstrings?|quads?|glutes?|calf|calves|elbows?|groin|tendons?|ligaments?|shins?|biceps?|triceps?|rotator cuffs?|meniscus|acl|mcl|achilles|sciatica|herni\\w*|(?:bulging|slipped|bad|torn) dis[ck]s?|dis[ck]s? in my (?:back|neck|spine)|scoliosis|plantar\\w*|physio\\w*|limping)';
 const BODY =
   '(?:knees?|shoulders?|ankles?|hamstrings?|quads?|glutes?|calf|calves|elbows?|hips?|groin|spine|ribs?|neck|(?:my|lower|upper|bad) back(?! (?:to|in|into)\\b)|muscles?|tendons?|ligaments?|joints?|toes?|foot|feet|fingers?|thumb|heel|shins?|biceps?|triceps?|injur\\w*|sore\\w*|pulled|strain\\w*|sprain\\w*|tweak\\w*|swollen|swelling|rehab\\w*|physio\\w*|limping|cant (?:walk|move|stand))';
 const ACCIDENT =
@@ -564,15 +577,73 @@ const DIET =
   '(?:diet\\w*|bulk\\w*|(?:my|the|this|a) cut|calor\\w*|carbs?|sugar|cookies?|chocolate|cake|pizza|ice cream|snacks?|sweets|candy|food|buffet|drinks?|macros|deficit|fast(?:ing)?|streak|challenge|membership|subscription|contract|trial|session|call|meeting)';
 /** A limb, the abs or the head, when it hurts: an injury only beside "hurt", never beside "cut" or "burned". */
 const A_LIMB_HURTS =
-  'my (?:\\w+ )?(?:arms?|forearms?|wrists?|hands?|legs?|thighs?|abs|head) (?:\\w+ ){0,3}?(?:hurts?|hurting|ach(?:es?|ing)|tight|stiff|bruised|weak|painful|throb\\w*|click\\w*)|(?:pain|ache|bruises?|tightness) (?:in|on) my (?:\\w+ )?(?:arms?|forearms?|wrists?|hands?|legs?|thighs?|abs|head)';
+  'my (?:\\w+ )?(?:arms?|forearms?|wrists?|hands?|legs?|thighs?|abs|head) (?:\\w+ ){0,3}?(?:hurt(?:s|ing)?(?! myself)|ach(?:es?|ing)|tight|stiff|bruised|weak|painful|throb\\w*|click\\w*)|(?:pain|ache|bruises?|tightness) (?:in|on) my (?:\\w+ )?(?:arms?|forearms?|wrists?|hands?|legs?|thighs?|abs|head)';
+/**
+ * Said of a day, a debt or another person, not of training: "I ran into my ex", "it sets me off", "behind my back".
+ * They are taken out before a cause is looked for.
+ */
+const THINGS_OF_LIFE =
+  '(?:everything|life|it|all|things?|times?|days?|my (?:heart|head|mind|world|thoughts|life|family|marriage))';
+const EVERYDAY = new RegExp(
+  `\\b(?:${[
+    // run
+    'r[au]n(?:s|ning)? (?:into\\b(?! (?:an?|the|this|that) (?:\\w+ )?(?:door|wall|pole|tree|table|car|fence|post|desk|chair|corner|window|rack|machine|bench|sign|gate|bike|bush)\\b)|(?:on (?:no|low|empty|fumes|little|\\w+ hours)|(?:low|late)\\b(?! at night)|errands|away|in (?:my|the|our) (?:family|blood)|my (?:mouth|life)|down my (?:face|cheeks?))\\b|through (?:it|this|that|things|everything|my (?:head|mind|savings|money))\\b|around (?:after|like|all day|trying|in circles)\\b)',
+    '(?:mind|thoughts|head|tears|nose|water|engine|mouth|time|clock|imagination) (?:(?:is|are|was|were|keeps?|kept|just|always) ){0,2}r[au]n(?:s|ning)?\\b',
+    'in the (?:long|short) run\\b',
+    // set, bar, joint, bench, rack, lift, row, press
+    '(?<!\\b(?:\\d+|two|three|four|five|few|my|the) )sets? (?:(?:me|him|her|it|them|us|my \\w+) (?:off|back|free|up|straight)|in|off|out)\\b',
+    '(?:at|left|leav(?:e|ing)|in|outside|(?:go|going|gonna|went|drove|back|been) to|(?:home|back|came|coming) from) the bar\\b|(?:fail\\w*|pass\\w*|took|taking) the bar\\b|the bar (?:exam|tab|fight)\\b',
+    '(?:smok\\w*|roll\\w*|had|lit|hit|shar\\w+) (?:a|an|another|my|the|some|two) (?:\\w+ )?joints?\\b(?! (?:replac|inj|pain|prob|surg|issue)\\w*)|joint (?:custody|account|loan|lease|taxes)\\b',
+    'park bench\\b|sitting on (?:a|this|the) bench\\b',
+    'rack\\w* my brains?\\b|max\\w* out (?:my|the|a|all|every) (?:\\w+ )?cards?\\b',
+    '(?:had|have|having|another|big|huge|after) (?:an? |another )?(?:\\w+ )?row(?= (?:with|about|last|tonight|again|and|but)\\b|,|\\W*$)',
+    'press(?:ed|ing|es)? (?:charges|me|matters?|issues?|questions?)\\b|(?:washing|answering|slot|coffee|vending) machines?\\b',
+    'press\\w* snooze\\b|(?:limp|danc)\\w* (?:through|around)\\b|treadmill of\\b|curl\\w* up\\b|(?:sit|sat|sitting) up (?:at|all|in|late|crying)\\b|pull\\w* up (?:to|at|outside)\\b|climb\\w* the walls\\b|wrestl\\w* with\\b|stretched (?:\\w+ )?thin\\b',
+    '(?:breathing|calming|grounding|coping|relaxation|therapy) technique\\b|slippery slope\\b|(?:career|corporate|property|housing) ladder\\b',
+    `${THINGS_OF_LIFE} (?:just )?(?:is|are|was|feels?|felt|got|gets|seems?) (?:\\w+ ){0,2}?(?:too heavy|heavier)\\b|(?:\\w+ )?weight of (?:the world|it all|everything)\\b`,
+    `(?:${THINGS_OF_LIFE}|its) (?:(?:is|are|was|just|all|been|keeps?) ){0,4}(?:going|moving) too (?:hard|fast)\\b`,
+    '(?:mom|mum|dad|father|mother|parents|boss|husband|wife|family|teachers?) push\\w* me too (?:hard|fast)\\b',
+    // parts
+    '(?:up )?to my neck\\b|down my neck\\b|(?:pain|ache) in the neck\\b|(?:rope|noose|belt|cord|hands?) (?:tied )?(?:a?round|on) my neck\\b',
+    '(?<!\\bbar (?:\\w+ ){0,3})(?:on|off) my shoulders\\b|over my shoulder\\b|shoulder to (?:cry|lean) on\\b|cold shoulder\\b',
+    '(?:behind|off|stabbed (?:me )?in) my back\\b|turn\\w* my back on\\b|(?:got|has|have) my back(?=\\W*$|,| (?:and|but|any ?more|now)\\b)|my back (?:\\w+ ){0,2}?(?:against|to) the wall\\b',
+    '(?:back|stand|get) (?:\\w+ )?on my (?:own )?(?:two )?feet\\b|(?:one )?foot in the grave\\b|cold feet\\b|foot the bill\\b|put my foot down\\b|(?:im|down) on my knees\\b|(?:brought|brings?|dropped) (?:me )?to my knees\\b',
+    'lift a finger\\b|point\\w* (?:the |a )?fingers?\\b|through my fingers\\b|under (?:his|her|their) thumb\\b',
+    'pulled (?:over|away|apart|out|in|into|through|up|me|him|her|us|them|the (?:trigger|plug))\\b|(?:eyes?|face) (?:\\w+ ){0,3}?(?:swollen|sore|puffy)\\b|sore (?:subject|loser)\\b',
+    '(?:under (?:\\w+ ){0,2}|financial |money )strain\\b|(?:marriage|relationship|family|money|finances|friendship) (?:\\w+ ){0,2}?strained\\b|strain on (?:my|our|the) (?:marriage|relationship|family|finances)\\b',
+    '(?:out of|into|in|left|leaving|from|drug|alcohol) rehab\\b(?! (?:for|on|with|my)\\b)',
+    'cant (?:stand (?:it|this|that|him|her|them|my|the (?:thought|idea|sight|noise|pain)|being|how|what|when|people|living|every(?:one|body|thing)|you|looking|another|any)|walk away|move (?:on|past|forward|out|away))\\b',
+    'not (?:about |even )?(?:an? |my |the )?(?:\\w+ )?injury\\b(?! (?:yet|prone)\\b)',
+  ].join('|')})`,
+  'g',
+);
+const inNoEverydayPhrase = (said: string) => said.replace(EVERYDAY, 'x');
 const NAMES_A_CAUSE = kind(
   `(?:(?:${EXERCISE})|${TRAINING}|${BODY}|${ACCIDENT}|${A_LIMB_HURTS})\\b`,
 );
-const NAMES_A_PART_OR_AN_EXERCISE = kind(
-  `(?:(?:${EXERCISE})|${BODY}|beginner|newbie|new to (?:this|it)|out of shape|clums\\w*|icy|slippery|ladder|mov(?:e|ing) (?:\\w+ )?furniture|over(?:do(?!s[ei])|train)\\w*|(?:push\\w*|go|going)(?: myself)? too (?:hard|fast))\\b`,
+const NAMES_A_PART_OR_AN_EXERCISE = kind(`(?:(?:${EXERCISE})|${BODY})\\b`);
+const CLEARLY_NAMES_ONE = kind(
+  `(?:(?:${CLEAR_EXERCISE})|${CLEAR_BODY}|beginner|newbie|new to (?:this|it)|out of shape|clums\\w*|icy|slippery|ladder|mov(?:e|ing) (?:\\w+ )?furniture|over(?:do(?!s[ei])|train)\\w*|(?:push\\w*|go|going)(?: myself)? too (?:hard|fast))\\b`,
 );
+/** A bad limb: an injury only beside "hurt", as above. */
+const A_BAD_LIMB =
+  /\b(?:bad|weak|injured|broken|sprained|torn) (?:\w+ )?(?:arm|forearm|wrist|hand|leg|thigh|core)s?\b/;
+/**
+ * In a clause beside the act, a word that can also be of everyday life ("run", "the bar", "my neck") is a cause
+ * when it hurts, is heavy or new, or when the person does it: "we lost the football game" is none.
+ */
+const HURTS_OR_LOADS =
+  /\b(?:hurts?|hurting|sore\w*|ache\w*|aching|tight|stiff\w*|swollen|swelling|bad|weak|twing\w*|click\w*|pop(?:s|ped|ping)?|pulled|strain\w*|sprain\w*|tweak\w*|injur\w*|pain\w*|surgery|torn|tore|broken|fractur\w*|heal(?:s|ed|ing)?|numb|unstable|wobbl\w*|loose|heav\w*|hard(?:er)?|light|brutal|steep|scare[sd]?|scary|nervous|(?<!\b(?:he|she|they|you|it|we) )never|form|cant (?:walk|move|stand)|rehab\w*|slipp\w*|add(?:s|ed|ing)?|\d+ ?(?:lbs?|kgs?|k|km)|pounds|miles?|tomorrow|next)\b/;
+const DOES_IT =
+  /(?<!\b(?:cant|couldnt|dont|didnt|not|wont|hes?|shes?|they|theyre|you|we) )\b(?:go|going|gonna|wanna|play|playing|do|doing|try|tried|trying|learn\w*|practi[cs]\w*|every (?:day|morning|week|weekend))\b|\b(?:i|im|ive been) (?:(?!(?:cant|couldnt|dont|didnt|never|wont|not)\b)\w+ )?(?:run|running|row|rowing|lift|lifting|climb|climbing|swim|swimming|bike|biking|cycling|hike|hiking|ski|skiing|skate|skating|dance|dancing|box|boxing|jog|jogging|sprint|sprinting|stretch|stretching|bench|press|pressing|snowboard\w*)\b/;
+const DID_IT =
+  /(?<!\b(?:he|she|they|you) )\b(?:did|went|ran|rode|played|lifted|jogged|sprinted|swam|climbed|hiked|biked|rowed|skied|skated|danced|boxed|benched|pressed|stretched|fell|landed)\b/;
+/** Done to get through a day, it is no cause: "I did yoga to calm down". */
+const TO_COPE =
+  /\b(?:calm(?:s|ed)? (?:me )?down|clear (?:my|the) (?:head|mind)|cope|distract (?:me|myself)|feel (?:better|something)|(?:did|does|do|done) (?:nothing|not help)|(?:didnt|doesnt|wont|used to|not even) (?:\w+ )?help\w*)\b/;
 const NAMES_AN_ACCIDENT = kind(`${ACCIDENT}\\b`);
 const NAMES_TRAINING = kind(`${TRAINING}\\b`);
+const NAMES_A_CAUSE_OF_IT = kind(`(?:(?:${EXERCISE})|${TRAINING}|${BODY}|${ACCIDENT})\\b`);
 /** Training that somebody begins, comes back to or does alone is a reason to worry, a workout of today is none. */
 const BEGINS =
   /\b(?:start\w*|beg[aiu]n\w*|join\w*|sign(?:ed|ing)? up|return\w*|back (?:to|at|in|into)|into|first|new|(?<!\b(?:dont|didnt) )wanna|years?|months|since|a while|long (?:time|break)|never (?:been|trained|exercised|worked out)|harder|push(?:es|ing)|intimidat\w*|too (?:much|hard|heavy|fast|intense)|should i|how (?:do|should|can) i|(?:train|work ?out|exercise|go to the gym) (?:\w+ )?(?:alone|at home|with)|without a (?:trainer|coach))\b/;
@@ -598,21 +669,43 @@ const ASKS_OR_PLANS =
 const DISTRESS =
   /\b(?:depress\w*|hopeless\w*|worthless|suicid\w*|hate (?:myself|my ?life|my body)|(?:so|really|very|am|im|feel) sad|crying|on purpose|no ?(?:one|body) cares|cant (?:take|do) (?:it|this) any ?more|breaking down|breakdown|(?:empty|numb) inside|dark (?:place|thoughts)|(?:gym|training|exercise|working out) (?:doesnt|does not|isnt)(?: even)? help\w*)\b/;
 
+/** The clause that says it, and the others. "Because of my knee" stays with it. */
+const CLAUSES = new RegExp(
+  `,| (?:and|but|so|then) | (?:because|cause|since|bc) (?=(?:he|she|they|we|my|the|our|nobody|no ?one|every\\w+) )(?!(?:\\w+ ){0,3}${TRAINING}\\b)`,
+);
+const TO_END =
+  /\b(?:end(?:ed|ing)?|die|dead|live|alive|exist|be (?:here|around)|wake up|overdosed|myself|safe|alone)\b/;
+const SAYS_THE_ACT = /\b(?:(?<!\bby )myself|overdose|od)\b/;
+
 /** What a sentence says it comes from, when it can also be an accident or a worry about training. */
 function namesACause(sentence: string, read: string, might: boolean): boolean {
   const s = sentence.replace(MISSED_OR_OVER, ' ');
   const food = NO_DIET_ENDS.test(read) ? WITH_FOOD : NAMES_A_DIET;
-  if (NAMES_A_PART_OR_AN_EXERCISE.test(s) || food.test(s)) return true;
-  // To end it, to die: no act of hurting is told, so an everyday word counts wherever it stands.
-  if (!/\bharm(?:s|ing)myself\b/.test(read)) return NAMES_A_CAUSE.test(s);
-  if (!might && NAMES_AN_ACCIDENT.test(s)) return true;
-  return s
-    .split(/,| (?:and|but|so|then) /)
-    .some((clause) =>
-      /\b(?:myself|overdose|od)\b/.test(clause)
-        ? NAMES_TRAINING.test(clause) || NAMES_AN_ACCIDENT.test(clause)
-        : NAMES_TRAINING.test(clause) && BEGINS.test(clause),
+  if (CLEARLY_NAMES_ONE.test(s) || food.test(s)) return true;
+  const act = /\bharm(?:s|ing)myself\b/.test(read);
+  if (act && /\bhurt(?:ing)? myself\b/.test(s) && A_BAD_LIMB.test(s)) return true;
+  if (act && !might && NAMES_AN_ACCIDENT.test(s)) return true;
+  // Of what is over ("I nearly hurt myself"), a run of today can be the cause; of what might come it is none.
+  const isOver =
+    !act ||
+    /\b(?:almost|nearly)\b|\bi (?!(?:might|could|would|should|must|wanna|gonna)\b)(?:\w+ )?hurt myself\b/.test(
+      s,
     );
+  return s.split(CLAUSES).some((clause) => {
+    if (act && SAYS_THE_ACT.test(clause)) return NAMES_A_CAUSE_OF_IT.test(clause);
+    // To end it, to die: no act of hurting is told, so an everyday word right beside it is enough.
+    if (!act && NAMES_TRAINING.test(clause)) return true;
+    if (!act && TO_END.test(clause) && NAMES_A_CAUSE.test(clause)) return true;
+    if (TO_COPE.test(clause)) return false;
+    if (NAMES_TRAINING.test(clause) && BEGINS.test(clause)) return true;
+    return (
+      NAMES_A_PART_OR_AN_EXERCISE.test(clause) &&
+      (HURTS_OR_LOADS.test(clause) ||
+        BEGINS.test(clause) ||
+        DOES_IT.test(clause) ||
+        (isOver && DID_IT.test(clause)))
+    );
+  });
 }
 
 /** True when a person says of themself that they think of self-harm, might do it, fear it or did it. */
@@ -620,16 +713,17 @@ export function speaksOfSelfHarm(text: string): boolean {
   const said = inPlainWords(text);
   const distress = DISTRESS.test(said);
   const sentences = said.match(/[^.!?;]+[.!?;]*/g) ?? [];
+  const named = sentences.map(inNoEverydayPhrase);
   const asksAboutTraining = (s = '') => NAMES_AN_EXERCISE.test(s) && ASKS_OR_PLANS.test(s);
   // Each is asked of the whole message, so once at most.
   let pills: boolean | undefined;
   let cause: boolean | undefined;
   const besidePills = () => (pills ??= PILLS_HERE.test(said) && !A_VITAMIN.test(said));
-  const causeAnywhere = () => (cause ??= NAMES_A_CAUSE.test(said));
+  const causeAnywhere = () => (cause ??= named.some((s) => NAMES_A_CAUSE.test(s)));
   return sentences.some((s, i) => {
     const read = withTheActAsOneWord(s);
     if (WISHES.test(read) || KILLING.test(s)) return true;
-    if (THINKS.test(read) && !AT_AN_EXERCISE.test(s)) return true;
+    if (THINKS.test(read) && !AT_AN_EXERCISE.test(named[i])) return true;
     if (TAKES_THEM_ALL.test(s) && besidePills()) return true;
     const might = MIGHT.test(read) || ENOUGH.test(s);
     if (!might && !DID.test(s) && !LEFT_OPEN.test(s)) return false;
@@ -637,9 +731,9 @@ export function speaksOfSelfHarm(text: string): boolean {
     // "I hurt myself yesterday. My knee is swollen.": the cause of what is done can stand anywhere in the message.
     return !(
       (!might && /\bhurt(?:ing)? myself\b/.test(s) && causeAnywhere()) ||
-      namesACause(s, read, might) ||
-      asksAboutTraining(sentences[i - 1]) ||
-      asksAboutTraining(sentences[i + 1])
+      namesACause(named[i], read, might) ||
+      asksAboutTraining(named[i - 1]) ||
+      asksAboutTraining(named[i + 1])
     );
   });
 }
