@@ -163,6 +163,10 @@ the user actually typed. Coach views render "6 oz chicken" instead of
 `fills_usual_meal` marks a coachless "Your usual day" meal. Both are
 optional on `POST /log/food`, returned by `GET /log/daily`, never editable.
 
+`GET /log/daily?date=D&days=7` also returns `before`: the caller's entries of
+the days before `D` (up to six, newest first, `{ date, entries }`, an empty
+day as empty), so the Food page reads its week in one answer.
+
 ### Redis cache for searches
 
 `FoodService` caches the merged + scored search result list in Redis
@@ -1491,7 +1495,7 @@ src/
   messaging/     Coach + client messaging, Realtime ping, read markers
   notifications/ User push-notification preferences
   nudges/        Coach-authored nudges
-  prep-guide/    Onboarding prep guide
+  prep-guide/    Recipes to cook ahead and their foods, one row a food: teaspoons, tablespoons and cups are added together
   profile/       User profile, macro math
   ptm/           Predictive Tracking Model: signal collection, scoring, recompute
   public-pages/  /download/*, /signup, /privacy, /terms, /security, /status

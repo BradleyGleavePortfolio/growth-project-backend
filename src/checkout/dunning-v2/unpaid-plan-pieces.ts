@@ -1,8 +1,9 @@
 import type { Prisma } from '@prisma/client';
+import type { GrantSource } from '../../invite-grant/invite-grant.service';
 import { packageProgramKey, resentProgramKey, SHIPPED_STATUSES } from '../../packages/drop-status';
 import { isCoachAccountHoldReason } from './coach-account-hold';
 import { FULL_REFUND_PAUSE_REASON, isBillingPauseReason } from './dunning-cycle';
-import { type AccessDb, effectiveLock } from './dunning-effective-access';
+import { type AccessDb, effectiveLock, otherLiveAccessWhere } from './dunning-effective-access';
 import { dunningV2LockoutAt } from './dunning-v2.cadence';
 import { isDunningV2Enabled } from './dunning-v2.feature';
 
@@ -76,12 +77,86 @@ export async function closedUnpaidPlans(
   db: AccessDb,
   clientId: string,
   now: Date = new Date(),
-): Promise<ClosedUnpaidPlan[]> {
+): Promise<ClosedPlan[]> {
   // Refunded in full after it had ended unpaid: to the client it is a refunded plan, not an unpaid one.
   const purchase = { client_user_id: clientId, status: { not: 'refunded' } };
   const plans = await closedPlansWhere(db, purchase, now);
   if (plans.length === 0 || (await effectiveLock(db, clientId, now)).locked) return [];
   return plans;
+}
+
+/** One plan that is over because nobody paid, as the client's own app is told of it. */
+export interface EndedUnpaidPlan {
+  purchase_id: string;
+  plan_name: string;
+  coach_name: string | null;
+  amount_cents: number;
+  currency: string;
+  /** The first failed payment, ISO. */
+  failed_at: string;
+  /** ISO. */
+  ended_at: string | null;
+  /** The client's newest live package, if any. */
+  kept_plan_name: string | null;
+}
+
+/** A checkout that never became a plan. */
+const NEVER_BEGUN = ['pending', 'payment_failed', 'expired', 'incomplete_expired'];
+const FREE_SOURCES: readonly (string | null)[] = [
+  'invite_grant:free',
+  'free_package_claim',
+] satisfies GrantSource[];
+
+/**
+ * A closed plan (closedUnpaidPlans) that is over at Stripe: no card brings it back, so it is no state of the payment
+ * any more, and the client would otherwise not be told why its content is gone. Null when there is none, when the client
+ * ended it or moved to another coach, and once the client bought from that coach again or paid the old bill after all
+ * (a charge of this plan since the failure; while the cycle ran it would have ended it). What is open does not change.
+ */
+export async function endedUnpaidPlan(
+  db: AccessDb & Pick<Prisma.TransactionClient, 'chargeSettlement'>,
+  clientId: string,
+): Promise<EndedUnpaidPlan | null> {
+  const ended = (await closedUnpaidPlans(db, clientId)).filter((p) => p.ended);
+  if (ended.length === 0) return null;
+  const all = await db.clientPurchase.findMany({
+    where: { client_user_id: clientId, status: { notIn: NEVER_BEGUN } },
+    select: {
+      ...{ id: true, coach_user_id: true, source: true, created_at: true, canceled_at: true },
+      ...{ moved_away_at: true, coach: { select: { name: true } } },
+      dunning: { select: { client_canceled_at: true, abandoned_at: true } },
+    },
+  });
+  for (const p of ended) {
+    const row = all.find((a) => a.id === p.purchase_id);
+    if (!row || row.moved_away_at || row.dunning?.client_canceled_at) continue;
+    const again = all.some(
+      (a) =>
+        a.id !== p.purchase_id &&
+        a.coach_user_id === p.coach_id &&
+        a.created_at > p.closed_since &&
+        !FREE_SOURCES.includes(a.source),
+    );
+    if (again) continue;
+    const paid = await db.chargeSettlement.findFirst({
+      where: { purchase_id: p.purchase_id, created_at: { gt: p.entered_at } },
+      select: { id: true },
+    });
+    if (paid) continue;
+    const kept = await db.clientPurchase.findFirst({
+      where: otherLiveAccessWhere(clientId, p.purchase_id),
+      orderBy: { created_at: 'desc' },
+      select: { package: { select: { name: true } } },
+    });
+    return {
+      ...{ purchase_id: p.purchase_id, plan_name: p.package_name, coach_name: row.coach.name },
+      ...{ amount_cents: p.amount_cents, currency: p.currency },
+      failed_at: p.entered_at.toISOString(),
+      ended_at: (row.canceled_at ?? row.dunning?.abandoned_at)?.toISOString() ?? null,
+      kept_plan_name: kept?.package.name ?? null,
+    };
+  }
+  return null;
 }
 
 /**

@@ -13,7 +13,7 @@ import {
   Request,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { AuthedRequest } from '../auth/auth-request';
 import { LogService } from './log.service';
 import { JwtAuthGuard } from '../auth/auth.guard';
@@ -58,10 +58,12 @@ export class LogController {
     );
   }
 
+  // FOOD-DAYS: `days` up to 7 also brings the food entries of the days before `date`, in `before`. Anything else is one day.
   @Get('daily')
-  async getDaily(@Request() req: AuthedRequest, @Query('date') date: string) {
+  @ApiQuery({ name: 'days', required: false })
+  async getDaily(@Request() req: AuthedRequest, @Query('date') date: string, @Query('days') days?: string) {
     const d = date || new Date().toISOString().split('T')[0];
-    return this.logService.getDaily(req.user.id, d);
+    return this.logService.getDaily(req.user.id, d, Number(days) || 1);
   }
 
   @Put('food/:id')

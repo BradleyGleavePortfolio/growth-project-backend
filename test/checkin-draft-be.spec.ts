@@ -52,7 +52,7 @@ const ROMAN = 'Thanks for checking in. What helped you make time this week?';
 const NOTE = 'Busy week at work but I made time for my sessions.';
 const NOTE_B = 'Quieter week, so I added a long walk on Sunday.';
 const ROMAN_B = 'A long walk is a great add. How did Sunday feel?';
-const CANNOT_WRITE = "Roman can't write this right now. Nothing was sent.";
+const CANNOT_WRITE = 'Roman cannot write this now. Nothing was sent.';
 const LIVE = {
   enabled: true,
   provider: 'anthropic',

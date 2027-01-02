@@ -156,25 +156,28 @@ describe('WearableInsightsService', () => {
     it.each([
       ['the client blocked the coach', { blocker_id: CLIENT, blocked_id: COACH }],
       ['the coach blocked the client', { blocker_id: COACH, blocked_id: CLIENT }],
-    ])('%s: empty card with no draft and no model call; unblock restores', async (_label, block) => {
-      const mocks = makeMocks();
-      const cached = JSON.parse(validCoachJson()) as CoachInsight;
-      mocks.cache.get.mockResolvedValue(cached);
-      mocks.gateway.invoke.mockResolvedValue(gatewayReply(validCoachJson()));
-      mocks.prisma.userBlock.findMany.mockResolvedValue([block]);
-      const svc = build(mocks);
+    ])(
+      '%s: empty card with no draft and no model call; unblock restores',
+      async (_label, block) => {
+        const mocks = makeMocks();
+        const cached = JSON.parse(validCoachJson()) as CoachInsight;
+        mocks.cache.get.mockResolvedValue(cached);
+        mocks.gateway.invoke.mockResolvedValue(gatewayReply(validCoachJson()));
+        mocks.prisma.userBlock.findMany.mockResolvedValue([block]);
+        const svc = build(mocks);
 
-      const out = await svc.generateForCoach(COACH, CLIENT, BUCKET);
-      expect(out).toEqual(emptyInsight());
-      expect(out).not.toHaveProperty('suggested_message_draft');
-      expect(mocks.cache.get).not.toHaveBeenCalled();
-      expect(mocks.cache.getEvenIfStale).not.toHaveBeenCalled();
-      expect(mocks.gateway.invoke).not.toHaveBeenCalled();
-      expect(mocks.cache.set).not.toHaveBeenCalled();
+        const out = await svc.generateForCoach(COACH, CLIENT, BUCKET);
+        expect(out).toEqual(emptyInsight());
+        expect(out).not.toHaveProperty('suggested_message_draft');
+        expect(mocks.cache.get).not.toHaveBeenCalled();
+        expect(mocks.cache.getEvenIfStale).not.toHaveBeenCalled();
+        expect(mocks.gateway.invoke).not.toHaveBeenCalled();
+        expect(mocks.cache.set).not.toHaveBeenCalled();
 
-      mocks.prisma.userBlock.findMany.mockResolvedValue([]);
-      await expect(svc.generateForCoach(COACH, CLIENT, BUCKET)).resolves.toEqual(cached);
-    });
+        mocks.prisma.userBlock.findMany.mockResolvedValue([]);
+        await expect(svc.generateForCoach(COACH, CLIENT, BUCKET)).resolves.toEqual(cached);
+      },
+    );
   });
 
   // HEALTH-EMPTY: with nothing to read there is nothing to say. The gateway is the one place that spends the
@@ -210,9 +213,7 @@ describe('WearableInsightsService', () => {
       // Gateway called once with the coach capability — the gateway writes
       // the AiRequestAudit row internally (audit criteria #34).
       expect(mocks.gateway.invoke).toHaveBeenCalledTimes(1);
-      expect(mocks.gateway.invoke.mock.calls[0][0].capability).toBe(
-        COACH_INSIGHT_CAPABILITY,
-      );
+      expect(mocks.gateway.invoke.mock.calls[0][0].capability).toBe(COACH_INSIGHT_CAPABILITY);
       expect(mocks.gateway.invoke.mock.calls[0][0].requester).toEqual({
         id: COACH,
         role: 'coach',
@@ -250,22 +251,25 @@ describe('WearableInsightsService', () => {
 
     // C6-SERVER: a prompt copy edit bumps its version, so the stored row says which wording ran.
     it.each([
-      [WearableMetricBucket.HEALTH_FITNESS, true, 'coach-hf-v2'],
-      [WearableMetricBucket.SLEEP_RECOVERY, false, 'coach-sr-v2+no-weigh-ins'],
-    ])('a new %s coach insight (Weigh-ins %s) is stored as %s', async (bucket, weighIns, version) => {
-      const mocks = makeMocks();
-      mocks.gateway.invoke.mockResolvedValue(gatewayReply(validCoachJson()));
-      const consent = fakeOf<ConsentService>({ coachCanAccess: async () => weighIns });
-      const svc = new WearableInsightsService(
-        fakeOf(mocks.prisma),
-        fakeOf(mocks.gateway),
-        fakeOf(mocks.cache),
-        grantAllEgress(),
-        consent,
-      );
-      await svc.generateForCoach(COACH, CLIENT, bucket);
-      expect(mocks.cache.set.mock.calls[0][4].promptVersion).toBe(version);
-    });
+      [WearableMetricBucket.HEALTH_FITNESS, true, 'coach-hf-v3'],
+      [WearableMetricBucket.SLEEP_RECOVERY, false, 'coach-sr-v3+no-weigh-ins'],
+    ])(
+      'a new %s coach insight (Weigh-ins %s) is stored as %s',
+      async (bucket, weighIns, version) => {
+        const mocks = makeMocks();
+        mocks.gateway.invoke.mockResolvedValue(gatewayReply(validCoachJson()));
+        const consent = fakeOf<ConsentService>({ coachCanAccess: async () => weighIns });
+        const svc = new WearableInsightsService(
+          fakeOf(mocks.prisma),
+          fakeOf(mocks.gateway),
+          fakeOf(mocks.cache),
+          grantAllEgress(),
+          consent,
+        );
+        await svc.generateForCoach(COACH, CLIENT, bucket);
+        expect(mocks.cache.set.mock.calls[0][4].promptVersion).toBe(version);
+      },
+    );
 
     it('extracts JSON even when the model wraps it in prose/fences', async () => {
       const mocks = makeMocks();
@@ -291,9 +295,7 @@ describe('WearableInsightsService', () => {
       expect(out.observation).toContain('HRV');
       expect(mocks.gateway.invoke).toHaveBeenCalledTimes(2);
       // The repair call carries the repair instruction in userMessage.
-      expect(mocks.gateway.invoke.mock.calls[1][0].userMessage).toContain(
-        'invalid JSON',
-      );
+      expect(mocks.gateway.invoke.mock.calls[1][0].userMessage).toContain('invalid JSON');
     });
 
     it('falls back to empty insight when output is invalid after repair', async () => {
@@ -361,7 +363,9 @@ describe('WearableInsightsService', () => {
   describe('timeout / graceful degradation', () => {
     it('returns stale cache on LLM timeout when present', async () => {
       const mocks = makeMocks();
-      const stale = JSON.parse(validCoachJson({ observation: 'last good insight' })) as CoachInsight;
+      const stale = JSON.parse(
+        validCoachJson({ observation: 'last good insight' }),
+      ) as CoachInsight;
       mocks.cache.getEvenIfStale.mockResolvedValue(stale);
       // Gateway never resolves → our 30s race rejects. We simulate by
       // rejecting immediately to keep the test fast (the race wrapper
@@ -412,9 +416,7 @@ describe('WearableInsightsService', () => {
     it('passes when the client is assigned to the coach', async () => {
       const mocks = makeMocks();
       const svc = build(mocks);
-      await expect(
-        svc.assertCoachOwnsClient(COACH, CLIENT, 'coach'),
-      ).resolves.toBeUndefined();
+      await expect(svc.assertCoachOwnsClient(COACH, CLIENT, 'coach')).resolves.toBeUndefined();
     });
 
     it('throws Forbidden when the client is not assigned', async () => {
@@ -430,9 +432,7 @@ describe('WearableInsightsService', () => {
       const mocks = makeMocks();
       mocks.prisma.user.findFirst.mockResolvedValue(null);
       const svc = build(mocks);
-      await expect(
-        svc.assertCoachOwnsClient(COACH, CLIENT, 'owner'),
-      ).resolves.toBeUndefined();
+      await expect(svc.assertCoachOwnsClient(COACH, CLIENT, 'owner')).resolves.toBeUndefined();
       expect(mocks.prisma.user.findFirst).not.toHaveBeenCalled();
     });
   });

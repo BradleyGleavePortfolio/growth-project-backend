@@ -72,7 +72,7 @@ const LINES: { id: string; page: TrustPage; text: string }[] = [
   {
     id: 'POL-8',
     page: 'consumer-health',
-    text: 'as part of the Roman permission the app asks for when you first open Roman or, in some versions of the app, in a second box at the start of the consultation. Used to personalise Roman’s replies.',
+    text: 'as part of the Roman permission the app asks for when you first open Roman or, in some versions of the app, in a second box at the start of the consultation. Used to personalize Roman’s replies.',
   },
   {
     id: 'RENEW-1',

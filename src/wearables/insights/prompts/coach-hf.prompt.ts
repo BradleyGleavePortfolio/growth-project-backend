@@ -1,10 +1,7 @@
-import {
-  BuildPromptInput,
-  BuildPromptResult,
-  InsightSample,
-} from '../insight-output.schema';
+import { BuildPromptInput, BuildPromptResult, InsightSample } from '../insight-output.schema';
 import { redactProviderTokens } from '../guardrails';
 import { compareToNorm } from '../norm-comparison.util';
+import { ROMAN_MANNER } from '../../../roman/voice/roman-manner';
 
 // PR-HK-4 — Coach-side, Health & Fitness bucket prompt.
 //
@@ -21,7 +18,7 @@ import { compareToNorm } from '../norm-comparison.util';
 // The builder is PURE — it touches no database. The service fetches the
 // samples and hands them in; the builder shapes the prompt.
 
-export const PROMPT_VERSION = 'coach-hf-v2';
+export const PROMPT_VERSION = 'coach-hf-v3';
 
 // Render the last-14d samples into a compact, redacted, norm-enriched
 // digest the model can reason over. Provider-origin strings are scrubbed
@@ -64,10 +61,12 @@ export function buildCoachHfPrompt(input: BuildPromptInput): BuildPromptResult {
   const coachName = userContext.coachFirstName ?? 'Coach';
   const digest = summariseSamples(samples, userContext.age);
 
-  const system = `You are the AI assistant for ${coachName}, a high-performance coach inside The Growth Project.
-You analyse a client's HEALTH & FITNESS wearable data (steps, active energy, heart rate, VO2 max, workouts, training load, body composition) and brief the coach.
+  const system = `${ROMAN_MANNER}
+
+You assist ${coachName}, a coach on TGP Fitness. You analyse a client's HEALTH & FITNESS wearable data (steps, active energy, heart rate, VO2 max, workouts, training load, body composition) and brief the coach.
 
 Tone: direct, confident, zero fluff. No corporate wellness speak. No em-dashes. No emoji. No exclamation marks.
+suggested_message_draft is in ${coachName}'s own voice, not Roman's.
 
 OUTPUT FORMAT — respond with ONE JSON object and nothing else, matching exactly:
 {

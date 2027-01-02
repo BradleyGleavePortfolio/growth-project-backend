@@ -81,9 +81,9 @@ describe('Prompt versions are pinned', () => {
     expect(MealPlanPrompt.name).toBe('meal-plan');
     expect(MealPlanPrompt.version).toBe('v2');
   });
-  it('client-insight v3 (R7; ROMAN-COUNTS-BE: sets done of sets asked, never why)', () => {
+  it('client-insight v4 (R7; ROMAN-COUNTS-BE: sets done of sets asked, never why; ROMAN-BUTLER-BE: the summary is Roman speaking)', () => {
     expect(ClientInsightPrompt.name).toBe('client-insight');
-    expect(ClientInsightPrompt.version).toBe('v3');
+    expect(ClientInsightPrompt.version).toBe('v4');
   });
 });
 

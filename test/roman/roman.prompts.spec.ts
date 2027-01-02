@@ -92,6 +92,18 @@ describe('buildRomanSystemPrompt — surface framing', () => {
     expect(p).toContain('coach app');
   });
 
+  it('has dates written the American way, on both surfaces', () => {
+    for (const surface of ['client', 'coach'] as const) {
+      const prompt = buildRomanSystemPrompt({
+        surface,
+        voice: { quipsInSession: 0, exclamationUsed: false },
+        tools: true,
+      });
+      expect(prompt).toContain('Write a date as "Friday, January 1"');
+      expect(prompt).not.toMatch(/\b\d{1,2} (January|September)\b/);
+    }
+  });
+
   it('keeps the identical voice contract across both surfaces', () => {
     const client = buildRomanSystemPrompt({
       surface: 'client',
@@ -121,7 +133,8 @@ describe('buildRomanSystemPrompt — surface framing', () => {
     expect(client).not.toContain('Never state a number you were not given');
     // Prompt version bump: a coach turn records the coach prompt version, a client turn the contract's.
     // v2 (ROMAN-MAP-BE): the coach's map, the answer to a hello and the app's name.
-    expect(ROMAN_COACH_PROMPT_VERSION).toBe('roman-coach-v2');
+    // v4 (ROMAN-BUTLER-BE): the manner of an elder British butler.
+    expect(ROMAN_COACH_PROMPT_VERSION).toBe('roman-coach-v4');
     expect(romanPromptVersionOf('coach')).toBe(ROMAN_COACH_PROMPT_VERSION);
     expect(romanPromptVersionOf('client')).toBe(PROMPT_VERSION);
   });

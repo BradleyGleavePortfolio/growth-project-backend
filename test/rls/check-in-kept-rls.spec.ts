@@ -633,7 +633,7 @@ const MISFIT = 'One answer does not fit its question.';
     const NOTE = 'A steady week';
     const SWIM = 'A swim in the lake';
     const own = [HARDEST, { ...HARDEST, id: 'q3', text: 'What else shall I know?' }];
-    const CANNOT = "Roman can't write this right now. Nothing was sent.";
+    const CANNOT = 'Roman cannot write this now. Nothing was sent.';
 
     /** Kim taps "Draft a reply": the answer, and every request that went on to the model's gateway. */
     const draft = async (who: string, check_in_id: string) => {

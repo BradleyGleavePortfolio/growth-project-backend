@@ -234,6 +234,8 @@ export const LEGACY: Readonly<Record<SurfaceKey, string>> = {
  *   - One next step per message.
  *   - No emoji; none of the soft-error filler words (see lint contract).
  *   - Sometimes signs off "— Roman"; never "— The TGP Team".
+ *   - ROMAN-BUTLER-BE (#DYN-E128): no contractions and no slang; he is an
+ *     elder British butler (roman-manner.ts), in American spelling.
  *
  * Token placeholders are preserved so the consuming builder substitutes them.
  */
@@ -249,19 +251,19 @@ export const ROMAN_V2: Readonly<Record<SurfaceKey, string>> = {
   dunning_day3:
     '{firstName}, your access is at risk. {amount} is still unpaid. Update your card in the app before {lockoutDate} to keep everything.',
   dunning_day7:
-    "Day seven, {firstName}. The charge still hasn't cleared. If we don't connect soon, your access pauses. Easier to fix today.\n— Roman",
+    'Day seven, {firstName}. The charge still has not cleared. Unless it does soon, your access pauses. Easier to settle today.\n— Roman',
   lockout_day10:
     "Your access is paused, {firstName}. The ledger stayed unsettled despite my best efforts. Update your card to come back. I have your coach's seat warm.\n— Roman",
   paywall:
-    "What's behind this needs a subscription. Pick a plan, and your coach picks up where you left off.\n— Roman",
+    'What is behind this needs a subscription. Pick a plan, and your coach picks up where you left off.\n— Roman',
   billing_update:
     'Your card needs attention, {firstName}. Update it now and your access carries on without a gap.\n— Roman',
   first_payment_ed3:
-    "First charge cleared. Welcome, {firstName}. Your coach has been notified. They'll be in your inbox shortly.\n— Roman",
+    'First charge cleared. Welcome, {firstName}. Your coach has been notified and will be in touch shortly.\n— Roman',
   empty_notifications:
-    "Nothing in here. When something needs your attention, I'll bring it to you.\n— Roman",
+    'Nothing in here. When something needs your attention, I will bring it to you.\n— Roman',
   onboarding_welcome:
-    "You're in, {firstName}. I'm Roman. I sit between you and your coach, and I make sure nothing gets dropped. Your coach has been pinged. Take a look around while I let them know.\n— Roman",
+    'Welcome, {firstName}. I am Roman. I look after matters between you and your coach, and I see that nothing is dropped. Your coach has been told. Do take a look around.\n— Roman',
   // ── v1-6 coach community ──────────────────────────────────────────────────
   coach_community_home_empty:
     'Quiet morning. When your cohorts need you, I will bring it here. — Roman',

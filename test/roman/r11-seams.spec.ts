@@ -72,10 +72,13 @@ describe('R11-00 prompt seam', () => {
   // Re-pinned for C6-SERVER (owner rule C-6): one reworded tone sentence, roman-client-v5.
   // Re-pinned for ROMAN-MAP-BE, all four: the app's map and its name, TGP Fitness (roman-client-v6, roman-coach-v2).
   // Re-pinned for ROMAN-SYMPTOMS-BE, the three client ones: one line in the crisis section (roman-client-v7).
+  // Re-pinned for SERVER-SMALL-2, all four: dates the American way (roman-client-v8, roman-coach-v3).
+  // Its audit C1, the three without client_data: a turn that is not told the day writes no weekday.
+  // Re-pinned for ROMAN-BUTLER-BE, all four: ROMAN_MANNER in the voice contract (roman-coach-v4); the client contract is unchanged.
   const MAIN = {
     client_plain: {
       input: { surface: 'client' as const, voice: v0 },
-      hash: '151fce236765072cbf30f088ad2a9b0452c391d0bc7db140fb6d12f2f6557ca6',
+      hash: '77525ec7c19cbd75e3d5906280323a6601d422dfa0f23a040c4d1a200d6b98c0',
     },
     coach_plain: {
       input: {
@@ -84,7 +87,7 @@ describe('R11-00 prompt seam', () => {
         subjectContext: 'Weekly brief for the coach.',
       },
       // Re-pinned for COACH-ROMAN-SURFACE-130 (coach framing: no client data, no invented numbers).
-      hash: '759b8e105988d16328acafc89ed3350ef7fe7136b93b793ebffacae12469919f',
+      hash: 'a239f722eccbf06ec9d126f2ae392712d854021e92a094b2ef6cb6757600b9d8',
     },
     client_data: {
       input: {
@@ -93,11 +96,11 @@ describe('R11-00 prompt seam', () => {
         routerHint: 'Hint line.',
         clientData: CLIENT_DATA,
       },
-      hash: 'f62b7d264c6b542f4fe54671249cedfabaf0564d172a7e3c503a972287a5274f',
+      hash: '3980441da037648718a42722eb680d4acc4f7306d77eb2604db4f763a398eaaf',
     },
     client_unavailable: {
       input: { surface: 'client' as const, voice: v1, clientDataUnavailable: true },
-      hash: 'dd2d87dd1dafc544002ffb60168b80d540d6b95cb7951ebeb51888840d7bbd95',
+      hash: 'a2ef173781137c36dd967e1dc86f022c31096dbf82661e43e4f0f55c7083c974',
     },
   };
 

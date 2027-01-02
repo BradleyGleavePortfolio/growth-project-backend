@@ -8,6 +8,7 @@ import {
   ArrayMaxSize,
   Min,
   Max,
+  ValidateIf,
 } from 'class-validator';
 
 // SECURITY: allow-list DTO for user-submitted food items. Previously the
@@ -15,7 +16,13 @@ import {
 // which let a client set arbitrary fields including `id`, `barcode`, or
 // `created_at`. FoodItem is a *shared* catalog, so writes reach every user.
 // See audit C4 and the "spammable shared catalog" note.
-const FOOD_CATEGORIES = ['generic', 'packaged', 'fast_food', 'restaurant', 'recipe_ingredient'] as const;
+const FOOD_CATEGORIES = [
+  'generic',
+  'packaged',
+  'fast_food',
+  'restaurant',
+  'recipe_ingredient',
+] as const;
 type FoodCategory = (typeof FOOD_CATEGORIES)[number];
 
 export class CreateFoodDto {
@@ -55,15 +62,18 @@ export class CreateFoodDto {
   @Max(5000)
   protein_g!: number;
 
+  /** QUICK-ADD: null says "not known". Left out it is refused as before, so a forgotten field is never stored. */
+  @ValidateIf((food: CreateFoodDto) => food.carbs_g !== null)
   @IsNumber()
   @Min(0)
   @Max(5000)
-  carbs_g!: number;
+  carbs_g!: number | null;
 
+  @ValidateIf((food: CreateFoodDto) => food.fat_g !== null)
   @IsNumber()
   @Min(0)
   @Max(5000)
-  fat_g!: number;
+  fat_g!: number | null;
 
   @IsOptional()
   @IsNumber()
