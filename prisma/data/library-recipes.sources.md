@@ -1,9 +1,9 @@
 # Where the recipes of the app come from
 
-`library-recipes.json` holds 287 recipes. 184 come from six cookbooks of the US Department of Veterans Affairs (VA),
+`library-recipes.json` holds 508 recipes. 184 come from six cookbooks of the US Department of Veterans Affairs (VA),
 Nutrition and Food Services, 23 from single pages of the same office, and 17 from two books of the National Heart, Lung,
 and Blood Institute (NHLBI). They are works of the US federal government. Read on 2026-12-24, 2026-12-28 and 2026-12-30.
-The other 63 are our own.
+63 are our own, and 221 come from the coach's own collection.
 
 ## Why we may use them
 
@@ -177,6 +177,18 @@ One rule for foods that are made alike, in `library-recipes.foods.json` and agai
   first, 3 to 10 name each of them; of 48 of the second, 4 to 10.
 - Pesto holds tree nuts and dairy: peanuts, eggs, soy. Of 70 labels, 13 name egg, 9 soy and 8 peanuts.
 - Cornflakes hold gluten from malt: soy, named by 7 of 42 labels. Cornmeal: soy and gluten; 2 of 13 labels name soy.
+- Baguette and puff pastry are taken like bread. Cake mix holds gluten: tree nuts, dairy, eggs, soy. Gingersnaps and
+  speculoos, and the spread made of them, hold gluten, the last two soy: peanuts, tree nuts, dairy, eggs, soy, sesame.
+- Cheese ravioli holds dairy, eggs and gluten: soy. Potato gnocchi holds eggs and gluten: dairy, soy. Frozen chicken
+  potstickers hold soy, sesame and gluten: dairy, eggs, shellfish.
+- Crispy fried onions and shallots hold gluten: dairy, soy. Marinara sauce: dairy, soy, gluten. Sweet chili sauce: soy,
+  gluten. Chili crisp holds soy: peanuts, tree nuts, sesame, gluten.
+- Everything bagel seasoning and za'atar hold sesame: tree nuts, gluten, the first also dairy and soy. Furikake holds
+  fish, soy and sesame: shellfish, gluten.
+- Dry white wine and dry sherry: dairy and eggs, which clear some wines.
+- Canned tuna, in water or oil: soy. Almond butter, pine nuts and peanut oil: what is pressed or ground beside them,
+  peanuts for the first two, tree nuts for the third.
+- The seven lines above came with the coach's dishes: from what such foods are made of, without a count of labels.
 - Cocoa: peanuts, tree nuts, dairy, eggs, soy, gluten. Chocolate chips hold dairy and soy and may hold the rest but eggs; vegan ones may hold dairy.
 - Broth, deli meat, bacon, pepperoni, sausage, kielbasa, taco and fajita seasoning, tortilla chips, tater tots: dairy, soy,
   gluten.
@@ -269,7 +281,236 @@ null, so the app names no source under them.
 - Sweet Potato Fries: sweet potatoes, cornstarch, oil
 - Tofu Stir-Fry: tofu, broccoli, bell pepper, edamame, a soy sauce, brown rice
 
-Looked at and not used: recipes on MedlinePlus that come from FoodHero.org (Oregon State University, a state body with
+## From the coach's own collection
+
+These come from the coach's own collection. `source_name` and `source_page` are null, so the app names no source under
+them.
+
+- Cranberry Orange Chia Pudding
+- Tiramisu Chia Pudding
+- Mini Leek and Gruyere Quiches
+- Cinnamon Apple Pear Baked Oats
+- Eggs Benedict Casserole
+- Pumpkin Pie Breakfast Custard
+- Ham and Cheese Puff Pastry Rolls
+- Potato, Spinach and Goat Cheese Breakfast Casserole
+- High-Fiber Cranberry Orange Baked Oats
+- Chocolate Almond Toast
+- Mushroom, Spinach and Gruyere Breakfast Casserole
+- Spinach, Feta and Dill Egg Bites
+- Cinnamon Pear Chia Pudding
+- Apple Cider Doughnut Muffins
+- Smashed Potato Mini Quiches with Spinach and Mushrooms
+- Peanut Butter Banana Protein Oatmeal
+- Grated Mango Yogurt Bowl
+- Strawberry Walnut Yogurt Parfait
+- Vanilla Overnight Oats with Berries
+- Cinnamon Rice Overnight Oats
+- Mango Strawberry Chia Pudding
+- Apple Peanut Butter Chia Pudding
+- Blueberry Peach Chia Pudding
+- Apple Streusel Muffins
+- Maple Brown Sugar Overnight Oats
+- Sun-Dried Tomato and Broccoli Egg Casserole
+- Peanut Butter Banana Muffins
+- Cookie Butter Overnight Oats
+- Cherry Pie Overnight Oats
+- Cinnamon Pear Muffins
+- High-Protein Spinach and Artichoke Dip
+- Chocolate Pistachio Pomegranate Clusters
+- Vanilla Chocolate Swirl Cookies
+- Italian Almond Cookies
+- Crispy Chickpea and Cheese Clusters
+- Cheddar and Almond Cheese Ball
+- Watermelon Peach Smoothie
+- Orange Mango Smoothie
+- Gingersnap Banana Frozen Yogurt Cups
+- Chocolate Strawberry Smoothie
+- Peaches and Cream Smoothie
+- Peanut Butter Celery Bites with Walnuts
+- Cottage Cheese Jar with Cucumber and Furikake
+- Berry Ricotta Ice Cream
+- Banana Blueberry Chia Smoothie
+- Peanut Butter Granola Bars
+- Tiramisu Yogurt Cheesecake
+- Raspberry Chocolate Coconut Yogurt Bark
+- Guava Cream Cheese Bites
+- High-Protein Chocolate Cottage Cheese Mousse
+- Spicy Maple Walnuts
+- Everything Bagel Crispy White Beans
+- Mixed Berry Dump Cake
+- Strawberry Pistachio Yogurt Bark
+- Strawberry Passion Fruit Smoothie
+- Almond Butter Banana Cocoa Smoothie
+- Blueberry Strawberry Kefir Smoothie
+- Strawberry Oatmeal Smoothie
+- Caesar Yogurt Dip
+- Lemon Strawberry Energy Balls
+- Whipped Feta with Beets and Pistachios
+- Everything Bagel Crispy Lentils
+- Chocolate Fruit Bark
+- French Apple Cake
+- Chocolate Pudding Cake
+- Gingerbread Pumpkin Dump Cake
+- Grilled Peaches with Coconut Whipped Cream
+- Cranberry Walnut Oat Bars
+- Tofu and Farro Crunch Bowls
+- Chickpea Paprikash
+- Broccoli and Cheddar Stuffed Sweet Potatoes
+- Roasted Vegetable Lentil Hash with Lemon Yogurt
+- Creamy Lentil, Mushroom and Spinach Skillet
+- Butternut Squash and Chickpea Casserole with Goat Cheese
+- Creamy Mushroom Tortellini Bake
+- Buttery Cabbage and White Bean Skillet
+- Sweet Potato Ratatouille
+- Creamy White Bean and Butternut Squash Skillet
+- Green Goddess Chickpea Bowl
+- Chickpea and Farro Bowl with Feta and Tomatoes
+- White Bean and Tomato Skillet
+- Creamy Spinach, Artichoke and White Bean Skillet
+- Chickpea Casserole with Spinach and Feta
+- Black Bean Taco Bowls
+- Broccoli Cheddar Butter Beans
+- Baked Lemon Pasta with Spring Vegetables
+- Creamy Spinach, White Bean and Quinoa Casserole
+- Eggplant and Chickpea Bowls with Tahini
+- Cheesy French Onion Chickpeas
+- Roasted Vegetables with Halloumi and Chickpeas
+- Cacio e Pepe White Beans
+- Baked Feta, Tomato and White Bean Skillet
+- White Bean and Avocado Bowls
+- Creamy Cilantro Lime Beans and Rice
+- Roasted Cherry Tomato Butter Pasta
+- Ground Turkey and Barley Soup
+- White Bean and Pearl Couscous Soup
+- Greek Meatball Soup with Lemon and Egg
+- Cabbage and White Bean Soup with Dill Pickles
+- Creamy Leek and Potato Soup
+- Creamy Sun-Dried Tomato Chicken and Gnocchi Soup
+- Lemon Garlic Chicken, Barley and Cabbage Soup
+- Creamy Chickpea and Sweet Potato Soup
+- High-Protein, High-Fiber Chicken, White Bean and Artichoke Soup
+- Butternut Squash and Lentil Soup
+- Creamy Black Bean and Sweet Potato Soup
+- Creamy Sun-Dried Tomato White Bean Soup
+- High-Protein Ginger Chicken Soup with Spinach
+- High-Protein Chicken, Cabbage and White Bean Soup with Pesto
+- Lemon Turmeric Cabbage and White Bean Soup
+- Creamy Carrot Soup with Thyme
+- Chickpea Noodle Soup
+- Creamy Sun-Dried Tomato Ravioli Soup
+- Garlic Miso Chicken Soup
+- Chicken Fajita Soup
+- Cabbage Lentil Soup
+- Sweet Potato Black Bean Chili
+- Lemon Chicken Noodle Soup with Kale
+- Harvest Vegetable Soup with White Beans
+- Chicken Piccata Soup
+- Creamy Chicken and Gnocchi Soup
+- Broccoli Cheddar Orzo Soup
+- Creamy White Bean and Kale Soup
+- Sweet Potato Enchilada Soup
+- Pot Roast Soup
+- Spinach, Chicken and Rice Soup
+- Lemony White Bean and Kale Stew
+- Sun-Dried Tomato Tuna Salad Sandwich
+- Sheet Pan Chicken Thighs with Cauliflower and Brussels Sprouts
+- Slow-Roasted Salmon with Tomatoes and White Beans
+- Beef Fajita Casserole
+- Tzatziki Chicken and Chickpea Salad
+- Turkey Barbecue Meatballs
+- Beef, Mushroom and Rice Casserole
+- Creamy Chicken, Squash and Kale Pasta Bake
+- Slow Cooker Sausage, Potatoes and Green Beans
+- Green Bean and Tuna Salad
+- Sheet Pan Balsamic Salmon and Asparagus
+- Chickpea Tuna Salad Lettuce Wraps
+- High-Protein Chicken Wrap with Spinach Pesto
+- Sheet Pan Salmon with Broccoli
+- Creamy Garlic Chicken and Broccoli Skillet
+- Sheet Pan Salmon with Potatoes and Green Beans
+- High-Protein Dill Chicken Orzo
+- Lemony Orzo and Tuna Salad with Broccoli
+- One-Pan Chicken Florentine
+- Kale and Sweet Potato Salad with Chicken
+- Veggie Pesto Sandwich
+- Cucumber Chicken Salad
+- Za'atar Egg Salad Pitas
+- Everything Bagel Chicken Salad
+- Spanish Tuna and Potato Salad
+- Ginger Orange Chicken Thighs with Bok Choy
+- Smoked Salmon Roll-Ups
+- Cucumber, Red Pepper and Feta Sandwich
+- Chickpea Cucumber Sandwich
+- Tomato Toast with Basil Butter
+- Chicken, Cucumber and Hummus Wrap
+- Spanish Tomato Toast
+- Tuna Veggie Pasta Salad
+- Creamy Sun-Dried Tomato Chicken
+- Sweet Chili Chicken Salad Sandwich
+- Tuna White Bean Salad Lettuce Wraps
+- Dumpling Salad
+- Greek Chicken Pita Salad
+- Lentil Lettuce Wraps
+- Mashed Acorn Squash with Brown Butter and Sage
+- Brussels Sprouts Crunch Salad
+- Crispy Smashed Cauliflower
+- Honey Garlic Roasted Cabbage Wedges
+- Roasted Garlic Mashed Sweet Potatoes
+- Caesar Slaw
+- Maple Mashed Acorn Squash
+- Green Beans with Cranberry Balsamic Sauce
+- Parmesan Smashed Carrots
+- Creamy Green Bean Casserole with Bacon
+- Creamy Apple Salad
+- Honey Mustard Smashed Carrots
+- Squash, Farro and Apple Salad
+- Smashed Shallots with Goat Cheese and Fig Jam
+- Lemony Orzo, White Bean and Cucumber Salad
+- Chopped Broccoli and Chickpea Salad
+- Caprese Chickpea Salad
+- Chopped Italian Chickpea Salad
+- Avocado and Chickpea Salad
+- Chopped Taco Salad with Black Beans
+- Black Bean and Corn Salad with Queso Fresco
+- Chickpea Salad Lunch Box
+- Two-Bean Salad with Green Salsa
+- Avocado and Black Bean Salad
+- Ice-Cold Cucumber Salad
+- German Carrot Salad
+- Lebanese Tomato Cucumber Salad
+- White Bean Salad with Pickled Onions
+- Garlic Sauteed Cabbage
+- Marinated Mozzarella and Tomatoes
+- Chickpea, Beet and Broccoli Salad
+- Tomato Peanut Crunch Salad
+- Beet Crunch Salad with Pistachios
+- Carrot Ribbon Salad with Honey Vinaigrette
+- Broccoli Cranberry Salad
+- Marinated Feta and Red Peppers
+- Feta and Cherry Tomato Board
+- Tomato, Cucumber and White Bean Salad
+- Sweet Chili Chickpea Salad
+- Cucumber, Corn and White Bean Salad
+- Crunchy Cabbage and Black Bean Salad
+- Cucumber Cashew Crunch Salad
+- Apple Cabbage Salad with White Beans and Cheddar
+- Cucumber Salad with Spicy Yogurt Dressing
+- Corn Salad with Tomatoes and Feta
+- Lemon Garlic Kale Salad
+- Balsamic Roasted Broccoli
+- Creamy Cucumber Tomato Salad with Chickpeas
+- Creamy Dill Pasta Salad
+- Roasted Sweet Potatoes with Tahini
+- French Lentil Salad
+- Creamy Herb Potato Salad
+- German Potato Salad
+- Crispy Chickpea and Butternut Squash Salad
+- Chickpea Salad Stuffed Avocados
+
+## Looked at and not used
+
+Recipes on MedlinePlus that come from FoodHero.org (Oregon State University, a state body with
 rights of its own), and the "Deliciously Healthy" books of the NHLBI, whose recipes an outside chef wrote.
 
 ## The numbers
@@ -290,12 +531,25 @@ Some foods stand for another that USDA does not list, all in small amounts or cl
 - mixed beans: kidney beans; frozen berries: frozen blueberries; mixed fruit: blueberries or mango
 - Italian chicken sausage: Italian turkey sausage; pouch salmon: canned salmon; coleslaw mix: cabbage
 - instant and quick brown rice, uncooked: brown rice, uncooked
+- halloumi: mozzarella; kefir: whole milk; Asiago and Pecorino Romano: Romano; cheese ravioli: cheese tortellini
+- garlic and herb cheese spread, mascarpone: cream cheese with a little butter; coffee yogurt: yogurt with a tenth of sugar
+- coconut-milk yogurt: coconut milk, sugar and water
+- potato gnocchi: potatoes and flour; crispy fried onions and shallots: flour, oil and onion powder
+- speculoos cookies, cookie butter: gingersnaps and oil; spice cake mix: gingerbread mix
+- sweet chili sauce: sugar and water; chili crisp: oil, onion powder and chili powder; fig jam, guava paste: jam
+- everything bagel seasoning, za'atar, furikake: sesame seeds with dried spices, the last without
+- farro, cooked: spelt; chicken potstickers: pork potstickers; butternut squash puree: pumpkin puree
+- apple cider and pear juice: apple juice; agave syrup: honey; freeze-dried strawberries: dried banana, a few grams
+- shiitake mushrooms: white mushrooms; fresh sage, oregano and tarragon: fresh thyme; lime zest: lemon zest
 - a bag of mixed vegetables: its parts, as the working table shows them
 - spaghetti, macaroni, fettuccine, lasagna noodles: pasta; reduced-fat cream cheese: low fat cream cheese
 
+Two dishes lay cheese in a marinade of oil and throw the rest away: a quarter of it counts, an estimate too.
+
 Chicken wings are printed with the bone and counted without it: 38 percent of a raw wing is bone and connective tissue
 (USDA National Nutrient Database for Standard Reference, Release 28, food 05100). Pulled pork counts all the fat of the
-raw cut, also what is skimmed off: rather too high than too low.
+raw cut, also what is skimmed off: rather too high than too low. The raw bacon of two of the coach's dishes counts whole in
+the same way, also where some of its fat stays in the pan.
 
 ## The allergens
 

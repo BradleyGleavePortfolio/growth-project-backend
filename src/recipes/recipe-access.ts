@@ -60,10 +60,10 @@ export const RECIPE_SHARER_ROLES: readonly Role[] = ['coach', 'owner'];
 
 /**
  * Upper bound on any recipe list response (G15: bounded list sizes). The
- * library holds about half of it and no screen of v1 writes a recipe, so
- * nothing is cut; a test says when the library comes near.
+ * library holds 508 and no screen of v1 writes a recipe, so nothing is
+ * cut; a test says when the library comes within a hundred of it.
  */
-export const RECIPE_LIST_LIMIT = 500;
+export const RECIPE_LIST_LIMIT = 700;
 
 export const RECIPE_ERROR_NOT_FOUND = 'RECIPE_NOT_FOUND';
 export const RECIPE_ERROR_SHARING_COACH_ONLY = 'RECIPE_SHARING_COACH_ONLY';

@@ -140,7 +140,7 @@ describe('the food of one planned meal', () => {
         if (food.quantity !== null) expect(food.quantity).toBeGreaterThan(0);
       }
       const said = recipe.ingredients.filter(
-        (line) => /^\d/.test(line) && !/^\S+ \S+ water/.test(line),
+        (line) => /^\d/.test(line) && !/^\S+ \S+ water\b/.test(line),
       );
       expect(foods.filter((f) => f.quantity !== null).length).toBeLessThanOrEqual(said.length);
     }

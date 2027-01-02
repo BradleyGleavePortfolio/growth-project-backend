@@ -148,11 +148,11 @@ npx ts-node --transpile-only scripts/recipes/load.ts --database-url <url> --conf
   read the other's. When they differ, find out which is wrong; never bend a
   number to fit. A word that no list of `check-words.ts` knows is named too:
   look up what the food holds before you add the word.
-- A sauce that is thrown away counts by half, in both checks
+- A sauce that is thrown away counts only in part, in both checks
   (`library-recipes.sources.md`).
 - A recipe written for the app has no book: `source_name` and `source_page` are
   both null, and `library-recipes.sources.md` lists its title under "Our own
-  recipes". One of the two alone is refused.
+  recipes" or "From the coach's own collection". One of the two alone is refused.
 - The loader names the database and each recipe that is new, changed or
   withdrawn before it writes. It knows a recipe by its `library_key` and never
   reads or writes a recipe that a person wrote.
