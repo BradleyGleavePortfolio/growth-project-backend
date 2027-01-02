@@ -408,8 +408,8 @@ export function planView(row: PlanRow, pkg: CoachPackage | null): ClientPlanView
   let state: PlanState;
   if (ended) state = 'ended';
   else if (row.entitlement_active && status === 'trialing') state = 'trialing';
-  else if (row.entitlement_active && (status === 'past_due' || status === 'unpaid'))
-    state = 'past_due';
+  // MONEY-WALK: also after the unpaid days closed it. Such a plan waits for a payment, it is never being confirmed.
+  else if (status === 'past_due' || status === 'unpaid') state = 'past_due';
   else if (row.entitlement_active) state = 'active';
   else if (status === 'payment_failed') state = 'payment_failed';
   else state = 'confirming';
