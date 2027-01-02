@@ -116,7 +116,7 @@ describe("the client's own rhythm of check-ins", () => {
 
   it.each([
     ['every day, the next day is not over', DAILY, '2026-12-29T20:00:00Z', []],
-    ['every day, one whole day without', DAILY, '2026-12-30T20:00:00Z', [STREAK_BROKEN, MISSED_CHECKIN]],
+    ['every day, one whole day without', DAILY, '2026-12-30T20:00:00Z', [MISSED_CHECKIN, STREAK_BROKEN]],
     ['every day, one whole day without, but it is 7 in the morning: the 8 o\'clock scan decides', DAILY, '2026-12-30T15:00:00Z', []],
     ['three a week, the Monday is not over', THREE_A_WEEK, '2026-12-21T20:00:00Z', []],
     ['three a week, the Monday went by', THREE_A_WEEK, '2026-12-22T20:00:00Z', [MISSED_CHECKIN]],

@@ -52,6 +52,7 @@ function world(prefs: Record<string, unknown> = {}) {
       if (k === 'created_at') return row.created_at >= (v as { gte: Date }).gte;
       if (k === 'read_at') return row.read_at == null;
       if (k === 'OR') return true; // the coach-alert inbox rule: no coach alert here
+      if (k === 'kind' && typeof v === 'object') return !(v as { notIn: string[] }).notIn.includes(String(row.kind));
       return (row[k] ?? null) === v;
     });
   const db = {
