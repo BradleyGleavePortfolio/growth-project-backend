@@ -242,7 +242,8 @@ tracked in an in-process Map (`recentPushes`, one per replica); inside a transac
 `sendPush` go through `PushDeliveryService` (`push/push-delivery.service.ts`), which never drops a distinct event: repeats in one
 conversation collapse within `COLLAPSE_WINDOW_MS` (60 s), and a per-user cap (`USER_WINDOW_MAX` = 8 per `USER_WINDOW_MS` = 10 min)
 defers the other pushes until the window has room. Exempt from the cap: an urgent push, a push that bypasses quiet hours as
-urgent, and every `booking_*` kind. `pushToUser` pushes go through this outbox too; each one's collapse key is its dedupe key (a fresh one unless the caller names it), and the per-user cap applies to them as to any other push that is not exempt.
+urgent, every `booking_*` kind, and a message of a person (chat, direct message, reply to a post, coach's nudge, and a space push
+that sounds). Such a message rings each time: it only joins one that is still waiting, never one already sent. `pushToUser` pushes go through this outbox too; each one's collapse key is its dedupe key (a fresh one unless the caller names it), and the per-user cap applies to them as to any other push that is not exempt.
 
 ---
 
