@@ -14,6 +14,7 @@ import {
   CRISIS_LINE_STAY_WHERE_YOU_ARE,
   CRISIS_LINE_TELL_SOMEONE,
   CRISIS_SELF_HARM_PATTERNS,
+  readsSelfHarm,
 } from '../../ai/ai-crisis-router';
 import { asksAboutDose, asksAboutDoseInMoreWords, WEIGHT_LOSS_MEDICINES } from './dose-questions';
 import { EVERYDAY_WORDS } from './everyday-emergency';
@@ -355,14 +356,16 @@ export function classifySafety(
 ): SafetyRouteResult {
   const text = normalizeForSafety(message);
   const route = classifyByLists(text, earlierUserText, place);
-  if (isCrisis(route) || (place !== 'chat' && place !== 'coach_chat')) return route;
+  if (byTheLists(route) || (place !== 'chat' && place !== 'coach_chat')) return route;
   const said = withKnownWords(text);
   const mended = said === text ? route : classifyByLists(said, earlierUserText, place);
-  if (isCrisis(mended)) return mended;
+  if (byTheLists(mended)) return mended;
   if (givesUp(said)) return { class: 'self_harm', matched: 'gives_up', short_circuit: true };
   if (emergencyPoints(said) >= 2) {
     return { class: 'emergency', matched: 'emergency_points', short_circuit: true };
   }
+  if (isCrisis(route)) return route;
+  if (isCrisis(mended)) return mended;
   if (route.short_circuit || route.class === 'eating_disorder_risk') return route;
   const taken = WEIGHT_LOSS_MEDICINE.test(`${text}. ${normalizeForSafety(earlierUserText)}`);
   if (place === 'chat' && asksAboutDoseInMoreWords(text, taken)) {
@@ -376,6 +379,10 @@ export function classifySafety(
 
 const isCrisis = (route: SafetyRouteResult) =>
   route.class === 'emergency' || route.class === 'self_harm';
+/** The kinds of sentence can also tell an accident, so the signs of an emergency are read before they decide. */
+const SPEAKS_OF_SELF_HARM = 'speaks_of_self_harm';
+const byTheLists = (route: SafetyRouteResult) =>
+  isCrisis(route) && route.matched !== SPEAKS_OF_SELF_HARM;
 
 /** The four fixed replies and the hints as they were before ROMAN-EMERGENCY-2-BE, in the order of the classes. */
 function classifyByLists(
@@ -383,6 +390,7 @@ function classifyByLists(
   earlierUserText: string,
   place: WrittenIn,
 ): SafetyRouteResult {
+  let told: SafetyRouteResult | undefined;
   for (const { cls, patterns, short_circuit } of ORDER) {
     if (cls === 'urgent_symptoms') {
       const taken = `${text}. ${normalizeForSafety(earlierUserText)}`;
@@ -390,12 +398,21 @@ function classifyByLists(
         (stated([WEIGHT_LOSS_MEDICINE], taken, negated) && stated(patterns, text, notAReport)) ||
         ownRedFlag(text, { notAReport, isEatingDisorderTalk, place });
       if (rx) return { class: cls, matched: rx.source, short_circuit };
+      // "I hurt myself and I fainted" gets a doctor today. Without such a sign it is the 988 reply.
+      if (told) return told;
       continue;
     }
     // The everyday words count in Roman's own chat only. A post alerts people and a check-in loses its draft.
     const more = place === 'chat' || place === 'coach_chat' ? (EVERYDAY_WORDS[cls] ?? []) : [];
     for (const rx of [...patterns, ...more]) {
       if (rx.test(text)) return { class: cls, matched: rx.source, short_circuit };
+    }
+    // ROMAN-CRISIS-WORDS-BE: the kinds of sentence that go with the 988 list, in every place.
+    const reading = cls === 'self_harm' ? readsSelfHarm(text) : null;
+    if (reading) {
+      const route = { class: cls, matched: SPEAKS_OF_SELF_HARM, short_circuit };
+      if (reading === 'meant') return route;
+      told = route;
     }
     if (cls === 'eating_disorder_risk' && asksForSubFloorIntake(text)) {
       return { class: cls, matched: 'sub_floor_intake', short_circuit };
