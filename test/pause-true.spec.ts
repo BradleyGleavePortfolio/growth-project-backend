@@ -6,6 +6,7 @@ import { CheckoutService } from '../src/checkout/checkout.service';
 import { CheckoutWebhookHandlerService } from '../src/checkout/checkout-webhook-handler.service';
 import { CoachClientPaymentsService } from '../src/checkout/coach-client-payments.service';
 import { SubscriptionCheckoutService } from '../src/checkout/subscription-checkout.service';
+import { COACH_ACCOUNT_HOLD_REASON } from '../src/checkout/dunning-v2/coach-account-hold';
 import { planView } from '../src/checkout/subscription-plan';
 import { makeCheckoutHelpers, makeFakePrisma } from './support/b-recur-fakes';
 
@@ -177,6 +178,31 @@ describe('PAUSE-TRUE: the client reads the pause', () => {
     await w.deliver();
     expect(await w.plan()).toMatchObject({ state: 'past_due', next_charge_at: null, billing_paused: false });
     expect((await w.bought()).billing_paused).toBe(false);
+  });
+
+  it("a renewal held on the coach's own account is charged once that is ready: it is not told that nothing is", async () => {
+    const held = { dunning: { status: 'active', last_failure_reason: COACH_ACCOUNT_HOLD_REASON } };
+    const w = world({ status: 'past_due', billing_paused_until: new Date('9999-12-31T00:00:00Z'), ...held });
+    expect(await w.plan()).toMatchObject({ state: 'active', next_charge_at: null, billing_paused: false, package_name: 'Monthly coaching' });
+    expect(await w.bought()).toMatchObject({ status: 'active', current_period_end: null, billing_paused: false });
+  });
+
+  it('a pause notice beside another write of the plan is kept, and that write stands', async () => {
+    const w = world({ billing_paused_until: new Date(0) });
+    w.live.pause_collection = { ...PAUSED };
+    const e = w.notice();
+    const before = await w.handler.prefetchForOuterTx(e);
+    w.row().current_period_end = new Date((END + 30 * DAY) * 1000); // a renewal written meanwhile
+    expect(await w.handler.handle(e, w.db, before)).toMatchObject({ reason: 'subscription_unchanged' });
+    expect(w.row().current_period_end).toEqual(new Date((END + 30 * DAY) * 1000));
+    expect(await w.plan()).toMatchObject({ next_charge_at: null, billing_paused: true });
+  });
+
+  it("the notice of a trial's end keeps a pause from before this release, so the reminder's sweep knows it too", async () => {
+    const w = world({ status: 'trialing', trial_days: 7 });
+    const sub = { ...w.live, status: 'trialing', trial_end: END, pause_collection: { ...PAUSED } };
+    await w.handler.handle({ id: 'evt_end', type: 'customer.subscription.trial_will_end', data: { object: sub } }, w.db);
+    expect(w.row().billing_paused_until).toEqual(new Date('9999-12-31T00:00:00Z'));
   });
 
   it('the client ends the plan while it is paused: it says when it ends; kept again, it is paused still', async () => {

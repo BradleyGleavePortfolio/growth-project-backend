@@ -408,6 +408,8 @@ export function keepBarred(row: PlanRow): boolean {
   return !!(row.moved_away_at || row.renewal_off_for_deletion_at || coach?.deletion_confirmed_at || coach?.deleted_at);
 }
 
+const BILLS_NOTHING_OPEN = new Set(['active', 'trialing']);
+
 export function planView(row: PlanRow, pkg: CoachPackage | null): ClientPlanView {
   // FR-1195 (LO-1195 B1, R1): a renewal waiting on the coach's Stripe account
   // is no failed payment to the client: active, no card reminder. The coach's
@@ -441,11 +443,12 @@ export function planView(row: PlanRow, pkg: CoachPackage | null): ClientPlanView
         )
       : 1;
   const periodEnd = row.current_period_end;
-  // PAUSE-TRUE: null = not known (Stripe was not reached), so no date is named then. A payment that failed before the
-  // pause is still owed and tried again, so such a plan is never told that nothing is charged.
+  // PAUSE-TRUE: null = not known (Stripe was not reached), so no date is named then. A renewal from before the pause that
+  // is still open (failed, or held on the coach's account) is charged all the same, so such a plan is never told that
+  // nothing is: the row's own status, not the one shown.
   const renewing = live && !row.cancel_at_period_end;
   const leftOut = chargeLeftOut(row.billing_paused_until, periodEnd);
-  const paused = renewing && state !== 'past_due' && leftOut === true;
+  const paused = renewing && BILLS_NOTHING_OPEN.has(row.status) && leftOut === true;
   const name = pkg?.name ?? '';
   return {
     purchase_id: row.id,
