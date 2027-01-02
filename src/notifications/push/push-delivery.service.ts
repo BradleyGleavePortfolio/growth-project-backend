@@ -419,6 +419,21 @@ export class PushDeliveryService {
     });
   }
 
+  /** QUIET-ZERO: this person changed their quiet hours or their zone: what waits for the old end is asked again now. */
+  async askHeldAgain(userId: string): Promise<void> {
+    const now = this.now();
+    const freed = await this.prisma.pushOutbox.updateMany({
+      where: {
+        user_id: userId,
+        status: 'pending',
+        deferred_reason: 'quiet_hours',
+        not_before: { gt: now },
+      },
+      data: { not_before: now, deferred_reason: null },
+    });
+    if (freed.count > 0) this.kick();
+  }
+
   /**
    * Send every due row. Each row is leased just before it is worked on
    * (B-648-8), so a lease never has to outlive a batch. Returns the number

@@ -483,6 +483,15 @@ export class NotificationsService implements OnModuleInit {
       return run(save);
     });
 
+    if (
+      fields.quiet_hours_enabled !== undefined ||
+      fields.quiet_hours_start ||
+      fields.quiet_hours_end ||
+      fields.timezone
+    ) {
+      await this.askHeldPushesAgain(userId);
+    }
+
     // Audit: log preference change. Fire-and-forget so a log write cannot
     // block or fail the primary preference update. Metadata captures only
     // the keys that changed — not their new values, to avoid storing
@@ -613,7 +622,15 @@ export class NotificationsService implements OnModuleInit {
         select: { timezone: true, timezone_source: true, timezone_updated_at: true },
       });
     });
+    await this.askHeldPushesAgain(userId);
     return { ...row, stored: true };
+  }
+
+  /** The save stands either way: without it the push goes at the end it was given. */
+  private async askHeldPushesAgain(userId: string): Promise<void> {
+    await this.pushDelivery?.askHeldAgain(userId).catch((err: unknown) => {
+      this.logger.warn(`held pushes not asked again: user=${userId} ${describeFailure(err)}`);
+    });
   }
 
   /**

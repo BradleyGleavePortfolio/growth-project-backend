@@ -164,8 +164,9 @@ describe('picked quiet hours: only the sound waits, until their own end', () => 
       quiet_hours_end: '06:00',
     });
     expect(await w.sweepAt(new Date(NIGHT.getTime() + 60_000))).toBe(1);
+    w.clock.at = new Date(NIGHT.getTime() + 180_000); // past the minute in which two of one chat ring once
     await message(w.svc);
-    expect(await w.sweepAt(new Date(NIGHT.getTime() + 180_000))).toBe(2);
+    expect(await w.sweepAt(w.clock.at)).toBe(2);
   });
 
   it('moved, and still around now: it waits for the new end', async () => {
