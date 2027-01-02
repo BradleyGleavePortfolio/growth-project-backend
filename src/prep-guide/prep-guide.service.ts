@@ -64,6 +64,8 @@ export class PrepGuideService {
 
     // Aggregate ingredients across all recipes.
     const ingredientMap = new Map<string, AggregatedIngredient>();
+    // The rows that took spoons and cups together, and whether a line of theirs said cups.
+    const mixed = new Map<AggregatedIngredient, boolean>();
 
     for (const recipe of recipes) {
       for (const rawIngredient of recipe.ingredients) {
@@ -74,12 +76,19 @@ export class PrepGuideService {
         const quantity = line.quantity ?? 1;
         // A 28 oz can is not a 14.5 oz can: the row says the size, and only equal sizes are added.
         const toBuy = line.size === null ? line.name : `${line.name}, ${line.size}`;
-        const keyOf = (n: string) => JSON.stringify([n, line.unit, line.size?.toLowerCase()]);
+        const tsp = TSP_IN.get(line.unit);
+        const kind = tsp ? 'tsp' : line.unit;
+        const keyOf = (n: string) => JSON.stringify([n, kind, line.size?.toLowerCase()]);
         const sameThing = line.unit === '' ? [name, ...oneAndMany(name)] : [name];
         const existing = sameThing.map((n) => ingredientMap.get(keyOf(n))).find(Boolean);
 
         if (existing) {
-          existing.quantity += quantity;
+          if (existing.unit === line.unit) existing.quantity += quantity;
+          else {
+            const cups = mixed.get(existing) || [existing.unit, line.unit].includes('cup');
+            mixed.set(existing, cups);
+            existing.quantity += (quantity * (tsp ?? 1)) / (TSP_IN.get(existing.unit) ?? 1);
+          }
           // "eggs", whichever of "egg" and "eggs" came first.
           if (toBuy.length > existing.name.length) existing.name = toBuy;
           if (!existing.recipe_ids.includes(recipe.id)) existing.recipe_ids.push(recipe.id);
@@ -90,6 +99,10 @@ export class PrepGuideService {
           existing ?? { name: toBuy, quantity, unit: line.unit, recipe_ids: [recipe.id] },
         );
       }
+    }
+
+    for (const [row, cups] of mixed) {
+      Object.assign(row, inOneUnit(row.quantity * (TSP_IN.get(row.unit) ?? 1), cups));
     }
 
     return {
@@ -186,6 +199,25 @@ function threeOfTheWeek<T>(fitting: readonly T[], weekStart: string): T[] {
   const first = ((week % n) + n) % n;
   const apart = Math.floor(n / 3);
   return [0, 1, 2].map((k) => fitting[(first + k * apart) % n]);
+}
+
+/** How many teaspoons are in it. */
+const TSP_IN = new Map([
+  ['tsp', 1],
+  ['tbsp', 3],
+  ['cup', 48],
+]);
+
+/**
+ * A sum of spoons and cups as the phone's shopping list says it (volumeToBuy in its grocery/amounts.ts), so that both
+ * pages say one amount: cups from 1/4 cup on where a line said cups, else from 1/2 cup on, up to the next quarter;
+ * under that tablespoons, up to the next half. The list leaves out what is under one tablespoon; here it is teaspoons.
+ */
+function inOneUnit(tsp: number, cups: boolean): Pick<AggregatedIngredient, 'quantity' | 'unit'> {
+  const up = (q: number, step: number) => Math.ceil(q / step - 1e-4) * step;
+  if (tsp >= (cups ? 12 : 24) - 1e-4) return { quantity: up(tsp / 48, 1 / 4), unit: 'cup' };
+  if (tsp >= 3 - 1e-4) return { quantity: up(tsp / 3, 1 / 2), unit: 'tbsp' };
+  return { quantity: up(tsp, 1 / 4), unit: 'tsp' };
 }
 
 /** The same name for one and for many: "egg" and "eggs", "potato" and "potatoes". No other guess. */

@@ -86,6 +86,7 @@ import { onRomanContextInvalidate } from './roman-context-invalidation';
 import { resolveRomanCoachScope } from './roman-coach-scope';
 import { notInBlockWith } from '../../messaging/block-pair';
 import { sorenessForModel } from '../../check-ins/soreness';
+import { countNotKnown } from '../../food/food-not-known';
 import { isDunningV2Enabled } from '../../checkout/dunning-v2/dunning-v2.feature';
 import {
   closedPieces,
@@ -975,7 +976,7 @@ export class RomanClientContextService {
           logged_at: e.logged_at.toISOString(),
         });
       }
-      const t = byDay.get(day) ?? {
+      const t: RomanCtxDayTotals = byDay.get(day) ?? {
         date: day,
         kcal: 0,
         protein_g: 0,
@@ -986,8 +987,9 @@ export class RomanClientContextService {
       const q = e.quantity_multiplier;
       t.kcal += e.food_item.calories * q;
       t.protein_g += e.food_item.protein_g * q;
-      t.carbs_g += e.food_item.carbs_g * q;
-      t.fat_g += e.food_item.fat_g * q;
+      t.carbs_g += (e.food_item.carbs_g ?? 0) * q;
+      t.fat_g += (e.food_item.fat_g ?? 0) * q;
+      countNotKnown(t, e.food_item);
       t.meals_logged += 1;
       byDay.set(day, t);
       if (day === today && (!lastLoggedAt || e.logged_at > lastLoggedAt))
@@ -999,7 +1001,7 @@ export class RomanClientContextService {
       t.carbs_g = Math.round(t.carbs_g);
       t.fat_g = Math.round(t.fat_g);
     }
-    const todayTotals = byDay.get(today) ?? {
+    const todayTotals: RomanCtxDayTotals = byDay.get(today) ?? {
       date: today,
       kcal: 0,
       protein_g: 0,
@@ -1007,6 +1009,7 @@ export class RomanClientContextService {
       fat_g: 0,
       meals_logged: 0,
     };
+    const unsure = todayTotals.foods_without_number;
     if (todayTotals.meals_logged === 0) missing.push('today_logs');
     todayEntries.sort((a, b) => a.logged_at.localeCompare(b.logged_at));
     const entries = todayEntries.slice(-ROMAN_CTX_LIMITS.today_food_entries);
@@ -1223,8 +1226,9 @@ export class RomanClientContextService {
         ...todayTotals,
         remaining_kcal: rem(targets.calories, todayTotals.kcal),
         remaining_protein_g: rem(targets.protein_g, todayTotals.protein_g),
-        remaining_carbs_g: rem(targets.carbs_g, todayTotals.carbs_g),
-        remaining_fat_g: rem(targets.fat_g, todayTotals.fat_g),
+        // QUICK-ADD: what is left of a number that is not whole is not known either.
+        remaining_carbs_g: unsure?.carbs_g ? null : rem(targets.carbs_g, todayTotals.carbs_g),
+        remaining_fat_g: unsure?.fat_g ? null : rem(targets.fat_g, todayTotals.fat_g),
         pct_kcal: pct(targets.calories, todayTotals.kcal),
         pct_protein: pct(targets.protein_g, todayTotals.protein_g),
         last_logged_at: lastLoggedAt ? (lastLoggedAt as Date).toISOString() : null,

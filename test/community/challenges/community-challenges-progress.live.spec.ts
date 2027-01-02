@@ -168,11 +168,16 @@ describeLive('community challenge progress (live DB)', () => {
       now: new Date(),
     });
 
-  async function put(challengeId: string, userId: string, progress_value: number) {
+  async function put(
+    challengeId: string,
+    userId: string,
+    progress_value: number,
+    more: Record<string, unknown> = {},
+  ) {
     const res = await fetch(`${baseUrl}/community/challenges/${challengeId}/progress`, {
       method: 'PUT',
       headers: { [H_USER]: userId, 'content-type': 'application/json' },
-      body: JSON.stringify({ progress_value }),
+      body: JSON.stringify({ progress_value, ...more }),
     });
     return { status: res.status, body: await res.json() };
   }
@@ -289,5 +294,100 @@ describeLive('community challenge progress (live DB)', () => {
       await prisma.communityChallengeParticipation.count({ where: { challenge_id: id } }),
     ).toBe(2);
     expect(await stored(id, kim)).toEqual([0, false]);
+  });
+
+  // ── LAST-MENDS-8: a total typed wrong (25 for 2.5) can be put right while the challenge runs ─────────────────────
+
+  const view = async (path: string, headers: Record<string, string> = {}) =>
+    (
+      await fetch(`${baseUrl}/community/${path}`, { headers: { [H_USER]: kim, ...headers } })
+    ).json();
+
+  it('a correction lowers the own total and its finish, and the board follows', async () => {
+    const id = await challenge(20);
+    await prisma.communityChallenge.update({
+      where: { id },
+      data: { leaderboard_enabled: true },
+    });
+    for (const userId of [kim, sam]) {
+      await repo.setOptIn({
+        workspaceId,
+        cohortId: spaceId,
+        challengeId: id,
+        userId,
+        since: null,
+      });
+    }
+    await put(id, sam, 6);
+    await put(id, kim, 25);
+    expect(await stored(id, kim)).toEqual([25, true]);
+    push.sendCommunityPush.mockClear();
+
+    expect(await put(id, kim, 2.5, { correct: true })).toMatchObject({
+      status: 200,
+      body: { participation: { progress_value: 2.5, completed: false, completed_at: null } },
+    });
+
+    expect(await stored(id, kim)).toEqual([2.5, false]);
+    expect(await stored(id, sam)).toEqual([6, false]);
+    const board = await view(`challenges/${id}/leaderboard`);
+    expect(
+      board.rows.map((r: { user_id: string; progress_value: number }) => [
+        r.user_id,
+        r.progress_value,
+      ]),
+    ).toEqual([
+      [sam, 6],
+      [kim, 2.5],
+    ]);
+    expect(push.sendCommunityPush).not.toHaveBeenCalled();
+    // Reached for real later: finished then.
+    await put(id, kim, 20);
+    expect(await stored(id, kim)).toEqual([20, true]);
+  });
+
+  it('a correction that still reaches the goal keeps the finish, and its first day', async () => {
+    const id = await challenge(8);
+    const first = (await put(id, kim, 25)).body.participation.completed_at;
+
+    const { body } = await put(id, kim, 9, { correct: true });
+
+    expect(body.participation).toMatchObject({ progress_value: 9, completed_at: first });
+  });
+
+  it('after the end nothing can be corrected, and a correction from someone who did not join is refused', async () => {
+    const id = await challenge(8);
+    await put(id, kim, 25);
+    expect((await put(id, coach, 1, { correct: true })).status).toBe(403);
+    await prisma.communityChallenge.update({
+      where: { id },
+      data: { ends_at: new Date(Date.now() - 60_000) },
+    });
+
+    expect(await put(id, kim, 2.5, { correct: true })).toMatchObject({
+      status: 409,
+      body: { code: 'community.challenge.ended' },
+    });
+    expect(await stored(id, kim)).toEqual([25, true]);
+  });
+
+  it('says can_correct_total only to a phone that asks for the newer view, and only while it runs', async () => {
+    const id = await challenge(8);
+    const asks = { 'x-client-challenge-view': '2' };
+    const inList = async () =>
+      (await view(`workspaces/${workspaceId}/challenges`, asks)).challenges.find(
+        (c: { id: string }) => c.id === id,
+      ).can_correct_total;
+
+    expect((await view(`challenges/${id}`, asks)).challenge.can_correct_total).toBe(true);
+    expect(await inList()).toBe(true);
+    expect((await view(`challenges/${id}`)).challenge).not.toHaveProperty('can_correct_total');
+
+    await prisma.communityChallenge.update({
+      where: { id },
+      data: { ends_at: new Date(Date.now() - 60_000) },
+    });
+    expect((await view(`challenges/${id}`, asks)).challenge.can_correct_total).toBe(false);
+    expect(await inList()).toBe(false);
   });
 });

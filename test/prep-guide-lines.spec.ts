@@ -35,11 +35,30 @@ describe('the shopping list of the Prep guide', () => {
     ]);
   });
 
-  it('point 6: a cup and a tablespoon of the same thing stay two rows', async () => {
-    expect(await toBuy(['1 cup honey', '1 tbsp honey', '1 tsp honey'])).toEqual([
-      row('honey', 1, 'cup', ['r1']),
-      row('honey', 1, 'tbsp', ['r1']),
-      row('honey', 1, 'tsp', ['r1']),
+  // The same sums as the phone's shopping list: cups up to the next quarter, spoons up to the next half.
+  it.each<[string[], number, string]>([
+    [['1 tbsp olive oil', '2 tsp olive oil'], 2, 'tbsp'],
+    [['1 1/2 tsp olive oil', '2 tbsp olive oil'], 2.5, 'tbsp'],
+    [['1 cup olive oil', '1 tbsp olive oil', '1 tsp olive oil'], 1.25, 'cup'],
+    [['1/4 cup olive oil', '2 tbsp olive oil'], 0.5, 'cup'],
+    [['7 tbsp olive oil', '1 tbsp olive oil', '3 tsp olive oil'], 0.75, 'cup'],
+    [['1/2 tsp olive oil', '1/2 tbsp olive oil'], 2, 'tsp'],
+    [['1/3 cup olive oil', '2/3 cup olive oil', '48 tsp olive oil'], 2, 'cup'],
+  ])(
+    'spoons and cups of one food are one row, as on the shopping list: %j',
+    async (lines, n, unit) => {
+      expect(await toBuy(lines.slice(0, 1), lines.slice(1))).toEqual([row('olive oil', n, unit)]);
+    },
+  );
+
+  it('spoons alone stay as they are, and a weight never joins a cup', async () => {
+    expect(
+      await toBuy(['1 tsp honey', '8 tbsp flour', '1 cup rice'], ['3 tsp honey', '200 g rice']),
+    ).toEqual([
+      row('honey', 4, 'tsp'),
+      row('flour', 8, 'tbsp', ['r1']),
+      row('rice', 1, 'cup', ['r1']),
+      row('rice', 200, 'g', ['r2']),
     ]);
   });
 

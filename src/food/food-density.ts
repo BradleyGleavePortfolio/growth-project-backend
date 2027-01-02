@@ -49,9 +49,9 @@ const VOLUME_ML: Record<VolumeUnit, number> = {
 // without one the picker offers grams and ounces (R1).
 const DENSITY_G_PER_ML: Record<string, number> = {
   // Beverages and juices — water-equivalent, slightly higher for juice.
-  beverages: 1.00,
-  beverage: 1.00,
-  'non-alcoholic beverages': 1.00,
+  beverages: 1.0,
+  beverage: 1.0,
+  'non-alcoholic beverages': 1.0,
   juice: 1.05,
   juices: 1.05,
 
@@ -69,7 +69,7 @@ const DENSITY_G_PER_ML: Record<string, number> = {
   butter: 0.91,
   margarine: 0.91,
   mayonnaise: 0.91,
-  shortening: 0.90,
+  shortening: 0.9,
 
   // Sugar and liquid sweeteners, each its own density ("sweeteners" and
   // "syrups and toppings" mix granules, honey and whipped toppings: not listed).
@@ -80,8 +80,8 @@ const DENSITY_G_PER_ML: Record<string, number> = {
   syrups: 1.32,
 
   // Soups & sauces — water-equivalent (or slightly above).
-  soup: 1.00,
-  soups: 1.00,
+  soup: 1.0,
+  soups: 1.0,
   'soups, sauces, and gravies': 1.05,
   sauce: 1.05,
   sauces: 1.05,
@@ -97,7 +97,8 @@ const DENSITY_G_PER_ML: Record<string, number> = {
 // FR-1198: a dry form inside a liquid category ("Beverages, coffee, instant,
 // powder", "Soup, chicken noodle, dry, mix") does not weigh what the liquid
 // weighs, so its name keeps the category value away.
-const DRY_FORM = /\b(powder|powdered|dry|dried|dehydrated|mix|mixes|flakes|granules|crystals|freeze-dried)\b/i;
+const DRY_FORM =
+  /\b(powder|powdered|dry|dried|dehydrated|mix|mixes|flakes|granules|crystals|freeze-dried)\b/i;
 
 function normalizeCategory(category: string | null | undefined): string | null {
   if (!category) return null;
@@ -148,13 +149,15 @@ export interface VolumeWeights {
 }
 
 // "1/2 cup dry (40g)", "1 cup cooked (158g)", "2 tbsp", "1 1/2 cups", "0.25 cup".
-const MEASURE_RE = /(\d+\s+\d+\/\d+|\d+\/\d+|\d*\.?\d+)\s*(cups?|tablespoons?|tbsps?|tbs|teaspoons?|tsps?)\b/i;
+const MEASURE_RE =
+  /(\d+\s+\d+\/\d+|\d+\/\d+|\d*\.?\d+)\s*(cups?|tablespoons?|tbsps?|tbs|teaspoons?|tsps?)\b/i;
 // A weight in grams written in the same text: "(40g)", "40 g". Not "mg".
 const GRAMS_RE = /(\d+(?:\.\d+)?)\s*g(?![a-z])/i;
 
 function parseQty(raw: string): number {
   const [whole, frac] = raw.trim().includes(' ') ? raw.trim().split(/\s+/) : ['0', raw.trim()];
-  const part = (t: string) => (t.includes('/') ? Number(t.split('/')[0]) / Number(t.split('/')[1]) : Number(t));
+  const part = (t: string) =>
+    t.includes('/') ? Number(t.split('/')[0]) / Number(t.split('/')[1]) : Number(t);
   return Number(whole) + part(frac);
 }
 

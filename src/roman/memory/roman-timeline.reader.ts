@@ -50,6 +50,7 @@ import { PrismaService } from '../../prisma.service';
 import { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
 import { askedSoreness } from '../../check-ins/soreness';
+import { countNotKnown, type FoodsWithoutNumber } from '../../food/food-not-known';
 import {
   ROMAN_WEARABLE_METRICS,
   addDays,
@@ -370,7 +371,16 @@ export class RomanTimelineReader {
     });
     const byDay = new Map<
       string,
-      { date: Date; kcal: number; p: number; c: number; f: number; n: number; meals: Set<string> }
+      {
+        date: Date;
+        kcal: number;
+        p: number;
+        c: number;
+        f: number;
+        n: number;
+        meals: Set<string>;
+        foods_without_number?: FoodsWithoutNumber;
+      }
     >();
     for (const r of rows) {
       const day = ymdOf(r.date);
@@ -386,8 +396,9 @@ export class RomanTimelineReader {
       const q = r.quantity_multiplier;
       t.kcal += r.food_item.calories * q;
       t.p += r.food_item.protein_g * q;
-      t.c += r.food_item.carbs_g * q;
-      t.f += r.food_item.fat_g * q;
+      t.c += (r.food_item.carbs_g ?? 0) * q;
+      t.f += (r.food_item.fat_g ?? 0) * q;
+      countNotKnown(t, r.food_item);
       t.n += 1;
       t.meals.add(String(r.meal_type));
       byDay.set(day, t);
@@ -398,6 +409,13 @@ export class RomanTimelineReader {
         protein_g: Math.round(t.p),
         carbs_g: Math.round(t.c),
         fat_g: Math.round(t.f),
+        // QUICK-ADD: the foods the two sums leave out, because the number is not known.
+        ...(t.foods_without_number?.carbs_g
+          ? { foods_without_carbs_number: t.foods_without_number.carbs_g }
+          : {}),
+        ...(t.foods_without_number?.fat_g
+          ? { foods_without_fat_number: t.foods_without_number.fat_g }
+          : {}),
         entries: t.n,
         meals: t.meals.size,
       }),

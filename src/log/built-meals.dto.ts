@@ -58,7 +58,7 @@ export class BuiltMealDto {
   @Type(() => BuiltPickDto)
   picks!: BuiltPickDto[];
 
-  /** "Make this your usual". */
+  /** "Make this your usual". false: this meal is not and does not become it. Left out: as the older phones know it. */
   @IsOptional()
   @IsBoolean()
   usual?: boolean;
