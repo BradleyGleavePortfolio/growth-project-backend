@@ -34,7 +34,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { clientWeek } from '../coach/client-week';
 import { resolveRecipientTimeZoneWithSource } from '../notifications/recipient-timezone';
-import { plannedMoment } from '../workout/planned-day';
+import { plannedDay, plannedMoment } from '../workout/planned-day';
 import { alternativesOf, planMetaJson, unitOf } from './plan-exercise-fields';
 import { programDaysWhere } from './program-guards';
 import { nameForClient } from './program-name';
@@ -135,8 +135,8 @@ export class ProgramDeliveryService {
     if (source !== 'package') return startAt;
     const own = await resolveRecipientTimeZoneWithSource(tx, clientId);
     if (own?.source !== 'recipient') return startAt;
-    const { today, dayOf } = clientWeek(startAt, own.timeZone);
-    return plannedMoment(today, dayOf);
+    const { dayOf } = clientWeek(startAt, own.timeZone);
+    return plannedMoment(plannedDay(startAt, dayOf), dayOf);
   }
 
   /** Deliver in a NEW transaction (cron path, bulk assign). */

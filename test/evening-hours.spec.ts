@@ -185,7 +185,7 @@ it("a coach in Berlin sees the food of their client's evening in Los Angeles, no
 });
 
 describe('a program of a package, given late in the evening', () => {
-  const given = async (now: string, zone: string, stamped = true) => {
+  const given = async (now: string, zone: string, stamped = true, startAt = new Date(now)) => {
     clockAt(now);
     const tables: Record<string, unknown> = Object.create(db(people(zone)).prisma);
     const saved: Array<{ scheduled_for: Date }> = [];
@@ -215,7 +215,7 @@ describe('a program of a package, given late in the evening', () => {
     await new ProgramDeliveryService(cast(tables)).deliverInTx(cast(tables), {
       ...{ masterProgramId: 'master', tenantCoachId: 'sam', actingUserId: 'sam' },
       ...{ authorKind: 'coach', clientId: 'jordan', deliveryKey: 'pkg:one', source: 'package' },
-      startAt: new Date(),
+      startAt,
     });
     return saved.map((row) => row.scheduled_for);
   };
@@ -231,6 +231,12 @@ describe('a program of a package, given late in the evening', () => {
     expect(shown(await given('2027-10-17T22:30:00Z', BERLIN), BERLIN)).toEqual([
       ...['2027-10-18', '2027-10-25', '2027-11-01', '2027-11-08'],
     ]);
+  });
+
+  it('a start that is a plain date is that day, whatever the zone', async () => {
+    const start = new Date('2027-03-01');
+    const days = await given('2027-03-01T07:30:00Z', LA, true, start);
+    expect(shown(days, LA)[0]).toBe('2027-03-01');
   });
 
   it('with no zone known yet, begins at the moment it is given, as before', async () => {
