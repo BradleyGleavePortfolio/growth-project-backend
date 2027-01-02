@@ -21,6 +21,7 @@ import { NotificationKind } from '../notifications/notification-kind';
 import { PurchaseFanoutService } from '../packages/purchase-fanout.service';
 import { PrismaService } from '../prisma.service';
 import { SUPPORT_EMAIL } from '../public-pages/trust-pages.html';
+import { pausedUntil } from './billing-pause';
 import {
   type MoneyTotal,
   formatMinor,
@@ -37,7 +38,6 @@ import {
   outstandingDisputes,
 } from './dunning-v2/dunning-v2.service';
 import { dunningErrorCode } from './dunning-v2/dunning-v2.safe-error';
-import { pausedUntil } from './billing-pause';
 
 /**
  * S-DUNNING-R2/R3 — the client's own billing actions, native in the app
