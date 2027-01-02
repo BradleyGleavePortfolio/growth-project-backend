@@ -32,6 +32,9 @@ import { randomUUID } from 'crypto';
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
+import { clientWeek } from '../coach/client-week';
+import { resolveRecipientTimeZoneWithSource } from '../notifications/recipient-timezone';
+import { plannedMoment } from '../workout/planned-day';
 import { alternativesOf, planMetaJson, unitOf } from './plan-exercise-fields';
 import { programDaysWhere } from './program-guards';
 import { nameForClient } from './program-name';
@@ -51,7 +54,7 @@ export interface DeliverProgramInput {
   actingUserId: string;
   authorKind: 'coach' | 'sub_coach';
   clientId: string;
-  /** Instant of day 0 (week 0 / day 0). */
+  /** Instant of day 0 (week 0 / day 0); a package: see firstDay. */
   startAt: Date;
   deliveryKey: string;
   source: ProgramDeliverySource;
@@ -120,6 +123,22 @@ export class ProgramDeliveryService {
     return row != null;
   }
 
+  /**
+   * EVENING: a package starts on the client's own day, saved as programs are (plannedMoment), not at the minute of
+   * giving: late in the evening that minute is on the next day once the clocks change, and every day after it with it.
+   * Only where the client's own phone gave their zone; else the moment itself, which reads as their day later.
+   */
+  private async firstDay(
+    tx: Prisma.TransactionClient,
+    { source, clientId, startAt }: DeliverProgramInput,
+  ): Promise<Date> {
+    if (source !== 'package') return startAt;
+    const own = await resolveRecipientTimeZoneWithSource(tx, clientId);
+    if (own?.source !== 'recipient') return startAt;
+    const { today, dayOf } = clientWeek(startAt, own.timeZone);
+    return plannedMoment(today, dayOf);
+  }
+
   /** Deliver in a NEW transaction (cron path, bulk assign). */
   async deliver(input: DeliverProgramInput): Promise<DeliveredProgram> {
     return this.prisma.$transaction((tx) => this.deliverInTx(tx, input), {
@@ -165,6 +184,7 @@ export class ProgramDeliveryService {
     const assignmentRows: Prisma.ClientWorkoutAssignmentCreateManyInput[] = [];
     const snapshotRows: Prisma.ClientWorkoutAssignmentSnapshotCreateManyInput[] = [];
     const scheduled: Date[] = [];
+    const startAt = await this.firstDay(tx, input);
 
     for (const src of masterPlans) {
       const planId = randomUUID();
@@ -217,7 +237,7 @@ export class ProgramDeliveryService {
         cause: 'clone',
       });
       const offsetDays = (src.week_index ?? 0) * 7 + (src.day_index ?? 0);
-      const scheduledFor = new Date(input.startAt.getTime() + offsetDays * DAY_MS);
+      const scheduledFor = new Date(startAt.getTime() + offsetDays * DAY_MS);
       scheduled.push(scheduledFor);
       const assignmentId = randomUUID();
       assignmentRows.push({
