@@ -111,7 +111,7 @@ export function toClientPurchaseView(
     status,
     ...(held ? { last_error: null } : {}),
     ...(leftOut === false ? {} : { current_period_end: null, access_expires_at: null }),
-    billing_paused: leftOut === true,
+    billing_paused: leftOut === true && !held, // a held renewal is charged once the coach's account is ready
     first_charge_cents: firstChargeCents(row),
   };
 }
