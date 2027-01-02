@@ -7,12 +7,7 @@ import { HolisticInsightsService } from './holistic-insights.service';
 
 @Module({
   controllers: [HolisticInsightsController],
-  providers: [
-    HolisticInsightsService,
-    FinanceInsightsClient,
-    JwtAuthGuard,
-    JwksVerifierService,
-  ],
+  providers: [HolisticInsightsService, FinanceInsightsClient, JwtAuthGuard, JwksVerifierService],
   exports: [HolisticInsightsService],
 })
 export class InsightsModule {}
