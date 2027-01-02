@@ -591,20 +591,20 @@ describe('owner 4: the current coach only', () => {
       ],
       [
         'GET /notifications (rows)',
-        5,
-        2,
+        4, // the mail receipt is neither listed nor counted (REAL-MENDS)
+        1,
         async (w) => (await w.inbox.listNotifications(req, {})).items.length,
       ],
       [
         'GET /notifications (unread count)',
-        5,
-        2,
+        4, // the mail receipt is neither listed nor counted (REAL-MENDS)
+        1,
         async (w) => (await w.inbox.listNotifications(req, {})).unreadCount,
       ],
       [
         'GET /notifications/unread-count',
-        5,
-        2,
+        4, // the mail receipt is neither listed nor counted (REAL-MENDS)
+        1,
         async (w) => (await w.inbox.getUnreadCount(req)).count,
       ],
       [

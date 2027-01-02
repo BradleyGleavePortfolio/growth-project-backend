@@ -33,6 +33,7 @@ describe('LS-1180R3 B1: nudge recipients are not client-only', () => {
     }));
     const prisma = {
       user: {
+        findUnique: jest.fn(async () => ({ name: coach.name, email: 'coach@example.com' })),
         findMany: jest.fn(async ({ where }: { where: Prisma.UserWhereInput }) => {
           // These real queries contain no student-only role restriction.
           expect(where.role).toBeUndefined();

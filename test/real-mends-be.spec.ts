@@ -6,6 +6,7 @@ import { nudgeCopyFor } from '../src/notifications/nudges/copy';
 import { NudgeDetectorService } from '../src/notifications/nudges/nudge-detector.service';
 import { NudgeEngineService } from '../src/notifications/nudges/nudge-engine.service';
 import { NudgeTriggerType } from '../src/notifications/nudges/nudge.types';
+import { givenPieces } from '../src/packages/given-pieces';
 import { whereMatches } from './utils/notification-where';
 import { stub } from './utils/trial-fakes';
 
@@ -116,7 +117,7 @@ describe("the client's own rhythm of check-ins", () => {
   it.each([
     ['every day, the next day is not over', DAILY, '2026-12-29T20:00:00Z', []],
     ['every day, one whole day without', DAILY, '2026-12-30T20:00:00Z', [STREAK_BROKEN, MISSED_CHECKIN]],
-    ['every day, but it is 7 in the morning', DAILY, '2026-12-30T15:00:00Z', []],
+    ['every day, one whole day without, but it is 7 in the morning: the 8 o\'clock scan decides', DAILY, '2026-12-30T15:00:00Z', []],
     ['three a week, the Monday is not over', THREE_A_WEEK, '2026-12-21T20:00:00Z', []],
     ['three a week, the Monday went by', THREE_A_WEEK, '2026-12-22T20:00:00Z', [MISSED_CHECKIN]],
     ['every Sunday, the Thursday between', SUNDAYS, '2026-12-24T20:00:00Z', []],
@@ -126,5 +127,32 @@ describe("the client's own rhythm of check-ins", () => {
     ['daily with one holiday of 8 days', december(10, 18, 19, 20, 21, 22, 23), '2026-12-25T20:00:00Z', [MISSED_CHECKIN]],
   ])('%s', async (_who, days, now, nudges) => {
     expect(await scan(days, now)).toEqual(nudges);
+  });
+});
+
+describe('what the coach reads of a package that is still to come', () => {
+  it('a program chosen for "Right away" that follows the gentle one says its day; the rest stays as it was', async () => {
+    const soon = new Date(Date.now() + 40 * 86_400_000);
+    const day = new Intl.DateTimeFormat('en-US', {
+      ...{ timeZone: 'America/New_York', month: 'short', day: 'numeric' },
+    }).format(soon);
+    const drop = (id: string, title: string | null, cadence_kind: string, fire_at: Date | null) => ({
+      ...{ id, client_purchase_id: 'p', status: 'pending', asset_type: 'workout_program', asset_id: 'a' },
+      ...{ display_title: title, cadence_kind, fire_at, client_purchase: { client_user_id: 'tess' } },
+    });
+    const prisma = {
+      scheduledDrop: {
+        findMany: async () => [
+          drop('moved', 'Knee friendly', 'immediate', soon),
+          drop('this minute', null, 'immediate', new Date(0)),
+          drop('day 6', 'Check-in', 'relative_to_purchase', soon),
+        ],
+      },
+      notificationPreferences: {
+        findUnique: async () => ({ timezone: 'America/New_York', timezone_updated_at: new Date(0) }),
+      },
+    };
+    const pieces = await givenPieces(stub<Parameters<typeof givenPieces>[0]>(prisma), ['p']);
+    expect(pieces('p').coming).toEqual([`Knee friendly on ${day}`, 'program', 'Check-in']);
   });
 });

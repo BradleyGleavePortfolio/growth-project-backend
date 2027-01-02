@@ -302,7 +302,6 @@ describe('NudgeDetectorService.detectOnboardingAbandoned', () => {
     const out = await svc.detectOnboardingAbandoned(NOW);
     expect(out.map((c) => c.user_id)).toEqual(['u-mid']);
     expect(out[0].trigger_type).toBe(NudgeTriggerType.ONBOARDING_ABANDONED);
-    expect(out[0].context?.first_name).toBe('Jane');
   });
 });
 

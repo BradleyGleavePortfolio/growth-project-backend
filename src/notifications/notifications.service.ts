@@ -148,6 +148,9 @@ const recentPushes = new Map<string, number>();
  * only the API response changes.
  */
 const INBOX_HIDES_PUSH_TWINS = { inbox_hidden: false };
+/** REAL-MENDS: "Your summary has been sent to <address>" is the record of a mail, no news: not listed, not counted. */
+const MAIL_RECEIPTS: string[] = [NotificationKind.COACH_DIGEST, NotificationKind.CLIENT_DIGEST];
+const INBOX_SHOWS = { ...INBOX_HIDES_PUSH_TWINS, kind: { notIn: MAIL_RECEIPTS } };
 
 /**
  * Sol B-648-7 (round 5): a declared twin is hidden only when its counterpart
@@ -874,7 +877,7 @@ export class NotificationsService implements OnModuleInit {
   async listNotifications(userId: string, query: GetNotificationsQueryDto) {
     const limit = Math.min(query.limit ?? 20, 100);
     const inbox = await this.inboxWhere(userId);
-    const where: Record<string, unknown> = { ...inbox, ...INBOX_HIDES_PUSH_TWINS };
+    const where: Record<string, unknown> = { ...inbox, ...INBOX_SHOWS };
 
     if (query.filter === 'unread') {
       where.read_at = null;
@@ -904,7 +907,7 @@ export class NotificationsService implements OnModuleInit {
     const nextCursor = hasNextPage ? items[items.length - 1].id : null;
 
     const unreadCount = await this.prisma.notification.count({
-      where: { ...inbox, read_at: null, ...INBOX_HIDES_PUSH_TWINS },
+      where: { ...inbox, read_at: null, ...INBOX_SHOWS },
     });
 
     // Phase 2: when the panel is empty, attach the Roman empty-state copy +
@@ -974,7 +977,7 @@ export class NotificationsService implements OnModuleInit {
    */
   async getUnreadCount(userId: string): Promise<number> {
     return this.prisma.notification.count({
-      where: { ...(await this.inboxWhere(userId)), read_at: null, ...INBOX_HIDES_PUSH_TWINS },
+      where: { ...(await this.inboxWhere(userId)), read_at: null, ...INBOX_SHOWS },
     });
   }
 
@@ -983,7 +986,7 @@ export class NotificationsService implements OnModuleInit {
    * (current-coach-inbox.ts), and while two people are in a block the rows
    * that name the other one are left out (inbox-block-rule.ts), added under
    * AND next to any AND the move rule has. Callers add plain keys (id,
-   * read_at, created_at, inbox_hidden), never AND.
+   * read_at, created_at, inbox_hidden, kind), never AND.
    */
   private async inboxWhere(userId: string): Promise<Prisma.NotificationWhereInput> {
     const [inbox, blocked] = await Promise.all([

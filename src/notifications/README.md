@@ -31,7 +31,7 @@ only `muted`. `NotificationsService.pushToCoach` has no caller outside its spec.
 | `coach_client_moved` | on | n/a | n/a | none | row kept | Coach (the coach a client left for TGP's house coach; SWITCH-TELL-BE; one in-app row written with Prisma, no push) |
 | `coach_request_waiting` | n/a | on | n/a | none | push muted | Coach (COACH-REQUEST-PUSH-BE: a client tapped Send on a suggestion of Roman's, `CopilotService.send` in `copilot/copilot.service.ts`; one kind and the same words for every kind of request. No row in Notifications: the list of drafts is the list, and its count stands in the inbox and on Home. Silent while another request the same client sent in the last 10 minutes still waits; a push held for quiet hours is dropped when no request of a client the coach has now waits any more) |
 | `client_digest` | off | off | on | `digest_*` | email muted | Client |
-| `coach_digest` | off | off | on | `digest_*` | email muted | Coach (after the email goes out, one inbox row on the `email` channel says the summary was sent) |
+| `coach_digest` | off | off | on | `digest_*` | email muted | Coach (after the email goes out, one row on the `email` channel records that the summary was sent; the inbox neither lists nor counts it) |
 | `workout_reminder` | on | on | n/a | `workout_reminder_*` | row kept, push muted (note 2) | Client (C05 item 7; the family has `workout_reminder_inapp` and `workout_reminder_push` only) |
 | `workout_assigned` | on | on | n/a | `workout_reminder_*` | row kept, push muted | Client (FU-WORKLOG-126: the workout reminder switches; one inbox row on the `push` channel, so `workout_reminder_push` gates the row too; the workout builder and the program library also queue the device push, the AI assign-workout path writes only the row) |
 | `workout_updated` | on | on | n/a | none | row kept, push muted | Client (PLAN-DAYS-TELL-BE: a coach's change of the workout the client does next, through `tellWorkoutChange` in `workout-builder/workout-change-notice.ts`: one in-app row and one push, at most one per workout in 10 minutes and none while a push for it waits; a push held for quiet hours is dropped when the day was put back, is done, left out, gone or over. The workout reminder switches do not stop it) |
@@ -98,7 +98,9 @@ and drives every safety key and every money sender with Mute all on.
   to the user each detector picks. A coach or the owner can log check-ins through the client `/check-ins` route, and the
   onboarding and inactivity detectors read every account, so a coach can get any of the four nudges. Before sending, `scanAll` drops
   a coach whose `CoachSubscription` is not `active` or `trialing` and a client whose `ClientPurchase` rows are all inactive;
-  a user with no such row is kept.
+  a user with no such row is kept. It also drops, but for the onboarding one, whoever is still inside their own rhythm of check-ins
+  (`usualGap`: who checks in every Sunday is left alone until that Sunday has gone by) or in their night. The engine reads the first
+  name itself when it sends; without a real one the sentence starts with a capital letter.
 
 ### Community v1-4 push kinds
 
