@@ -68,7 +68,7 @@ export class CoachBriefController {
   async getTodaysBrief(
     @Request() req: AuthedRequest,
   ): Promise<CoachBriefResponse> {
-    return this.briefService.getOrGenerateTodaysBrief(req.user.id);
+    return this.briefService.todaysBriefAtOnce(req.user.id);
   }
 
   @Get('history')

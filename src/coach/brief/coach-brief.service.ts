@@ -2057,7 +2057,7 @@ export class CoachBriefService {
     coachId: string,
     timezone: string,
     briefDate: string,
-    opts: { force?: boolean } = {},
+    opts: { force?: boolean; atOnce?: boolean } = {},
   ): Promise<CoachBriefResponse> {
     // P1-1: a row may be stuck in status='generating' if the previous
     // worker crashed or timed out. Anything older than
@@ -2141,7 +2141,7 @@ export class CoachBriefService {
           (await this.briefsWithMovedClients(coachId, [existing])).size > 0 ||
           (await this.holdChangedSince(coachId, timezone, existing))
         ) {
-          return this.generateBrief(coachId, timezone, briefDate, { force: true });
+          return this.generateBrief(coachId, timezone, briefDate, { ...opts, force: true });
         }
         // FR-1141R4 (Sol B1): a brief written before a block is never
         // written again for it, because the block can be lifted.
@@ -2223,6 +2223,22 @@ export class CoachBriefService {
     }
 
     // From here on we OWN the generating-row. Do the work and finalize.
+    const written = this.writeClaimedBrief(coachId, timezone, briefDate);
+    if (!opts.atOnce) return written;
+    // BRIEF-OPENS: the words follow; a failure is logged there and marks the row.
+    written.catch(() => undefined);
+    const row = await this.prisma.coachBrief.findUnique({
+      where: { CoachBrief_coach_date_key: { coach_id: coachId, brief_date: briefDate } },
+    });
+    return row ? this.toResponse(row) : written;
+  }
+
+  /** The work behind a claimed row: today's parts, the AI's words, and the row stored as generated (or as failed). */
+  private async writeClaimedBrief(
+    coachId: string,
+    timezone: string,
+    briefDate: string,
+  ): Promise<CoachBriefResponse> {
     try {
       const { briefMode, context, actionItems, aiInput, scopeClientIds } =
         await this.buildBriefParts(coachId, timezone, briefDate, true);
@@ -2287,12 +2303,29 @@ export class CoachBriefService {
     }
   }
 
-  // ── HTTP handler entry point. Defaults to today's brief in the coach's
-  // local timezone.
+  // ── The push job's entry point: today's brief in the coach's local
+  // timezone, with the AI's words (it waits for them).
   async getOrGenerateTodaysBrief(coachId: string): Promise<CoachBriefResponse> {
     const timezone = await this.resolveCoachTimezone(coachId);
     const briefDate = bucketDateLocal(new Date(), timezone);
     return this.generateBrief(coachId, timezone, briefDate);
+  }
+
+  /**
+   * GET /coach/brief/today (BRIEF-OPENS, owner #DYN-E119). The app opens the
+   * brief by itself when it is there within two seconds, so a coach never
+   * waits for the AI. While today's brief is being written, by this request
+   * or another one, the answer is today's live numbers with the plain-text
+   * narrative, stored nowhere. The next read has the AI's words.
+   */
+  async todaysBriefAtOnce(coachId: string): Promise<CoachBriefResponse> {
+    const timezone = await this.resolveCoachTimezone(coachId);
+    const briefDate = bucketDateLocal(new Date(), timezone);
+    const brief = await this.generateBrief(coachId, timezone, briefDate, { atOnce: true });
+    if (brief.status !== 'generating') return brief;
+    const summary = await this.liveSummary(coachId, timezone, briefDate);
+    const generated_at = new Date().toISOString();
+    return { ...brief, status: 'generated', brief_mode: summary.brief_mode, generated_at, summary };
   }
 
   /**
@@ -2623,28 +2656,37 @@ export class CoachBriefService {
     briefDate: string,
     saved: CoachBrief,
   ): Promise<CoachBriefResponse> {
+    const summary = await this.liveSummary(coachId, timezone, briefDate);
+    const out = this.toResponse({
+      ...saved,
+      narrative: null,
+      brief_context: null,
+      action_items: null,
+      brief_mode: summary.brief_mode,
+    });
+    return { ...out, summary: out.status === 'generated' ? summary : null };
+  }
+
+  /** Today's live numbers and rows with the plain-text narrative: no AI call, nothing stored. */
+  private async liveSummary(
+    coachId: string,
+    timezone: string,
+    briefDate: string,
+  ): Promise<BriefSummary> {
     const { briefMode, context, actionItems } = await this.buildBriefParts(
       coachId,
       timezone,
       briefDate,
       false,
     );
-    const out = this.toResponse({
-      ...saved,
-      narrative: null,
-      brief_context: null,
-      action_items: null,
-      brief_mode: briefMode,
-    });
-    const summary: BriefSummary = {
-      date: saved.brief_date,
+    return {
+      date: briefDate,
       brief_mode: briefMode,
       narrative: buildFallbackNarrative(context),
       brief_context: context,
       action_items: actionItems,
       generated_by: 'fallback',
     };
-    return { ...out, summary: out.status === 'generated' ? summary : null };
   }
 
   /**

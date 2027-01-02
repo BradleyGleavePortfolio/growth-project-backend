@@ -24,7 +24,7 @@ All routes are mounted under `/coach/brief` and gated by `JwtAuthGuard + CoachGu
 
 | Method | Path           | Purpose                                                                     |
 | ------ | -------------- | --------------------------------------------------------------------------- |
-| GET    | `/today`       | Get or generate today's brief. Idempotent via (coach_id, brief_date).       |
+| GET    | `/today`       | Get or generate today's brief. Idempotent via (coach_id, brief_date). Answers at once: while the AI writes, live numbers with the plain-text narrative; the AI's words at the next read. |
 | GET    | `/history`     | 30-day history, paginated (`page`, `limit ≤ 30`).                           |
 | POST   | `/regenerate`  | Force-regenerate today's brief. Throttled at 3 calls / hour per coach.      |
 | GET    | `/log/today`   | Read today's free-text coach log (or empty stub).                           |

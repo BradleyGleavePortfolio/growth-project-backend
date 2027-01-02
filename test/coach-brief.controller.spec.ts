@@ -38,7 +38,7 @@ import type { AuthedRequest } from '../src/auth/auth-request';
 // ─── Typed service doubles ─────────────────────────────────────────────
 
 interface BriefServiceShape {
-  getOrGenerateTodaysBrief: jest.Mock<Promise<CoachBriefResponse>, [string]>;
+  todaysBriefAtOnce: jest.Mock<Promise<CoachBriefResponse>, [string]>;
   getBriefHistory: jest.Mock<
     Promise<BriefHistoryResponse>,
     [string, number, number]
@@ -124,7 +124,7 @@ function makeController(overrides: {
   prefs: PrefsServiceShape;
 } {
   const brief: BriefServiceShape = {
-    getOrGenerateTodaysBrief: jest.fn().mockResolvedValue(makeBriefResponse()),
+    todaysBriefAtOnce: jest.fn().mockResolvedValue(makeBriefResponse()),
     getBriefHistory: jest.fn().mockResolvedValue({
       items: [makeBriefResponse()],
       total: 1,
@@ -287,7 +287,7 @@ describe('CoachBriefController — happy paths', () => {
   it('GET today delegates to briefService with req.user.id', async () => {
     const { controller, brief } = makeController();
     const res = await controller.getTodaysBrief(makeAuthedRequest());
-    expect(brief.getOrGenerateTodaysBrief).toHaveBeenCalledWith('coach-1');
+    expect(brief.todaysBriefAtOnce).toHaveBeenCalledWith('coach-1');
     expect(res.id).toBe('brief-1');
   });
 
