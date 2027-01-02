@@ -1,0 +1,7 @@
+test/purchase-fanout-coach-new-purchase.spec.ts
+test/purchase-fanout-hooks.spec.ts
+test/purchase-fanout-real-body.spec.ts
+test/purchase-fanout-rollback-retry.spec.ts
+test/purchase-fanout-tx-plumbing.spec.ts
+test/purchase-fanout.service.spec.ts
+test/coach-new-purchase-prefs-routing.spec.ts
