@@ -976,7 +976,7 @@ describe('COACH-ROMAN-SURFACE-130 a coach turn carries the coach rules and recor
   const COACH = { id: 'coach-1', role: 'coach', tier: 'free' as const };
   const coachSession = () => ({ ...session(), user_id: COACH.id, surface: 'coach' as const });
 
-  it('coach: no-client-data and no-invented-number rules sent, roman-coach-v3 in ledger and log; client: roman-client-v8', async () => {
+  it('coach: no-client-data and no-invented-number rules sent, roman-coach-v4 in ledger and log; client: roman-client-v8', async () => {
     const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     const coach = makePrisma();
     const a = makeAnthropic(
@@ -992,10 +992,10 @@ describe('COACH-ROMAN-SURFACE-130 a coach turn carries the coach rules and recor
     expect(a.calls[0].system).toContain('Never state a number you were not given');
     expect(coach.audits[0].metadata).toMatchObject({
       state: 'settled',
-      prompt_version: 'roman-coach-v3',
+      prompt_version: 'roman-coach-v4',
     });
     expect(log.mock.calls.map((c) => String(c[0]))).toContainEqual(
-      expect.stringContaining('prompt_version=roman-coach-v3 model_call=true'),
+      expect.stringContaining('prompt_version=roman-coach-v4 model_call=true'),
     );
 
     const client = makePrisma();

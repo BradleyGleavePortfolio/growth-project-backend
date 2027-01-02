@@ -4,6 +4,7 @@ import { AiEgressService, PerplexityHandle } from '../ai-egress/ai-egress.servic
 import { noClientDataSubject } from '../ai-egress/ai-egress.types';
 import { createPerplexityClient } from '../ai-egress/provider-clients';
 import { romanRequiresCoach } from '../roman/roman-requires-coach';
+import { ROMAN_MANNER } from '../roman/voice/roman-manner';
 import { firstNameOf } from '../engagement/welcome-template';
 
 export type WinType =
@@ -22,6 +23,16 @@ const VALID_WIN_TYPES = new Set<WinType>([
 export function isValidWinType(value: unknown): value is WinType {
   return typeof value === 'string' && VALID_WIN_TYPES.has(value as WinType);
 }
+
+/** The Day One note of a client with a coach. Nothing about the client is sent. */
+export const FIRST_WIN_SYSTEM_PROMPT =
+  `${ROMAN_MANNER} ` +
+  'You write to a client of a fitness and lifestyle program. ' +
+  'Write exactly 2 sentences. No emoji. No exclamation marks. No hype words. ' +
+  'Numbers over adjectives. Address the client directly using "you" and "your". ' +
+  'Explain what this first step means for their progress, ' +
+  'and why consistency with this action over the next 90 days matters. ' +
+  'Do not say or imply the action is already done, and do not mention a coach.';
 
 // Deterministic fallback messages per win-type — used when PERPLEXITY_API_KEY
 // is unset or the upstream call fails. These follow the voice doctrine: no
@@ -180,14 +191,6 @@ export class FirstWinService {
       first_meal:          'chosen to log their first meal as their first step',
     };
 
-    const systemPrompt =
-      'You are a factual coaching assistant for a results-driven fitness and lifestyle programme. ' +
-      'Write exactly 2 sentences. No emoji. No exclamation marks. No hype words. ' +
-      'Numbers over adjectives. Address the client directly using "you" and "your". ' +
-      'Explain what this first step means for their progress, ' +
-      'and why consistency with this action over the next 90 days matters. ' +
-      'Do not say or imply the action is already done, and do not mention a coach.';
-
     const userMessage = `The client has just ${winLabel[winType]}. Write the 2-sentence message.`;
 
     try {
@@ -198,7 +201,7 @@ export class FirstWinService {
         {
         model: 'sonar-pro',
         messages: [
-          { role: 'system', content: systemPrompt },
+          { role: 'system', content: FIRST_WIN_SYSTEM_PROMPT },
           { role: 'user',   content: userMessage },
         ],
         temperature: 0.4,

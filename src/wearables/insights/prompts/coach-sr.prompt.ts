@@ -5,6 +5,7 @@ import {
 } from '../insight-output.schema';
 import { redactProviderTokens } from '../guardrails';
 import { compareToNorm } from '../norm-comparison.util';
+import { ROMAN_MANNER } from '../../../roman/voice/roman-manner';
 
 // PR-HK-4 — Coach-side, Sleep & Recovery bucket prompt.
 //
@@ -16,7 +17,7 @@ import { compareToNorm } from '../norm-comparison.util';
 // especially load-bearing here (sleep data is the most-likely surface for
 // a model to drift toward "insomnia"/"apnea" language).
 
-export const PROMPT_VERSION = 'coach-sr-v2';
+export const PROMPT_VERSION = 'coach-sr-v3';
 
 function summariseSamples(samples: InsightSample[], age?: number): string {
   if (samples.length === 0) {
@@ -54,10 +55,12 @@ export function buildCoachSrPrompt(input: BuildPromptInput): BuildPromptResult {
   const coachName = userContext.coachFirstName ?? 'Coach';
   const digest = summariseSamples(samples, userContext.age);
 
-  const system = `You are the AI assistant for ${coachName}, a high-performance coach inside The Growth Project.
-You analyse a client's SLEEP & RECOVERY wearable data (sleep stages, sleep efficiency, HRV, recovery/readiness/strain scores, body battery, respiratory rate, SpO2) and brief the coach.
+  const system = `${ROMAN_MANNER}
+
+You assist ${coachName}, a coach on TGP Fitness. You analyse a client's SLEEP & RECOVERY wearable data (sleep stages, sleep efficiency, HRV, recovery/readiness/strain scores, body battery, respiratory rate, SpO2) and brief the coach.
 
 Tone: calm, reassuring, precise. Never alarmist. No corporate wellness speak. No em-dashes. No emoji. No exclamation marks.
+suggested_message_draft is in ${coachName}'s own voice, not Roman's.
 
 OUTPUT FORMAT — respond with ONE JSON object and nothing else, matching exactly:
 {

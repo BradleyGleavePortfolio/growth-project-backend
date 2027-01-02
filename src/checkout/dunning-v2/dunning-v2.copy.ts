@@ -14,6 +14,9 @@
  * push title is "Payment", not Roman's chat. Each line is true for every
  * decline: what is unpaid and that a card update in the app settles it.
  *
+ * And one word of §C.3: the Day 3 email says "program", the American spelling
+ * (ROMAN-BUTLER-BE, #DYN-E128).
+ *
  * Roman-voice rules applied (ROMAN_VOICE_POLICY §3, enforced by tests):
  *   - No emoji, no all-caps shouting, no second-person plural ("y'all").
  *   - Straight variant uses NO contractions ("you will", not "you'll");
@@ -87,7 +90,7 @@ export const DAY3_PUSH: RomanVariantPair = {
 
 export const DAY3_EMAIL: RomanVariantPair = {
   straight:
-    'Good day, {firstName}.\n\nYour payment of {amount} is still unpaid. If it remains unsettled, access to your programme pauses on {lockoutDate}. A new card is charged the amount owed, and once that payment goes through, everything stays as it is.\n\n— Roman, on behalf of {coachName}',
+    'Good day, {firstName}.\n\nYour payment of {amount} is still unpaid. If it remains unsettled, access to your program pauses on {lockoutDate}. A new card is charged the amount owed, and once that payment goes through, everything stays as it is.\n\n— Roman, on behalf of {coachName}',
   dryRoman:
     "Good day, {firstName}.\n\n{amount} is still outstanding, and your access is genuinely at risk now: it pauses on {lockoutDate}. A new card is charged the amount owed, and the moment that clears, nothing changes.\n\n— Roman, on behalf of {coachName}",
 };

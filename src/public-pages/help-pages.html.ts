@@ -501,7 +501,7 @@ function supportContent(): HelpPageContent {
           'Coaching methodology, programming, or business strategy. The platform is a tool; the practice is yours.',
           'Tax, legal, or accounting advice, including questions about how to handle invoices, contracts, or jurisdiction-specific regulations.',
           'Marketing your services. We do not write copy, run ads, or consult on positioning.',
-          'Personalised configuration of third-party services (your Stripe account, your domain, your email signature).',
+          'Personalized configuration of third-party services (your Stripe account, your domain, your email signature).',
           'Health or medical advice for a client, even hypothetically.',
           'Performance complaints attributable to the client device or network. We will help confirm whether the issue is on our side; beyond that, it is on the client IT setup.',
         ],

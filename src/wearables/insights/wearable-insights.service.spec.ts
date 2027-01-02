@@ -250,8 +250,8 @@ describe('WearableInsightsService', () => {
 
     // C6-SERVER: a prompt copy edit bumps its version, so the stored row says which wording ran.
     it.each([
-      [WearableMetricBucket.HEALTH_FITNESS, true, 'coach-hf-v2'],
-      [WearableMetricBucket.SLEEP_RECOVERY, false, 'coach-sr-v2+no-weigh-ins'],
+      [WearableMetricBucket.HEALTH_FITNESS, true, 'coach-hf-v3'],
+      [WearableMetricBucket.SLEEP_RECOVERY, false, 'coach-sr-v3+no-weigh-ins'],
     ])('a new %s coach insight (Weigh-ins %s) is stored as %s', async (bucket, weighIns, version) => {
       const mocks = makeMocks();
       mocks.gateway.invoke.mockResolvedValue(gatewayReply(validCoachJson()));

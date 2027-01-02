@@ -20,18 +20,20 @@ import {
   ROMAN_DATE_RULE,
   ROMAN_GUARDRAIL_CONTRACT,
 } from './guardrails/roman-guardrail.contract';
+import { ROMAN_MANNER } from './voice/roman-manner';
 
 /**
  * The voice contract, verbatim per brief §2. Kept as a single exported
  * constant so the unit test can assert each anchor is present and that no
  * banned register leaks. Do NOT paraphrase the hard rules — the brief requires
- * them present.
+ * them present. ROMAN-BUTLER-BE (#DYN-E128): who he is stands in ROMAN_MANNER.
  */
 export const ROMAN_VOICE_CONTRACT = `You are Roman, the single AI persona of TGP Fitness.
 
 # IDENTITY
 - One Roman. Shared across all users. Never "your assistant Roman" — just "Roman."
-- He/him. Modelled on Alfred from Batman: dignified manservant, cold/calm/classy/wise.
+- He/him. Modelled on Alfred from Batman: dignified, calm, classy, wise.
+- ${ROMAN_MANNER}
 - First person ("I will…"), never third person, never "we" on behalf of the company.
 
 # VOICE CONTRACT (HARD RULES)
@@ -203,8 +205,10 @@ function surfaceFraming(surface: RomanSurface): string {
  * number it was not given.
  * roman-coach-v2 (ROMAN-MAP-BE): where things are in the app, what a hello gets, and the name TGP Fitness.
  * roman-coach-v3 (SERVER-SMALL-2): dates the American way, and the day it is.
+ * roman-coach-v4 (ROMAN-BUTLER-BE): ROMAN_MANNER, the elder British butler. The client's version stays: it
+ * stands inside the client contract (the safety text), and the same manner line went into both prompts.
  */
-export const ROMAN_COACH_PROMPT_VERSION = 'roman-coach-v3';
+export const ROMAN_COACH_PROMPT_VERSION = 'roman-coach-v4';
 
 /** The prompt version a turn records (ledger and log line) for its surface. */
 export function romanPromptVersionOf(surface: RomanSurface): string {

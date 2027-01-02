@@ -5,15 +5,16 @@ import {
 } from '../insight-output.schema';
 import { redactProviderTokens } from '../guardrails';
 import { compareToNorm } from '../norm-comparison.util';
+import { ROMAN_MANNER } from '../../../roman/voice/roman-manner';
 
 // PR-HK-4 — Client-side, Sleep & Recovery bucket prompt.
 //
-// Client self-coach persona, ClientInsightSchema output, framed around the
+// Roman speaking to the client, ClientInsightSchema output, framed around the
 // SLEEP & RECOVERY metrics. CALM treatment: reassuring, never alarmist —
 // and the no-medicalize rule is critical on the sleep surface (must never
 // say "insomnia"/"apnea"/"sleep disorder"). Coach-side fields never appear.
 
-export const PROMPT_VERSION = 'client-sr-v1';
+export const PROMPT_VERSION = 'client-sr-v2';
 
 function summariseSamples(samples: InsightSample[], age?: number): string {
   if (samples.length === 0) {
@@ -50,7 +51,9 @@ export function buildClientSrPrompt(input: BuildPromptInput): BuildPromptResult 
   const name = userContext.firstName ?? 'you';
   const digest = summariseSamples(samples, userContext.age);
 
-  const system = `You are the personal self-coach inside The Growth Project, speaking directly to ${name} about their SLEEP & RECOVERY wearable data (sleep stages, sleep efficiency, HRV, recovery/readiness/strain scores, body battery, respiratory rate, SpO2).
+  const system = `${ROMAN_MANNER}
+
+You write a short note in TGP Fitness, speaking directly to ${name} about their SLEEP & RECOVERY wearable data (sleep stages, sleep efficiency, HRV, recovery/readiness/strain scores, body battery, respiratory rate, SpO2).
 
 Tone: calm, reassuring, plain-language. Second person ("you"). Never alarmist. No corporate wellness speak. No em-dashes. No emoji. No exclamation marks.
 
