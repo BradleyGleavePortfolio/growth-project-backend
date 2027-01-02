@@ -188,7 +188,8 @@ export class CopilotService {
     const where: Prisma.RomanMessageWhereInput = {
       user_id: clientId,
       role: 'roman',
-      copilot: { not: Prisma.DbNull },
+      // ROMAN-LOGS: a message that holds only a log box is no question of Path Copilot.
+      copilot: { path: ['sources'], array_contains: [] },
       session: { deleted_at: null },
     };
     const [rows, total, first] = await Promise.all([

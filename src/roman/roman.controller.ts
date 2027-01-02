@@ -70,6 +70,8 @@ import { ListMessagesQueryDto, OpenSessionDto, SendMessageDto } from './roman.dt
 import { KeepRomanContext } from './context/roman-context-invalidation';
 import { CopilotTurnService, ROMAN_COPILOT_HEADER, withoutCites } from '../copilot/copilot-turn';
 import { isCopilotEnabled } from '../copilot/copilot.controller';
+import { copilotNumbers, LOG_BOX, LOG_SAY, storedLogBoxOf } from '../copilot/log-box';
+import { LogBoxService } from '../copilot/log-box.service';
 
 /**
  * CRISIS-2B: an app that reads `safety_actions` sends this header with the
@@ -88,6 +90,9 @@ export class RomanController {
     @Optional()
     @Inject(CopilotTurnService)
     private readonly copilot: CopilotTurnService | null = null,
+    @Optional()
+    @Inject(LogBoxService)
+    private readonly logBox: LogBoxService | null = null,
   ) {}
 
   // ─── POST /roman/sessions — open or resume ─────────────────────────────────
@@ -122,19 +127,12 @@ export class RomanController {
     const marker = this.safetyMarker(req);
     // COPILOT-BE2: each Copilot reply's facts and suggestion, only for an app that sent ROMAN_COPILOT_HEADER;
     // any other app reads that reply without its [n] markers, as plain text.
-    const copilot =
-      this.copilotAsked(req, caller) && this.copilot
-        ? await this.copilot.views(caller.id, page.messages)
-        : null;
+    const extras = await this.extrasOf(req, caller, page.messages);
     return {
       messages: page.messages.map((m) => ({
         ...this.toMessageView(m),
         ...marker(m),
-        ...(copilot?.has(m.id)
-          ? { copilot: copilot.get(m.id) }
-          : m.copilot
-            ? { content: withoutCites(m.content) }
-            : {}),
+        ...extras(m),
       })),
       nextCursor: page.nextCursor,
     };
@@ -256,6 +254,7 @@ export class RomanController {
     const onClose = () => abort.abort();
     req.on('close', onClose);
 
+    const asked = this.copilotAsked(req, caller);
     const turn = edFallback
       ? this.roman.streamEatingDisorderFallback(caller, session, keyed?.reply)
       : this.roman.streamAssistantTurn(caller, session, {
@@ -263,7 +262,8 @@ export class RomanController {
           userMessage: dto.content,
           userMessageId: stored?.id,
           usageDebit,
-          copilot: this.copilotAsked(req, caller) && session.surface === 'client',
+          copilot: asked.has(1) && session.surface === 'client',
+          logBox: asked.has(LOG_BOX) && session.surface === 'client',
           replyId: keyed?.reply,
         });
     try {
@@ -333,18 +333,15 @@ export class RomanController {
       res.end();
       return;
     }
-    const views =
-      reply.copilot && this.copilotAsked(req, caller) && this.copilot
-        ? await this.copilot.views(caller.id, [reply])
-        : null;
-    const facts = views?.get(reply.id);
-    const text = !facts && reply.copilot ? withoutCites(reply.content) : reply.content;
+    const { content: text = reply.content, copilot } = (await this.extrasOf(req, caller, [reply]))(
+      reply,
+    );
     const done = {
       type: 'done',
       text,
       messageId: reply.id,
       interrupted: reply.interrupted,
-      ...(facts ? { copilot: facts } : {}),
+      ...(copilot ? { copilot } : {}),
       ...this.safetyMarker(req)({ role: 'roman', content: text }),
     };
     if (text.length > 0) res.write(`data: ${JSON.stringify({ type: 'delta', text })}\n\n`);
@@ -352,14 +349,33 @@ export class RomanController {
     res.end();
   }
 
-  /** COPILOT-BE2: a client with a coach (as on every Copilot route) asked for Copilot (header '1') while FEATURE_CLIENT_PATH_COPILOT is on. */
-  private copilotAsked(req: AuthedRequest, caller: RomanCaller): boolean {
-    return (
-      caller.role === 'student' &&
-      !!req.user.coach_id &&
-      isCopilotEnabled() &&
-      req.headers?.[ROMAN_COPILOT_HEADER] === '1'
-    );
+  /**
+   * COPILOT-BE2, ROMAN-LOGS: what the app of a client with a coach (as on every Copilot route) asked for in the header's
+   * list, while FEATURE_CLIENT_PATH_COPILOT is on: 1 is Path Copilot, 5 the log box. Anything else is today's turn.
+   */
+  private copilotAsked(req: AuthedRequest, caller: RomanCaller): Set<number> {
+    const isOpen = caller.role === 'student' && !!req.user.coach_id && isCopilotEnabled();
+    return copilotNumbers(isOpen ? req.headers?.[ROMAN_COPILOT_HEADER] : null);
+  }
+
+  /**
+   * COPILOT-BE2, ROMAN-LOGS: what each of these messages has beside today's view. An app that did not ask for Path Copilot
+   * reads its replies without the [n] markers; one that cannot draw the log box reads a plain sentence in its place.
+   */
+  private async extrasOf(req: AuthedRequest, caller: RomanCaller, messages: RomanMessage[]) {
+    const asked = this.copilotAsked(req, caller);
+    const facts = asked.has(1) ? await this.copilot?.views(caller.id, messages) : null;
+    const boxes = asked.has(LOG_BOX) ? await this.logBox?.views(caller.id, messages) : null;
+    return (m: RomanMessage) => {
+      if (!m.copilot) return {};
+      const [fact, box] = [facts?.get(m.id), boxes?.get(m.id)];
+      const isOld = !box && storedLogBoxOf(m.copilot)?.replaces_text;
+      const content = isOld ? LOG_SAY.old : fact ? undefined : withoutCites(m.content);
+      return {
+        ...(content === undefined ? {} : { content }),
+        ...(fact || box ? { copilot: { ...fact, ...(box ? { box } : {}) } } : {}),
+      };
+    };
   }
 
   /**

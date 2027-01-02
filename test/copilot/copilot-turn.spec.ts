@@ -11,6 +11,7 @@ import {
 } from '../../src/copilot/copilot-turn';
 import { CopilotController, CopilotQuestionsQueryDto } from '../../src/copilot/copilot.controller';
 import { CopilotService } from '../../src/copilot/copilot.service';
+import type { LogBoxService } from '../../src/copilot/log-box.service';
 import { ConsentScope, type ConsentService } from '../../src/consent/consent.service';
 import type { PrismaService } from '../../src/prisma.service';
 import type { RomanClientContext } from '../../src/roman/context/roman-client-context.types';
@@ -570,7 +571,7 @@ describe('CopilotService week block and past questions', () => {
     const mine = {
       user_id: 'client-a',
       role: 'roman',
-      copilot: { not: Prisma.DbNull },
+      copilot: { path: ['sources'], array_contains: [] },
       session: { deleted_at: null },
     };
     expect(prisma.romanMessage.findMany).toHaveBeenNthCalledWith(
@@ -643,7 +644,7 @@ describe('GET /client/copilot/questions paging: the cursor is the cuid message i
     const svc = new CopilotService(fakeOf<PrismaService>(prisma), egressWithGrants().egress);
     return {
       prisma,
-      ctl: new CopilotController(svc),
+      ctl: new CopilotController(svc, fakeOf<LogBoxService>({})),
       req: fakeOf<AuthedRequest>({ user: CLIENT }),
     };
   }

@@ -3143,7 +3143,7 @@ export class FoodService implements OnModuleInit {
 
   /** Normalize a raw DB row or Prisma object to FoodResult shape */
   // prettier-ignore
-  private toResult = (item: FoodItemRow): FoodResult => {
+  readonly toResult = (item: FoodItemRow): FoodResult => {
     const tags = item.tags ?? [];
     const grams = Number(item.serving_size_grams);
     // R2: a USDA import stored before FOOD-1-BE says "1 serving" for 100 g.

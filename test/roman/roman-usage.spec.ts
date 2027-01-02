@@ -82,7 +82,7 @@ describe('ROMANCOUNT: over the limit is the 429 ROMAN_RATE_LIMIT the app already
     expect(changes.getResponse()).toMatchObject({
       kind: 'changes',
       message:
-        "Roman has made today's 5 changes for you. He can make another in about 18 hours. You can still log and edit everything yourself, and your coach is in Messages any time.",
+        "Roman has made today's 5 changes for you. Roman can make another in about 18 hours. You can still log and edit everything yourself, and your coach is in Messages any time.",
     });
   });
 

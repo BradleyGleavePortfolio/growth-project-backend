@@ -218,7 +218,7 @@ export function romanDailyLimitMessage(
   const when = romanResetWhen(retryAfterSeconds);
   return kind === 'files'
     ? `You have sent Roman today's 3 files. Roman can take another file ${when}. You can keep chatting with Roman, and your coach is in Messages any time.`
-    : `Roman has made today's 5 changes for you. He can make another ${when}. You can still log and edit everything yourself, and your coach is in Messages any time.`;
+    : `Roman has made today's 5 changes for you. Roman can make another ${when}. You can still log and edit everything yourself, and your coach is in Messages any time.`;
 }
 
 /** 429: the client used today's Roman messages. */
