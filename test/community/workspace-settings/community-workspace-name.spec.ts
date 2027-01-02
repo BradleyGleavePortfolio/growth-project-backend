@@ -40,8 +40,11 @@ import { THROTTLER_ROUTE_LIMITS } from '../../../src/throttler/throttler.config'
 import { stub } from '../../utils/trial-fakes';
 import { REFUSED_MATCH, REFUSED_TERM, SELF_HARM } from '../safety/crisis-text-world';
 import { InMemoryPrisma, type Row } from '../safety/in-memory-prisma';
+import { withPictures } from '../../utils/pictures-stub';
 
 const PHOTO = 'https://example.test/sam.jpg';
+/** The pictures of the one rule (ProfilePictureService.linksFor), by person. */
+const links: Record<string, string> = {};
 const LENGTH = 'Use 2 to 60 characters.';
 type Who = 'coach' | 'client' | 'team' | 'otherCoach' | 'otherClient' | 'platform';
 interface Answer {
@@ -111,11 +114,14 @@ describe('COMMUNITY-NAME-BE: a coach names the community', () => {
       providers: [
         {
           provide: CommunityService,
-          useValue: new CommunityService(
-            prisma,
-            new CommunityRepository(prisma),
-            new CommunitySafetyService(prisma),
-          ),
+          useValue: withPictures(
+            new CommunityService(
+              prisma,
+              new CommunityRepository(prisma),
+              new CommunitySafetyService(prisma),
+            ),
+            links,
+          ).service,
         },
         { provide: APP_GUARD, useValue: signedIn },
         { provide: APP_GUARD, useClass: RolesGuard },
@@ -148,9 +154,9 @@ describe('COMMUNITY-NAME-BE: a coach names the community', () => {
       db.seed('user', { role, name, coach_id: coach?.id ?? null, deleted_at: null, ...extra });
     const coach = person('coach', 'Sam Rivera', null, {
       email: 'sam@example.test',
-      profile: { avatar_url: PHOTO },
       coach_profile: { business_name: "Sam's Strength Club" },
     });
+    links[String(coach.id)] = PHOTO;
     const otherCoach = person('coach', 'Lee Park', null);
     people = {
       coach,
@@ -397,14 +403,12 @@ describe('COMMUNITY-NAME-BE: a coach names the community', () => {
     });
 
     it('a coach without a photo has photo_url null', async () => {
-      for (const profile of [null, { avatar_url: null }]) {
-        people.coach.profile = profile;
-        expect((await read('client')).body.coach).toEqual({
-          id: people.coach.id,
-          first_name: 'Sam',
-          photo_url: null,
-        });
-      }
+      delete links[String(people.coach.id)];
+      expect((await read('client')).body.coach).toEqual({
+        id: people.coach.id,
+        first_name: 'Sam',
+        photo_url: null,
+      });
     });
 
     it.each<[string, string | null]>([

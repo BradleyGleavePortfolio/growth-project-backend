@@ -47,6 +47,7 @@ import {
 import { roleSatisfies } from './roles.guard';
 import type { AppRole } from '../common/decorators/roles.decorator';
 import { describeFailure } from '../observability/log-pii';
+import { takesPictures } from '../profile-picture/profile-picture.service';
 import {
   COACH_SHARING_NOTICE_FIELD,
   COACH_SHARING_NOTICE_VERSION,
@@ -1602,6 +1603,8 @@ export class AuthService {
       role: user.role,
       coach_id: user.coach_id,
       profile: user.profile,
+      // PROFILE-PICTURE-BE: the app offers a picture only to a server that says this (/me/profile-picture).
+      profile_pictures: takesPictures(),
       subscription_tier: subscriptionTier,
     };
   }

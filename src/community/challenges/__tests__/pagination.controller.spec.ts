@@ -77,7 +77,7 @@ describe('CommunityChallengesController pagination wiring (D-040)', () => {
   it('comments forwards limit + cursor to the service', async () => {
     const query = pagination({ limit: 50, cursor: CURSOR });
     await controller.listComments(reqFor(user), CH, query);
-    expect(service.listComments).toHaveBeenCalledWith(user, CH, query, false);
+    expect(service.listComments).toHaveBeenCalledWith(user, CH, query, false, false);
     expect(service.listComments.mock.calls[0][2]).toMatchObject({
       limit: 50,
       cursor: CURSOR,
@@ -91,17 +91,19 @@ describe('CommunityChallengesController pagination wiring (D-040)', () => {
     expect(service.listComments.mock.calls.map((c) => c[3])).toEqual([true, false]);
   });
 
-  it('the new keys only when the phone sends x-client-challenge-view: 2, on the list, one and the board', async () => {
+  it('the new keys only when the phone sends x-client-challenge-view: 2: the list, one, the board and the notes', async () => {
     const query = pagination({});
     for (const header of ['2', '1', 'true', undefined]) {
       await controller.list(reqFor(user), WS, query, header);
       await controller.getOne(reqFor(user), CH, header);
       await controller.leaderboard(reqFor(user), CH, query, header);
+      await controller.listComments(reqFor(user), CH, query, '1', header);
     }
     const asked = [true, false, false, false];
     expect(service.list.mock.calls.map((c) => c[3])).toEqual(asked);
     expect(service.getOne.mock.calls.map((c) => c[2])).toEqual(asked);
     expect(service.getLeaderboard.mock.calls.map((c) => c[3])).toEqual(asked);
+    expect(service.listComments.mock.calls.map((c) => c[4])).toEqual(asked);
   });
 
   it('challenge list forwards inherited limit + cursor alongside cohort_id/status', async () => {

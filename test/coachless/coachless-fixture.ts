@@ -17,6 +17,7 @@ import { CoachCodeRedemptionService } from '../../src/coachless/coach-code-redem
 import { CoachlessHomeService } from '../../src/coachless/coachless-home.service';
 import { CoachlessPromptService } from '../../src/coachless/coachless-prompt.service';
 import { FeaturedCoachService } from '../../src/coachless/featured-coach.service';
+import { withPictures } from '../utils/pictures-stub';
 
 export { COACH_A, COACH_B };
 
@@ -51,11 +52,6 @@ export async function buildCoachless() {
   db.relations.coach_profile = (row) =>
     db.state.coachProfile.find((p) => p.user_id === row.id) ?? null;
 
-  db.state.userProfile.push({
-    id: 'up-b',
-    user_id: COACH_B,
-    avatar_url: 'https://cdn.example.test/b.jpg',
-  });
   const b = db.state.coachProfile.find((p) => p.user_id === COACH_B);
   if (b)
     Object.assign(b, {
@@ -70,7 +66,9 @@ export async function buildCoachless() {
   const audit = fakeAudit();
   const { invites, analytics } = await attachServices(db, { audit });
   const prisma = asPrisma(db);
-  const lookup = new CoachCodeLookupService(prisma);
+  const { service: lookup, linksFor } = withPictures(new CoachCodeLookupService(prisma), {
+    [COACH_B]: 'https://cdn.example.test/b.jpg',
+  });
   const featured = new FeaturedCoachService(prisma, lookup, asAudit(audit));
   const prompts = new CoachlessPromptService(prisma);
   const home = new CoachlessHomeService(featured, prompts);
@@ -81,7 +79,7 @@ export async function buildCoachless() {
     featured,
     asAudit(audit),
   );
-  return { db, invites, analytics, audit, lookup, featured, prompts, home, redemption };
+  return { db, invites, analytics, audit, lookup, featured, prompts, home, redemption, linksFor };
 }
 
 export function pkg(id: string, coach_id: string, amount_cents: number) {
