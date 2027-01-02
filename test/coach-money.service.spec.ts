@@ -464,6 +464,8 @@ describe('CoachMoneyService.listCharges', () => {
         refunds: [{ amount_cents: 1500 }],
         settlements: [paid, { gross_cents: 4900, refunded_cents: 1500 }],
       }),
+      // The only month given back, the coach restarted the plan, and the next renewal did not go through.
+      chargeRow({ id: 'failed-after', status: 'past_due', refunds: [{ amount_cents: 4900 }], settlements: [back] }),
       // The whole last month given back: the plan itself is refunded and paused.
       chargeRow({ id: 'paused', status: 'refunded', refunds: [{ amount_cents: 4900 }], settlements: [paid, back] }),
       // Every payment given back, then the plan was canceled.
@@ -473,6 +475,7 @@ describe('CoachMoneyService.listCharges', () => {
     expect(out.charges.map((c) => [c.id, c.state])).toEqual([
       ['goes-on', 'partially_refunded'],
       ['failed-now', 'failed'],
+      ['failed-after', 'failed'],
       ['paused', 'refunded'],
       ['all-back', 'refunded'],
     ]);
@@ -785,9 +788,9 @@ describe('PF-5-BE: Money tells card tries apart from reminders, and unpaid stays
     ['unpaid with an earlier paid slice', { status: 'unpaid' }, 'failed'],
     ['past_due with an earlier paid slice', { status: 'past_due' }, 'failed'],
     [
-      'unpaid, fully refunded',
+      'unpaid, every payment before it given back',
       { status: 'unpaid', refunds: [{ amount_cents: 4900, status: 'succeeded' }] },
-      'refunded',
+      'failed',
     ],
     [
       'unpaid, open dispute',
