@@ -10,12 +10,13 @@ import type { AnalyticsService } from '../../src/analytics/analytics.service';
 import type { ClientAIContextService } from '../../src/ai/client-ai-context.service';
 import { CopilotService } from '../../src/copilot/copilot.service';
 import { LogBoxService } from '../../src/copilot/log-box.service';
-import type { StoredLogBox } from '../../src/copilot/log-box';
+import { saysLogged, storedLogBoxOf, type StoredLogBox } from '../../src/copilot/log-box';
 import { FoodService } from '../../src/food/food.service';
 import { LogService } from '../../src/log/log.service';
 import type { PtmService } from '../../src/ptm/ptm.service';
 import type { PrismaService } from '../../src/prisma.service';
 import { fakeOf } from '../ai-egress/ai-egress.fakes';
+import { noServices } from '../utils/food-lists';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 
 const DB_URL = liveTestDatabaseUrl();
@@ -100,5 +101,33 @@ if (!DB_URL && process.env.CI === 'true') {
     expect(await state()).toEqual(['waiting', null, null]);
     expect((await save()).id).not.toBe(first.id);
     expect((await state())[0]).toBe('done');
+  });
+
+  it('a correction finds the box of its own chat, logged or not, and closes it', async () => {
+    noServices();
+    const boxes = new LogBoxService(db, food);
+    const clock = { timezone: 'America/Los_Angeles', local_date: '2026-12-28' };
+    const make = (chatId: string) =>
+      boxes.make(
+        client,
+        { foods: [{ name: 'eggs', amount: 3 }], day: 'today' },
+        { message: 'make it 3', earlier: 'two eggs', chatId },
+        { ...clock, local_time: '08:10', local_weekday: 'Monday' },
+      );
+    expect(await make(session)).toEqual({ box: null, say: saysLogged('breakfast'), replaces: [] });
+    await prisma.loggedFoodEntry.deleteMany({ where: { client_uuid: `${box}:0` } });
+    expect((await make(randomUUID())).replaces).toEqual([]);
+    const made = await make(session);
+    expect(made).toMatchObject({
+      box: { keys: [`${box}:0`], lines: [{ asked: 'eggs' }] },
+      replaces: [{ id: box, lines: [0] }],
+    });
+    await boxes.close(randomUUID(), made.replaces);
+    const row = async () =>
+      storedLogBoxOf((await prisma.romanMessage.findUnique({ where: { id: box } }))?.copilot);
+    expect(await row()).not.toHaveProperty('moved');
+    await boxes.close(client, made.replaces);
+    expect(await row()).toMatchObject({ moved: [0], lines: stored.lines });
+    jest.restoreAllMocks();
   });
 });

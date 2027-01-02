@@ -1,6 +1,12 @@
 import { NotFoundException } from '@nestjs/common';
 import type { PrismaService } from '../../src/prisma.service';
-import { LOG_SAY, splitLogReply, type LogLine, type StoredLogBox } from '../../src/copilot/log-box';
+import {
+  LOG_SAY,
+  splitLogReply,
+  type LogBoxView,
+  type LogLine,
+  type StoredLogBox,
+} from '../../src/copilot/log-box';
 import { LogBoxService } from '../../src/copilot/log-box.service';
 import {
   builtInFood,
@@ -20,12 +26,13 @@ const CLOCK = {
   local_time: '08:10',
   local_weekday: 'Monday',
 };
-type Asked = { name: string; amount?: number; unit?: string };
+type Asked = { name: string; amount?: number; unit?: string; instead_of?: string };
 interface Setup {
   logged?: FoodRow[];
   mine?: FoodRow[];
   earlier?: string;
   day?: string;
+  time?: string;
 }
 const row = (client_uuid: string, food: FoodRow, more: object = {}) => ({
   ...{ id: `entry ${client_uuid}`, client_uuid, user_id: 'member', meal_type: 'breakfast' },
@@ -38,8 +45,14 @@ const row = (client_uuid: string, food: FoodRow, more: object = {}) => ({
   ...more,
   food_item: food,
 });
+interface Message {
+  id: string;
+  user_id: string;
+  session_id?: string;
+  copilot: { box: StoredLogBox };
+}
 function service({ logged = [], mine = [] }: Setup = {}, saved: ReturnType<typeof row>[] = []) {
-  const messages: { id: string; user_id: string; copilot: unknown }[] = [];
+  const messages: Message[] = [];
   const prisma = {
     ...foodTables(mine),
     loggedFoodEntry: {
@@ -58,7 +71,12 @@ function service({ logged = [], mine = [] }: Setup = {}, saved: ReturnType<typeo
     romanMessage: {
       findFirst: async ({ where }: { where: { id: string; user_id: string } }) =>
         messages.find((m) => m.id === where.id && m.user_id === where.user_id) ?? null,
-      update: async ({ where, data }: { where: { id: string }; data: { copilot: unknown } }) =>
+      // Newest first, as the service asks for it.
+      findMany: async ({ where }: { where: { session_id: string; user_id: string } }) =>
+        messages
+          .filter((m) => m.session_id === where.session_id && m.user_id === where.user_id)
+          .reverse(),
+      update: async ({ where, data }: { where: { id: string }; data: Pick<Message, 'copilot'> }) =>
         Object.assign(messages.find((m) => m.id === where.id) ?? {}, data),
     },
   };
@@ -66,7 +84,11 @@ function service({ logged = [], mine = [] }: Setup = {}, saved: ReturnType<typeo
 }
 const make = (message: string, foods: Asked[], setup: Setup = {}) => {
   const line = splitLogReply(`<log>${JSON.stringify({ foods, day: setup.day })}</log>`).asked;
-  return service(setup).box.make('member', line, { message, earlier: setup.earlier ?? '' }, CLOCK);
+  const words = { message, earlier: setup.earlier ?? '', chatId: 'chat' };
+  return service(setup).box.make('member', line, words, {
+    ...CLOCK,
+    local_time: setup.time ?? '08:10',
+  });
 };
 /** "ready? 2 large, 143 kcal: Egg, whole, raw"; the question mark: Roman asks whether the amount is right. */
 const told = (l: LogLine): string => {
@@ -201,6 +223,49 @@ describe('the foods and their amounts', () => {
         "ready 1 item, 17 kcal: McDONALD'S, Side Salad",
       ],
     ],
+    // A number before "inch" is a size: one sandwich is the whole one, and Roman asks.
+    [
+      'a tuna sandwich',
+      [{ name: 'tuna sandwich', amount: 1 }],
+      [
+        'choose 6 inch sub, 517 kcal: Fast foods, submarine sandwich, tuna on white bread with lettuce and tomato',
+      ],
+    ],
+    // Only some of the food's name: never taken by itself.
+    [
+      'a glass of red wine',
+      [{ name: 'red wine', amount: 1, unit: 'glass' }],
+      ['choose 1 tablespoon, 3 kcal: Vinegar, red wine'],
+    ],
+    [
+      'a grilled cheese sandwich',
+      [{ name: 'grilled cheese sandwich', amount: 1 }],
+      [
+        'choose 1 sandwich, 590 kcal: Fast foods, grilled chicken, bacon and tomato club sandwich, with cheese, lettuce, and mayonnaise',
+      ],
+    ],
+    [
+      'a Big Mac and a granola bar',
+      [
+        { name: 'Big Mac', amount: 1 },
+        { name: 'granola bar', amount: 1 },
+      ],
+      [
+        "ready 1 sandwich, 563 kcal: McDonald's Big Mac",
+        'ready 1 bar, 99 kcal: Snacks, granola bars, hard, plain',
+      ],
+    ],
+    // A small word about something else is no amount.
+    [
+      'Just finished my workout, feeling a bit tired. I had a banana',
+      [{ name: 'banana', amount: 1 }],
+      ['ready 1 medium, 105 kcal: Banana, raw'],
+    ],
+    [
+      'I had a banana after a little walk',
+      [{ name: 'banana', amount: 1 }],
+      ['ready 1 medium, 105 kcal: Banana, raw'],
+    ],
     // The client's own log first.
     [
       'I had a greek yogurt',
@@ -286,6 +351,8 @@ describe('the foods and their amounts', () => {
       '2 ounces 324',
       '3 ounces 486',
     ]);
+    expect((await ask('a few slices of bread', { name: 'bread', unit: 'slice' }))[1]).toBe('few');
+    expect((await ask('a little bit of rice', { name: 'rice' }))[1]).toBe('little');
     expect(await ask('some olive oil', { name: 'olive oil' })).toEqual([
       'ask_amount',
       'some',
@@ -323,7 +390,7 @@ describe('when no box comes', () => {
     'How many calories are in two eggs?',
     'I want to eat two eggs later',
   ])('%s', async (message) => {
-    expect(await make(message, egg)).toEqual({ box: null, say: LOG_SAY.none });
+    expect(await make(message, egg)).toEqual({ box: null, say: LOG_SAY.none, replaces: [] });
   });
 
   it('only the food they had is in the box', async () => {
@@ -341,33 +408,175 @@ describe('when no box comes', () => {
     ).toHaveLength(1);
   });
 
+  it.each([
+    ['Instead of rice I had 200 g of potatoes', { name: 'potatoes', amount: 200, unit: 'g' }],
+    ["I didn't have time to cook so I had a banana", { name: 'banana', amount: 1 }],
+    ["I didn't have time to cook so just grabbed a banana", { name: 'banana', amount: 1 }],
+    ['I skipped lunch because I had two bananas on the way', { name: 'bananas', amount: 2 }],
+    ['I wanted to eat light so I ate a banana', { name: 'banana', amount: 1 }],
+    ['After going to the gym we had 2 eggs', { name: 'eggs', amount: 2 }],
+  ])('%s: that was eaten', async (message, food) => {
+    expect((await make(message, [food])).box?.lines).toHaveLength(1);
+  });
+  it.each([
+    'If I had 2 eggs, how many calories is that?',
+    'I had no eggs',
+    "I was full so I didn't eat the eggs",
+  ])('%s: that was not', async (message) => {
+    expect((await make(message, egg)).box).toBeNull();
+  });
+
   it('today unless another day is said, up to 7 days back', async () => {
     const day = async (message: string, asked?: string) =>
       (await make(message, egg, { day: asked })).box?.day;
     expect(await day('two eggs', 'yesterday')).toBe(TODAY);
     expect(await day('yesterday I had two eggs')).toBe('2026-12-27');
     expect(await day('two eggs last Friday', '2026-12-25')).toBe('2026-12-25');
+    // Roman's "today" stays: the night was for something else.
+    expect(await day('I slept badly last night. Had two eggs this morning.', 'today')).toBe(TODAY);
+    expect(await day('I trained hard yesterday, so today I had 2 eggs', 'today')).toBe(TODAY);
+    expect(await day('I had two eggs last night', 'yesterday')).toBe('2026-12-27');
     expect(await make('two eggs on December 1', egg, { day: '2026-12-01' })).toEqual({
       box: null,
       say: LOG_SAY.day,
+      replaces: [],
     });
     expect(await make('two eggs tomorrow, log it', egg, { day: '2026-12-29' })).toEqual({
       box: null,
       say: LOG_SAY.day,
+      replaces: [],
     });
   });
 
   it('the meal that was said, else that of the hour', async () => {
     expect((await make('two eggs for dinner', egg)).box?.meal).toBe('dinner');
     expect((await make('two eggs', egg)).box?.meal).toBe('breakfast');
+    const at = async (message: string, time: string, day = 'today') =>
+      (await make(message, egg, { time, day })).box?.meal;
+    expect(await at('I slept badly last night. Had two eggs', '08:10')).toBe('breakfast');
+    expect(await at('I had two eggs last night', '08:10', 'yesterday')).toBe('dinner');
+    // A meal that was skipped is not the meal meant.
+    expect(await at('I skipped breakfast, just had 2 eggs', '12:10')).toBe('lunch');
+    expect(await at("I didn't have breakfast so I had 2 eggs at lunch", '20:00')).toBe('lunch');
+  });
+
+  it('one box is one meal: the first one, and Roman asks for the next', async () => {
+    const two = [...egg, { name: 'banana', amount: 1 }];
+    const meal = async (message: string, foods: Asked[] = two) => {
+      const { box, say } = await make(message, foods, { time: '20:00' });
+      return [box?.meal, box?.lines.map((l) => l.asked), box?.replaces_text, say];
+    };
+    const first = ['breakfast', ['eggs'], false, LOG_SAY.meal];
+    expect(await meal('Breakfast was 2 eggs, lunch was a banana')).toEqual(first);
+    expect(await meal('2 eggs for breakfast and a banana as a snack')).toEqual(first);
+    expect(await meal('For breakfast I had 2 eggs and a banana')).toEqual([
+      'breakfast',
+      ['eggs', 'banana'],
+      true,
+      LOG_SAY.box,
+    ]);
+    const three = [...egg, { name: 'toast' }, { name: 'banana', amount: 1 }];
+    expect(await meal('Breakfast was 2 eggs and toast, lunch was a banana', three)).toEqual([
+      'breakfast',
+      ['eggs', 'toast'],
+      false,
+      LOG_SAY.meal,
+    ]);
+    expect(await meal('2 eggs for breakfast, toast and a banana for lunch', three)).toEqual(first);
+    // Roman's line held the first meal only, or the next one.
+    expect(await meal('Breakfast was 2 eggs, lunch was a banana', [two[1]])).toEqual([
+      'lunch',
+      ['banana'],
+      true,
+      LOG_SAY.box,
+    ]);
   });
 
   it('a food list that does not answer is said, and no food is called missing', async () => {
     const { box } = service();
     jest.spyOn(box['food'], 'search').mockRejectedValue(new Error('down'));
     expect(
-      await box.make('member', { foods: egg }, { message: 'two eggs', earlier: '' }, CLOCK),
-    ).toEqual({ box: null, say: LOG_SAY.down });
+      await box.make(
+        'member',
+        { foods: egg },
+        { message: 'two eggs', earlier: '', chatId: 'chat' },
+        CLOCK,
+      ),
+    ).toEqual({ box: null, say: LOG_SAY.down, replaces: [] });
+  });
+});
+
+describe('a correction', () => {
+  const NOON = new Date(`${TODAY}T20:00:00Z`);
+  const egg = builtInFood('Egg, whole, raw');
+  /** "two eggs and toast" has a box in this chat; then `message` with Roman's line. `saved`: what was logged of it. */
+  async function after(message: string, foods: Asked[], saved: ReturnType<typeof row>[] = []) {
+    const { box: svc, messages } = service({}, saved);
+    const send = async (id: string, text: string, line: Asked[], earlier: string) => {
+      const made = await svc.make(
+        'member',
+        { foods: line, day: 'today' },
+        { message: text, earlier, chatId: 'chat' },
+        id === 'm1' ? CLOCK : { ...CLOCK, local_time: '12:10' },
+      );
+      if (!made.box) return made;
+      messages.push({ id, user_id: 'member', session_id: 'chat', copilot: { box: made.box } });
+      await svc.close('member', made.replaces);
+      return made;
+    };
+    await send('m1', 'two eggs and toast', [{ name: 'eggs', amount: 2 }, { name: 'toast' }], '');
+    const made = await send('m2', message, foods, 'two eggs and toast. What is for lunch?');
+    const views = await svc.views('member', messages, NOON);
+    return { made, first: views.get('m1'), next: views.get('m2') };
+  }
+  const shown = (v?: LogBoxView) => v?.lines.map((l) => `${l.key} ${l.asked} ${l.food?.label}`);
+  const three = [{ name: 'eggs', amount: 3 }];
+
+  it.each(['make it 3', 'sorry, 3 eggs', 'No, it was 3 eggs', '3 eggs, not 2'])(
+    '%s: the new box takes the place of the one that waits, with its other foods',
+    async (message) => {
+      const { first, next } = await after(message, three);
+      // The keys stay, so an old box that is still on a screen cannot log the eggs beside the new one.
+      expect(shown(next)).toEqual(['m1:0 eggs 3 large', 'm1:1 toast 1 slice']);
+      expect(next).toMatchObject({ state: 'waiting', meal: 'breakfast', day: TODAY });
+      expect(first?.state).toBe('expired');
+    },
+  );
+
+  it('another food in place of one, as Roman names it', async () => {
+    const bagel = [{ name: 'bagel', amount: 1, instead_of: 'toast' }, { name: 'coffee' }];
+    const { first, next } = await after('a bagel, not toast. And coffee', bagel);
+    expect(shown(next)).toEqual(['m1:0 eggs 2 large', 'm1:1 bagel 1 bagel', 'm2:2 coffee 1 cup']);
+    expect(first?.state).toBe('expired');
+  });
+
+  it('logged already: no second box, and the way to the entry', async () => {
+    const { made, first } = await after('sorry, 3 eggs', three, [row('m1:0', egg)]);
+    expect(made).toEqual({
+      box: null,
+      say: 'That is already logged. You can change it in Food, under Breakfast.',
+      replaces: [],
+    });
+    expect(first).toMatchObject({ state: 'part' });
+  });
+
+  it('what was not logged of that box can still be changed', async () => {
+    const toast = [{ name: 'toast', amount: 2, unit: 'slice' }];
+    const { first, next } = await after('make that 2 slices', toast, [row('m1:0', egg)]);
+    expect(shown(next)).toEqual(['m1:1 toast 2 slices']);
+    expect(first).toMatchObject({ state: 'done', total: { kcal: 143 } });
+  });
+
+  it.each([
+    ['I had 2 eggs for lunch', 2],
+    ['and another egg', 1],
+    ['No bread today, 2 eggs', 2],
+    ['the same again for lunch', 2],
+  ])('%s: that is more food, with a box of its own', async (message, amount) => {
+    const { first, next } = await after(message, [{ name: 'eggs', amount }]);
+    expect(next?.lines.map((l) => l.key)).toEqual(['m2:0']);
+    expect(next?.meal).toBe('lunch');
+    expect(first?.state).toBe('waiting');
   });
 });
 

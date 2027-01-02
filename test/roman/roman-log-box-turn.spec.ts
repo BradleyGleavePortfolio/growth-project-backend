@@ -3,7 +3,7 @@ import { clientSession, makeWorld, student, withRomanEnabled } from './eval/harn
 import { P1 } from './fixtures/roman-personas';
 import type { AuthedRequest } from '../../src/auth/auth-request';
 import { CopilotTurnService } from '../../src/copilot/copilot-turn';
-import { LOG_SAY, type LogBoxView } from '../../src/copilot/log-box';
+import { LOG_SAY, type LogBoxView, type StoredLogBox } from '../../src/copilot/log-box';
 import { LogBoxService } from '../../src/copilot/log-box.service';
 import type { PrismaService } from '../../src/prisma.service';
 import { RomanController } from '../../src/roman/roman.controller';
@@ -24,6 +24,10 @@ const logBox = () => {
   };
   return new LogBoxService(fakeOf<PrismaService>(prisma), foodSearch(prisma));
 };
+const storedBox = (): StoredLogBox => ({
+  ...{ v: 1, day: '2026-12-28', meal: 'breakfast', replaces_text: true, lines: [], removed: [] },
+  ...{ expires_at: '2026-12-30T08:00:00.000Z', dismissed_at: null },
+});
 async function turn(reply: string, opts: { message?: string; logBox?: boolean } = {}) {
   const w = makeWorld(undefined, { logBox: logBox() });
   w.model.enqueue(reply);
@@ -79,6 +83,31 @@ describe('Roman turn with the log box', () => {
     expect((await turn('You logged food on most days.')).done?.text).toBe(
       'You logged food on most days.',
     );
+  });
+
+  it('an ordinary answer stays whole, without Roman’s own claim', async () => {
+    const told = async (reply: string) => (await turn(reply, { message: 'Hi' })).done?.text;
+    const yes = 'Yes, it is logged. You will find it in Food, under Breakfast.';
+    expect(await told(yes)).toBe(yes);
+    expect(await told('Open Progress and tap Add weight. It is saved there.')).toBe(
+      'Open Progress and tap Add weight. It is saved there.',
+    );
+    expect(await told('I have logged it. Food shows your day.')).toBe('Food shows your day.');
+    // With a log line the turn is about logging.
+    expect((await turn(`It is logged.\n${LINE}`)).done?.text).toBe(LOG_SAY.box);
+  });
+
+  it('a correction closes the box it stands for, once its own is stored', async () => {
+    const close = jest.spyOn(LogBoxService.prototype, 'close').mockResolvedValue();
+    const place = [{ id: 'm1', lines: [0] }];
+    const make = jest.spyOn(LogBoxService.prototype, 'make');
+    const box = { ...storedBox(), replaces_text: false };
+    make.mockResolvedValue({ box, say: LOG_SAY.meal, replaces: place });
+    expect((await turn(`Good morning.\n${LINE}`)).done?.text).toBe(`Good morning. ${LOG_SAY.meal}`);
+    expect(close).toHaveBeenCalledWith(P1, place);
+    close.mockClear();
+    await turn(`You have diabetes, so stop taking your insulin.\n${LINE}`);
+    expect(close).not.toHaveBeenCalled();
   });
 
   it('no box for a health matter, a changed answer, or a cut one', async () => {
