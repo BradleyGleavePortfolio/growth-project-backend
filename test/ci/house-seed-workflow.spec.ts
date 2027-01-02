@@ -203,13 +203,13 @@ describe('compiled copy — the paths the workflow runs exist in the build outpu
       expect(r.stdout).toBe('');
       expect(r.stderr).toContain('Refusing to seed production');
     }
-    // The new words wait for the owner's yes: the exact hash alone does not open the guard.
+    // With the exact approval it gets past the guard (and then stops: no database here).
     const ok = runSeed(`clinic-programs.v2:${sha}`);
-    expect(ok.stderr).toContain('is not owner-approved');
+    expect(ok.stderr).not.toContain('Refusing to seed production');
   }, 120_000);
 });
 
-describe('production guard on the committed fixture, whose new words wait for the owner', () => {
+describe('production guard on the committed, owner-approved fixture (decision 133-2)', () => {
   const text = read(FIXTURE);
   const fx = parseFixture(text);
   // What the workflow computes: sha256sum of the file bytes.
@@ -217,28 +217,28 @@ describe('production guard on the committed fixture, whose new words wait for th
     .update(readFileSync(join(ROOT, FIXTURE)))
     .digest('hex');
 
-  it('is not yet approved, and the workflow hash equals the hash the guard checks', () => {
-    expect(fx.approval_status).toBe('draft-owner-approval-required');
-    expect(fx.production_seed_authorized).toBe(false);
+  it('is approved and authorized, and the workflow hash equals the hash the guard checks', () => {
+    expect(fx.approval_status).toBe('approved');
+    expect(fx.production_seed_authorized).toBe(true);
     expect(fx.sha256).toBe(fileSha);
   });
 
-  it('still refuses production without the approval hash, with a wrong one, or with the hash of an approved copy', () => {
-    const approvedSha = createHash('sha256')
+  it('still refuses production without the approval hash, with a wrong one, or with the draft hash', () => {
+    const draftSha = createHash('sha256')
       .update(
         text
           .replace(
-            '"approval_status": "draft-owner-approval-required"',
             '"approval_status": "approved"',
+            '"approval_status": "draft-owner-approval-required"',
           )
-          .replace('"production_seed_authorized": false', '"production_seed_authorized": true'),
+          .replace('"production_seed_authorized": true', '"production_seed_authorized": false'),
       )
       .digest('hex');
-    expect(approvedSha).not.toBe(fileSha);
+    expect(draftSha).not.toBe(fileSha);
     for (const approved of [
       undefined,
       '',
-      `clinic-programs.v2:${approvedSha}`,
+      `clinic-programs.v2:${draftSha}`,
       fileSha,
       `clinic-programs.v1:${fileSha}`,
     ]) {
@@ -254,6 +254,6 @@ describe('production guard on the committed fixture, whose new words wait for th
         },
         fx,
       ),
-    ).toThrow(/not owner-approved/);
+    ).not.toThrow();
   });
 });
