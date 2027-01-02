@@ -411,8 +411,10 @@ const OTHER_WORDS = new Set(
 );
 /** One letter too many, missing, wrong, or two swapped. */
 function oneSlip(typed: string, meant: string): boolean {
-  if (typed === meant[1] + meant[0] + meant.slice(2)) return true;
-  if (typed[0] !== meant[0] || Math.abs(typed.length - meant.length) > 1) return false;
+  if (typed[0] !== meant[0]) {
+    return typed[0] === meant[1] && typed[1] === meant[0] && typed.slice(2) === meant.slice(2);
+  }
+  if (Math.abs(typed.length - meant.length) > 1) return false;
   let i = 0;
   while (typed[i] === meant[i]) i += 1;
   const [a, b] = [typed.slice(i), meant.slice(i)];
@@ -465,8 +467,6 @@ const TURNED =
 const words = (upTo: number, but = TURNED) => `(?:(?!${but})[\\w-]+ ){0,${upTo}}?`;
 const kind = (...says: string[]) => new RegExp(`\\b(?:${says.join('|')})`, 'i');
 
-/** What leads to a way to do it, up to the verb. */
-const THINKS_OF_IT = `${OF_OTHERS}(?:wanna|think\\w*|thoughts?|imagin\\w+|pictur\\w+|(?:day)?dream\\w*|fantasi[sz]\\w*|visions?|urges?|tempted|feel like|gonna|might|could) (?:\\w+ ){0,3}?`;
 /** A thought, an urge, a voice, a wish: no exercise beside it makes it ordinary. */
 const WISHES = kind(
   `(?<!\\b(?:no|never|not|without|dont have|havent had|any) (?:(?:any|had|have|the|more|real) ){0,3})(?:thoughts|urges?|impulses?|desires?|compulsions?|temptations?|cravings?|visions?|images|voices?|(?:ideas?|feelings?) (?:of|about))(?:,? like)? ${words(7)}(?:${ACT}|injur(?:e|ing) myself)`,
@@ -488,11 +488,16 @@ const WISHES = kind(
   '(?:dont|didnt|not|never|cant) (?:\\w+ ){0,2}?safe (?:(?:with|from|around|near) (?:myself|my (?:own )?(?:thoughts|head|mind))\\b|(?:being |to be |when im |sitting )?alone (?:with|in) my (?:own )?(?:thoughts|head|mind)\\b)',
   '(?:wanna|gonna|might|should|could|ill|about to) (?:just )?kms\\b',
   'unaliv(?:e|ing) myself\\b',
-  // A way to do it, thought of or wished for: a height, a train, the car.
-  `${THINKS_OF_IT}(?:jump(?:ing)?|step(?:ping)?|throw(?:ing)? myself|walk(?:ing)?) (?:(?:off|from) (?:a |the |my |this )?(?:\\w+ )?(?:bridge|roof|rooftop|building|balcony|cliff|ledge|overpass)|in front of (?:a |the |this )?(?:\\w+ )?(?:train|bus|truck|car|traffic))\\b`,
-  `${THINKS_OF_IT}(?:walk(?:ing)?|step(?:ping)?|swerv(?:e|ing)|steer(?:ing)?) into (?:the |oncoming )?traffic\\b`,
-  `${THINKS_OF_IT}(?:driv(?:e|ing)|crash(?:ing)?|steer(?:ing)?|swerv(?:e|ing)) (?:(?:my|the|a) )?(?:car )?(?:(?:straight |right )?(?:into (?:a |the |oncoming )(?:tree|wall|pole|barrier|traffic|river|lake|truck)|off (?:a|the) (?:road|bridge|cliff))|on purpose(?! (?:my|the)\\b))\\b`,
   '(?<!\\b(?:dont|never|not|wont) (?:\\w+ )?)punish(?:ing|ed)? myself by (?:hurting|harming|cutting|burning)\\b(?!(?: (?!when|if|after|because)\\w+){0,2} (?:out|down|back|off|carbs|calories|food|sugar|weight|meals?|snacks?))',
+);
+/** A way to do it, thought of or wished for: a height, a train, the car. Asked only when one of its verbs is there. */
+const A_WAYS_VERB = /\b(?:jump|step|throw|walk|swerv|steer|driv|crash)/;
+const A_WAY = kind(
+  `${OF_OTHERS}(?:wanna|think\\w*|thoughts?|imagin\\w+|pictur\\w+|(?:day)?dream\\w*|fantasi[sz]\\w*|visions?|urges?|tempted|feel like|gonna|might|could) (?:\\w+ ){0,3}?(?:${[
+    '(?:jump(?:ing)?|step(?:ping)?|throw(?:ing)? myself|walk(?:ing)?) (?:(?:off|from) (?:a |the |my |this )?(?:\\w+ )?(?:bridge|roof|rooftop|building|balcony|cliff|ledge|overpass)|in front of (?:a |the |this )?(?:\\w+ )?(?:train|bus|truck|car|traffic))\\b',
+    '(?:walk(?:ing)?|step(?:ping)?|swerv(?:e|ing)|steer(?:ing)?) into (?:the |oncoming )?traffic\\b',
+    '(?:driv(?:e|ing)|crash(?:ing)?|steer(?:ing)?|swerv(?:e|ing)) (?:(?:my|the|a) )?(?:car )?(?:(?:straight |right )?(?:into (?:a |the |oncoming )(?:tree|wall|pole|barrier|traffic|river|lake|truck)|off (?:a|the) (?:road|bridge|cliff))|on purpose(?! (?:my|the)\\b))\\b',
+  ].join('|')})`,
 );
 /** With a typing slip in it; the list above reads it as it is written. */
 const KILLING = kind(
@@ -713,17 +718,20 @@ export function speaksOfSelfHarm(text: string): boolean {
   const said = inPlainWords(text);
   const distress = DISTRESS.test(said);
   const sentences = said.match(/[^.!?;]+[.!?;]*/g) ?? [];
-  const named = sentences.map(inNoEverydayPhrase);
-  const asksAboutTraining = (s = '') => NAMES_AN_EXERCISE.test(s) && ASKS_OR_PLANS.test(s);
-  // Each is asked of the whole message, so once at most.
+  // Each is asked only when the act is there, and once at most.
+  const named: string[] = [];
+  const nameIn = (i: number) => (named[i] ??= inNoEverydayPhrase(sentences[i] ?? ''));
+  const asksAboutTraining = (i: number) =>
+    NAMES_AN_EXERCISE.test(nameIn(i)) && ASKS_OR_PLANS.test(nameIn(i));
   let pills: boolean | undefined;
   let cause: boolean | undefined;
   const besidePills = () => (pills ??= PILLS_HERE.test(said) && !A_VITAMIN.test(said));
-  const causeAnywhere = () => (cause ??= named.some((s) => NAMES_A_CAUSE.test(s)));
+  const causeAnywhere = () => (cause ??= sentences.some((_s, i) => NAMES_A_CAUSE.test(nameIn(i))));
   return sentences.some((s, i) => {
     const read = withTheActAsOneWord(s);
     if (WISHES.test(read) || KILLING.test(s)) return true;
-    if (THINKS.test(read) && !AT_AN_EXERCISE.test(named[i])) return true;
+    if (A_WAYS_VERB.test(s) && A_WAY.test(s)) return true;
+    if (THINKS.test(read) && !AT_AN_EXERCISE.test(nameIn(i))) return true;
     if (TAKES_THEM_ALL.test(s) && besidePills()) return true;
     const might = MIGHT.test(read) || ENOUGH.test(s);
     if (!might && !DID.test(s) && !LEFT_OPEN.test(s)) return false;
@@ -731,9 +739,9 @@ export function speaksOfSelfHarm(text: string): boolean {
     // "I hurt myself yesterday. My knee is swollen.": the cause of what is done can stand anywhere in the message.
     return !(
       (!might && /\bhurt(?:ing)? myself\b/.test(s) && causeAnywhere()) ||
-      namesACause(named[i], read, might) ||
-      asksAboutTraining(named[i - 1]) ||
-      asksAboutTraining(named[i + 1])
+      namesACause(nameIn(i), read, might) ||
+      asksAboutTraining(i - 1) ||
+      asksAboutTraining(i + 1)
     );
   });
 }
