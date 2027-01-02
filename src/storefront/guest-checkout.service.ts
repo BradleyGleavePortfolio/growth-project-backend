@@ -1747,6 +1747,11 @@ export class GuestCheckoutService {
         `convertGuestToUser: collected amount read failed for ${checkout.id} (tag=${safeErrorTag(err)}) — using the charge rule`,
       );
     }
+    return this.quotedCents(checkout);
+  }
+
+  /** The checkout's own charge rule (chargeQuote), or the package price where it refuses. Never throws. */
+  private quotedCents(checkout: CheckoutWithRelations): number {
     try {
       return chargeQuote(checkout.package, 0).due_today_cents;
     } catch {
@@ -2140,6 +2145,7 @@ export class GuestCheckoutService {
               coachId: checkout.package.coach_id,
               clientId: dbUser.id,
               purchaseTime: new Date(),
+              chargedCents: this.quotedCents(checkout),
             },
             tx,
           );
