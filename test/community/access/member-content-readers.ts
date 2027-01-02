@@ -267,6 +267,27 @@ const ROWS: RegisteredReader[] = [
     allNa("n/a: the coach side's own messages (a day, no words)"),
   ),
   r(
+    'coach/coach.service.ts',
+    'CoachService.withRosterActivity',
+    ['CoachMessage'],
+    'shown',
+    'Clients list: when each client last wrote to their coach (a time, no words)',
+    {
+      block:
+        'countedMessagesFor(the signed-in coach): a message whose author is in a block with them either way gives no time',
+      ban: NA_1TO1_BAN,
+      removed:
+        'countedMessagesFor: deleted_at null before the newest is chosen, so a deleted message gives no time',
+      departed:
+        "the list holds only this coach's clients (scopeClientsBy), and the time is taken only from the thread with the coach the client has now (coach_id of the message = coach_id of the client)",
+    },
+    {
+      behavior: 'Clients list last message',
+      covered:
+        'test/coach-roster-activity.spec.ts (a later message to an earlier coach is not told)',
+    },
+  ),
+  r(
     'v1/v1-coach.service.ts',
     'V1CoachService.listClients',
     ['CoachMessage'],

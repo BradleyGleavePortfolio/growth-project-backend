@@ -15,7 +15,11 @@
  */
 
 import { RomanSurface } from '@prisma/client';
-import { PROMPT_VERSION, ROMAN_GUARDRAIL_CONTRACT } from './guardrails/roman-guardrail.contract';
+import {
+  PROMPT_VERSION,
+  ROMAN_DATE_RULE,
+  ROMAN_GUARDRAIL_CONTRACT,
+} from './guardrails/roman-guardrail.contract';
 
 /**
  * The voice contract, verbatim per brief §2. Kept as a single exported
@@ -79,6 +83,8 @@ export interface BuildSystemPromptInput {
   clientData?: string | null;
   /** A-R3-1: the client's data could not be loaded for this turn. */
   clientDataUnavailable?: boolean;
+  /** romanToday: the day it is for the person talking; null when their time zone is not known. client_data carries its own. */
+  today?: string | null;
   /**
    * R11-00: v1.1 turn-augmenter blocks (client memory, then coach method),
    * each its own section appended after client_data on the client surface,
@@ -102,6 +108,16 @@ export interface BuildSystemPromptInput {
 export const ROMAN_MET_BEFORE_LINE =
   'You have spoken with this client in earlier chats. Do not introduce yourself or say who you are again unless they ask, and do not claim to remember anything you cannot see here.';
 
+/** "Friday, January 1, 2027" in `timeZone`. */
+export const romanToday = (now: Date, timeZone: string): string =>
+  new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone }).format(now);
+
+/** A turn without client_data: the weekday that ROMAN_DATE_RULE asks for can only come from the day it is. */
+const todaySection = (today: string | null | undefined): string =>
+  today
+    ? `# TODAY\nToday is ${today} where the person you are talking to lives. Work out the weekday of any other date from this day.`
+    : '# TODAY\nYou do not know which day it is. This comes before the rule on dates: leave the weekday out, unless the person wrote it.';
+
 /** R11-T3: when and how to use the read tools (tools turns only). */
 export const ROMAN_TOOLS_SECTION =
   '# LOOKING THINGS UP\n' +
@@ -113,7 +129,7 @@ export const ROMAN_TOOLS_SECTION =
 /** R11-T3: the shape of every answer on a tools turn. */
 export const ROMAN_ANSWER_CONTRACT =
   '# ANSWER CONTRACT\n' +
-  '- Name the client\'s own numbers with their dates: "today" for today; "yesterday", "on Tuesday 22 September" or "over the last three weeks" for earlier days.\n' +
+  '- Name the client\'s own numbers with their dates: "today" for today; "yesterday", "on Tuesday, September 22" or "over the last three weeks" for earlier days.\n' +
   "- When the coach's guidelines or coach method are present, tie the advice to them, in your own words.\n" +
   '- Give one clear next step.\n' +
   '- When data is missing, say so plainly and what would fill the gap (logging it, or syncing a device).\n' +
@@ -172,6 +188,7 @@ function surfaceFraming(surface: RomanSurface): string {
         'When the coach only says hello, or asks what you can do, answer in one or two sentences that name exactly this: help with programming, with food and with running the practice, and where things are in the app. Offer no look at a client, the schedule or the payments, and ask at most one question.',
         "Where things are in the coach app. The bar at the bottom: Home, Programs, Money, Calendar, Messages, Clients. On Home your drafts wait for the coach, and the gear opens Settings. In Clients, Invite is at the top, and a tap on a client opens that client's week, logs, progress, workouts and the button to write. Programs holds programs and workouts, and Messages opens Community. Calendar holds sessions and requests, and its gear opens the hours, Appointment types and Time off. Money holds the payments, Payout settings and Packages.",
         'Name a place in these words, as a way: Clients, then Invite. One way in a reply. If a place is not listed, say that you do not know where it is and that Support in Settings can help. You cannot open a page, book, move, cancel, pay or change a setting: say how, never that you will do it.',
+        ROMAN_DATE_RULE,
       ].join('\n');
     case 'client':
     default:
@@ -185,8 +202,9 @@ function surfaceFraming(surface: RomanSurface): string {
  * roman-coach-v1: coach Roman says it sees no client data and never states a
  * number it was not given.
  * roman-coach-v2 (ROMAN-MAP-BE): where things are in the app, what a hello gets, and the name TGP Fitness.
+ * roman-coach-v3 (SERVER-SMALL-2): dates the American way, and the day it is.
  */
-export const ROMAN_COACH_PROMPT_VERSION = 'roman-coach-v2';
+export const ROMAN_COACH_PROMPT_VERSION = 'roman-coach-v3';
 
 /** The prompt version a turn records (ledger and log line) for its surface. */
 export function romanPromptVersionOf(surface: RomanSurface): string {
@@ -234,10 +252,12 @@ export function buildRomanSystemPrompt(input: BuildSystemPromptInput): string {
     }`,
     ...(tools ? [ROMAN_TOOLS_SECTION, ROMAN_ANSWER_CONTRACT] : []),
   ];
+  const data = surface === 'client' ? clientData?.trim() : null;
+  if (!data) sections.push(todaySection(input.today));
 
   if (surface === 'client') {
-    if (clientData && clientData.trim().length > 0) {
-      sections.push(clientData.trim());
+    if (data) {
+      sections.push(data);
     } else if (clientDataUnavailable) {
       sections.push(ROMAN_CLIENT_DATA_UNAVAILABLE_NOTICE);
     }

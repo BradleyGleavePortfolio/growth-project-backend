@@ -59,6 +59,12 @@ const defaultCheckIns = [
   },
 ];
 
+// A message counts as not quiet: Ana wrote to this coach, and earlier to the coach before.
+const messages = [
+  { client_id: 'c1', coach_id: 'coach-A', created_at: new Date('2026-10-12T02:30:00Z') },
+  { client_id: 'c1', coach_id: 'an-earlier-coach', created_at: new Date('2026-10-13T09:00:00Z') },
+];
+
 function makePrisma(consentRows: Array<Record<string, unknown>>, checkIns = defaultCheckIns) {
   const maxBy = (rows: Array<{ user_id: string; date: string }>) =>
     jest.fn(async ({ where }: { where: { user_id: { in: string[] } } }) => {
@@ -96,6 +102,11 @@ function makePrisma(consentRows: Array<Record<string, unknown>>, checkIns = defa
         { user_id: 'c1', date: '2026-10-06' },
         { user_id: 'c2', date: '2026-10-06' },
       ]),
+    },
+    coachMessage: {
+      groupBy: jest.fn(async () =>
+        messages.map(({ created_at, ...of }) => ({ ...of, _max: { created_at } })),
+      ),
     },
     checkIn: {
       groupBy: jest.fn(
@@ -187,6 +198,7 @@ describe('GET /coach/clients roster activity (UX-COACHLOOKUP-124)', () => {
       last_check_in_on: '2026-10-04',
       check_ins_to_review: 2,
       oldest_check_in_to_review_at: '2026-10-03T07:15:00.000Z',
+      last_message_at: '2026-10-12T02:30:00.000Z',
     });
     expect(ana.profile).toEqual(expect.objectContaining({ id: 'p-c1' }));
 
@@ -200,6 +212,7 @@ describe('GET /coach/clients roster activity (UX-COACHLOOKUP-124)', () => {
       last_check_in_on: '2026-10-05',
       check_ins_to_review: 1,
       oldest_check_in_to_review_at: '2026-10-05T09:30:00.000Z',
+      last_message_at: null,
     });
     expect(ben.profile).toEqual(expect.objectContaining({ id: 'p-c2' }));
     expect(prisma.loggedFoodEntry.groupBy.mock.calls[0][0].where.user_id.in).toEqual(['c1', 'c2']);

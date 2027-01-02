@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { COACH_FITNESS_SCOPES, ConsentScope, ConsentService } from '../consent/consent.service';
+import { countedMessagesFor } from '../common/count-rule';
 import { weightIfShared } from '../consent/coach-sharing-gate';
 import { checkInForApp } from '../check-ins/soreness';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
@@ -70,6 +71,9 @@ export interface RosterActivity {
   // NEEDS-YOU-BE: when the oldest of those waiting check-ins was logged (ISO,
   // UTC). Null with none waiting or without the same habits consent.
   oldest_check_in_to_review_at: string | null;
+  // When the client last wrote to their coach in the chat (ISO, UTC), or null. Not in last_active_on, which every phone
+  // draws as "Last logged": whoever wrote is not quiet, but logged nothing.
+  last_message_at: string | null;
 }
 
 interface AuditContext {
@@ -231,7 +235,7 @@ export class CoachService {
    * client summary and timeline (loadFitnessConsents / coachCanAccess): a
    * scope the client has not granted is null, and the profile is sent only
    * with body-metrics consent, exactly as getClientSummary does. Owners
-   * bypass consent. Five grouped queries per page, never one per client.
+   * bypass consent. Six grouped queries per page, never one per client.
    * NEW-CLIENTS: and `first_week` for a client in the first seven days with
    * the coach (first-week.ts, 5 more when somebody on the page is new); null
    * on every other row, and on all of them when those reads fail.
@@ -254,8 +258,13 @@ export class CoachService {
 
     type MaxDate = { user_id: string; _max: { date: Date | null } };
     type Counted = { user_id: string; _count: { _all: number }; _min: { logged_at: Date | null } };
-    type Grouped = [MaxDate[], MaxDate[], MaxDate[], MaxDate[], Counted[], FirstWeeks];
-    const [food, workouts, weights, checkIns, toReview, fresh]: Grouped = await Promise.all([
+    type Wrote = {
+      client_id: string | null;
+      coach_id: string | null;
+      _max: { created_at: Date | null };
+    };
+    type Grouped = [MaxDate[], MaxDate[], MaxDate[], MaxDate[], Counted[], FirstWeeks, Wrote[]];
+    const [food, workouts, weights, checkIns, toReview, fresh, wrote]: Grouped = await Promise.all([
       foodIds.length
         ? this.prisma.loggedFoodEntry.groupBy({
             by: ['user_id'],
@@ -295,6 +304,11 @@ export class CoachService {
       firstWeekFacts(this.prisma, coachId, rows).catch((err: unknown): FirstWeeks => {
         logger.warn(`first week not read: error=${err instanceof Error ? err.name : 'unknown'}`);
         return new Map();
+      }),
+      this.prisma.coachMessage.groupBy({
+        by: ['client_id', 'coach_id'],
+        where: { client_id: { in: ids }, sender_id: { in: ids }, ...countedMessagesFor(coachId) },
+        _max: { created_at: true },
       }),
     ]);
 
@@ -358,6 +372,11 @@ export class CoachService {
           oldest_check_in_to_review_at: has(ConsentScope.FITNESS_HABITS_PROGRESS)
             ? (reviewOldest.get(row.id) ?? null)
             : null,
+          // Their coach now: what they wrote to an earlier one is not told.
+          last_message_at:
+            wrote
+              .find((m) => m.client_id === row.id && m.coach_id === row.coach_id)
+              ?._max.created_at?.toISOString() ?? null,
         },
         first_week: firstWeekOf(
           fresh.get(row.id),
