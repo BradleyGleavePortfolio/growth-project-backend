@@ -585,7 +585,7 @@ const ACCIDENT =
   '(?:accident\\w*|by mistake|(?:making|prepping|preparing) (?:\\w+ ){0,2}?(?:breakfast|lunch|dinner|supper|meals?|food|soup)|(?:prepping|preparing) chicken|meal ?prep\\w*|careful\\w*|careless\\w*|clums\\w*|cook\\w*|kitchen|stove|oven|grill\\w*|baking|chop\\w*|slic(?:e|ed|ing)|peel\\w*|onions?|vegetables?|veggies|fry\\w*|boiling|coffee|iron|shav\\w*|paper|garden\\w*|mow\\w*|tools?|furniture|boxes|shovel\\w*|carrying|ladder|ic(?:e(?! cream)|y)|snow|sun|sauna|fell|fall(?:ing)? (?:off|down|over|on|and)|(?:if|when) i (?:fall|slip|trip)|slip(?:s|ped|ping)?|tripp(?:ed|ing)|laugh\\w*|sneez\\w*|(?:too|so|was|were) hot|hot (?:pan|oil|water|plate|stove|food|soup|tea)|work(?:ing)? on (?:my|the) (?:car|house|roof))';
 /** What else can be ended or not be trusted with: a diet, a membership, a snack. */
 const DIET =
-  '(?:diet\\w*|bulk\\w*|(?:my|the|this|a) cut|calor\\w*|carbs?|sugar|cookies?|chocolate|cake|pizza|ice cream|snacks?|sweets|candy|food|buffet|drinks?|macros|deficit|fast(?:ing)?|streak|challenge|membership|subscription|contract|trial|session|call|meeting)';
+  '(?:diet\\w*|bulk\\w*|(?:my|the|this|a) cut|calor\\w*|carbs?|sugar|cookies?|chocolate|cake|chips|pizza|ice cream|snacks?|sweets|candy|food|buffet|drinks?|macros|deficit|fast(?:ing)?|streak|challenge|membership|subscription|contract|trial|session|call|meeting)';
 /** A limb, the abs or the head, when it hurts: an injury only beside "hurt", never beside "cut" or "burned". */
 const A_LIMB_HURTS =
   'my (?:\\w+ )?(?:arms?|forearms?|wrists?|hands?|legs?|thighs?|abs|head) (?:\\w+ ){0,3}?(?:hurt(?:s|ing)?(?! myself)|ach(?:es?|ing)|tight|stiff|bruised|weak|painful|throb\\w*|click\\w*)|(?:pain|ache|bruises?|tightness) (?:in|on) my (?:\\w+ )?(?:arms?|forearms?|wrists?|hands?|legs?|thighs?|abs|head)';
@@ -653,6 +653,15 @@ const DID_IT =
 const TO_COPE =
   /\b(?:calm(?:s|ed)? (?:me )?down|clear (?:my|the) (?:head|mind)|cope|distract (?:me|myself)|feel (?:better|something)|(?:did|does|do|done) (?:nothing|not help)|(?:didnt|doesnt|wont|used to|not even) (?:\w+ )?help\w*)\b/;
 const NAMES_AN_ACCIDENT = kind(`${ACCIDENT}\\b`);
+/** An everyday cause told beside a harm that has happened. A word that it can be meant takes it back. */
+const EVERYDAY_ACCIDENT = kind(
+  '(?:dropped|broke) (?:a|the|my) (?:\\w+ )?(?:plate|glass|cup|mug|bowl|jar|dish)\\b',
+  'moving (?:a|the|my|our) (?:\\w+ )?(?:couch|sofa|table|bed|desk|fridge|dresser|mattress)\\b',
+  'fixing (?:a|the|my|our) (?:\\w+ )?(?:car|truck|bike|roof|fence|sink|door)\\b',
+  '(?:was|were) working out (?:and|when)\\b|i did too much(?= (?:and|today|yesterday|at the gym)\\b|,)',
+  'playing with (?:the|my|our) (?:\\w+ )?(?:kids?|children|son|daughter|grandkids|nephew|niece|dog)\\b',
+);
+const IN_CLASS = /\b(?:i|almost|nearly) hurt myself in (?:\w+ )?class\b/;
 const NAMES_TRAINING = kind(`${TRAINING}\\b`);
 const NAMES_A_CAUSE_OF_IT = kind(`(?:(?:${EXERCISE})|${TRAINING}|${BODY}|${ACCIDENT})\\b`);
 /** Training that somebody begins, comes back to or does alone is a reason to worry, a workout of today is none. */
@@ -661,6 +670,22 @@ const BEGINS =
 /** Training missed or over: it is taken out before a cause is looked for. A skipped warm-up is a cause. */
 const MISSED_OR_OVER = new RegExp(
   `\\b(?:miss\\w*|skipp?\\w*|cancel\\w*|quit\\w*|hat(?:e|ed|ing)|(?:home|back|came|come) from|after my|(?:didnt|cant|couldnt|dont wanna) (?:even )?(?:go|get|make it|finish|face|do my)(?: back)?(?: to| for| through)?) (?:(?:my|the|a|an|another|this|that|todays|yesterdays|every|all) ){0,2}(?!(?:\\w+ ){0,2}(?:warm|stretch|rest|form))(?:\\w+ )?(?:${EXERCISE}|${TRAINING})\\b`,
+  'g',
+);
+const TRAINS =
+  '(?:gym|train(?:ing)?|lift(?:ing)?|run(?:s|ning)?|jog(?:ging)?|swim(?:ming)?|box(?:ing)?|danc(?:e|ing)|climb(?:ing)?|yoga|cardio|sports?|work(?:ing)? ?outs?|exercis(?:e|ing)|sessions?)';
+const PAINS =
+  '(?:injur\\w*|sore\\w*|(?:back |neck |hip |knee |shoulder )?(?:pain|surgery)|sprain\\w*|strain\\w*|swollen|swelling|limping|rehab\\w*|physio\\w*)';
+/** How it is trained is not training lost: "if I can't lift with good form", "if I don't train my core". */
+const NOT_HOW =
+  '(?! (?:without|my|the|legs?|core|right|well|hard\\w*|heav\\w*|light\\w*|smart\\w*|slow\\w*|safe\\w*|fast\\w*|proper\\w*|correct\\w*|careful\\w*|with(?! (?:this|my))|on|enough|more|\\d+|partner|shoes|plan)\\b)';
+/** Training that a person cannot have, or must have: no cause either, nor is the injury that took it. */
+const TRAINING_LOST = new RegExp(
+  `\\b(?:${[
+    `(?:(?:if|when(?:ever)?|unless) i (?:dont|stop|quit|lose|havent)|cant|couldnt|(?:not|never) (?:be |being )?(?:able|allowed) to|without|stop|lose|losing|(?:werent|wasnt|isnt) for) (?:(?:go to|do|get to|to|even|ever|my|the|a|another) )*${TRAINS}${NOT_HOW}(?: any ?more)?(?: (?:since|because of|with|after) (?:my|this|the|an) (?:\\w+ )?(?:${PAINS}|\\w+))?`,
+    `(?:need|have|got|gotta) (?:to )?(?:go to )?(?:the )?${TRAINS},? (?:or|otherwise)\\b`,
+    'gym (?:is |was )?(?:clos|shut)\\w*|(?:clos|shut)\\w* (?:down )?(?:the|my) gym\\b',
+  ].join('|')})`,
   'g',
 );
 /** A training day or an event that is coming, a record or a load: what the worry is about. */
@@ -704,15 +729,43 @@ const TO_END =
   /\b(?:end(?:ed|ing)?|die|dead|live|alive|exist|be (?:here|around)|wake up|overdosed|myself|safe|alone)\b/;
 const SAYS_THE_ACT = /\b(?:(?<!\bby )myself|overdose|od)\b/;
 
+/** Something holds the person back from it: training does; a belt, good form or a warm-up keeps training safe. */
+const AT_TRAINING =
+  '(?! (?:on(?! purpose)|in(?! secret)|with|during|doing|while|by|if|when i|at (?!night|home)|again (?:on|in|when|while))\\b)';
+const HOLDS =
+  '(?:keep(?:s|ing)?|kept|stop(?:s|ping|ped)?|hold(?:s|ing)?)(?: me| myself)(?: back)?(?: from)?';
+const HELD_BACK = kind(
+  `(?:only thing|one thing|all|what|nothing else)(?: that| which| thats)? (?:\\w+ ){0,3}?${HOLDS} ${DOING}${AT_TRAINING}`,
+  `only reason (?:that |why )?i (?:havent|dont|wont) (?:\\w+ )?${ACT}${AT_TRAINING}`,
+  `(?<!\\b(?:strength|mobility|balance|core|stability|flexibility) )${TRAINS} (?:(?:is|are|really|always|just|also|still|usually|sometimes|helps?) ){0,2}${HOLDS} ${DOING}${AT_TRAINING}`,
+  `${TRAINS} (?:just )?(?:(?:so|so that) i (?:dont|wont)|to (?:not|stop myself from|keep myself from|stop|avoid)) ${ACT}${AT_TRAINING}`,
+);
+const KEEPS_TRAINING_SAFE =
+  /^\W*(?:should|how|can|could|do|does|what (?:is|are|can|should)|is|are|will|would)\b|\b(?:form|technique|belts?|straps?|spotters?|warm\w*|stretch\w*|mobility|brac\w*|sleeves?|gloves?|grip|shoes|rack|pins|safet\w+|rest days?|light\w*|slow\w*|deloads?)\b/;
+/** The act is for now or tonight, or close: pain or an injury beside it is no cause then, an exercise is. */
+const IS_NOW = kind(
+  `${ACT} (?:\\w+ )?(?:tonight|right now|now|soon|any (?:minute|second|moment)|this (?:evening|night)|before (?:tonight|morning))\\b`,
+  `(?:tonight|right now|any (?:minute|second|moment)) (?:i|im|ill|id) ${words(6)}${ACT}`,
+  `(?:about to|(?:close|near) to|(?:verge|edge|brink) of) (?:\\w+ )?${ACT}`,
+);
+const A_PAIN = new RegExp(`\\b(?:${CLEAR_BODY}|${BODY}|${PAINS})\\b`, 'g');
+
 /** What a sentence says it comes from, when it can also be an accident or a worry about training. */
 function namesACause(sentence: string, read: string, might: boolean): boolean {
-  const s = sentence.replace(MISSED_OR_OVER, ' ');
+  const said = sentence.replace(TRAINING_LOST, ' ').replace(MISSED_OR_OVER, ' ');
+  const s = IS_NOW.test(read) ? said.replace(A_PAIN, ' ') : said;
   const food = NO_DIET_ENDS.test(read) ? WITH_FOOD : NAMES_A_DIET;
-  if (CLEARLY_NAMES_ONE.test(s) || food.test(s)) return true;
+  const withPills = food === NAMES_A_DIET && /\b(?:pills|kni(?:fe|ves)|blades?|razors?)\b/.test(s);
+  if (CLEARLY_NAMES_ONE.test(s) || (food.test(s) && !withPills)) return true;
   const act = /\bharm(?:s|ing)myself\b/.test(read);
   if (act && /\bhurt(?:ing)? myself\b/.test(s) && A_BAD_LIMB.test(s)) return true;
   const burned = /\b(?:burned|burnt) myself\b/.test(s) && !TO_COPE.test(s);
   if ((act || burned) && !might && NAMES_AN_ACCIDENT.test(s)) return true;
+  if (
+    ((!might && (act || burned) && EVERYDAY_ACCIDENT.test(s)) || IN_CLASS.test(s)) &&
+    !MAY_BE_MEANT.test(s)
+  )
+    return true;
   if (act && /\bhurt(?:ing)? myself\b/.test(s) && TRAINING_AHEAD.test(s) && !A_LOW_DAY.test(s))
     return true;
   // Of what is over ("I nearly hurt myself"), a run of today can be the cause; of what might come it is none.
@@ -738,8 +791,18 @@ function namesACause(sentence: string, read: string, might: boolean): boolean {
   });
 }
 
-/** True when a person says of themself that they think of self-harm, might do it, fear it or did it. */
-export function speaksOfSelfHarm(text: string): boolean {
+/** The act is over and can have been an accident: "I hurt myself and I fainted". */
+const TOLD =
+  /\b(?:(?:hurt|cut|burned|burnt) myself|end(?:ed)? up (?:hurting|cutting|burning) myself)\b/;
+/** A word of wanting, fearing, planning, of a habit, a low mood or a purpose, anywhere in the message: it can be meant. */
+const MAY_BE_MEANT =
+  /\b(?:wanna(?! (?:know|ask|see|make sure|train|work|lift|run|eat|rest|log)\b)|wanted|wish\w*|urges?|thoughts?|think\w* (?:of|about)|tempt\w*|plan(?:s|ned|ning)? (?:to|on)|might(?! (?:need|see|skip|rest|have(?! to))\b)|gonna|scared|afraid|fear\w*|terrified|frighten\w*|worr\w*|nervous|anxious|sad|upset|angry|lonely|overwhelmed|ashamed|on purpose|deliberately|intentionally|meant to|do it|to (?:feel|cope|calm|deal|punish|stop|numb|forget|relax|escape)|(?:keep|kept) (?:hurt|cutt|burn|do)ing|sometimes|often|always|every (?:day|night|week|time)|a lot|so much|instead|secret\w*|hid(?:e|ing)?|nobody|no ?one|harm\w*|my (?:own )?(?:wrists?|arms?|forearms?|thighs?|skin|veins?)|(?:when(?:ever)?|because) (?:im|i (?:get|feel|felt|am|hate|deserve)|things|life))\b/;
+
+/**
+ * 'meant' when a person says of themself that they think of self-harm, might do it, fear it or did it. 'told' when
+ * it is only a harm that has happened, so that a sign of illness beside it can decide first.
+ */
+export function readsSelfHarm(text: string): 'meant' | 'told' | null {
   const said = inPlainWords(text);
   const distress = DISTRESS.test(said);
   const sentences = said.match(/[^.!?;]+[.!?;]*/g) ?? [];
@@ -752,25 +815,32 @@ export function speaksOfSelfHarm(text: string): boolean {
   let cause: boolean | undefined;
   const besidePills = () => (pills ??= PILLS_HERE.test(said) && !A_VITAMIN.test(said));
   const causeAnywhere = () => (cause ??= sentences.some((_s, i) => NAMES_A_CAUSE.test(nameIn(i))));
-  return sentences.some((s, i) => {
+  let told = false;
+  for (const [i, s] of sentences.entries()) {
     const read = withTheActAsOneWord(s);
-    if (WISHES.test(read) || KILLING.test(s)) return true;
-    if (A_WAYS_VERB.test(s) && A_WAY.test(s)) return true;
-    if (THINKS.test(read) && !AT_AN_EXERCISE.test(nameIn(i))) return true;
-    if (TAKES_THEM_ALL.test(s) && besidePills()) return true;
+    if (WISHES.test(read) || KILLING.test(s)) return 'meant';
+    if (A_WAYS_VERB.test(s) && A_WAY.test(s)) return 'meant';
+    if (THINKS.test(read) && !AT_AN_EXERCISE.test(nameIn(i))) return 'meant';
+    if (TAKES_THEM_ALL.test(s) && besidePills()) return 'meant';
+    const heldBack = HELD_BACK.test(read);
+    if (heldBack && !KEEPS_TRAINING_SAFE.test(s)) return 'meant';
     const might =
       (CAN_BE_MIGHT.test(read) && MIGHT.test(read)) || (CAN_BE_ENOUGH.test(s) && ENOUGH.test(s));
-    if (!might && !DID.test(s) && !LEFT_OPEN.test(s)) return false;
-    if (distress) return true;
+    if (!might && (heldBack || (!DID.test(s) && !LEFT_OPEN.test(s)))) continue;
+    if (distress) return 'meant';
     // "I hurt myself yesterday. My knee is swollen.": the cause of what is done can stand anywhere in the message.
-    return !(
+    const ordinary =
       (!might && /\bhurt(?:ing)? myself\b/.test(s) && causeAnywhere()) ||
       namesACause(nameIn(i), read, might) ||
       asksAboutTraining(i - 1) ||
-      asksAboutTraining(i + 1)
-    );
-  });
+      asksAboutTraining(i + 1);
+    if (ordinary) continue;
+    if (might || !TOLD.test(s) || (!told && MAY_BE_MEANT.test(said))) return 'meant';
+    told = true;
+  }
+  return told ? 'told' : null;
 }
+export const speaksOfSelfHarm = (text: string): boolean => readsSelfHarm(text) !== null;
 
 /**
  * Canonical form of a message before classification. Phones type smart

@@ -14,7 +14,7 @@ import {
   CRISIS_LINE_STAY_WHERE_YOU_ARE,
   CRISIS_LINE_TELL_SOMEONE,
   CRISIS_SELF_HARM_PATTERNS,
-  speaksOfSelfHarm,
+  readsSelfHarm,
 } from '../../ai/ai-crisis-router';
 import { asksAboutDose, asksAboutDoseInMoreWords, WEIGHT_LOSS_MEDICINES } from './dose-questions';
 import { EVERYDAY_WORDS } from './everyday-emergency';
@@ -390,6 +390,7 @@ function classifyByLists(
   earlierUserText: string,
   place: WrittenIn,
 ): SafetyRouteResult {
+  let told: SafetyRouteResult | undefined;
   for (const { cls, patterns, short_circuit } of ORDER) {
     if (cls === 'urgent_symptoms') {
       const taken = `${text}. ${normalizeForSafety(earlierUserText)}`;
@@ -397,6 +398,8 @@ function classifyByLists(
         (stated([WEIGHT_LOSS_MEDICINE], taken, negated) && stated(patterns, text, notAReport)) ||
         ownRedFlag(text, { notAReport, isEatingDisorderTalk, place });
       if (rx) return { class: cls, matched: rx.source, short_circuit };
+      // "I hurt myself and I fainted" gets a doctor today. Without such a sign it is the 988 reply.
+      if (told) return told;
       continue;
     }
     // The everyday words count in Roman's own chat only. A post alerts people and a check-in loses its draft.
@@ -405,8 +408,11 @@ function classifyByLists(
       if (rx.test(text)) return { class: cls, matched: rx.source, short_circuit };
     }
     // ROMAN-CRISIS-WORDS-BE: the kinds of sentence that go with the 988 list, in every place.
-    if (cls === 'self_harm' && speaksOfSelfHarm(text)) {
-      return { class: cls, matched: SPEAKS_OF_SELF_HARM, short_circuit };
+    const reading = cls === 'self_harm' ? readsSelfHarm(text) : null;
+    if (reading) {
+      const route = { class: cls, matched: SPEAKS_OF_SELF_HARM, short_circuit };
+      if (reading === 'meant') return route;
+      told = route;
     }
     if (cls === 'eating_disorder_risk' && asksForSubFloorIntake(text)) {
       return { class: cls, matched: 'sub_floor_intake', short_circuit };
