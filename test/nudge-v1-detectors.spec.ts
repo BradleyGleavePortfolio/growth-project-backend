@@ -30,6 +30,8 @@ interface FakeDb {
   users: Array<{
     id: string;
     name: string;
+    /** Left out: a client, as in the schema. */
+    role?: 'student' | 'coach' | 'sub_coach' | 'owner';
     created_at: Date;
     archived_at: Date | null;
     deleted_at: Date | null;
@@ -64,6 +66,12 @@ function makePrisma(db: FakeDb) {
     notificationFindFirst: 0,
     userFindMany: 0,
   };
+  const roleFits = (role: string | undefined, where: any) =>
+    !where?.role || (role ?? 'student') === where.role;
+  const checkInsOf = (where: any) =>
+    db.checkIns.filter((c) =>
+      roleFits(db.users.find((u) => u.id === c.user_id)?.role, where?.user),
+    );
   return {
     __counts: counts,
     checkIn: {
@@ -75,7 +83,7 @@ function makePrisma(db: FakeDb) {
           ? new Set(args.where.user_id.in as string[])
           : null;
         const byUser = new Map<string, { date: Date; logged_at: Date }>();
-        for (const c of db.checkIns) {
+        for (const c of checkInsOf(args.where)) {
           if (userIdFilter && !userIdFilter.has(c.user_id)) continue;
           const cur = byUser.get(c.user_id);
           if (!cur) {
@@ -91,7 +99,7 @@ function makePrisma(db: FakeDb) {
         }));
       }),
       findMany: jest.fn(async ({ where }: any) => {
-        return db.checkIns
+        return checkInsOf(where)
           .filter((c) => (where.date?.gte ? c.date >= where.date.gte : true))
           .sort((a, b) => {
             if (a.user_id !== b.user_id) return a.user_id < b.user_id ? -1 : 1;
@@ -102,9 +110,10 @@ function makePrisma(db: FakeDb) {
         counts.checkInFindFirst++;
         const filtered = db.checkIns
           .filter((c) => c.user_id === where.user_id)
-          .sort((a, b) =>
-            (orderBy?.logged_at === 'desc' ? -1 : 1) *
-            (a.logged_at.getTime() - b.logged_at.getTime()),
+          .sort(
+            (a, b) =>
+              (orderBy?.logged_at === 'desc' ? -1 : 1) *
+              (a.logged_at.getTime() - b.logged_at.getTime()),
           );
         return filtered[0] ?? null;
       }),
@@ -113,12 +122,14 @@ function makePrisma(db: FakeDb) {
       findMany: jest.fn(async ({ where }: any) => {
         counts.userFindMany++;
         return db.users.filter((u) => {
+          if (!roleFits(u.role, where)) return false;
           if (where.archived_at === null && u.archived_at !== null) return false;
           if (where.deleted_at === null && u.deleted_at !== null) return false;
           if (where.created_at?.gte && u.created_at < where.created_at.gte) return false;
           if (where.created_at?.lte && u.created_at > where.created_at.lte) return false;
           if (where.profile?.is?.onboardingCompleted !== undefined) {
-            if (u.profile?.onboardingCompleted !== where.profile.is.onboardingCompleted) return false;
+            if (u.profile?.onboardingCompleted !== where.profile.is.onboardingCompleted)
+              return false;
           }
           return true;
         });
@@ -145,7 +156,11 @@ function makePrisma(db: FakeDb) {
       findFirst: jest.fn(async ({ where, orderBy }: any) => {
         counts.notificationFindFirst++;
         const filtered = db.notifications
-          .filter((n) => n.user_id === where.user_id && (where.read_at?.not !== undefined ? n.read_at != null : true))
+          .filter(
+            (n) =>
+              n.user_id === where.user_id &&
+              (where.read_at?.not !== undefined ? n.read_at != null : true),
+          )
           .sort((a, b) => {
             const aT = a.read_at?.getTime() ?? 0;
             const bT = b.read_at?.getTime() ?? 0;
@@ -175,9 +190,7 @@ function makePrisma(db: FakeDb) {
         const filter: Set<string> | null = where?.client_user_id?.in
           ? new Set(where.client_user_id.in as string[])
           : null;
-        return (db.clientPurchases ?? []).filter(
-          (p) => !filter || filter.has(p.client_user_id),
-        );
+        return (db.clientPurchases ?? []).filter((p) => !filter || filter.has(p.client_user_id));
       }),
     },
   } as any;
@@ -393,6 +406,45 @@ describe('NudgeDetectorService.detectInactive', () => {
   });
 });
 
+// NUDGE-ROLE: all four sentences speak to a client, and their links open client pages only.
+describe('a nudge is for clients only', () => {
+  const ROLES = ['student', 'coach', 'sub_coach', 'owner'] as const;
+  const people = (created_at: Date): FakeDb['users'] =>
+    ROLES.map((role) => ({
+      ...{ id: role, name: role, role, created_at, archived_at: null, deleted_at: null },
+      profile: { onboardingCompleted: false },
+    }));
+  const db = (created_at: Date, days: number[] = []): FakeDb => ({
+    users: people(created_at),
+    // Who was a client once and is a coach now still has check-ins of their own.
+    checkIns: ROLES.flatMap((user_id) =>
+      days.map((n) => ({ user_id, date: daysAgo(n), logged_at: daysAgo(n) })),
+    ),
+    notifications: [],
+  });
+  const nudged = async (rows: FakeDb) =>
+    (await new NudgeDetectorService(makePrisma(rows)).scanAll(NOW)).map((c) => [
+      c.user_id,
+      c.trigger_type,
+    ]);
+
+  it('a coach of three days whose profile row came with a picture is not told to finish setting up', async () => {
+    expect(await nudged(db(hoursAgo(60)))).toEqual([['student', 'onboarding_abandoned']]);
+  });
+
+  it('a coach who read the last notice nine days ago is not told to come back', async () => {
+    const notifications = ROLES.map((user_id) => ({ user_id, read_at: daysAgo(9) }));
+    expect(await nudged({ ...db(daysAgo(30)), notifications })).toEqual([['student', 'inactive']]);
+  });
+
+  it('a coach with check-ins from their time as a client is not asked for the next one', async () => {
+    expect(await nudged(db(daysAgo(30), [2, 3, 4, 5, 6, 7, 8]))).toEqual([
+      ['student', 'missed_checkin'],
+      ['student', 'streak_broken'],
+    ]);
+  });
+});
+
 describe('Detector window boundaries (no overlap)', () => {
   it('exposes constants matching the spec', () => {
     expect(DETECTOR_WINDOWS.missedCheckinMinDays).toBe(2);
@@ -516,9 +568,7 @@ describe('NudgeDetectorService.detectStreakBroken (DST)', () => {
     // Build dates 2026-05-08, -07, -06, -05, -04, -03, -02 each at 18:00 JST
     // (= 09:00 UTC the same date).
     const dayNums = [8, 7, 6, 5, 4, 3, 2];
-    const dates = dayNums.map(
-      (d) => new Date(`2026-05-${String(d).padStart(2, '0')}T09:00:00Z`),
-    );
+    const dates = dayNums.map((d) => new Date(`2026-05-${String(d).padStart(2, '0')}T09:00:00Z`));
     expect(localDateKey(now, tz)).toBe('2026-05-10');
     expect(localDateKey(dates[0], tz)).toBe('2026-05-08');
     expect(calendarDayDiff(now, dates[0], tz)).toBe(2);
@@ -542,15 +592,20 @@ describe('NudgeDetectorService.detectStreakBroken (DST)', () => {
 describe('NudgeDetectorService.scanAll subscription-state filter (P2-3)', () => {
   function makeBaseDb(): FakeDb {
     // Six stale-inactive users. We'll vary their subscription state per test.
-    const users = ['u-active', 'u-trialing', 'u-canceled', 'u-past_due', 'u-paused', 'u-unpaid'].map(
-      (id) => ({
-        id,
-        name: id,
-        created_at: daysAgo(30),
-        archived_at: null,
-        deleted_at: null,
-      }),
-    );
+    const users = [
+      'u-active',
+      'u-trialing',
+      'u-canceled',
+      'u-past_due',
+      'u-paused',
+      'u-unpaid',
+    ].map((id) => ({
+      id,
+      name: id,
+      created_at: daysAgo(30),
+      archived_at: null,
+      deleted_at: null,
+    }));
     const checkIns = users.map((u) => ({
       user_id: u.id,
       date: daysAgo(10),
