@@ -31,18 +31,24 @@ function makePrisma(fixtures: {
     checkIn: {
       findMany: jest.fn().mockResolvedValue(fixtures.checkIns ?? []),
     },
+    fastingWindow: { findMany: jest.fn().mockResolvedValue([]) },
   } as any;
 }
 
-const audit = () =>
-  ({ write: jest.fn(async () => {}), list: jest.fn(async () => []) }) as any;
+const audit = () => ({ write: jest.fn(async () => {}), list: jest.fn(async () => []) }) as any;
 
 describe('CoachService.getClientTimeline (Tier-2 check-in integration)', () => {
   it('returns per-type arrays AND a merged `events` stream', async () => {
     const svc = new CoachService(
       makePrisma({
         meals: [{ id: 'm1', date: new Date('2026-04-22T10:00:00Z') }],
-        workouts: [{ id: 'w1', date: new Date('2026-04-23T00:00:00Z'), created_at: new Date('2026-04-23T10:00:00Z') }],
+        workouts: [
+          {
+            id: 'w1',
+            date: new Date('2026-04-23T00:00:00Z'),
+            created_at: new Date('2026-04-23T10:00:00Z'),
+          },
+        ],
         weights: [{ id: 'wt1', date: new Date('2026-04-21T00:00:00Z') }],
         checkIns: [{ id: 'c1', date: new Date('2026-04-24T00:00:00Z') }],
       }),
@@ -58,9 +64,9 @@ describe('CoachService.getClientTimeline (Tier-2 check-in integration)', () => {
     expect(r.events).toHaveLength(4);
     expect(r.events.map((e: any) => e.type)).toEqual([
       'check_in', // 2026-04-24 (newest)
-      'workout',  // 2026-04-23
-      'meal',     // 2026-04-22
-      'weight',   // 2026-04-21 (oldest)
+      'workout', // 2026-04-23
+      'meal', // 2026-04-22
+      'weight', // 2026-04-21 (oldest)
     ]);
   });
 
@@ -135,7 +141,11 @@ describe('CoachService.getClientTimeline workouts by the day done', () => {
         return 0;
       };
       let out = rows
-        .filter((r) => Object.entries(q.where).every(([k, v]: [string, any]) => k === 'user_id' || +r[k as keyof Row] >= +v.gte))
+        .filter((r) =>
+          Object.entries(q.where).every(
+            ([k, v]: [string, any]) => k === 'user_id' || +r[k as keyof Row] >= +v.gte,
+          ),
+        )
         .sort(cmp);
       if (q.cursor) {
         const at = out.find((r) => r.id === q.cursor.id)!;
@@ -146,7 +156,10 @@ describe('CoachService.getClientTimeline workouts by the day done', () => {
   }
   const now = new Date('2026-11-03T23:00:00.000Z');
   beforeEach(() =>
-    jest.useFakeTimers({ now, doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout', 'queueMicrotask'] }),
+    jest.useFakeTimers({
+      now,
+      doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout', 'queueMicrotask'],
+    }),
   );
   afterEach(() => jest.useRealTimers());
 
@@ -155,7 +168,11 @@ describe('CoachService.getClientTimeline workouts by the day done', () => {
     prisma.workoutSession.findMany = workoutsTable([
       { id: 'w-mon', date: day('2026-11-01'), created_at: new Date('2026-11-03T08:00:00Z') },
     ]);
-    const r = (await new CoachService(prisma, audit()).getClientTimeline('coach-A', 'client-1', 30)) as any;
+    const r = (await new CoachService(prisma, audit()).getClientTimeline(
+      'coach-A',
+      'client-1',
+      30,
+    )) as any;
     expect(r.events.map((e: any) => [e.type, e.date.toISOString().slice(0, 10)])).toEqual([
       ['meal', '2026-11-02'],
       ['workout', '2026-11-01'],
@@ -172,7 +189,11 @@ describe('CoachService.getClientTimeline workouts by the day done', () => {
       // Done the day before the window, back-logged last week: out.
       { id: 'w-old', date: day('2026-10-03'), created_at: new Date('2026-10-28T10:00:00Z') },
     ]);
-    const r = (await new CoachService(prisma, audit()).getClientTimeline('coach-A', 'client-1', 30)) as any;
+    const r = (await new CoachService(prisma, audit()).getClientTimeline(
+      'coach-A',
+      'client-1',
+      30,
+    )) as any;
     expect(r.workouts.map((w: Row) => w.id)).toEqual(['w-edge']);
   });
 
@@ -182,7 +203,11 @@ describe('CoachService.getClientTimeline workouts by the day done', () => {
       { id: 'w-am', date: day('2026-11-02'), created_at: new Date('2026-11-02T07:00:00Z') },
       { id: 'w-pm', date: day('2026-11-02'), created_at: new Date('2026-11-02T18:00:00Z') },
     ]);
-    const r = (await new CoachService(prisma, audit()).getClientTimeline('coach-A', 'client-1', 30)) as any;
+    const r = (await new CoachService(prisma, audit()).getClientTimeline(
+      'coach-A',
+      'client-1',
+      30,
+    )) as any;
     expect(r.events.map((e: any) => e.ref.id)).toEqual(['m1', 'w-pm', 'w-am']);
   });
 
@@ -191,7 +216,9 @@ describe('CoachService.getClientTimeline workouts by the day done', () => {
     for (let i = 0; i < 250; i++) {
       const done = new Date(day('2026-10-30').getTime() - (i % 25) * 86_400_000);
       // Every fifth one was saved three days late; rows 125 apart share their day and save instant (one offline flush).
-      const saved = new Date(done.getTime() + (i % 5 === 0 ? 3 * 86_400_000 : 0) + (Math.floor(i / 25) % 5) * 3_600_000);
+      const saved = new Date(
+        done.getTime() + (i % 5 === 0 ? 3 * 86_400_000 : 0) + (Math.floor(i / 25) % 5) * 3_600_000,
+      );
       rows.push({ id: `w-${String(i).padStart(3, '0')}`, date: done, created_at: saved });
     }
     const prisma = makePrisma({});
@@ -200,7 +227,9 @@ describe('CoachService.getClientTimeline workouts by the day done', () => {
     const seen: string[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < 5; page++) {
-      const r = (await svc.getClientTimeline('coach-A', 'client-1', 90, undefined, { workoutsCursor: cursor })) as any;
+      const r = (await svc.getClientTimeline('coach-A', 'client-1', 90, undefined, {
+        workoutsCursor: cursor,
+      })) as any;
       seen.push(...r.workouts.map((w: Row) => w.id));
       if (r.workouts.length < 100) break;
       cursor = r.workouts[r.workouts.length - 1].id;
