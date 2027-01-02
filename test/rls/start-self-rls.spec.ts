@@ -647,6 +647,119 @@ const HELLO = (first: string) => `Hi ${first}, good to have you here.`;
     });
   });
 
+
+  describe('LO-NIGHT attack cases', () => {
+    const at = (iso: string) => {
+      const timers = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] as const;
+      const ticks = ['setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask'] as const;
+      jest.useFakeTimers({
+        now: Date.parse(iso),
+        doNotFake: [...timers, ...ticks, 'performance', 'hrtime'],
+      });
+    };
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+    const base = day(inDays(1));
+    const plus = (d: string, n: number) => day(new Date(Date.parse(d) + n * DAY));
+    const zoneOf = (id: string, timezone: string) =>
+      prisma.notificationPreferences.create({
+        data: { user_id: id, timezone, timezone_updated_at: new Date() },
+      });
+    const setup = async (name: string, zone: string | null, coachZone: string | null = null) => {
+      const mia = await newCoach('Mia');
+      if (coachZone) await zoneOf(mia.id, coachZone);
+      await live(mia.id, 'Start');
+      const who = await person(name);
+      if (zone) await zoneOf(who, zone);
+      await join(who, mia.link);
+      return who;
+    };
+    const cal = async (who: string, zone: string) => {
+      const rows = await prisma.clientWorkoutAssignment.findMany({ where: { client_id: who } });
+      const { dayOf } = clientWeek(new Date(), zone);
+      return rows.map((r) => plannedDay(r.scheduled_for, dayOf)).sort();
+    };
+    const food = async (who: string, d: string) =>
+      (await meals.getTodayForClient(who, d)).assignments.length;
+    const NY = 'America/New_York';
+    const NZ = 'Pacific/Auckland';
+
+    it('picks today in the evening: nothing moves', async () => {
+      at(`${base}T05:30:00Z`);
+      const t = plus(base, -1);
+      const a = await setup('Amy Ash', PACIFIC);
+      await consults(a, { C1: t });
+      expect(await cal(a, PACIFIC)).toEqual([0, 2, 7, 9].map((n) => plus(t, n)));
+      expect(await food(a, t)).toBe(1);
+    });
+    it('joins at 15:30 Pacific, ends the questions at 17:30 Pacific, picks tomorrow', async () => {
+      at(`${base}T23:30:00Z`);
+      const a = await setup('Bo Bay', PACIFIC);
+      at(`${plus(base, 1)}T01:30:00Z`);
+      await consults(a, { C1: plus(base, 1) });
+      expect(await cal(a, PACIFIC)).toEqual([1, 3, 8, 10].map((n) => plus(base, n)));
+    });
+    it('joins in the evening, ends the questions the next morning, picks 3 days on', async () => {
+      at(`${base}T04:00:00Z`);
+      const a = await setup('Cy Cole', NY);
+      at(`${base}T15:00:00Z`);
+      await consults(a, { C1: plus(base, 3) });
+      expect(await cal(a, NY)).toEqual([3, 5, 10, 12].map((n) => plus(base, n)));
+    });
+    it('only the coach has a zone', async () => {
+      at(`${base}T03:00:00Z`);
+      const t = plus(base, -1);
+      const a = await setup('Di Dow', null, PACIFIC);
+      expect(await food(a, t)).toBe(1);
+      await consults(a, { C1: plus(t, 2) });
+      expect(await cal(a, PACIFIC)).toEqual([2, 4, 9, 11].map((n) => plus(t, n)));
+    });
+    it('nobody has a zone', async () => {
+      at(`${base}T03:00:00Z`);
+      const a = await setup('Ed Eck', null);
+      expect(await food(a, base)).toBe(1);
+      await consults(a, { C1: plus(base, 2) });
+      expect(await cal(a, PACIFIC)).toEqual([2, 4, 9, 11].map((n) => plus(base, n)));
+    });
+    it('a client a day ahead of UTC', async () => {
+      at(`${base}T20:00:00Z`);
+      const t = plus(base, 1);
+      const a = await setup('Flo Fox', NZ);
+      expect(await cal(a, NZ)).toEqual([0, 2, 7, 9].map((n) => plus(t, n)));
+      expect(await food(a, t)).toBe(1);
+      await consults(a, { C1: plus(t, 1) });
+      expect(await cal(a, NZ)).toEqual([1, 3, 8, 10].map((n) => plus(t, n)));
+    });
+    it('a yes among the health questions in the evening: 28 days after the picked day, the rest waits as long', async () => {
+      at(`${base}T02:00:00Z`);
+      const t = plus(base, -1);
+      const lee = await newCoach('Lee');
+      const welcome = await live(lee.id, 'Welcome');
+      const more = await program(lee.id, 'More');
+      const on = { cadence_kind: 'relative_to_purchase', cadence_payload: { offset_days: 2 } };
+      const piece = { asset_type: 'workout_program', asset_id: more, ...on };
+      await contents.attach(lee.id, lee.id, welcome, stub(piece));
+      await packages.setWelcome(lee.id, welcome, true);
+      const ivy = await person('Ivy Ire');
+      await zoneOf(ivy, PACIFIC);
+      await join(ivy, lee.link);
+      const drop = async () =>
+        +(await prisma.scheduledDrop.findFirstOrThrow({
+          where: { asset_id: more, client_purchase: { client_user_id: ivy } },
+        }))!.fire_at!;
+      const before = await drop();
+      await consults(ivy, { P4: 'yes', C1: plus(t, 1) });
+      const rows = await prisma.clientWorkoutAssignment.findMany({
+        where: { client_id: ivy, workout_plan: { program: { name: 'Welcome program' } } },
+      });
+      expect(rows.map((r) => planned(r.scheduled_for)).sort()).toEqual(
+        [29, 31, 36, 38].map((n) => plus(t, n)),
+      );
+      expect((await drop()) - before).toBe(29 * DAY);
+    });
+  });
+
   it('the coach reads what each client was given, what is to come and what failed', async () => {
     const mia = await newCoach('Mia');
     const start = await live(mia.id, 'Start');
