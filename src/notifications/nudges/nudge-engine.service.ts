@@ -9,7 +9,7 @@
  *   3. Global mute  — NotificationPreferences.muted drops push and email
  *                     only (FR-1154, owner #171-3: never the in-app nudge)
  *   4. Frequency    — 48h cap across all trigger types (spec §3)
- *   5. Quiet hours  — defer if outside 8am–9pm local (spec §4)
+ *   5. Daytime      — defer if outside 8am–9pm local (spec §4), the nudges' own schedule
  *
  * Past all gates: route to in-app + (optional) email + (optional) push,
  * each gated by its own channel pref. At least one channel must deliver
@@ -156,7 +156,7 @@ export class NudgeEngineService {
         return this.finalize(logRow.id, NudgeStatus.SUPPRESSED_CAP, [], candidate, now);
       }
 
-      // ── Gate 5: quiet hours (defer rather than drop) ─────────────────
+      // ── Gate 5: daytime (defer rather than drop) ─────────────────────
       const tz = (prefs as { timezone?: string }).timezone ?? 'America/Los_Angeles';
       const quiet = QuietHoursPolicy.evaluate(now, tz);
       if (!quiet.allowed) {
@@ -423,7 +423,7 @@ export class NudgeEngineService {
           },
           undefined,
           // PF-3-BE: the one send path (the kind's switch and Mute all read
-          // again when it goes, quiet hours); one signal is posted once.
+          // again when it goes, the quiet hours they picked); one signal is posted once.
           {
             kind,
             dedupeKey: `nudge:${candidate.trigger_type}:${candidate.signal_key}:${candidate.user_id}:push`,

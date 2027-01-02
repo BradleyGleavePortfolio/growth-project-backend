@@ -1,7 +1,6 @@
 /**
  * Minimal, dependency-free IANA time-zone helpers (Intl only). Used by the
- * recurrence engine; quiet hours reuse QuietHoursPolicy (notifications/nudges)
- * so there is one definition of the 21:00-08:00 window.
+ * recurrence engine.
  */
 
 export function isValidTimeZone(tz: unknown): tz is string {

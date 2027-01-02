@@ -599,7 +599,7 @@ export class ScoutService implements OnModuleDestroy {
         select: { muted: true },
       });
       if (muteAllStops(prefs, 'import.complete', 'push')) return;
-      // PF-3-BE: the one send path (held to 08:00 in quiet hours, Mute all
+      // PF-3-BE: the one send path (it waits for quiet hours they picked, Mute all
       // read again when it goes); a replayed completion never posts twice.
       await this.notifications.pushToUser(
         coachId,

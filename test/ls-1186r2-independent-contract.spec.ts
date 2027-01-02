@@ -14,6 +14,7 @@ import { directTransport, funnelArgFindings, sendPushHitsByRow, sentValues, unre
 import { KNOWN_GAPS, SENDERS } from './utils/notify-sender-registry';
 import { LO_1186_B2_FILE, LO_1186_B2_TEXT, LS_1186_FIXTURE, LS_1186_FIXTURE_REL } from './utils/notify-sender-forms';
 import { scanSenders, scanText } from './utils/notify-sender-scan';
+import { HOURS_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 import { stub } from './utils/trial-fakes';
 
@@ -109,7 +110,7 @@ describe('LS-1186R2 closure: new independent forms, real scan and real architect
   });
 });
 
-describe('LS-1186R2 deterministic recipient-local quiet hours', () => {
+describe('LS-1186R2 deterministic recipient-local quiet hours, picked as 21:00 to 08:00', () => {
   it.each([
     ['America/New_York', '2026-06-03T03:30:00Z', '2026-06-03T12:00:00.000Z'],
     ['America/Los_Angeles', '2026-06-03T06:30:00Z', '2026-06-03T15:00:00.000Z'],
@@ -117,7 +118,7 @@ describe('LS-1186R2 deterministic recipient-local quiet hours', () => {
     ['America/New_York', '2026-11-01T05:30:00Z', '2026-11-01T13:00:00.000Z'],
     ['America/New_York', '2026-11-01T06:30:00Z', '2026-11-01T13:00:00.000Z'],
   ])('%s %s is held to the correct next 08:00', (timeZone, now, expected) => {
-    const actual = quietHoursFor({ kind: NotificationKind.WORKOUT_ASSIGNED, timeZone, now: new Date(now) });
+    const actual = quietHoursFor({ kind: NotificationKind.WORKOUT_ASSIGNED, timeZone, picked: HOURS_21_TO_8, now: new Date(now) });
     expect([actual.deferred, actual.deliverAt.toISOString()]).toEqual([true, expected]);
   });
 });

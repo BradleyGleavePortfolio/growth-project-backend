@@ -9,6 +9,7 @@ import { quietHoursFor } from '../src/notifications/push/push-quiet-hours';
 import { directTransport, funnelArgFindings, unregistered } from './utils/notify-sender-checks';
 import { INLINE_TRANSPORT_FILE, INLINE_TRANSPORT_TEXT, NAMED_TRANSPORT_TEXT } from './utils/ls-1186r3-inline-transport-fixture';
 import { scanSenders } from './utils/notify-sender-scan';
+import { HOURS_21_TO_8 } from './utils/picked-hours';
 
 function discover(text: string) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ls1186r3-wire-'));
@@ -38,7 +39,7 @@ describe('LS-1186R3 B1 inline-import transport escape', () => {
   it('control: the exact fixture sends through the real client while mute and quiet-hour policy both forbid now', async () => {
     const now = new Date('2026-06-03T03:30:00Z'); // 23:30 New York
     expect(pushAllowedByPreferences({ muted: true }, 'message_received')).toBe(false);
-    expect(quietHoursFor({ kind: 'message_received', timeZone: 'America/New_York', now }).deferred).toBe(true);
+    expect(quietHoursFor({ kind: 'message_received', timeZone: 'America/New_York', picked: HOURS_21_TO_8, now }).deferred).toBe(true);
     const post = jest.fn(async (_url: string, _init: { body: string }) => ({
       ok: true,
       status: 200,
