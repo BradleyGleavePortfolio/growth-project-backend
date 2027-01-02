@@ -12,6 +12,7 @@ import { COACH_FITNESS_SCOPES, ConsentScope, ConsentService } from '../consent/c
 import { countedMessagesFor } from '../common/count-rule';
 import { weightIfShared } from '../consent/coach-sharing-gate';
 import { checkInForApp } from '../check-ins/soreness';
+import { countNotKnown, type FoodsWithoutNumber } from '../food/food-not-known';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { MealPhotoService } from '../log/meal-photo.service';
@@ -921,6 +922,7 @@ export class CoachService {
       total_protein_g = 0,
       total_carbs_g = 0,
       total_fat_g = 0;
+    const withoutNumber: { foods_without_number?: FoodsWithoutNumber } = {};
     for (const entry of todayEntries) {
       const qty = entry.quantity_multiplier || 1;
       const fi = entry.food_item;
@@ -929,6 +931,7 @@ export class CoachService {
         total_protein_g += (fi.protein_g || 0) * qty;
         total_carbs_g += (fi.carbs_g || 0) * qty;
         total_fat_g += (fi.fat_g || 0) * qty;
+        countNotKnown(withoutNumber, fi);
       }
     }
 
@@ -948,6 +951,7 @@ export class CoachService {
         total_protein_g: Math.round(total_protein_g),
         total_carbs_g: Math.round(total_carbs_g),
         total_fat_g: Math.round(total_fat_g),
+        ...withoutNumber,
       },
       weight_logs: weightLogs,
       recent_workouts: workoutsWithDay,
