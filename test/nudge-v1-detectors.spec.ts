@@ -443,6 +443,11 @@ describe('a nudge is for clients only', () => {
       ['student', 'streak_broken'],
     ]);
   });
+
+  it('who began on a Thursday and came back on two Sundays is left alone until the next Sunday is over', async () => {
+    expect(await nudged(db(daysAgo(30), [4, 11, 14]))).toEqual([]);
+    expect(await nudged(db(daysAgo(30), [8, 15, 18]))).toEqual([['student', 'inactive']]);
+  });
 });
 
 describe('Detector window boundaries (no overlap)', () => {
