@@ -395,6 +395,18 @@ describe('S-FEE #629 package pricing over HTTP (production pipe + filter)', () =
     expect(db.rows[0]).toMatchObject({ billing_type: 'recurring', interval: 'month' });
   });
 
+  it('THIRTY-DAYS: the two switches of the first 30 days turn on and off, also with active subscribers', async () => {
+    const made = await call('POST', '/v1/coach/packages', { ...base, amount_cents: 2500 });
+    db.activeSubscribers = 1;
+    const path = `/v1/coach/packages/${made.body?.id}`;
+    const on = await call('PATCH', path, { first_days: true, first_days_scan: true });
+    expect(on.status).toBe(200);
+    expect(on.body).toMatchObject({ first_days: true, first_days_scan: true, amount_cents: 2500 });
+    const off = await call('PATCH', path, { first_days: false });
+    expect(off.body).toMatchObject({ first_days: false, first_days_scan: true });
+    expect((await call('PATCH', path, { first_days: 'yes' })).status).toBe(400);
+  });
+
   it('a never-published draft below $19.99 cannot be published (draft floor unchanged)', async () => {
     const created = await call('POST', '/v1/coach/packages', { ...base, amount_cents: 2500 });
     db.rows[0].amount_cents = 1000; // pre-floor draft
