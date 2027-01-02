@@ -1,3 +1,4 @@
+import { localDateKey } from '../src/notifications/nudges/nudge-detector.service';
 import { ClientAIContextService } from '../src/ai/client-ai-context.service';
 
 // Tests pin the public contract of ClientAIContextService.build:
@@ -82,13 +83,11 @@ function makePrisma(opts: {
     coachMessage: {
       // M14: service now calls findMany (last 5 messages). Wrap single-object
       // lastMsg into an array for backward compat with existing test fixtures.
-      findMany: jest.fn().mockResolvedValue(
-        opts.lastMsg == null
-          ? []
-          : Array.isArray(opts.lastMsg)
-          ? opts.lastMsg
-          : [opts.lastMsg],
-      ),
+      findMany: jest
+        .fn()
+        .mockResolvedValue(
+          opts.lastMsg == null ? [] : Array.isArray(opts.lastMsg) ? opts.lastMsg : [opts.lastMsg],
+        ),
     },
     coachGuideline: {
       findUnique: jest.fn().mockResolvedValue(opts.guidelines ?? null),
@@ -178,8 +177,8 @@ describe('ClientAIContextService.buildFresh', () => {
       carbs_g: c,
       fat_g: f,
     });
-    const day1 = new Date();
-    day1.setHours(0, 0, 0, 0);
+    // The days of a person whose zone nobody knows: those of Los Angeles.
+    const day1 = new Date(localDateKey(new Date(), 'America/Los_Angeles'));
     day1.setDate(day1.getDate() - 1);
     const day2 = new Date(day1);
     day2.setDate(day2.getDate() - 1);
@@ -376,15 +375,22 @@ describe('ClientAIContextService.buildFresh', () => {
   it('FR-1141 (Sol B2): a block either way empties a warm entry of the thread words at once; unblock restores them', async () => {
     const words = 'A distinct coach line about the deload week';
     const blocks: Array<{ blocker_id: string; blocked_id: string }> = [];
-    const prisma = makePrisma({ lastMsg: { body: words, created_at: new Date(), sender_id: 'coach-1', coach_id: 'coach-1' } });
+    const prisma = makePrisma({
+      lastMsg: { body: words, created_at: new Date(), sender_id: 'coach-1', coach_id: 'coach-1' },
+    });
     prisma.loggedFoodEntry.findMany = jest.fn().mockResolvedValue([]);
     prisma.userBlock.findMany = jest.fn(async () => blocks);
     const thread = prisma.coachMessage.findMany.getMockImplementation();
-    prisma.coachMessage.findMany = jest.fn(async (args: unknown) => (blocks.length ? [] : thread(args)));
+    prisma.coachMessage.findMany = jest.fn(async (args: unknown) =>
+      blocks.length ? [] : thread(args),
+    );
     const svc = new ClientAIContextService(prisma);
     const said = async () => JSON.stringify((await svc.build('u1')).coach);
     expect(await said()).toContain(words); // warm
-    for (const block of [{ blocker_id: 'u1', blocked_id: 'coach-1' }, { blocker_id: 'coach-1', blocked_id: 'u1' }]) {
+    for (const block of [
+      { blocker_id: 'u1', blocked_id: 'coach-1' },
+      { blocker_id: 'coach-1', blocked_id: 'u1' },
+    ]) {
       blocks.splice(0, 1, block);
       expect(await said()).not.toContain(words); // the very next read, inside the 30 s TTL
       blocks.splice(0);

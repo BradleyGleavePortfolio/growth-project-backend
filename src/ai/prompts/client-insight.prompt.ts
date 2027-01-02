@@ -57,7 +57,7 @@ export const ClientInsightPrompt: CoachAIPrompt<ClientInsightInput, ClientInsigh
     const lines: string[] = [];
     lines.push('GENERATE_CLIENT_INSIGHT');
     lines.push(`window_days: ${input.windowDays ?? 7}`);
-    lines.push(`${todayLine(ctx)} today.date is the UTC day of the food beside it.`);
+    lines.push(todayLine(ctx));
     lines.push('---');
     lines.push('CLIENT_CONTEXT:');
     lines.push(fenceUntrusted(serializeContextForPrompt(ctx, input.windowDays), 2));
