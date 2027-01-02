@@ -19,6 +19,7 @@ import { FEATURE_ROMAN_CHAT_ENABLED_ENV } from '../../../src/roman/roman.feature
 import { RomanReadToolbox } from '../../../src/roman/tools/roman-read-tools';
 import type { RomanToolbox } from '../../../src/roman/tools/roman-tool.types';
 import type { CopilotTurnService } from '../../../src/copilot/copilot-turn';
+import type { LogBoxService } from '../../../src/copilot/log-box.service';
 import { RomanTimelineReader } from '../../../src/roman/memory/roman-timeline.reader';
 import { RomanClientMemoryAugmenter } from '../../../src/roman/memory/roman-client-memory.augmenter';
 import { RomanCoachMethodAugmenter } from '../../../src/roman/playbook/roman-coach-method.augmenter';
@@ -83,6 +84,7 @@ export function makeWorld(
     augmenters?: boolean;
     wrapTools?: (t: RomanToolbox) => RomanToolbox;
     copilot?: CopilotTurnService;
+    logBox?: LogBoxService;
   } = {},
 ): HarnessWorld & { r11: R11Rows; consent: ScopedConsentReader } {
   const db = makePersonaDb();
@@ -152,6 +154,7 @@ export function makeWorld(
         )
       : null,
     r11.copilot ?? null,
+    r11.logBox ?? null,
   );
   return { db, ctx, intake, model, roman, consent: reader, r11: rows };
 }
