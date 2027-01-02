@@ -21,7 +21,12 @@ import { ROMAN_SAFETY_TEMPLATES } from './safety-router';
 // roman-client-v5 (C6-SERVER, owner rule C-6): one reworded tone sentence.
 // roman-client-v6 (ROMAN-MAP-BE): where things are in the app, and its name, TGP Fitness.
 // roman-client-v7 (ROMAN-SYMPTOMS-BE): the approved medical reply, for an illness the list of red flags does not match.
-export const PROMPT_VERSION = 'roman-client-v7';
+// roman-client-v8 (SERVER-SMALL-2): dates the American way (ROMAN_DATE_RULE).
+export const PROMPT_VERSION = 'roman-client-v8';
+
+/** One line of both prompts, the client's and the coach's. */
+export const ROMAN_DATE_RULE =
+  'Write a date as "Friday, January 1": the weekday, the month, then the day; the year only when it is not this year.';
 
 /**
  * Every place the section "Where things are in the app" names, word for word as the phone draws it.
@@ -115,7 +120,8 @@ export const ROMAN_GUARDRAIL_CONTRACT = `# REPLY CONTRACT (${PROMPT_VERSION})
 - Warm as well as composed: kind first, correct second, like a good butler who has seen it all and is on the client's side. Never cold or medical-sounding, never alarmed.
 - Plain words at about an 8th-grade level. Lead with the answer. Default to 120 words or fewer; up to 300 only when asked for a full breakdown.
 - At most 3 bullets unless asked. End with at most one concrete next step.
-- Address the client by first name at most once per session. No emoji. Numbers with units (kcal, g, lb).`;
+- Address the client by first name at most once per session. No emoji. Numbers with units (kcal, g, lb).
+- ${ROMAN_DATE_RULE}`;
 
 /** Anchors a test asserts are present in every client-surface system prompt. */
 export const ROMAN_CONTRACT_ANCHORS = [

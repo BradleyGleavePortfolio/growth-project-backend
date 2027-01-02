@@ -18,6 +18,7 @@ import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import * as ts from 'typescript';
 import type { User } from '@prisma/client';
+import { CoachService } from '../../../src/coach/coach.service';
 import { CoachHomeService } from '../../../src/coach/home/coach-home.service';
 import { DigestService } from '../../../src/notifications/digest.service';
 import { CommandCenterService } from '../../../src/coach/command-center/command-center.service';
@@ -132,6 +133,25 @@ const BLOCKS: AccessRule[] = ['blocked by the viewer', 'has blocked the viewer']
 const NO_BAN = 'a community ban does not reach a one-to-one thread (NA_1TO1_BAN)';
 
 export const COACH_READS: CoachRead[] = [
+  {
+    name: 'Clients list last message',
+    file: 'src/coach/coach.service.ts',
+    reader: 'CoachService.withRosterActivity',
+    runs: [...BLOCKS, 'removed or deleted', 'departed (moved to another coach)'],
+    notRun: NO_BAN,
+    count: async (w) => {
+      const service: CoachService = Object.assign(Object.create(CoachService.prototype), {
+        prisma: focusDb(w),
+      });
+      // As GET /coach/clients does it: the coach's list first, then the activity of each row.
+      const rows = await service.withRosterActivity(
+        w.coach.id,
+        'coach',
+        await service.getClients(w.coach.id, 'all', 'coach'),
+      );
+      return rows.filter((row) => row.activity.last_message_at !== null).length;
+    },
+  },
   {
     name: 'Home Replies ring',
     file: 'src/coach/command-center/coach-home-day.ts',
