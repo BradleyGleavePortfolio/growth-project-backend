@@ -31,6 +31,8 @@ import { muteAllStops } from '../push/push-preferences';
 import { EmailService } from '../../email/email.service';
 import { EmailTemplateKey } from '../../email/email.types';
 import { emailLinksFor, type UnsubscribeKind } from '../digest-links';
+import { realNameOrEmpty } from '../../common/person-name';
+import { firstNameOf } from '../../engagement/welcome-template';
 import { nudgeCopyFor } from './copy';
 import { QuietHoursPolicy } from './quiet-hours.policy';
 import {
@@ -377,10 +379,11 @@ export class NudgeEngineService {
     _prefs: Record<string, unknown>,
   ): Promise<NudgeChannel[]> {
     const delivered: NudgeChannel[] = [];
-    const firstName =
-      typeof candidate.context?.first_name === 'string'
-        ? (candidate.context.first_name as string)
-        : undefined;
+    // REAL-MENDS: read here, so that every trigger says the name, a nudge that waited for the morning too.
+    const user = await this.prisma.user
+      .findUnique({ where: { id: candidate.user_id }, select: { email: true, name: true } })
+      .catch(() => null);
+    const firstName = firstNameOf(realNameOrEmpty(user?.name, user?.email)) ?? undefined;
     const copy = nudgeCopyFor(candidate.trigger_type, { first_name: firstName });
     const kind = TRIGGER_TO_KIND[
       candidate.trigger_type
@@ -440,10 +443,6 @@ export class NudgeEngineService {
     // ── email ──────────────────────────────────────────────────────────
     if (channels.includes('email') && this.email) {
       try {
-        const user = await this.prisma.user.findUnique({
-          where: { id: candidate.user_id },
-          select: { email: true, name: true },
-        });
         if (user?.email) {
           // Fixed public host, like the digests. Throws without the signing
           // key, so no email goes out that cannot be turned off.
@@ -455,7 +454,7 @@ export class NudgeEngineService {
             to: user.email,
             template: TRIGGER_TO_EMAIL_TEMPLATE[candidate.trigger_type],
             data: {
-              first_name: firstName ?? deriveFirstName(user.name),
+              first_name: firstName,
               open_app_url: links.openAppUrl,
               unsubscribe_url: links.unsubscribeUrl,
             },
@@ -508,12 +507,4 @@ export class NudgeEngineService {
     );
     return { status, channels, log_id: logId };
   }
-}
-
-/** Best-effort first-name derivation from "Full Name". */
-function deriveFirstName(name: string | null | undefined): string | undefined {
-  if (!name) return undefined;
-  const trimmed = name.trim();
-  if (!trimmed) return undefined;
-  return trimmed.split(/\s+/)[0];
 }

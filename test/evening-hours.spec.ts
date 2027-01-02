@@ -118,7 +118,8 @@ describe.each(MOMENTS)('%s', (_when, now, zone, today) => {
       user_id: 'jordan',
       date: day(today, back),
     }));
-    const { prisma } = db({ ...people(zone), checkIn: rows });
+    const { prisma, tables } = db({ ...people(zone), checkIn: rows });
+    tables.checkIn.relations.user = () => true;
     expect(await new NudgeDetectorService(prisma).detectStreakBroken(new Date())).toEqual([]);
   });
 

@@ -14,6 +14,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { NudgeCandidate, NudgeTriggerType } from './nudge.types';
+import { QuietHoursPolicy } from './quiet-hours.policy';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The schema default, for a user without a preferences row. */
@@ -37,6 +38,12 @@ const DEFAULT_TZ = 'America/Los_Angeles';
 const ACTIVE_COACH_SUB_STATES = new Set(['active', 'trialing']);
 
 /**
+ * NUDGE-ROLE: every nudge speaks to a client, and its link opens a client page. An account has one role: a coach who
+ * was a client before, and a sub-coach with a head coach of their own, are coaches.
+ */
+const CLIENT = { role: 'student' } as const;
+
+/**
  * Spec §1 windows. Centralised so tests and detectors agree on the
  * exact boundaries. Tweaking a window must come with a test update.
  */
@@ -52,6 +59,8 @@ export const DETECTOR_WINDOWS = {
   /** inactive: last activity (notification, check-in) days ago. */
   inactiveMinDays: 7,
   inactiveMaxDays: 14,
+  /** how far back a person's own rhythm of check-ins is read: the two weeks above and four more. */
+  rhythmDays: 42,
 } as const;
 
 @Injectable()
@@ -69,7 +78,38 @@ export class NudgeDetectorService {
       this.detectInactive(now),
     ]);
     const all = [...a, ...b, ...c, ...d];
-    return this.filterInactiveSubscriptions(all);
+    return this.filterInactiveSubscriptions(await this.whenRhythmIsOver(all, now));
+  }
+
+  /**
+   * REAL-MENDS: nobody is told of a quiet space while their own rhythm of check-ins still runs: who checks in every
+   * Sunday is not reminded on the Tuesday after. Nor is anything decided in their night: the scan of the morning
+   * sees a check-in made by then, a nudge put off to the morning would not.
+   */
+  private async whenRhythmIsOver(all: NudgeCandidate[], now: Date): Promise<NudgeCandidate[]> {
+    const { ONBOARDING_ABANDONED } = NudgeTriggerType;
+    const ids = all.flatMap((c) => (c.trigger_type === ONBOARDING_ABANDONED ? [] : [c.user_id]));
+    if (ids.length === 0) return all;
+    const [zones, rows] = await Promise.all([
+      this.zonesOf(ids),
+      this.prisma.checkIn.findMany({
+        where: {
+          user_id: { in: ids },
+          date: { gte: new Date(now.getTime() - DETECTOR_WINDOWS.rhythmDays * DAY_MS) },
+        },
+        orderBy: [{ user_id: 'asc' }, { date: 'desc' }],
+        select: { user_id: true, date: true },
+      }),
+    ]);
+    const days = new Map<string, Date[]>();
+    for (const r of rows) days.set(r.user_id, [...(days.get(r.user_id) ?? []), r.date]);
+    return all.filter((c) => {
+      if (c.trigger_type === ONBOARDING_ABANDONED) return true;
+      const zone = zones.get(c.user_id) ?? DEFAULT_TZ;
+      if (!QuietHoursPolicy.evaluate(now, zone).allowed) return false;
+      const own = days.get(c.user_id);
+      return !own || daysSinceDate(localDateKey(now, zone), own[0]) > usualGap(own);
+    });
   }
 
   /**
@@ -155,6 +195,7 @@ export class NudgeDetectorService {
     // We pull each user's most recent check-in, then filter.
     const rows = await this.prisma.checkIn.groupBy({
       by: ['user_id'],
+      where: { user: CLIENT },
       _max: { date: true },
     });
 
@@ -208,7 +249,7 @@ export class NudgeDetectorService {
     // Pull users whose most recent check-in is 1 or 2 days stale —
     // narrow enough to keep the lookback affordable.
     const recent = await this.prisma.checkIn.findMany({
-      where: { date: { gte: lookbackStart } },
+      where: { user: CLIENT, date: { gte: lookbackStart } },
       orderBy: [{ user_id: 'asc' }, { date: 'desc' }],
       select: { user_id: true, date: true },
     });
@@ -266,7 +307,7 @@ export class NudgeDetectorService {
 
   /**
    * Onboarding abandoned (spec §1c).
-   * User created 48–96h ago, profile.onboardingCompleted is not true.
+   * Client created 48–96h ago, profile.onboardingCompleted is not true.
    * The lower bound prevents nudging brand-new users who are still
    * mid-flow; the upper bound caps the window so a long-abandoned user
    * is not re-nudged forever (inactivity will cover them later).
@@ -281,6 +322,7 @@ export class NudgeDetectorService {
 
     const users = await this.prisma.user.findMany({
       where: {
+        ...CLIENT,
         created_at: { gte: floor, lte: ceiling },
         archived_at: null,
         deleted_at: null,
@@ -288,14 +330,13 @@ export class NudgeDetectorService {
           is: { onboardingCompleted: false },
         },
       },
-      select: { id: true, name: true, created_at: true },
+      select: { id: true, created_at: true },
     });
 
     return users.map((u) => ({
       user_id: u.id,
       trigger_type: NudgeTriggerType.ONBOARDING_ABANDONED,
       signal_key: `onboarding_abandoned:${isoDate(u.created_at)}`,
-      context: { first_name: deriveFirstName(u.name) },
     }));
   }
 
@@ -314,23 +355,20 @@ export class NudgeDetectorService {
    * notification groupBy. Merge happens in memory.
    */
   async detectInactive(now: Date): Promise<NudgeCandidate[]> {
-    const oldest = new Date(
-      now.getTime() - DETECTOR_WINDOWS.inactiveMaxDays * DAY_MS,
-    );
-    const newest = new Date(
-      now.getTime() - DETECTOR_WINDOWS.inactiveMinDays * DAY_MS,
-    );
+    const oldest = new Date(now.getTime() - DETECTOR_WINDOWS.inactiveMaxDays * DAY_MS);
+    const newest = new Date(now.getTime() - DETECTOR_WINDOWS.inactiveMinDays * DAY_MS);
 
     // Users with no activity newer than `newest`. We scope to users who
     // have any history at all (created_at older than the inactive window)
     // so brand-new sign-ups don't show up here.
     const users = await this.prisma.user.findMany({
       where: {
+        ...CLIENT,
         created_at: { lte: newest },
         archived_at: null,
         deleted_at: null,
       },
-      select: { id: true, name: true },
+      select: { id: true },
     });
     if (users.length === 0) return [];
 
@@ -381,7 +419,6 @@ export class NudgeDetectorService {
         user_id: u.id,
         trigger_type: NudgeTriggerType.INACTIVE,
         signal_key: `inactive:${dayKey}`,
-        context: { first_name: deriveFirstName(u.name) },
       });
     }
     return candidates;
@@ -398,6 +435,18 @@ function isoDate(d: Date): string {
 const daysSinceDate = (day: string, date: Date) => calendarDayDiff(new Date(day), date, 'UTC');
 
 /**
+ * The days from one check-in to the next that are usual for this person, from their days, newest first: the longest
+ * gap but one, so that one holiday does not count; the longest while there are only one or two; 0 after a single
+ * check-in. Of only two gaps the shorter one counts when the longer one is a pause of two weeks or more.
+ */
+function usualGap(days: Date[]): number {
+  const gaps = days.slice(1).map((d, i) => daysSinceDate(isoDate(days[i]), d));
+  gaps.sort((a, b) => b - a);
+  const [longest = 0, next = longest] = gaps;
+  return gaps.length > 2 || longest >= DETECTOR_WINDOWS.inactiveMaxDays ? next : longest;
+}
+
+/**
  * Calendar-day difference in a given IANA timezone.
  *
  * Returns the integer number of local-calendar days between `earlier`
@@ -408,11 +457,7 @@ const daysSinceDate = (day: string, date: Date) => calendarDayDiff(new Date(day)
  *
  * Used by detectStreakBroken (audit P2-2). Exported for testing.
  */
-export function calendarDayDiff(
-  later: Date,
-  earlier: Date,
-  timezone: string,
-): number {
+export function calendarDayDiff(later: Date, earlier: Date, timezone: string): number {
   const laterKey = localDateKey(later, timezone);
   const earlierKey = localDateKey(earlier, timezone);
   // Reinterpret the two YYYY-MM-DD strings as UTC midnights so we can
@@ -437,11 +482,4 @@ function maxDate(a: Date | null, b: Date | null): Date | null {
   if (!a) return b;
   if (!b) return a;
   return a.getTime() > b.getTime() ? a : b;
-}
-
-function deriveFirstName(name: string | null | undefined): string | undefined {
-  if (!name) return undefined;
-  const trimmed = name.trim();
-  if (!trimmed) return undefined;
-  return trimmed.split(/\s+/)[0];
 }

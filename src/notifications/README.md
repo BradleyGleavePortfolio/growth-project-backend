@@ -31,7 +31,7 @@ only `muted`. `NotificationsService.pushToCoach` has no caller outside its spec.
 | `coach_client_moved` | on | n/a | n/a | none | row kept | Coach (the coach a client left for TGP's house coach; SWITCH-TELL-BE; one in-app row written with Prisma, no push) |
 | `coach_request_waiting` | n/a | on | n/a | none | push muted | Coach (COACH-REQUEST-PUSH-BE: a client tapped Send on a suggestion of Roman's, `CopilotService.send` in `copilot/copilot.service.ts`; one kind and the same words for every kind of request. No row in Notifications: the list of drafts is the list, and its count stands in the inbox and on Home. Silent while another request the same client sent in the last 10 minutes still waits; a push held for quiet hours is dropped when no request of a client the coach has now waits any more) |
 | `client_digest` | off | off | on | `digest_*` | email muted | Client |
-| `coach_digest` | off | off | on | `digest_*` | email muted | Coach (after the email goes out, one inbox row on the `email` channel says the summary was sent) |
+| `coach_digest` | off | off | on | `digest_*` | email muted | Coach (after the email goes out, one row on the `email` channel records that the summary was sent; the inbox neither lists nor counts it) |
 | `workout_reminder` | on | on | n/a | `workout_reminder_*` | row kept, push muted (note 2) | Client (C05 item 7; the family has `workout_reminder_inapp` and `workout_reminder_push` only) |
 | `workout_assigned` | on | on | n/a | `workout_reminder_*` | row kept, push muted | Client (FU-WORKLOG-126: the workout reminder switches; one inbox row on the `push` channel, so `workout_reminder_push` gates the row too; the workout builder and the program library also queue the device push, the AI assign-workout path writes only the row) |
 | `workout_updated` | on | on | n/a | none | row kept, push muted | Client (PLAN-DAYS-TELL-BE: a coach's change of the workout the client does next, through `tellWorkoutChange` in `workout-builder/workout-change-notice.ts`: one in-app row and one push, at most one per workout in 10 minutes and none while a push for it waits; a push held for quiet hours is dropped when the day was put back, is done, left out, gone or over. The workout reminder switches do not stop it) |
@@ -40,10 +40,10 @@ only `muted`. `NotificationsService.pushToCoach` has no caller outside its spec.
 | `drip_released` | on | on | off | `drip_released_*` | row kept, push muted | Client (buyer) |
 | `coach_new_purchase` | on | on | off | `coach_new_purchase_*` | passes (money) | Coach (SALE-ALERT-BE: the buyer's and the package's name are read after the purchase is saved; one that can not be read becomes "A new client" or "your package") |
 | `booking_requested`, `booking_confirmed`, `booking_declined`, `booking_cancelled`, `booking_rescheduled`, `booking_reminder_24h`, `booking_reminder_1h`, `booking_link_needed`, `booking_link_ready`, `booking_request_expired` | on | on | off | `booking_*` | row kept, push muted | Client + Coach |
-| `nudge_missed_checkin` | on | on | off | `nudge_missed_checkin_*` | row kept, push and email muted (note 2) | Client or Coach: any user whose last check-in is at least 2 and under 7 days old (note 3) |
-| `nudge_streak_broken` | on | on | off | `nudge_practice_paused_*` | row kept, push and email muted (note 2) | Client or Coach: any user whose run of 7 or more daily check-ins stopped 1 or 2 days ago (note 3) |
-| `nudge_onboarding_abandoned` | on | on | on | `nudge_onboarding_abandoned_*` | row kept, push and email muted (note 2) | Client or Coach: any user whose account is 48 to 96 hours old and has not finished onboarding (note 3) |
-| `nudge_inactive` | on | on | on | `nudge_inactive_*` | row kept, push and email muted (note 2) | Client or Coach: any user whose last check-in or read notification is 7 to 14 days old (note 3) |
+| `nudge_missed_checkin` | on | on | off | `nudge_missed_checkin_*` | row kept, push and email muted (note 2) | Client: one whose last check-in is at least 2 and under 7 days old (note 3) |
+| `nudge_streak_broken` | on | on | off | `nudge_practice_paused_*` | row kept, push and email muted (note 2) | Client: one whose run of 7 or more daily check-ins stopped 1 or 2 days ago (note 3) |
+| `nudge_onboarding_abandoned` | on | on | on | `nudge_onboarding_abandoned_*` | row kept, push and email muted (note 2) | Client: one whose account is 48 to 96 hours old and has not finished onboarding (note 3) |
+| `nudge_inactive` | on | on | on | `nudge_inactive_*` | row kept, push and email muted (note 2) | Client: one whose last check-in or read notification is 7 to 14 days old (note 3) |
 | `dunning_blocker` | on | n/a | n/a | none | passes (money) | Client (the Day 3, Day 7 and dispute payment blocker, and the full-refund notice; the payment push and emails come from `dunning-v2.dispatcher.ts` through `pushToUser` and `EmailService`, outside this kind) |
 | `first_payment` | on | n/a | n/a | none | passes (money) | Coach (an in-app row plus a hidden `push` twin row; no device push is sent) |
 | `trial_ending` | on | on | on | none | passes (money) | Client (`TrialNoticeService` writes the row, sends the push with `pushToUser` and sends the trial email; it reads no email flag) |
@@ -94,11 +94,12 @@ and drives every safety key and every money sender with Mute all on.
   in-app channel on is `suppressed_muted`) and `community/notifications/community-notifications.service.ts` (the push obeys Mute all; it writes its
   inbox row only when it goes on to try the push, see the community section below).
   `packages/trials/trial-notice.service.ts` passes `MUTE_ALL_PASS` and `checkout/plan-renewal/switch-tell.ts` no longer reads `muted`.
-- Note 3: the nudge detectors (`notifications/nudges/nudge-detector.service.ts`) have no role filter, and the nudge engine sends
-  to the user each detector picks. A coach or the owner can log check-ins through the client `/check-ins` route, and the
-  onboarding and inactivity detectors read every account, so a coach can get any of the four nudges. Before sending, `scanAll` drops
-  a coach whose `CoachSubscription` is not `active` or `trialing` and a client whose `ClientPurchase` rows are all inactive;
-  a user with no such row is kept.
+- Note 3: the nudge detectors (`notifications/nudges/nudge-detector.service.ts`) pick accounts with the role `student` only, and the
+  nudge engine sends to the user each detector picks: the words and the links of all four are a client's. Before sending, `scanAll` drops
+  who has a `CoachSubscription` that is not `active` or `trialing` and a client whose `ClientPurchase` rows are all inactive;
+  a user with no such row is kept. It also drops, but for the onboarding one, whoever is still inside their own rhythm of check-ins
+  (`usualGap`: who checks in every Sunday is left alone until that Sunday has gone by) or in their night. The engine reads the first
+  name itself when it sends; without a real one the sentence starts with a capital letter.
 
 ### Community v1-4 push kinds
 

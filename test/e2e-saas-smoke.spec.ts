@@ -37,7 +37,9 @@ function fakeClientAttach() {
     coachProfile: {
       findUnique: jest.fn(async ({ where }: any) => {
         if (where.invite_code) {
-          return Object.values(profiles).find((p: any) => p.invite_code === where.invite_code) ?? null;
+          return (
+            Object.values(profiles).find((p: any) => p.invite_code === where.invite_code) ?? null
+          );
         }
         if (where.user_id) return profiles[where.user_id] ?? null;
         return null;
@@ -70,25 +72,28 @@ function fakeClientAttach() {
     coachSubscription: {
       findUnique: jest.fn(async () => ({ status: 'active' })),
     },
-    $transaction: jest.fn(async (fn: any) => fn({
-      inviteCode: { findUnique: jest.fn(), updateMany: jest.fn() },
-      inviteRedemption: { create: jest.fn(async ({ data }: any) => ({ id: 'red-1', ...data })) }, // A2 signup ledger
-      user: {
-        findUnique: jest.fn(async ({ where }: any) => users[where.id] ?? null),
-        update: jest.fn(async ({ where, data }: any) => {
-          const row = users[where.id];
-          Object.assign(row, data);
-          return row;
-        }),
-        // Canonical attach writes conditionally (student, coach_id IS NULL).
-        updateMany: jest.fn(async ({ where, data }: any) => {
-          const row = users[where.id];
-          if (!row || row.role !== where.role || (row.coach_id ?? null) !== where.coach_id) return { count: 0 };
-          Object.assign(row, data);
-          return { count: 1 };
-        }),
-      },
-    })),
+    $transaction: jest.fn(async (fn: any) =>
+      fn({
+        inviteCode: { findUnique: jest.fn(), updateMany: jest.fn() },
+        inviteRedemption: { create: jest.fn(async ({ data }: any) => ({ id: 'red-1', ...data })) }, // A2 signup ledger
+        user: {
+          findUnique: jest.fn(async ({ where }: any) => users[where.id] ?? null),
+          update: jest.fn(async ({ where, data }: any) => {
+            const row = users[where.id];
+            Object.assign(row, data);
+            return row;
+          }),
+          // Canonical attach writes conditionally (student, coach_id IS NULL).
+          updateMany: jest.fn(async ({ where, data }: any) => {
+            const row = users[where.id];
+            if (!row || row.role !== where.role || (row.coach_id ?? null) !== where.coach_id)
+              return { count: 0 };
+            Object.assign(row, data);
+            return { count: 1 };
+          }),
+        },
+      }),
+    ),
     _users: users,
     _profiles: profiles,
   };
@@ -129,8 +134,8 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
           findMany: jest.fn(),
         },
         coachProfile: {
-          findUnique: jest.fn(async ({ where }: any) =>
-            profiles.find((p) => p.user_id === where.user_id) ?? null,
+          findUnique: jest.fn(
+            async ({ where }: any) => profiles.find((p) => p.user_id === where.user_id) ?? null,
           ),
           create: jest.fn(async ({ data }: any) => {
             const row = { id: `cp-${profiles.length + 1}`, ...data };
@@ -165,16 +170,16 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
 
     it('refuses to demote the acting owner (keeps at least one owner online)', async () => {
       const { admin } = buildAdmin();
-      await expect(
-        admin.promoteUser('owner-1', 'owner-1', 'coach'),
-      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(admin.promoteUser('owner-1', 'owner-1', 'coach')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
     });
 
     it('404s when target user is missing', async () => {
       const { admin } = buildAdmin();
-      await expect(
-        admin.promoteUser('owner-1', 'ghost', 'coach'),
-      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(admin.promoteUser('owner-1', 'ghost', 'coach')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
   });
 
@@ -188,9 +193,27 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
 
     function buildAuth() {
       const prisma: any = { user: { findUnique: jest.fn() } };
-      const inviteCodes = new InviteCodesService(prisma, { capture: jest.fn(), identify: jest.fn() } as any, { send: jest.fn().mockResolvedValue({ status: "logged", providerMessageId: null, idempotencyKey: "stub" }) } as any, { write: jest.fn() } as any);
+      const inviteCodes = new InviteCodesService(
+        prisma,
+        { capture: jest.fn(), identify: jest.fn() } as any,
+        {
+          send: jest.fn().mockResolvedValue({
+            status: 'logged',
+            providerMessageId: null,
+            idempotencyKey: 'stub',
+          }),
+        } as any,
+        { write: jest.fn() } as any,
+      );
       const analytics: any = { capture: jest.fn() };
-      const auth = new AuthService(prisma, inviteCodes, analytics, { write: jest.fn(async () => {}), list: jest.fn(async () => []) } as any, { isConfigured: () => false, getAudiences: () => [], verify: jest.fn() } as any, { isConfigured: () => false, getAudiences: () => [], verify: jest.fn() } as any);
+      const auth = new AuthService(
+        prisma,
+        inviteCodes,
+        analytics,
+        { write: jest.fn(async () => {}), list: jest.fn(async () => []) } as any,
+        { isConfigured: () => false, getAudiences: () => [], verify: jest.fn() } as any,
+        { isConfigured: () => false, getAudiences: () => [], verify: jest.fn() } as any,
+      );
       return { auth, inviteCodes, prisma };
     }
 
@@ -245,7 +268,18 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
         inviteCode: { findUnique: jest.fn(async () => null) },
         coachSubscription: { findUnique: jest.fn(async () => ({ status: 'active' })) },
       };
-      const inviteCodes = new InviteCodesService(prisma, { capture: jest.fn(), identify: jest.fn() } as any, { send: jest.fn().mockResolvedValue({ status: "logged", providerMessageId: null, idempotencyKey: "stub" }) } as any, { write: jest.fn() } as any);
+      const inviteCodes = new InviteCodesService(
+        prisma,
+        { capture: jest.fn(), identify: jest.fn() } as any,
+        {
+          send: jest.fn().mockResolvedValue({
+            status: 'logged',
+            providerMessageId: null,
+            idempotencyKey: 'stub',
+          }),
+        } as any,
+        { write: jest.fn() } as any,
+      );
       const result = await inviteCodes.previewCode('GP-ABCDEF');
       expect(result).toEqual({
         valid: true,
@@ -272,7 +306,18 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
         inviteCode: { findUnique: jest.fn(async () => null) },
         coachSubscription: { findUnique: jest.fn(async () => ({ status: 'paused' })) },
       };
-      const inviteCodes = new InviteCodesService(prisma, { capture: jest.fn(), identify: jest.fn() } as any, { send: jest.fn().mockResolvedValue({ status: "logged", providerMessageId: null, idempotencyKey: "stub" }) } as any, { write: jest.fn() } as any);
+      const inviteCodes = new InviteCodesService(
+        prisma,
+        { capture: jest.fn(), identify: jest.fn() } as any,
+        {
+          send: jest.fn().mockResolvedValue({
+            status: 'logged',
+            providerMessageId: null,
+            idempotencyKey: 'stub',
+          }),
+        } as any,
+        { write: jest.fn() } as any,
+      );
       const result = await inviteCodes.previewCode('GP-PAUSED');
       expect(result).toMatchObject({ valid: true, coach_id: 'coach-1' });
     });
@@ -282,7 +327,18 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
         coachProfile: { findUnique: jest.fn(async () => null) },
         inviteCode: { findUnique: jest.fn(async () => null) },
       };
-      const inviteCodes = new InviteCodesService(prisma, { capture: jest.fn(), identify: jest.fn() } as any, { send: jest.fn().mockResolvedValue({ status: "logged", providerMessageId: null, idempotencyKey: "stub" }) } as any, { write: jest.fn() } as any);
+      const inviteCodes = new InviteCodesService(
+        prisma,
+        { capture: jest.fn(), identify: jest.fn() } as any,
+        {
+          send: jest.fn().mockResolvedValue({
+            status: 'logged',
+            providerMessageId: null,
+            idempotencyKey: 'stub',
+          }),
+        } as any,
+        { write: jest.fn() } as any,
+      );
       const result = await inviteCodes.previewCode('GP-GHOST0');
       expect(result).toEqual({ valid: false });
     });
@@ -299,8 +355,26 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
     it('rejects signup without a code when COACH_CODE_GATE_ENABLED=true', async () => {
       process.env.COACH_CODE_GATE_ENABLED = 'true';
       const prisma: any = { user: { findUnique: jest.fn() } };
-      const inviteCodes = new InviteCodesService(prisma, { capture: jest.fn(), identify: jest.fn() } as any, { send: jest.fn().mockResolvedValue({ status: "logged", providerMessageId: null, idempotencyKey: "stub" }) } as any, { write: jest.fn() } as any);
-      const auth = new AuthService(prisma, inviteCodes, { capture: jest.fn() } as any, { write: jest.fn(async () => {}), list: jest.fn(async () => []) } as any, { isConfigured: () => false, getAudiences: () => [], verify: jest.fn() } as any, { isConfigured: () => false, getAudiences: () => [], verify: jest.fn() } as any);
+      const inviteCodes = new InviteCodesService(
+        prisma,
+        { capture: jest.fn(), identify: jest.fn() } as any,
+        {
+          send: jest.fn().mockResolvedValue({
+            status: 'logged',
+            providerMessageId: null,
+            idempotencyKey: 'stub',
+          }),
+        } as any,
+        { write: jest.fn() } as any,
+      );
+      const auth = new AuthService(
+        prisma,
+        inviteCodes,
+        { capture: jest.fn() } as any,
+        { write: jest.fn(async () => {}), list: jest.fn(async () => []) } as any,
+        { isConfigured: () => false, getAudiences: () => [], verify: jest.fn() } as any,
+        { isConfigured: () => false, getAudiences: () => [], verify: jest.fn() } as any,
+      );
       await expect(
         auth.signupWithCode({
           email: 'c@c.test',
@@ -317,8 +391,26 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
         coachProfile: { findUnique: jest.fn(async () => null) },
         inviteCode: { findUnique: jest.fn(async () => null) },
       };
-      const inviteCodes = new InviteCodesService(prisma, { capture: jest.fn(), identify: jest.fn() } as any, { send: jest.fn().mockResolvedValue({ status: "logged", providerMessageId: null, idempotencyKey: "stub" }) } as any, { write: jest.fn() } as any);
-      const auth = new AuthService(prisma, inviteCodes, { capture: jest.fn() } as any, { write: jest.fn(async () => {}), list: jest.fn(async () => []) } as any, { isConfigured: () => false, getAudiences: () => [], verify: jest.fn() } as any, { isConfigured: () => false, getAudiences: () => [], verify: jest.fn() } as any);
+      const inviteCodes = new InviteCodesService(
+        prisma,
+        { capture: jest.fn(), identify: jest.fn() } as any,
+        {
+          send: jest.fn().mockResolvedValue({
+            status: 'logged',
+            providerMessageId: null,
+            idempotencyKey: 'stub',
+          }),
+        } as any,
+        { write: jest.fn() } as any,
+      );
+      const auth = new AuthService(
+        prisma,
+        inviteCodes,
+        { capture: jest.fn() } as any,
+        { write: jest.fn(async () => {}), list: jest.fn(async () => []) } as any,
+        { isConfigured: () => false, getAudiences: () => [], verify: jest.fn() } as any,
+        { isConfigured: () => false, getAudiences: () => [], verify: jest.fn() } as any,
+      );
       await expect(
         auth.signupWithCode({
           email: 'c@c.test',
@@ -346,11 +438,19 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
         subscription_status: 'active',
         user: { id: 'coach-1', role: 'coach' },
       };
-      const inviteCodes = new InviteCodesService(fake as any, { capture: jest.fn(), identify: jest.fn() } as any, { send: jest.fn().mockResolvedValue({ status: "logged", providerMessageId: null, idempotencyKey: "stub" }) } as any, { write: jest.fn() } as any);
-      const result = await inviteCodes.attachUserToCoachByCode(
-        'student-1',
-        'GP-LINK01',
+      const inviteCodes = new InviteCodesService(
+        fake as any,
+        { capture: jest.fn(), identify: jest.fn() } as any,
+        {
+          send: jest.fn().mockResolvedValue({
+            status: 'logged',
+            providerMessageId: null,
+            idempotencyKey: 'stub',
+          }),
+        } as any,
+        { write: jest.fn() } as any,
       );
+      const result = await inviteCodes.attachUserToCoachByCode('student-1', 'GP-LINK01');
       expect(result.role).toBe('student');
       expect(result.coach_id).toBe('coach-1');
     });
@@ -364,13 +464,24 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
         subscription_status: 'active',
         user: { id: 'coach-1', role: 'coach' },
       };
-      const inviteCodes = new InviteCodesService(fake as any, { capture: jest.fn(), identify: jest.fn() } as any, { send: jest.fn().mockResolvedValue({ status: "logged", providerMessageId: null, idempotencyKey: "stub" }) } as any, { write: jest.fn() } as any);
+      const inviteCodes = new InviteCodesService(
+        fake as any,
+        { capture: jest.fn(), identify: jest.fn() } as any,
+        {
+          send: jest.fn().mockResolvedValue({
+            status: 'logged',
+            providerMessageId: null,
+            idempotencyKey: 'stub',
+          }),
+        } as any,
+        { write: jest.fn() } as any,
+      );
       await expect(
         inviteCodes.attachUserToCoachByCode('owner-1', 'GP-OWN001'),
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
 
-    it('TM-P1: links when the coach\'s old subscription row is paused (no plan lock)', async () => {
+    it("TM-P1: links when the coach's old subscription row is paused (no plan lock)", async () => {
       const fake = fakeClientAttach();
       fake._users['student-1'] = {
         id: 'student-1',
@@ -384,7 +495,18 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
         user: { id: 'coach-1', role: 'coach' },
       };
       fake.coachSubscription.findUnique = jest.fn(async () => ({ status: 'paused' }));
-      const inviteCodes = new InviteCodesService(fake as any, { capture: jest.fn(), identify: jest.fn() } as any, { send: jest.fn().mockResolvedValue({ status: "logged", providerMessageId: null, idempotencyKey: "stub" }) } as any, { write: jest.fn() } as any);
+      const inviteCodes = new InviteCodesService(
+        fake as any,
+        { capture: jest.fn(), identify: jest.fn() } as any,
+        {
+          send: jest.fn().mockResolvedValue({
+            status: 'logged',
+            providerMessageId: null,
+            idempotencyKey: 'stub',
+          }),
+        } as any,
+        { write: jest.fn() } as any,
+      );
       await expect(
         inviteCodes.attachUserToCoachByCode('student-1', 'GP-PAUS01'),
       ).resolves.toMatchObject({ coach_id: 'coach-1' });
@@ -566,7 +688,10 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
       const created = await svc.sendAsCoach('coach-1', 'student-1', 'Hey, nice work!');
       expect(created.body).toBe('Hey, nice work!');
       expect(messages).toHaveLength(1);
-      expect(supabase.pingChat).toHaveBeenCalledWith({ coachId: 'coach-1', clientId: 'student-1' }, 'new-message');
+      expect(supabase.pingChat).toHaveBeenCalledWith(
+        { coachId: 'coach-1', clientId: 'student-1' },
+        'new-message',
+      );
     });
 
     it('coach 404s when targeting a foreign client (no leak)', async () => {
@@ -634,9 +759,7 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
         },
       };
       const guard = new SubscriptionGuard(prisma, makeFreeReflector());
-      await expect(
-        guard.canActivate(ctxFor({ id: 'c', role: 'coach' })),
-      ).resolves.toBe(true);
+      await expect(guard.canActivate(ctxFor({ id: 'c', role: 'coach' }))).resolves.toBe(true);
     });
 
     it('enforce mode: active and trialing pass, canceled and stale past_due fail (on Pro endpoints)', async () => {
@@ -699,9 +822,7 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
         coachSubscription: { findUnique: jest.fn() },
       };
       const guard = new SubscriptionGuard(prisma, makeFreeReflector());
-      await expect(
-        guard.canActivate(ctxFor({ id: 'o', role: 'owner' })),
-      ).resolves.toBe(true);
+      await expect(guard.canActivate(ctxFor({ id: 'o', role: 'owner' }))).resolves.toBe(true);
     });
   });
 });
