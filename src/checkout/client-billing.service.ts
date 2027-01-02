@@ -40,6 +40,7 @@ import { dunningErrorCode } from './dunning-v2/dunning-v2.safe-error';
 import {
   closePlanAtStripe,
   isClosedUnpaid,
+  previewOrKept,
   returnLineId,
   startPeriodToday,
 } from './dunning-v2/closed-plan';
@@ -517,9 +518,11 @@ export class ClientBillingService {
   }
 
   /** CLOSED-PLAN-BE: the one line of a closed plan. Its bill is made by `comeBack`, once the client approved it. */
-  private async periodFromToday(purchase: ClientPurchase): Promise<StripeInvoiceObject> {
-    const period = await this.stripe.previewPeriodFromToday(
+  private async periodFromToday(purchase: PurchaseWithDunning): Promise<StripeInvoiceObject> {
+    const period = await previewOrKept(
+      this.stripe,
       purchase.stripe_subscription_id as string,
+      purchase.dunning?.last_failed_amount_cents ?? purchase.amount_cents,
     );
     return { ...period, id: returnLineId(purchase.id) };
   }
@@ -1011,7 +1014,9 @@ export class ClientBillingService {
    * Stripe's canonical state.
    *
    *   - the invoice re-read fails            -> `unknown` (never "unpaid");
-   *   - open / draft                         -> `open` (conclusively unpaid);
+   *   - open / draft                         -> `open` (conclusively unpaid),
+   *     but `unknown` while its payment is `succeeded` / `processing`: the
+   *     bank said yes and the bill follows in a moment;
    *   - void / uncollectible                 -> `closed`;
    *   - paid, line `paying` / `uncertain` (the answer of OUR call is not
    *     known): within PAY_KEY_REPLAY_WINDOW_MS of the intent the call is
@@ -1038,7 +1043,10 @@ export class ClientBillingService {
     const fresh = await this.safeRetrieveInvoice(prior.invoice_id);
     if (!fresh) return { kind: 'unknown' };
     if (fresh.status === 'void' || fresh.status === 'uncollectible') return { kind: 'closed' };
-    if (fresh.status !== 'paid') return { kind: 'open' };
+    if (fresh.status !== 'paid') {
+      const pi = typeof fresh.payment_intent === 'object' ? fresh.payment_intent?.status : null;
+      return { kind: pi === 'succeeded' || pi === 'processing' ? 'unknown' : 'open' };
+    }
     if (prior.result === 'paying' || prior.result === 'uncertain') {
       if (!this.keyReplayable(prior, fallbackIntentAt)) {
         // The reconciler settles intents within the hour, so this means it
@@ -2706,7 +2714,8 @@ export class ClientBillingService {
           fence: lease.fence,
           lines: this.toJson(lines),
           error_code: errorCode,
-          ...(complete ? { completed_at: new Date() } : {}),
+          // Null again when the same card update goes on after a finished answer.
+          completed_at: complete ? new Date() : null,
         },
       });
     });

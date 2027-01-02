@@ -26,7 +26,12 @@ import { effectiveLock, otherLiveAccessWhere } from './dunning-effective-access'
 import { closedUnpaidPlans } from './unpaid-plan-pieces';
 import { dunningErrorCode } from './dunning-v2.safe-error';
 import { formatMinor } from '../client-billing.money';
-import { CLOSED_PLAN_BANK_STEP_MS, closePlanAtStripe, isClosedUnpaid } from './closed-plan';
+import {
+  CLOSED_PLAN_BANK_STEP_MS,
+  closePlanAtStripe,
+  isClosedUnpaid,
+  previewOrKept,
+} from './closed-plan';
 import { planEndedAt } from '../plan-renewal/plan-renewal.state';
 import { DISPUTE_CLOSED, DISPUTE_KEEPS_SALE } from '../dispute-status';
 import {
@@ -1068,11 +1073,13 @@ export class DunningV2Service {
             created_at: { gt: new Date(now.getTime() - CLOSED_PLAN_BANK_STEP_MS) },
           },
         });
+        if (bankStep) return;
+        // What the page says coming back costs: one period as Stripe bills it now, not the bill that failed. Asked
+        // before anything is stopped.
+        const kept = cycle.last_failed_amount_cents ?? purchase.amount_cents;
+        const period = await previewOrKept(this.stripe, subscriptionId, kept);
         // `paid`: invoice.paid, or the client's next card update, opens the plan.
-        if (bankStep || (await closePlanAtStripe(this.stripe, subscriptionId, key)) === 'paid')
-          return;
-        // What the page says coming back costs: one period as Stripe bills it now, not the bill that failed.
-        const period = await this.stripe.previewPeriodFromToday(subscriptionId);
+        if ((await closePlanAtStripe(this.stripe, subscriptionId, key)) === 'paid') return;
         amount = period.amount_due;
       } else {
         await this.stripe.resumeSubscriptionCollection({
@@ -1153,7 +1160,11 @@ export class DunningV2Service {
       if (wasLocked) {
         await w.dunningState.update({
           where: { id: state.id },
-          data: { locked_out_at: null },
+          // A pause that began at Stripe and was never recorded (no answer) is lifted by the next sweep.
+          data: {
+            locked_out_at: null,
+            ...(via === 'retry' ? { billing_paused_at: new Date() } : {}),
+          },
         });
         await w.clientPurchase.update({
           where: { id: purchaseId },

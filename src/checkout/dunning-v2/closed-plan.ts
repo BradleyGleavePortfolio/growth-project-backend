@@ -1,8 +1,9 @@
 import type { DunningState } from '@prisma/client';
-import type {
-  StripeConnectApiService,
-  StripeInvoiceObject,
-  StripeSubscriptionObject,
+import {
+  StripeConnectApiError,
+  type StripeConnectApiService,
+  type StripeInvoiceObject,
+  type StripeSubscriptionObject,
 } from '../../connect/stripe-connect-api.service';
 import { isCoachAccountHoldReason } from './coach-account-hold';
 import { isBillingPauseReason } from './dunning-cycle';
@@ -44,32 +45,61 @@ export function isClosedUnpaid(
 const newestBill = ({ latest_invoice: bill }: StripeSubscriptionObject): string | null =>
   typeof bill === 'string' ? bill : null;
 
-/** Nothing new, then nothing open. 'paid': a bill was paid in between, so billing goes on and the payment opens the plan. */
+/**
+ * Nothing open, nothing new. The old bills go first and the pause comes after, so a payment in between is seen before
+ * anything rests; then once more, for a bill born in between. 'paid': a bill was paid in between, so billing goes on
+ * and the payment opens the plan.
+ */
 export async function closePlanAtStripe(
   stripe: StripeConnectApiService,
   subscriptionId: string,
   key: string,
 ): Promise<'closed' | 'paid'> {
-  await stripe.pauseSubscriptionCollection({ subscriptionId, idempotencyKey: `${key}:pause` });
-  const drafts = await stripe.listDraftInvoices(subscriptionId);
-  for (const { id } of drafts.data ?? []) if (id) await stripe.finalizeInvoice(id);
-  let paid = false;
-  for (const { id } of await stripe.listOpenInvoices(subscriptionId)) {
-    try {
-      await stripe.voidInvoice(id, `${key}:void:${id}`);
-    } catch (err) {
-      const { status } = await stripe.retrieveInvoice(id);
-      if (status === 'paid') paid = true;
-      else if (status !== 'void') throw err;
+  for (const pass of ['before the pause', 'after it']) {
+    const drafts = await stripe.listDraftInvoices(subscriptionId);
+    for (const { id } of drafts.data ?? []) if (id) await stripe.finalizeInvoice(id);
+    let paid = false;
+    for (const { id } of await stripe.listOpenInvoices(subscriptionId)) {
+      try {
+        await stripe.voidInvoice(id, `${key}:void:${id}`);
+      } catch (err) {
+        const { status } = await stripe.retrieveInvoice(id);
+        if (status === 'paid') paid = true;
+        else if (status !== 'void') throw err;
+      }
     }
+    if (!paid) {
+      const id = newestBill(await stripe.retrieveSubscription(subscriptionId));
+      paid = id !== null && (await stripe.retrieveInvoice(id)).status === 'paid';
+    }
+    if (paid) {
+      const idempotencyKey = `${key}:resume`;
+      await stripe.resumeSubscriptionCollection({ subscriptionId, idempotencyKey });
+      return 'paid';
+    }
+    if (pass === 'before the pause')
+      await stripe.pauseSubscriptionCollection({ subscriptionId, idempotencyKey: `${key}:pause` });
   }
-  if (!paid) {
-    const id = newestBill(await stripe.retrieveSubscription(subscriptionId));
-    paid = id !== null && (await stripe.retrieveInvoice(id)).status === 'paid';
+  return 'closed';
+}
+
+/**
+ * What one period from today costs. Nobody has seen yet whether Stripe shows that while collection rests: where it says
+ * no, the amount kept on the cycle. The bill itself is held against what the client approved before it is paid. No
+ * answer (429, 5xx) is no such no.
+ */
+export async function previewOrKept(
+  stripe: StripeConnectApiService,
+  subscriptionId: string,
+  kept: number,
+): Promise<StripeInvoiceObject> {
+  try {
+    return await stripe.previewPeriodFromToday(subscriptionId);
+  } catch (err) {
+    if (!(err instanceof StripeConnectApiError)) throw err;
+    if (err.httpStatus >= 500 || err.httpStatus === 429) throw err;
+    return { id: '', status: 'draft', amount_due: kept, amount_remaining: kept };
   }
-  if (!paid) return 'closed';
-  await stripe.resumeSubscriptionCollection({ subscriptionId, idempotencyKey: `${key}:resume` });
-  return 'paid';
 }
 
 /** One open bill for one period from today. A bill that was still born under the pause is void: then once more. */
