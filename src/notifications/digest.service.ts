@@ -407,11 +407,12 @@ export class DigestService {
       },
     });
 
-    // Weekly stats.
+    // Weekly stats: the seven whole days before the coach's own, as in a client's digest. That day is left out: in
+    // Hawaii it is nearly over when the mail goes out, and made eight days of seven.
     const weeklyCheckinsCount =
       _type === 'weekly'
         ? await this.prisma.checkIn.count({
-            where: { ...shared, date: { gte: sevenDaysAgo } },
+            where: { ...shared, date: { gte: sevenDaysAgo, lt: today } },
           })
         : 0;
 

@@ -8,6 +8,8 @@ import { ConsentService } from '../src/consent/consent.service';
 import { DigestService } from '../src/notifications/digest.service';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { PrismaService } from '../src/prisma.service';
+import { whereMatches } from './utils/notification-where';
+import { stub } from './utils/trial-fakes';
 
 type Where = { coach_id?: string; user_id?: { in: string[] } };
 
@@ -83,4 +85,47 @@ it("coach digest: a moved client's check-ins and unread messages leave the forme
     avgConsistencyPct: 14, // 1 check-in / (1 sharing client x 7 days)
   });
   expect(current.alertClients).toEqual([]);
+});
+
+// NUDGE-ROLE: the weekly mail goes out on Sunday at 08:00 UTC, when it is still Saturday in Hawaii and in Alaska in
+// winter. There the coach's own day was counted beside the seven before it: 8 of 7, 114 percent.
+describe('the weekly summary of a coach counts seven days wherever the coach is', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it.each([
+    ['2027-01-17', 'Pacific/Honolulu'],
+    ['2027-01-17', 'America/Anchorage'],
+    ['2027-07-18', 'America/Anchorage'],
+    ['2027-01-17', 'America/Los_Angeles'],
+    ['2027-03-14', 'America/New_York'],
+    ['2027-01-17', 'Europe/Berlin'],
+    ['2027-01-17', 'Pacific/Kiritimati'],
+  ])('Sunday %s, a coach in %s', async (sunday, timezone) => {
+    const now = new Date(`${sunday}T08:00:00Z`);
+    jest.useFakeTimers({ now, doNotFake: ['nextTick', 'setImmediate'] });
+    // A client who checks in every day, the send day too: where the client is, it may be a day later than at the coach's.
+    const rows = Array.from({ length: 15 }, (_, back) => ({
+      user_id: 'jordan',
+      date: new Date(Date.parse(sunday) - back * 86_400_000),
+    }));
+    const hits = (args: { where: unknown }) => rows.filter((r) => whereMatches(r, args.where));
+    const prisma = {
+      user: { findMany: async () => [{ id: 'jordan', name: 'Jordan Reed' }] },
+      checkIn: {
+        count: async (args: { where: unknown }) => hits(args).length,
+        findMany: async (args: { where: unknown }) => hits(args),
+      },
+      coachMessage: { count: async () => 0 },
+      notificationPreferences: {
+        findUnique: async () => ({ timezone, timezone_updated_at: new Date(0) }),
+      },
+    };
+    const svc = new DigestService(
+      stub<PrismaService>(prisma),
+      Object.create(NotificationsService.prototype),
+      new ConfigService({}),
+    );
+    const { rosterStats } = await svc['_buildCoachDigestData']('sam', 'weekly');
+    expect(rosterStats).toMatchObject({ weeklyCheckinsCount: 7, avgConsistencyPct: 100 });
+  });
 });

@@ -7,38 +7,38 @@ import { NudgeStatus, NudgeTriggerType } from '../src/notifications/nudges/nudge
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { stub } from './utils/trial-fakes';
 
-// Same B1 class: the matrix calls these recipients clients, although the
-// detector explicitly supports active coaches and the engine delivers to them.
-describe('LS-1180R3 B1: nudge recipients are not client-only', () => {
+// LS-1180R3 B1, turned round by NUDGE-ROLE: these sentences speak to a client, so the detector picks
+// clients only, and the matrix says so.
+describe('LS-1180R3 B1: nudge recipients are clients only', () => {
   afterEach(() => jest.restoreAllMocks());
 
   it.each([
     [NudgeTriggerType.INACTIVE, 'nudge_inactive'],
     [NudgeTriggerType.ONBOARDING_ABANDONED, 'nudge_onboarding_abandoned'],
-  ] as const)('documents coach recipients of %s', async (trigger, kind) => {
+  ] as const)('a client gets %s, a coach in the same state does not, and the matrix says it', async (trigger, kind) => {
     const now = new Date('2026-05-08T18:00:00Z');
     const onboarding = trigger === NudgeTriggerType.ONBOARDING_ABANDONED;
-    const coach = {
-      id: 'eligible-coach',
-      name: 'Eligible Coach',
-      role: 'coach',
+    const client = {
+      id: 'eligible-client',
+      name: 'Eligible Client',
+      role: 'student',
       created_at: new Date(now.getTime() - (onboarding ? 3 : 30) * 86_400_000),
       archived_at: null,
       deleted_at: null,
       profile: { onboardingCompleted: false },
     };
+    const people = [{ ...client, id: 'a-coach', role: 'coach' }, client];
     const createNotification = jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
-      id: 'coach-nudge-notice',
+      id: 'client-nudge-notice',
       ...data,
     }));
     const prisma = {
       user: {
-        findUnique: jest.fn(async () => ({ name: coach.name, email: 'coach@example.com' })),
+        findUnique: jest.fn(async () => ({ name: client.name, email: 'client@example.com' })),
         findMany: jest.fn(async ({ where }: { where: Prisma.UserWhereInput }) => {
-          // These real queries contain no student-only role restriction.
-          expect(where.role).toBeUndefined();
           // This fixture belongs to exactly one of the two creation windows.
-          return Boolean(where.profile) === onboarding ? [coach] : [];
+          if (Boolean(where.profile) !== onboarding) return [];
+          return people.filter((p) => !where.role || p.role === where.role);
         }),
       },
       checkIn: {
@@ -47,23 +47,23 @@ describe('LS-1180R3 B1: nudge recipients are not client-only', () => {
       },
       notification: {
         create: createNotification,
-        groupBy: jest.fn(async () => onboarding ? [] : [{
-          user_id: coach.id,
+        groupBy: jest.fn(async () => onboarding ? [] : people.map((p) => ({
+          user_id: p.id,
           _max: { read_at: new Date(now.getTime() - 10 * 86_400_000) },
-        }]),
+        }))),
       },
       notificationPreferences: {
         findUnique: jest.fn(async () => null),
         findMany: jest.fn(async () => []),
       },
       coachSubscription: {
-        findMany: jest.fn(async () => [{ coach_id: coach.id, status: 'active' }]),
+        findMany: jest.fn(async () => [{ coach_id: 'a-coach', status: 'active' }]),
       },
       clientPurchase: { findMany: jest.fn(async () => []) },
       nudgeLog: {
-        create: jest.fn(async () => ({ id: 'coach-nudge-log' })),
+        create: jest.fn(async () => ({ id: 'client-nudge-log' })),
         findFirst: jest.fn(async () => null),
-        update: jest.fn(async () => ({ id: 'coach-nudge-log' })),
+        update: jest.fn(async () => ({ id: 'client-nudge-log' })),
       },
     };
     const notifications = new NotificationsService(
@@ -78,7 +78,7 @@ describe('LS-1180R3 B1: nudge recipients are not client-only', () => {
     );
     const candidates = await detector.scanAll(now);
     expect(candidates).toEqual([expect.objectContaining({
-      user_id: coach.id,
+      user_id: client.id,
       trigger_type: trigger,
     })]);
     const engine = new NudgeEngineService(
@@ -90,10 +90,10 @@ describe('LS-1180R3 B1: nudge recipients are not client-only', () => {
       channels: ['inapp', 'push'],
     });
     expect(createNotification).toHaveBeenCalledWith({
-      data: expect.objectContaining({ user_id: coach.id, kind, channel: 'inapp' }),
+      data: expect.objectContaining({ user_id: client.id, kind, channel: 'inapp' }),
     });
     expect(push).toHaveBeenCalledWith(
-      coach.id, expect.any(String), expect.any(String), expect.objectContaining({ kind }),
+      client.id, expect.any(String), expect.any(String), expect.objectContaining({ kind }),
       undefined, expect.objectContaining({ kind }), // PF-3-BE: the one send path's route
     );
 
@@ -101,6 +101,7 @@ describe('LS-1180R3 B1: nudge recipients are not client-only', () => {
     const row = readme.split('\n').find((line) => line.startsWith(`| \`${kind}\` |`));
     expect(row).toBeDefined();
     const recipients = row!.split('|').slice(1, -1).map((cell) => cell.trim())[6];
-    expect(recipients).toMatch(/\bCoach\b/i);
+    expect(recipients).toMatch(/^Client:/);
+    expect(recipients).not.toMatch(/\bCoach\b/i);
   });
 });
