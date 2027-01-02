@@ -65,23 +65,17 @@ export class CoachBriefController {
 
   @Get('today')
   @ApiOperation({ summary: "Get or generate today's brief for this coach" })
-  async getTodaysBrief(
-    @Request() req: AuthedRequest,
-  ): Promise<CoachBriefResponse> {
-    return this.briefService.getOrGenerateTodaysBrief(req.user.id);
+  async getTodaysBrief(@Request() req: AuthedRequest): Promise<CoachBriefResponse> {
+    return this.briefService.todaysBriefAtOnce(req.user.id);
   }
 
   @Get('history')
-  @ApiOperation({ summary: 'List the coach\'s briefs over the last 30 days' })
+  @ApiOperation({ summary: "List the coach's briefs over the last 30 days" })
   async getHistory(
     @Request() req: AuthedRequest,
     @Query() query: BriefHistoryQueryDto,
   ): Promise<BriefHistoryResponse> {
-    return this.briefService.getBriefHistory(
-      req.user.id,
-      query.page ?? 1,
-      query.limit ?? 10,
-    );
+    return this.briefService.getBriefHistory(req.user.id, query.page ?? 1, query.limit ?? 10);
   }
 
   // @ApproveIdempotencyException(R39)
@@ -129,9 +123,7 @@ export class CoachBriefController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 3, ttl: 3600_000 } })
   @ApiOperation({ summary: "Force-regenerate today's brief (max 3/hr)" })
-  async regenerate(
-    @Request() req: AuthedRequest,
-  ): Promise<CoachBriefResponse> {
+  async regenerate(@Request() req: AuthedRequest): Promise<CoachBriefResponse> {
     return this.briefService.regenerateTodaysBrief(req.user.id);
   }
 
@@ -199,23 +191,17 @@ export class CoachBriefController {
   }
 
   @Get('log/history')
-  @ApiOperation({ summary: 'List the coach\'s written logs (30 days)' })
+  @ApiOperation({ summary: "List the coach's written logs (30 days)" })
   async getLogHistory(
     @Request() req: AuthedRequest,
     @Query() query: LogHistoryQueryDto,
   ): Promise<LogHistoryResponse> {
-    return this.logService.getLogHistory(
-      req.user.id,
-      query.page ?? 1,
-      query.limit ?? 10,
-    );
+    return this.logService.getLogHistory(req.user.id, query.page ?? 1, query.limit ?? 10);
   }
 
   @Get('preferences')
   @ApiOperation({ summary: 'Read brief notification preferences' })
-  async getPreferences(
-    @Request() req: AuthedRequest,
-  ): Promise<CoachBriefPreferencesResponse> {
+  async getPreferences(@Request() req: AuthedRequest): Promise<CoachBriefPreferencesResponse> {
     return this.prefsService.getOrDefault(req.user.id);
   }
 

@@ -67,6 +67,7 @@ All routes are mounted under `/coach/brief` and gated by `JwtAuthGuard + CoachGu
 ## 3. Generation pipeline
 
 1. `getOrGenerateTodaysBrief(coachId)` resolves the coach's timezone via `CoachBriefPreferences`, buckets today via `bucketDateLocal()`.
+   `GET /today` (`todaysBriefAtOnce`) never waits for the AI: while the brief is being written it answers with today's live numbers and the plain-text narrative, stored nowhere, and the AI's words are there at the next read. The push job waits for them.
 2. `generateBrief(coachId, timezone, briefDate, { force })` is the atomic claim path:
    - **Idempotent path**: if `status='generated'`, return the cached row. If `status='generating'` AND `generation_started_at` is fresh (< `BRIEF_GENERATION_LEASE_MS = 5 min`), return pending so the client polls. If the lease is stale, atomically steal it.
    - **Force path**: `updateMany` flips the row to `generating` unless another fresh lease holder exists; concurrent regenerates collapse to one Claude call.
