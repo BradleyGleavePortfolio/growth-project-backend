@@ -131,7 +131,7 @@ export class LogService {
     return slot?.id ?? null;
   }
 
-  async getDaily(userId: string, date: string) {
+  async getDaily(userId: string, date: string, days = 1) {
     const targetDate = new Date(date);
     const entries = await this.prisma.loggedFoodEntry.findMany({
       where: { user_id: userId, date: targetDate },
@@ -185,7 +185,23 @@ export class LogService {
         fat_g: tFat,
       },
       macro_targets_source: shown.source,
+      ...(days >= 2 ? { before: await this.daysBefore(userId, targetDate, Math.min(Math.trunc(days), 7) - 1) } : {}),
     };
+  }
+
+  /** FOOD-DAYS: the caller's entries of the `count` days before `date`, newest day first; a day with none is an empty one. */
+  private async daysBefore(userId: string, date: Date, count: number) {
+    const dayAt = (back: number) => new Date(date.getTime() - back * 24 * 60 * 60 * 1000);
+    const found = await this.prisma.loggedFoodEntry.findMany({
+      where: { user_id: userId, date: { gte: dayAt(count), lt: date } },
+      include: { food_item: true },
+      orderBy: { logged_at: 'asc' },
+    });
+    const entries = this.mealPhotos ? await this.mealPhotos.withPhotos(found) : found;
+    return Array.from({ length: count }, (_, i) => dayAt(i + 1)).map((day) => ({
+      date: day.toISOString().split('T')[0],
+      entries: entries.filter((e) => e.date.getTime() === day.getTime()),
+    }));
   }
 
   async updateEntry(userId: string, entryId: string, data: UpdateLogEntryDto) {
