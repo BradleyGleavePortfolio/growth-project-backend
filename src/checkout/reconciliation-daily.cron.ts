@@ -427,10 +427,12 @@ export class ReconciliationDailyCron {
         },
         undefined,
         // Money: passes Mute all (README note 1); one push per day, a rerun never posts twice.
+        // QUIET-ZERO: TGP's own daily check (11:00 UTC), so not in the owner's night.
         {
           kind: NotificationKind.COACH_ALERT,
           passesMuteAll: true,
           dedupeKey: `money_daily:${day}`,
+          daytime: true,
         },
       );
       const inbox = Boolean(row);

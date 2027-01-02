@@ -39,7 +39,8 @@ import {
 } from './push/lock-screen-copy';
 import { currentCoachInbox } from './current-coach-inbox';
 import { InboxBlockRule } from './inbox-block-rule';
-import { resolveRecipientTimeZone } from './recipient-timezone';
+import { resolveRecipientQuietHours, resolveRecipientTimeZone } from './recipient-timezone';
+import { pickedQuietHours } from './push/push-quiet-hours';
 import {
   MUTE_ALL_PASS,
   MuteAllPass,
@@ -80,6 +81,8 @@ export interface PushRoute {
   trialNotice?: SendPathContext['trialNotice'];
   /** FR-1192R3: a workout reminder's day and plan workout: the sender's own checks stop a waiting push. */
   workoutReminder?: SendPathContext['workoutReminder'];
+  /** QUIET-ZERO: TGP's own clock sends it, nobody acted just now: it goes between 08:00 and 21:00 of the person. */
+  daytime?: true;
 }
 
 export interface PushPayload {
@@ -234,6 +237,7 @@ export class NotificationsService implements OnModuleInit {
         daily_checkin_enabled: true,
         weekly_summary_enabled: true,
         new_client_alerts: true,
+        quiet_hours_enabled: false, // QUIET-ZERO: no quiet hours; the two times are nobody's choice
         quiet_hours_start: '22:00',
         quiet_hours_end: '06:00',
         timezone: 'America/Los_Angeles',
@@ -374,6 +378,7 @@ export class NotificationsService implements OnModuleInit {
       daily_checkin_enabled: data.daily_checkin_enabled,
       weekly_summary_enabled: data.weekly_summary_enabled,
       new_client_alerts: data.new_client_alerts,
+      quiet_hours_enabled: data.quiet_hours_enabled,
       quiet_hours_start: data.quiet_hours_start,
       quiet_hours_end: data.quiet_hours_end,
       timezone: undefined as string | undefined,
@@ -454,6 +459,7 @@ export class NotificationsService implements OnModuleInit {
       const existing = await db.notificationPreferences.findUnique({
         where: { user_id: userId },
       });
+      this.checkQuietHours(data, existing);
       // STORE-B2 (App Store 4.5.4): the in-app yes to renewal offers is the time the person turned the switch on
       // (kept when it is already on); turning it off clears it. Absent from the PATCH, it is left as it is.
       if (data.plan_renewal_offers !== undefined) {
@@ -499,6 +505,35 @@ export class NotificationsService implements OnModuleInit {
     });
 
     return result;
+  }
+
+  /**
+   * QUIET-ZERO: quiet hours count only when the person picked them, both times in the same save. A save that names
+   * none of the three fields (every app before) is not looked at.
+   */
+  private checkQuietHours(
+    data: UpdateNotificationPreferencesDto,
+    saved: {
+      quiet_hours_enabled: boolean;
+      quiet_hours_start: string;
+      quiet_hours_end: string;
+    } | null,
+  ): void {
+    const { quiet_hours_enabled: on, quiet_hours_start: start, quiet_hours_end: end } = data;
+    if (on === undefined && start === undefined && end === undefined) return;
+    if (!(on ?? saved?.quiet_hours_enabled)) return;
+    if (on && (start === undefined || end === undefined)) {
+      throw new BadRequestException({
+        code: 'QUIET_HOURS_TIMES_MISSING',
+        message: 'Pick a start and an end for your quiet hours.',
+      });
+    }
+    if ((start ?? saved?.quiet_hours_start) === (end ?? saved?.quiet_hours_end)) {
+      throw new BadRequestException({
+        code: 'QUIET_HOURS_SAME',
+        message: 'Pick two different times for your quiet hours.',
+      });
+    }
   }
 
   // ── Notification center ───────────────────────────────────────────────────
@@ -711,8 +746,8 @@ export class NotificationsService implements OnModuleInit {
    * item. It queues one PushOutbox row (B-NOTIF-5) and returns at once: the
    * request never waits on Expo (B-648-6). Gated by `<kind>_push` and by
    * `muted` unless the kind is money, the context is a safety alert or carries
-   * MUTE_ALL_PASS (pushAllowedByPreferences; FR-1154). Quiet hours
-   * (OR-113-5) are applied in the recipient's zone. The lock screen gets quiet copy
+   * MUTE_ALL_PASS (pushAllowedByPreferences; FR-1154). It waits only for
+   * quiet hours the recipient picked, in their zone (QUIET-ZERO). The lock screen gets quiet copy
    * (lock-screen-copy.ts: no health details, no message text); `data`
    * carries only tap routing (the screen, the deep link and ids).
    *
@@ -740,6 +775,7 @@ export class NotificationsService implements OnModuleInit {
               | 'dunning'
               | 'workoutUpdated'
               | 'clientRequest'
+              | 'daytime'
             >)
         | null;
       dedupe_key?: string | null;
@@ -799,6 +835,7 @@ export class NotificationsService implements OnModuleInit {
           collapseKey: `${input.kind}:${input.deep_link ?? ''}`,
           urgent: input.urgent,
           timeZone,
+          picked: pickedQuietHours(prefs),
         },
         tx,
       );
@@ -1032,9 +1069,9 @@ export class NotificationsService implements OnModuleInit {
    *
    * PF-3-BE (one send path): the push is queued in the outbox
    * (PushDeliveryService), never sent to Expo from here, so the outbox's rules
-   * apply to it like to every other push: quiet hours in the recipient's zone
-   * (a push inside 21:00-08:00 waits for 08:00, the workout reminder keeps its
-   * own time), the recipient's switches read again when it goes (`route`:
+   * apply to it like to every other push: the quiet hours the recipient picked,
+   * in their zone (none by default; `route.daytime` is a reminder of TGP's own,
+   * which keeps to 08:00-21:00), the recipient's switches read again when it goes (`route`:
    * the kind's rule, or Mute all alone; money and a stored Mute all pass go
    * through Mute all), a block with `route.otherUserId` while it waited (or a
    * ban in `route.community`, FR-1192), the
@@ -1045,8 +1082,8 @@ export class NotificationsService implements OnModuleInit {
    * the push is queued; an abort is reported as 'aborted' and nothing is queued.
    *
    * P1-5: returns a typed PushDeliveryResult. delivered=true now means the
-   * push was handed to the one send path (`detail`: queued, deferred to the
-   * morning, or a duplicate of one already handed over); no-token and
+   * push was handed to the one send path (`detail`: queued, deferred,
+   * or a duplicate of one already handed over); no-token and
    * invalid-token mean there is no device to send to (nothing is queued).
    *
    * P1-6: the abort path throws a typed PushAbortedError internally.
@@ -1092,6 +1129,7 @@ export class NotificationsService implements OnModuleInit {
         muteAllOnly: true,
       };
       const timeZone = await resolveRecipientTimeZone(this.prisma, userId);
+      const picked = await resolveRecipientQuietHours(this.prisma, userId);
       checkAborted();
       const dedupeKey = r.dedupeKey ?? `push:${randomUUID()}`;
       const queued = await this.pushDelivery.enqueue({
@@ -1109,10 +1147,12 @@ export class NotificationsService implements OnModuleInit {
           ...(r.dunning ? { dunning: r.dunning } : {}),
           ...(r.trialNotice ? { trialNotice: r.trialNotice } : {}),
           ...(r.workoutReminder ? { workoutReminder: r.workoutReminder } : {}),
+          ...(r.daytime ? { daytime: r.daytime } : {}),
         },
         dedupeKey,
         collapseKey: dedupeKey,
         timeZone,
+        picked,
       });
       return { delivered: true, code: 'delivered', detail: queued.code };
     } catch (err) {

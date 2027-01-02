@@ -1,5 +1,9 @@
 /**
- * Nudge v1 — Quiet-hours policy.
+ * Nudge v1 — the daytime schedule of the reminders TGP itself makes up.
+ *
+ * QUIET-ZERO (owner #DYN-E121): these are not anybody's quiet hours. Nobody
+ * has quiet hours unless they picked them (push/push-quiet-hours.ts). The
+ * names here are from before that.
  *
  * Spec §4: never send between 9pm and 8am LOCAL user time. Schedule for
  * next morning if triggered overnight.

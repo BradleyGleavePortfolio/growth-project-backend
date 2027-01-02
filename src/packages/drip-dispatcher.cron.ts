@@ -6,6 +6,7 @@ import { isSourceGone } from './asset-resolvers/assignable-asset-resolver.errors
 import { AssignableAssetResolverRegistry } from './asset-resolvers/assignable-asset-resolver.registry';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
+import { hasDay } from './drip-fire-at';
 import { REFUND_STOPS } from './drop-status';
 import { pieceName } from './given-pieces';
 import { heldForHour, nobodyToSendTo, textToSend, type TextStop } from './text-gate';
@@ -566,6 +567,8 @@ export class DripDispatcherCron {
           kind: NotificationKind.DRIP_RELEASED,
           body,
           deep_link: 'tgp://client/library',
+          // QUIET-ZERO: a piece that opens on a day opens at an hour nobody picked: its push keeps to the day.
+          ...(hasDay(drop.cadence_kind) ? { context: { daytime: true as const } } : {}),
           // COMMUNITY-LINKS-BE (F2): the tap opens this purchase's Deliverables.
           tap_purchase_id: drop.client_purchase_id,
         });

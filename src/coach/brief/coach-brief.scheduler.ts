@@ -36,11 +36,6 @@ import { NotificationsService } from '../../notifications/notifications.service'
 import { CoachBriefService, bucketDateLocal } from './coach-brief.service';
 import { coachBriefEnabled } from './coach-brief-enabled.guard';
 import { usableTimeZone } from '../../notifications/local-time';
-import { QuietHoursPolicy } from '../../notifications/nudges/quiet-hours.policy';
-import {
-  NUDGE_QUIET_HOURS_END,
-  NUDGE_QUIET_HOURS_START,
-} from '../../notifications/nudges/nudge.types';
 
 const CRON_JOB_NAME = 'coach-brief-dispatch';
 const TTL_CRON_JOB_NAME = 'coach-brief-ttl-prune';
@@ -49,9 +44,10 @@ const DEFAULT_CRON = '* * * * *';
 const TTL_PRUNE_CRON = '15 3 * * *';
 const PUSH_TIMEOUT_MS = 10_000;
 // S-BRIEF-124 (B-766-1, operator D1): a coach with no saved brief time gets
-// it at 08:00 in their own zone, the first minute after quiet hours.
+// it at 08:00 in their own zone.
 const DEFAULT_BRIEF_NOTIFICATION_TIME = '08:00';
-const QUIET_HOURS_OPEN_TIME = '08:00';
+// The column's own default (CoachBriefPreferences.notification_time), written by a save that named no time.
+const UNPICKED_BRIEF_TIME = '05:00';
 const DEFAULT_BRIEF_TIMEZONE = 'America/Los_Angeles';
 const PUSH_PREVIEW_MAX_CHARS = 160;
 
@@ -74,18 +70,12 @@ export function briefPushPreview(narrative: string): string {
 // unbounded calls. The budget resets when last_push_attempt_date
 // rolls to a new day.
 /**
- * S-BRIEF-124 (B-766-1): the brief push keeps the app's stated quiet hours,
- * 9:00 PM to 8:00 AM in the coach's zone (QuietHoursPolicy, the window every
- * other push uses). The app offers no way to opt out of them, so a saved time
- * inside the window is held to 08:00.
+ * QUIET-ZERO (owner #DYN-E121): the brief goes at the time the coach picked, at any hour; 08:00 when they picked none.
+ * A saved "05:00" is the column's default, which a switch alone wrote, so nobody picked it. Quiet hours the coach picked
+ * hold the push like every other one (the push outbox).
  */
 export function briefSendTime(saved: string): string {
-  const [hour, minute] = saved.split(':').map((v) => parseInt(v, 10));
-  if (Number.isNaN(hour) || Number.isNaN(minute)) return saved;
-  if (hour < NUDGE_QUIET_HOURS_END || hour >= NUDGE_QUIET_HOURS_START) {
-    return QUIET_HOURS_OPEN_TIME;
-  }
-  return saved;
+  return saved === UNPICKED_BRIEF_TIME ? DEFAULT_BRIEF_NOTIFICATION_TIME : saved;
 }
 
 /** The coach's own zone: the device-supplied one, else their coach profile's. */
@@ -330,8 +320,6 @@ export class CoachBriefScheduler implements OnModuleInit {
       if (localHour === 24) localHour = 0;
 
       if (localHour !== prefHour || localMinute !== prefMinute) return;
-      // Never inside quiet hours, whatever the zone resolved to.
-      if (!QuietHoursPolicy.evaluate(now, effectiveTimezone).allowed) return;
 
       // No expo token — generation still happens via getOrGenerateTodaysBrief
       // when the coach opens the app, so skip the push silently.
