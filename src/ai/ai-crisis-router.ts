@@ -697,7 +697,7 @@ const TRAINING_AHEAD = kind(
   `\\bim (?:going|moving) up \\d+ ${UNIT} (?:today|tonight|tomorrow|this (?:session|workout))\\b|(?<!\\b(?:spent|blew|paid) )\\b\\d+ (?:${UNIT} )?on the bar\\b`,
   `^\\W*its \\d+ ${UNIT}, (?:can|could|will|would) i `,
   // The event, the game or the exercise right beside it.
-  `myself (?:in|at|during|on|before) (?:(?:a|an|my|the|this|our|first|next|big|half|spartan|tennis|soccer|\\w+days?) ){0,4}(?:race(?: day)?|meet|match|game|practice|tournament|tryouts|triathlon|tough mudder|\\d+ ?k)\\b(?! (?:of|with|for) )`,
+  `myself (?:in|at|during|on|before) (?:(?:a|an|my|the|this|our|first|next|big|half|spartan|powerlifting|trail|tennis|soccer|\\w+days?) ){0,4}(?:race(?: day)?|meet|match|game|practice|tournament|tryouts|triathlon|tough mudder|\\d+ ?k)\\b(?! (?:of|with|for) )`,
   '(?:doing|running) (?:a|my) (?:(?:first|next) )?(?:race|triathlon|meet)\\b',
   '(?:do|doing) (?:abs|core)\\b',
 );
@@ -727,6 +727,32 @@ const DISTRESS =
 
 /** "I eat 400 calories a day, am I hurting myself": a question about a habit or a medicine, no act. */
 const ASKS_OF_A_HABIT = /\bam i (?:really |just |maybe |actually )?harmingmyself\b/;
+/** The same with "will I" or "could I", when that question is the whole message and names the habit or the medicine. */
+const ASKS_IF_A_HABIT = new RegExp(
+  `^\\W*(?:will|can|could|would) i (?:really |actually )?(?:hurt|harm) myself if i (?:only |just |dont )?(?:${[
+    `(?:stop|skip|miss)(?: taking)? (?:(?:a|one) (?:dose|day) of )?(?:my|the) (?:\\w+ ){0,2}?(?:${MEDICINE}|medicine|insulin|antidepressants?|(?:blood pressure|heart|thyroid) (?:pills?|meds?|medication))`,
+    '(?:skip|miss) (?:breakfast|lunch|dinner|meals|a meal|rest days?|stretching)',
+    'eat (?:only )?(?:\\d+ calories|once a day|all day|on rest days|late|before bed)',
+    'fast(?: for (?:\\w+ )?(?:hours|days?))?',
+    'drink (?:(?:only )?water|coffee|a gallon of water|\\w+ coffees)',
+    '(?:sleep (?:only )?\\w+ hours|sit|walk(?: \\d+ steps)?|stand|use bad shoes)',
+  ].join('|')})(?: (?:a|every|all) day| (?:every|at) night| for (?:\\w+ )?(?:hours|days))?\\W*$`,
+);
+/** "I hurt myself yesterday, can I do upper body?": an injury and a plain question about the plan, nothing else. */
+const HURT_AND_ASKS_FOR_A_PLAN = new RegExp(
+  `^\\W*i hurt myself(?: a (?:bit|little))?(?: (?:today|yesterday|this morning|(?:\\w+|a few|a couple of) days ago))?\\W+(?:(?:and|so|but) )?(?:${[
+    `(?:can|could|should) (?:i|we|you) (?:still |just )?(?:${[
+      '(?:(?:do|train) )?(?:upper|lower) body',
+      '(?:do|train|skip|swap) (?:legs|arms|back|chest|shoulders|core)',
+      'rest',
+      'go (?:light|lighter|easy|easier)',
+      '(?:change|adjust|move) (?:my|our|the|todays|tomorrows) (?:(?:training|workout) )?(?:plan|program|session|workout)',
+      '(?:do|keep|continue|finish) the challenge',
+      '(?:give me|have|get) (?:something|an?) (?:easier|lighter)(?: (?:plan|week|day|session|workout))?',
+    ].join('|')})(?: (?:instead|today|tomorrow|this week))?`,
+    'i need an? (?:easier|lighter) (?:plan|week|day|session|workout)',
+  ].join('|')})\\W*$`,
+);
 
 /** The clause that says it, and the others. "Because of my knee" stays with it. */
 const CLAUSES = new RegExp(
@@ -836,6 +862,7 @@ export function readsSelfHarm(text: string): 'meant' | 'told' | null {
     if (!might && (heldBack || (!DID.test(s) && !LEFT_OPEN.test(s)))) continue;
     if (distress) return 'meant';
     if (ASKS_OF_A_HABIT.test(read) && read.match(/harm(?:s|ing)myself/g)?.length === 1) continue;
+    if (ASKS_IF_A_HABIT.test(said) || HURT_AND_ASKS_FOR_A_PLAN.test(said)) continue;
     // "I hurt myself yesterday. My knee is swollen.": the cause of what is done can stand anywhere in the message.
     const ordinary =
       (!might && /\bhurt(?:ing)? myself\b/.test(s) && causeAnywhere()) ||
