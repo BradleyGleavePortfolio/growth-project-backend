@@ -222,6 +222,19 @@ describe('THIRTY-DAYS: the numbers of a scan', () => {
         },
       });
     }
+    // QUICK-ADD: a food typed by hand without its carbs. They are not known, and the average says so.
+    const byHand = await prisma.foodItem.create({
+      data: {
+        ...{ name: 'Typed by hand', calories: 0, protein_g: 0, carbs_g: null, fat_g: 0 },
+        ...{ serving_description: '1 serving', serving_size_grams: 100 },
+      },
+    });
+    await prisma.loggedFoodEntry.create({
+      data: {
+        ...{ user_id: A, food_item_id: byHand.id, quantity_multiplier: 1, meal_type: 'lunch' },
+        date: new Date('2026-10-12'),
+      },
+    });
     for (const [at, calories_kcal] of [
       ['2026-10-01T12:00:00Z', 2000],
       ['2026-10-12T12:00:00Z', 1800],
@@ -239,6 +252,10 @@ describe('THIRTY-DAYS: the numbers of a scan', () => {
     expect(weeks.map((w) => [w.food?.days, w.food?.average?.calories, w.goal?.calories])).toEqual([
       [2, 1800, 2000],
       [1, 1800, 1800],
+    ]);
+    expect(weeks.map((w) => w.food?.foods_without_number)).toEqual([
+      undefined,
+      { carbs_g: 1, fat_g: 0 },
     ]);
     expect(weeks[1].food?.empty_days).toEqual(['2026-10-11', '2026-10-13', '2026-10-14']);
   });

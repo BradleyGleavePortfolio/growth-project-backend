@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { closedPiecesOf, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { ConsentScope } from '../consent/consent.service';
+import { countNotKnown, type FoodsWithoutNumber } from '../food/food-not-known';
 import { resolveDisplayedTargets } from '../macros/macro-calculator';
 import { clientClocks, localDate } from '../packages/drip-fire-at';
 import { PrismaService } from '../prisma.service';
@@ -62,7 +63,9 @@ export interface Shares {
 }
 const ALL: Shares = { workouts: true, food: true, weight: true };
 const FOOD = ['calories', 'protein_g', 'carbs_g', 'fat_g'] as const;
-type Numbers = Record<(typeof FOOD)[number], number>;
+type Numbers = Record<(typeof FOOD)[number], number> & {
+  foods_without_number?: FoodsWithoutNumber;
+};
 
 /**
  * THIRTY-DAYS: the first 30 days of a client on a package whose coach switched the page on, counted and nothing else:
@@ -260,6 +263,7 @@ export class FirstDaysService {
       const sum = plates.get(key) ?? { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
       // As the page before the call counts a day.
       for (const n of FOOD) sum[n] += (e.food_item[n] ?? 0) * (e.quantity_multiplier || 1);
+      countNotKnown(sum, e.food_item);
       plates.set(key, sum);
     }
     return runs.map((run) => {
@@ -280,6 +284,7 @@ export class FirstDaysService {
       const food = (a: string, days: number) => {
         const list = Array.from({ length: days }, (_, n) => plus(a, n));
         const logged = list.flatMap((d) => plates.get(`${client.id} ${d}`) ?? []);
+        const without = logged.flatMap((d) => d.foods_without_number ?? []);
         const mean = (n: (typeof FOOD)[number]) =>
           Math.round(logged.reduce((sum, d) => sum + d[n], 0) / logged.length);
         return {
@@ -292,6 +297,13 @@ export class FirstDaysService {
                 ...{ carbs_g: mean('carbs_g'), fat_g: mean('fat_g') },
               }
             : null,
+          // Carbs or fat of a food typed by hand may not be known: the average leaves them out, and this says so.
+          ...(without.length && {
+            foods_without_number: {
+              carbs_g: without.reduce((sum, d) => sum + d.carbs_g, 0),
+              fat_g: without.reduce((sum, d) => sum + d.fat_g, 0),
+            },
+          }),
         };
       };
       /** The goal in force on that day: the coach's, else the client's own, which follows Weigh-ins as on the file. */
