@@ -47,7 +47,9 @@ import { RomanNotesWriter } from './memory/roman-notes.writer';
 import { RomanNotesScheduler } from './memory/roman-notes.scheduler';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { RomanContextInvalidationInterceptor } from './context/roman-context-invalidation';
+import { FoodModule } from '../food/food.module';
 import { CopilotTurnService } from '../copilot/copilot-turn';
+import { LogBoxService } from '../copilot/log-box.service';
 import { RomanHealthController } from './health/roman-health.controller';
 import { RomanModelHealthService } from './health/roman-model-health.service';
 
@@ -60,6 +62,8 @@ import { RomanModelHealthService } from './health/roman-model-health.service';
   // RomanMessageReportController: POST /roman/messages/:id/report (ROMAN-HOLD-BE), also not behind
   // the chat flag: a client who can see a Roman reply can always report it.
   // RomanHealthController: GET /health/roman (ROMAN-HEALTH-BE), public and not behind the flag.
+  // ROMAN-LOGS: the food search the log box reads.
+  imports: [FoodModule],
   controllers: [
     RomanController,
     RomanChatsController,
@@ -107,6 +111,8 @@ import { RomanModelHealthService } from './health/roman-model-health.service';
     RomanNotesScheduler,
     // COPILOT-BE2: Path Copilot turns (numbered facts, the suggestion row, the message views).
     CopilotTurnService,
+    // ROMAN-LOGS: the box that logs a meal after Confirm (the foods come from FoodModule's search).
+    LogBoxService,
     // ROMAN-HEALTH-BE: the model probe behind GET /health/roman (no model call while the flag is off).
     RomanModelHealthService,
     // ROMANCACHE: every successful app write drops the writer's Roman context

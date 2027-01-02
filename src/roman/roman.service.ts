@@ -103,7 +103,7 @@ import {
   type PostCheckContext,
 } from './guardrails/roman-post-check';
 import { ownWordsOfTurns } from './guardrails/roman-quote-read';
-import { RomanClientContextService } from './context/roman-client-context.service';
+import { localClock, RomanClientContextService } from './context/roman-client-context.service';
 import { consumeRomanUsage, releaseRomanUsage, type RomanUsageDebit } from './roman-usage';
 import { keyedSendId, keyedWrite } from '../community/messages/message-idempotency';
 import { isDunningV2Enabled } from '../checkout/dunning-v2/dunning-v2.feature';
@@ -138,6 +138,15 @@ import {
   type CopilotReply,
   type StoredCopilot,
 } from '../copilot/copilot-turn';
+import {
+  LOG_SAY,
+  LOG_SECTION,
+  splitLogReply,
+  withoutClaims,
+  type LogBoxView,
+  type StoredLogBox,
+} from '../copilot/log-box';
+import { LogBoxService } from '../copilot/log-box.service';
 
 /** Minimal caller identity the service needs (from the authenticated User). */
 export interface RomanCaller {
@@ -159,8 +168,8 @@ export interface RomanStreamChunk {
   messageId?: string;
   /** True on `done` when the turn was persisted from a partial stream. */
   interrupted?: boolean;
-  /** COPILOT-BE2: on `done` of a Copilot turn only (the app sent ROMAN_COPILOT_HEADER). */
-  copilot?: CopilotReply;
+  /** COPILOT-BE2, ROMAN-LOGS: on `done` of a Copilot turn (the header holds 1); `box` of a turn that made a log box (5). */
+  copilot?: Partial<CopilotReply> & { box?: LogBoxView };
 }
 
 /** Cursor-paginated message page (newest first). */
@@ -296,6 +305,10 @@ export class RomanService implements OnModuleDestroy {
     @Optional()
     @Inject(CopilotTurnService)
     private readonly copilot: CopilotTurnService | null = null,
+    // ROMAN-LOGS: the box that logs a meal (RomanModule provides it).
+    @Optional()
+    @Inject(LogBoxService)
+    private readonly logBox: LogBoxService | null = null,
   ) {}
 
   // ─── Sessions ──────────────────────────────────────────────────────────────
@@ -834,7 +847,7 @@ export class RomanService implements OnModuleDestroy {
       modelId?: string | null;
       interrupted?: boolean;
       parentMessageId?: string | null;
-      copilot?: StoredCopilot;
+      copilot?: (StoredCopilot & { box?: StoredLogBox }) | { box: StoredLogBox };
       /** SEND-ONCE-SERVER: a keyed turn's or reply's id (romanTurnIds); absent, the schema's cuid. */
       id?: string;
     },
@@ -1016,7 +1029,7 @@ export class RomanService implements OnModuleDestroy {
         model_id: data.modelId ?? null,
         interrupted: data.interrupted ?? false,
         parent_message_id: data.parentMessageId ?? null,
-        ...(data.copilot ? { copilot: data.copilot } : {}),
+        ...(data.copilot ? { copilot: data.copilot as unknown as Prisma.InputJsonObject } : {}),
       },
     });
   }
@@ -1116,6 +1129,8 @@ export class RomanService implements OnModuleDestroy {
       userMessageId?: string;
       usageDebit?: RomanUsageDebit | null;
       copilot?: boolean;
+      /** ROMAN-LOGS: the app draws the log box. */
+      logBox?: boolean;
       /** SEND-ONCE-SERVER: a keyed turn's reply id (romanTurnIds), so a replay of the key finds this reply. */
       replyId?: string;
     } = {},
@@ -1201,9 +1216,15 @@ export class RomanService implements OnModuleDestroy {
             return null;
           })
         : null;
+    // ROMAN-LOGS: only on a normal turn: no box beside a health matter, an injury or an eating disorder.
+    const logs =
+      opts.logBox && grounded && bundle && route.class === 'normal' && this.logBox
+        ? { service: this.logBox, timezone: bundle.context.identity.timezone }
+        : null;
     const augments = [
       ...(augmentRun?.applied.map((a) => a.block) ?? []),
       ...(copilot ? [copilotSection(copilot)] : []),
+      ...(logs ? [LOG_SECTION] : []),
     ];
 
     const system = buildRomanSystemPrompt({
@@ -1362,8 +1383,27 @@ export class RomanService implements OnModuleDestroy {
     }
 
     // COPILOT-BE2: the suggestion line never reaches the post-check, the store or the client as text.
-    const split = copilot ? splitCopilotReply(acc, copilot) : null;
-    const checked = postCheckRomanReply(split ? split.text : acc, {
+    const logLine = logs ? splitLogReply(acc) : null;
+    const split = copilot ? splitCopilotReply(logLine?.text ?? acc, copilot) : null;
+    let answer = split ? split.text : (logLine?.text ?? acc);
+    // ROMAN-LOGS: the server finds each food and does the sums. Roman's own words never say that something was logged.
+    const made =
+      logs && logLine?.isAsked && !interrupted
+        ? await logs.service.make(
+            caller.id,
+            logLine.asked,
+            { message: ownWords, earlier: inOrder },
+            localClock(new Date(), logs.timezone),
+          )
+        : null;
+    if (logs) {
+      const own = withoutClaims(answer, made?.box?.lines.map((l) => l.asked) ?? []);
+      const isClaim = own !== answer;
+      if (made?.box && own) made.box.replaces_text = false;
+      const say = made?.say ?? (isClaim ? LOG_SAY.none : '');
+      answer = made?.box ? own || say : own && (isClaim || made) ? `${own} ${say}` : own || say;
+    }
+    const checked = postCheckRomanReply(answer, {
       routerClass: route.class,
       context: bundle ? withToolFacts(postCheckContextOf(bundle.context), toolLoop) : null,
       contextUnavailable: grounded && contextUnavailable,
@@ -1383,6 +1423,7 @@ export class RomanService implements OnModuleDestroy {
         ? copilotChange(split.asked, copilot)
         : null;
     const suggestionId = change ? randomUUID() : null;
+    const box = made?.box && !checked.rewritten ? made.box : null;
 
     // Persisted ONCE, already checked: what is stored is what the client sees.
     let persisted: RomanMessage;
@@ -1401,9 +1442,12 @@ export class RomanService implements OnModuleDestroy {
                 question_id: opts.userMessageId ?? null,
                 sources: cited,
                 suggestion_id: suggestionId,
+                ...(box ? { box } : {}),
               },
             }
-          : {}),
+          : box
+            ? { copilot: { box } }
+            : {}),
       });
     } catch (err) {
       // The chat was deleted (or the write failed) while the model answered:
@@ -1438,13 +1482,24 @@ export class RomanService implements OnModuleDestroy {
         ? await this.copilot.saveSuggestion(suggestionId, caller.id, session.id, change)
         : null;
 
+    const boxView = box
+      ? (await this.logBox?.views(caller.id, [persisted]))?.get(persisted.id)
+      : undefined;
+
     if (reply.length > 0) yield { type: 'delta', text: reply };
     yield {
       type: 'done',
       text: reply,
       messageId: persisted.id,
       interrupted,
-      ...(copilot ? { copilot: { sources: cited, suggestion } } : {}),
+      ...(copilot || boxView
+        ? {
+            copilot: {
+              ...(copilot ? { sources: cited, suggestion } : {}),
+              ...(boxView ? { box: boxView } : {}),
+            },
+          }
+        : {}),
     };
   }
 
