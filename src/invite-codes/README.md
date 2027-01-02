@@ -149,9 +149,11 @@ result carries `join` (`invite_join` on the auth routes). Tests: `test/invite-gr
 The coach can turn on one free, live package for everyone who joins without paying (START-SELF:
 `PUT /v1/coach/packages/:id/welcome` `{ on }`, `CoachPackage.welcome`, off at first). A free join for which nobody
 picked a package is then given that one (`welcomeInstead`); a join that is paid stays paid, and a code with its own
-package gives its own. Its program stays out while the client has a workout ahead, and its meal plan while one is in
-force (`src/packages/welcome-package.ts`). After a yes among the health questions its training waits until the gentle
-program of the consultation is over (`welcomeAfterInTx`). Proof: `test/rls/start-self-rls.spec.ts`.
+package gives its own. Its meal plan stays out while one is in force, and its program starts when the training the
+client has ahead is over (WELCOME-AFTER, `trainAfterRunning` in `src/packages/welcome-package.ts`): within a minute it
+stands in the calendar behind it, and it goes along when the coach takes that training off or moves it
+(`welcomeFollowsInTx`). After a yes among the health questions it waits the same way until the gentle program of the
+consultation is over (`welcomeAfterInTx`). Proof: `test/rls/start-self-rls.spec.ts`.
 
 PAID-JOIN-INVITE-BE: the code a paid join was allowed with stays on the purchase (`grant_metadata.join_code` as
 stored, `join_invite_code_id` when it is an invite) and never with a `source`, which only free access has. The

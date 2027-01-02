@@ -1,9 +1,14 @@
-import type { Prisma } from '@prisma/client';
+import type { Prisma, ScheduledDrop } from '@prisma/client';
 import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
-import { clientWeek } from '../coach/client-week';
-import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { planDay } from '../real-meal-plans/meal-plan-notice';
 import { packageProgramKey } from '../packages/drop-status';
+import {
+  ownDays,
+  type PlannedChanges,
+  plusDays,
+  startOf,
+  trainingOver,
+} from '../packages/welcome-package';
 import { COACH_TOUCH, touchedByCoach } from '../workout-builder/plan-day-edits';
 import { plannedDay, plannedMoment } from '../workout/planned-day';
 
@@ -63,8 +68,9 @@ export async function keptProgramInTx(
 }
 
 /**
- * Workouts that belong together start on the day `from`, when that is later than the first of them and nobody has
- * touched one: not the client, and not the coach by hand. The gaps stay. The days they moved; 0 when they stay.
+ * Workouts that belong together start on the day `from`, when that is later than the first of them (or with `sooner`
+ * any other day) and nobody has touched one: not the client, and not the coach by hand. The gaps stay. The days they
+ * moved; 0 when they stay.
  * A package's day carries the minute it was given, so it is counted as the client reads it (plannedDay, in the zone of
  * the coach's plan days) and saved as the day alone (plannedMoment): an evening in America is the next day in UTC.
  */
@@ -73,6 +79,7 @@ async function startLaterInTx(
   clientId: string,
   which: Prisma.ClientWorkoutAssignmentWhereInput,
   from: Date,
+  sooner = false,
 ): Promise<number> {
   const days = await tx.clientWorkoutAssignment.findMany({
     where: { client_id: clientId, ...which },
@@ -85,12 +92,11 @@ async function startLaterInTx(
   const touched = days.some(
     (d) => d.started_at || d.completed_at || d.skipped_at || touchedByCoach(d.snapshot),
   );
-  const zone = (await resolveRecipientTimeZone(tx, clientId)) ?? 'America/Los_Angeles';
-  const { dayOf } = clientWeek(new Date(), zone);
+  const { dayOf } = await ownDays(tx, clientId);
   const on = (at: Date) => Date.parse(plannedDay(at, dayOf)) / DAY_MS;
   // With none given yet, what is to come is counted from today.
   const later = +from / DAY_MS - on(days[0]?.scheduled_for ?? new Date());
-  if (touched || later <= 0) return 0;
+  if (touched || (later <= 0 && !sooner)) return 0;
   const dates = days.map((d) => {
     const day = new Date((on(d.scheduled_for) + later) * DAY_MS).toISOString().slice(0, 10);
     return { id: d.id, at: plannedMoment(day, dayOf) };
@@ -99,6 +105,24 @@ async function startLaterInTx(
     FROM jsonb_to_recordset(${JSON.stringify(dates)}::jsonb) AS d("id" text, "at" timestamp)
     WHERE a."id" = d."id"`;
   return later;
+}
+
+const welcomeTraining = (clientId: string) =>
+  ({
+    client_purchase: {
+      client_user_id: clientId,
+      grant_metadata: { path: ['welcome'], equals: true },
+    },
+    asset_type: { startsWith: 'workout' },
+  }) satisfies Prisma.ScheduledDropWhereInput;
+
+/** The workouts these pieces gave: a piece names the one it gave, or the first day of its program (as in closedPieces). */
+function givenBy(pieces: ScheduledDrop[]) {
+  const ids = pieces.flatMap((p) => p.materialised_ref ?? []);
+  const keys = pieces.map((p) => packageProgramKey(p.client_purchase_id, p.content_id));
+  return {
+    OR: [{ id: { in: ids } }, { workout_plan: { program: { delivery_key: { in: keys } } } }],
+  };
 }
 
 /**
@@ -114,29 +138,69 @@ export async function welcomeAfterInTx(
   weeks: number,
 ): Promise<void> {
   const from = new Date(+new Date(startDate) + weeks * 7 * DAY_MS);
-  const welcome = { grant_metadata: { path: ['welcome'], equals: true } };
   const pieces = await tx.scheduledDrop.findMany({
     where: {
-      client_purchase: { client_user_id: clientId, ...welcome },
-      asset_type: { startsWith: 'workout' },
+      ...welcomeTraining(clientId),
       NOT: { cadence_kind: 'fixed_calendar', fire_at: { gte: from } },
-    },
-    select: {
-      ...{ id: true, client_purchase_id: true, content_id: true, status: true },
-      ...{ materialised_ref: true },
     },
   });
   if (pieces.length === 0) return;
-  // A piece names the one workout it gave, or the first day of its program (as in closedPieces).
-  const ids = pieces.flatMap((p) => p.materialised_ref ?? []);
-  const keys = pieces.map((p) => packageProgramKey(p.client_purchase_id, p.content_id));
-  const given = {
-    OR: [{ id: { in: ids } }, { workout_plan: { program: { delivery_key: { in: keys } } } }],
-  };
-  const later = await startLaterInTx(tx, clientId, given, from);
+  const later = await startLaterInTx(tx, clientId, givenBy(pieces), from);
   const coming = pieces.filter((p) => p.status === 'pending').map((p) => p.id);
   if (later > 0 && coming.length > 0)
     await tx.$executeRaw`UPDATE "ScheduledDrop"
       SET "fire_at" = "fire_at" + make_interval(days => ${later}::int)
       WHERE "id" = ANY(${coming})`;
+}
+
+/**
+ * WELCOME-AFTER: the training of the welcome package that waits behind what ran at the joining (trainAfterRunning) goes
+ * along when the coach takes that off or moves it: as many days sooner or later as it now ends, tomorrow when nothing
+ * is left. To be asked before `changes` are written. It stays where it is once it has begun or somebody has touched
+ * it, and when the change is to itself; after a yes among the health questions it never comes sooner.
+ */
+export async function welcomeFollowsInTx(
+  tx: Prisma.TransactionClient,
+  clientId: string,
+  changes: PlannedChanges,
+): Promise<void> {
+  const all = await tx.scheduledDrop.findMany({
+    where: welcomeTraining(clientId),
+    orderBy: { created_at: 'desc' },
+  });
+  // The newest joining alone: what an earlier coach's package gave is training like any other.
+  const pieces = all.filter(
+    (p) => p.client_purchase_id === all[0].client_purchase_id && startOf(p.cadence_payload),
+  );
+  if (pieces.length === 0) return;
+  const which = givenBy(pieces);
+  const own = await tx.clientWorkoutAssignment.findMany({
+    where: { client_id: clientId, ...which },
+    select: { id: true, scheduled_for: true },
+  });
+  if (own.some((d) => changes.has(d.id))) return;
+  const days = await ownDays(tx, clientId);
+  const first = own.map((d) => plannedDay(d.scheduled_for, days.dayOf)).sort()[0];
+  if (!first || first <= days.today) return;
+  const without = own.map((d) => [d.id, null] as const);
+  const before = await trainingOver(tx, clientId, days, new Map(without));
+  if (!before) return;
+  const after =
+    (await trainingOver(tx, clientId, days, new Map([...changes, ...without]))) ?? days.tomorrow;
+  const moved = plusDays(first, (Date.parse(after) - Date.parse(before)) / DAY_MS);
+  const from = moved > days.today ? moved : days.tomorrow;
+  if (from === first) return;
+  const flagged = { client_id: clientId, screening_flagged_at: { not: null } };
+  if (from < first && (await tx.clientOnboardingIntake.count({ where: flagged })) > 0) return;
+  const by = await startLaterInTx(tx, clientId, which, new Date(from), true);
+  for (const { id, status, fire_at, cadence_payload } of by === 0 ? [] : pieces) {
+    const payload = cadence_payload as Prisma.JsonObject & { start: string };
+    await tx.scheduledDrop.update({
+      where: { id },
+      data: {
+        ...(status === 'pending' && fire_at && { fire_at: new Date(+fire_at + by * DAY_MS) }),
+        cadence_payload: { ...payload, start: plusDays(payload.start, by) },
+      },
+    });
+  }
 }

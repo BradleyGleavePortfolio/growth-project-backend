@@ -10,6 +10,7 @@
  */
 import { Prisma } from '@prisma/client';
 import { AuditAction, AuditService } from '../audit/audit.service';
+import { welcomeFollowsInTx } from '../onboarding/kept-program';
 import { hasEdits } from './plan-day-edits';
 import { parseAssignmentRows } from './workout-builder.service';
 
@@ -92,6 +93,8 @@ export async function takeOffPlan(
     where: { ...mine, ...OPEN },
     select: REMOVED_DAY,
   });
+  if (days.length > 0)
+    await welcomeFollowsInTx(tx, clientId, new Map(days.map((d) => [d.id, null])));
   await tx.clientWorkoutAssignment.deleteMany({ where: { id: { in: days.map((d) => d.id) } } });
   const removed = days.length;
   const kept = await tx.clientWorkoutAssignment.count({ where: mine });

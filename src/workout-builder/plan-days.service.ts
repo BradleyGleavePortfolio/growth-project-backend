@@ -12,6 +12,7 @@ import { zonedWallTimeToUtc } from '../broadcasts/tz';
 import { clientWeek } from '../coach/client-week';
 import { NotificationsService } from '../notifications/notifications.service';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
+import { welcomeFollowsInTx } from '../onboarding/kept-program';
 import { PrismaService } from '../prisma.service';
 import { openFromToday, plannedDay, plannedMoment } from '../workout/planned-day';
 import {
@@ -365,6 +366,7 @@ export class PlanDaysService {
 
       // An old day followed the shared plan until now: from here on it has a copy of its own, as after a save.
       if (!copy) await this.workoutBuilder.writeAssignmentSnapshot(tx, id, a.workout_plan_id);
+      await welcomeFollowsInTx(tx, clientId, new Map(goes.map((d) => [d.id, d.day])));
       const dates = goes.map((d) => ({ id: d.id, at: plannedMoment(d.day, dayOf) }));
       await tx.$executeRaw`
         UPDATE "ClientWorkoutAssignment" AS a SET "scheduled_for" = d."at", "skipped_at" = NULL

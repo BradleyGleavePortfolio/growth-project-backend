@@ -1,7 +1,7 @@
 import type { Prisma, ScheduledDrop } from '@prisma/client';
 import { BUYER_VISIBLE_DROP_STATUSES, buyerDropStatus } from './drop-status';
 import { isCheckIn } from './drip-fire-at';
-import { RUNS_ALREADY } from './welcome-package';
+import { RUNS_ALREADY, startOf } from './welcome-package';
 
 const NAMES: Readonly<Record<string, string>> = {
   workout_program: 'Program',
@@ -24,7 +24,7 @@ export function pieceName(
 export interface GivenPieces {
   /** Delivered: "program", or the coach's own title for it. */
   given: string[];
-  /** Waits for its day, or for the next minute. */
+  /** Waits for its day, or for the next minute; training in the calendar too that starts when another is over. */
   coming: string[];
   /** Names of the pieces that failed for good; the coach was told of each. */
   failed: string[];
@@ -47,10 +47,11 @@ export async function givenPieces(
     },
     select: {
       ...{ client_purchase_id: true, status: true },
-      ...{ asset_type: true, asset_id: true, display_title: true },
+      ...{ asset_type: true, asset_id: true, display_title: true, cadence_payload: true },
     },
     orderBy: [{ asset_type: 'desc' }, { id: 'asc' }],
   });
+  const today = new Date().toISOString();
   return (purchaseId) => {
     const own: GivenPieces = { given: [], coming: [], failed: [], left_out: [] };
     for (const drop of drops) {
@@ -58,7 +59,8 @@ export async function givenPieces(
       if (drop.status === 'failed') own.failed.push(pieceName(drop));
       else if (drop.status === 'skipped') own.left_out.push(pieceName(drop));
       else {
-        const list = buyerDropStatus(drop.status) === 'fired' ? own.given : own.coming;
+        const waits = (startOf(drop.cadence_payload) ?? '') > today;
+        const list = buyerDropStatus(drop.status) === 'fired' && !waits ? own.given : own.coming;
         list.push(drop.display_title ?? pieceName(drop).toLowerCase());
       }
     }
