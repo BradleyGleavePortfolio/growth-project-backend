@@ -1069,6 +1069,49 @@ describe('GET /coach/clients/:clientId/consultation', () => {
   });
 });
 
+describe("OK-KEPT: the client says that the physician's OK is there", () => {
+  const WAITS: Answers = { ...COMPLETE, P2: 'yes' };
+  const later = (min: number) => new Date(NOW.getTime() + min * 60_000);
+  const save = (w: ReturnType<typeof makeWorld>, answers: Answers, at: Date) =>
+    w.svc.saveConsultation('client-1', { version: 'consult-v1', answers }, at);
+  const said = async (w: ReturnType<typeof makeWorld>) =>
+    (await w.svc.getOnboarding('client-1')).physician_ok_at;
+
+  it('is kept with its day, the first one stands, and the coach reads it beside the answers', async () => {
+    const w = makeWorld();
+    await w.consentThenSave('client-1', { version: 'consult-v1', answers: WAITS }, NOW);
+    expect(await said(w)).toBeNull();
+    expect((await w.svc.getCoachConsultation('coach-1', 'client-1')).physician_ok_at).toBeNull();
+
+    const day = later(5).toISOString();
+    await expect(w.svc.sayPhysicianOk('client-1', later(5))).resolves.toEqual({
+      physician_ok_at: day,
+    });
+    await expect(w.svc.sayPhysicianOk('client-1', later(90))).resolves.toEqual({
+      physician_ok_at: day,
+    });
+    expect(await said(w)).toBe(day);
+    expect((await w.svc.getCoachConsultation('coach-1', 'client-1')).physician_ok_at).toBe(day);
+  });
+
+  it('keeps nothing for a client without a yes, or without answers', async () => {
+    const w = makeWorld();
+    await expect(w.svc.sayPhysicianOk('client-1', NOW)).resolves.toEqual({ physician_ok_at: null });
+    await w.consentThenSave('client-1', { version: 'consult-v1', answers: COMPLETE }, NOW);
+    await expect(w.svc.sayPhysicianOk('client-1', NOW)).resolves.toEqual({ physician_ok_at: null });
+  });
+
+  it('asks again after a new yes, and only then', async () => {
+    const w = makeWorld();
+    await w.consentThenSave('client-1', { version: 'consult-v1', answers: WAITS }, NOW);
+    await w.svc.sayPhysicianOk('client-1', later(5));
+    await save(w, { P2: 'yes', G1: 'fat_loss' }, later(10));
+    expect(await said(w)).toBe(later(5).toISOString());
+    await save(w, { P3: 'yes' }, later(15));
+    expect(await said(w)).toBeNull();
+  });
+});
+
 describe('consultation answers never reach logs', () => {
   it('the log redactor masks answers, completion results and screening at any depth', () => {
     const out = redactObject({

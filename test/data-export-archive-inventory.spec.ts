@@ -797,6 +797,7 @@ describe('data export health records (P2 / DATA-07)', () => {
         client_id: U,
         answers: { parq_heart: 'no', pregnant: 'no' },
         screening_any_yes: false,
+        physician_ok_at: t(2),
         completion_claim_token: 'claim-secret',
         created_at: t(1),
       },
@@ -909,6 +910,7 @@ describe('data export health records (P2 / DATA-07)', () => {
     expect(ids(archive.onboarding_intake)).toEqual(['in1']);
     expect(stub<Row[]>(archive.onboarding_intake)[0]).toMatchObject({
       answers: { parq_heart: 'no', pregnant: 'no' },
+      physician_ok_at: expect.anything(),
     });
     expect(ids(archive.onboarding_intake_revisions)).toEqual(['ir1']);
     const text = JSON.stringify(archive);

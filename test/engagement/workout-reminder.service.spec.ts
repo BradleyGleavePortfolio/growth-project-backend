@@ -156,6 +156,20 @@ describe('WorkoutReminderService', () => {
     });
   });
 
+  it("OK-KEPT: no first-day reminder while the physician's OK is open; it goes once the client has said it", async () => {
+    const h = harness();
+    await seed(h);
+    Object.assign(h.intakes.rows[0], { screening_any_yes: true, physician_ok_at: null });
+    const at = new Date('2026-10-05T14:00:00Z'); // 07:00 PDT on C1
+    expect((await h.svc.runOnce(at)).not_due).toBe(1);
+    expect(h.pushToUser).not.toHaveBeenCalled();
+    expect(h.notifRows.rows).toHaveLength(0);
+    expect(h.deliveries.rows).toHaveLength(0);
+
+    Object.assign(h.intakes.rows[0], { physician_ok_at: at });
+    expect((await h.svc.runOnce(new Date('2026-10-05T14:05:00Z'))).sent).toBe(1);
+  });
+
   it('CF-NOTIF-DIGEST-128 (U8): first session day with no plan workout gets the no-plan copy and the Train tab link', async () => {
     const h = harness();
     await seed(h);
