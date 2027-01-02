@@ -1,0 +1,6 @@
+test/rls/start-self-rls.spec.ts
+test/rls/coach-gone-delivery-rls.spec.ts
+test/rls/house-join-rls.spec.ts
+test/rls/join-delivery-rls.spec.ts
+test/rls/package-days-rls.spec.ts
+test/rls/package-pieces-kept-rls.spec.ts
