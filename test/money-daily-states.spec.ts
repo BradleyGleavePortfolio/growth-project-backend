@@ -207,6 +207,8 @@ describe('FIX-1225 (b): the money check reads every money state', () => {
       // :2584 where: the version seen; data: failure = { status: 'payment_failed' } (:2443-2447).
       'checkout/checkout-webhook-handler.service.ts seen.status': [],
       'checkout/checkout-webhook-handler.service.ts data:failure': ['payment_failed'],
+      // data: pause = { billing_paused_until } (billing-pause.ts pauseFromNotice): no status.
+      'checkout/checkout-webhook-handler.service.ts data:pause': [],
       // :1142-1146 a delinquent plan takes Stripe's status only when it is paid
       // again: subPaid (:1129) = PAID_SUB_STATUSES (:105), active or trialing
       // (FIX-1225R3, LS-1225R3 N1).
