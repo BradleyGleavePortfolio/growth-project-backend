@@ -483,6 +483,8 @@ describe('when no box comes', () => {
       LOG_SAY.meal,
     ]);
     expect(await meal('2 eggs for breakfast, toast and a banana for lunch', three)).toEqual(first);
+    const next = { time: '20:00', earlier: 'Breakfast was 2 eggs. Dinner is at 8' };
+    expect((await make('ok, now lunch', [two[1]], next)).box?.meal).toBe('lunch');
     // Roman's line held the first meal only, or the next one.
     expect(await meal('Breakfast was 2 eggs, lunch was a banana', [two[1]])).toEqual([
       'lunch',

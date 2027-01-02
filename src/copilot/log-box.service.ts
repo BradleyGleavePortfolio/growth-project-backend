@@ -90,7 +90,9 @@ export class LogBoxService {
     if (!eaten.length) return none(LOG_SAY.none);
     const names = eaten.map((f) => f.name);
     const said = names.some((n) => namesFood(message, n)) ? message : `${message}\n${earlier}`;
-    const meals = mealsSaid(said, names);
+    // "Ok, now lunch": this message first, then the earlier one that named the food.
+    const own = mealsSaid(message, names);
+    const meals = own.some(Boolean) ? own : mealsSaid(said, names);
     const meal = meals.find(Boolean) ?? null;
     const first = eaten.filter((_, i) => (meals[i] ?? meal) === meal);
     try {
@@ -118,9 +120,9 @@ export class LogBoxService {
         }),
       );
       const ids = found.flatMap(({ answer }) => answer.results.map((r) => r.id));
-      const own = await this.ownIds(clientId, [...ids, ...logged.map((l) => l.food.id)]);
+      const mine = await this.ownIds(clientId, [...ids, ...logged.map((l) => l.food.id)]);
       const made = found.map(({ name, amount, answer }, i) => ({
-        line: lineOf(name, amount, usualFood(name, logged), answer, own),
+        line: lineOf(name, amount, usualFood(name, logged), answer, mine),
         box: old[i]?.from,
         at: old[i]?.at ?? MAX_LINES,
       }));
@@ -134,7 +136,7 @@ export class LogBoxService {
           ? made
           : [...made, ...rest].sort((a, b) => a.at - b.at);
       const isLastNight = day !== clock.local_date && saysLastNight(said);
-      const meant = from ? (mealsSaid(message, names).find(Boolean) ?? from.view.meal) : meal;
+      const meant = from ? (own.find(Boolean) ?? from.view.meal) : meal;
       return {
         say: notes.join(' ') || LOG_SAY.box,
         replaces: [...new Set(lines.flatMap((l) => l.box ?? []))].map(({ id }) => ({
