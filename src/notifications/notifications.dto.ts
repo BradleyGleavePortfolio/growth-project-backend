@@ -42,6 +42,14 @@ export class UpdateNotificationPreferencesDto {
   @IsBoolean()
   fasting_enabled?: boolean;
 
+  /**
+   * QUIET-ZERO: the person picked quiet hours (true, together with both times) or turned them off (false). The two
+   * times alone are stored and never count.
+   */
+  @IsOptional()
+  @IsBoolean()
+  quiet_hours_enabled?: boolean;
+
   @IsOptional()
   @IsString()
   @Matches(TIME_HHMM, { message: 'quiet_hours_start must be HH:MM (00:00–23:59)' })

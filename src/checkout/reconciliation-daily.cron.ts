@@ -403,7 +403,13 @@ export class ReconciliationDailyCron {
         { type: MONEY_CHECK_ROW_TYPE, verdict, ...pushTapData(NotificationKind.COACH_ALERT, undefined, undefined) },
         undefined,
         // Money: passes Mute all (README note 1); one push per day, a rerun never posts twice.
-        { kind: NotificationKind.COACH_ALERT, passesMuteAll: true, dedupeKey: `money_daily:${day}` },
+        // QUIET-ZERO: TGP's own daily check (11:00 UTC), so not in the owner's night.
+        {
+          kind: NotificationKind.COACH_ALERT,
+          passesMuteAll: true,
+          dedupeKey: `money_daily:${day}`,
+          daytime: true,
+        },
       );
       const inbox = Boolean(row);
       if (!push.delivered) {

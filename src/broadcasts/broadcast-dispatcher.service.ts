@@ -7,7 +7,6 @@ import { describeFailure } from '../observability/log-pii';
 import { PrismaService } from '../prisma.service';
 import { SupabaseService } from '../supabase/supabase.service';
 import { MessageReceivedEmitter } from '../notifications/emitters/message-received.emitter';
-import { QuietHoursPolicy } from '../notifications/nudges/quiet-hours.policy';
 import { coachBroadcastsEnabled } from './broadcasts.feature';
 import { parseStoredRecurrence } from './broadcasts.service';
 import { BroadcastScopeService } from './broadcast-scope.service';
@@ -68,10 +67,11 @@ export type DeliveryOutcome =
  *  3. deliverDue    per-delivery lease; the CoachMessage insert, the card
  *                   insert and the delivered state commit in ONE transaction
  *                   fenced on lease_holder, so a delivery writes at most one
- *                   message (message_id is also unique). Quiet hours
- *                   (21:00-08:00 recipient local, OR-113-5) defer non-urgent
- *                   deliveries to 08:00 local; blocks and roster departures
- *                   skip; mute delivers silently (row, no push).
+ *                   message (message_id is also unique). Every copy is in
+ *                   the chat at the picked time, at any hour (QUIET-ZERO):
+ *                   only its push waits, for a client who picked quiet hours
+ *                   (the push outbox); blocks and roster departures skip;
+ *                   mute delivers silently (row, no push).
  *  4. finalizeRuns  closes runs with nothing left to deliver and marks
  *                   one-off broadcasts sent.
  *
@@ -295,6 +295,11 @@ export class BroadcastDispatcherService {
   // ---- 3. deliveries -> messages ---------------------------------------------
 
   async deliverDue(now: Date): Promise<Record<DeliveryOutcome, number>> {
+    // QUIET-ZERO: the server before held whole copies to 08:00 for quiet hours nobody had picked. They go now.
+    await this.prisma.coachBroadcastDelivery.updateMany({
+      where: { status: 'deferred', defer_reason: 'quiet_hours', deliver_after: { gt: now } },
+      data: { status: 'pending', defer_reason: null, deliver_after: now },
+    });
     const due = await this.prisma.coachBroadcastDelivery.findMany({
       where: {
         status: { in: ['pending', 'deferred'] },
@@ -332,7 +337,7 @@ export class BroadcastDispatcherService {
       },
       // C-659-3 (same lines as B-659-9): a claim is not a send attempt;
       // `attempts` counts failed sends only (see the catch below), so parking
-      // and quiet-hours deferral never exhaust the retry budget.
+      // never exhausts the retry budget.
       data: {
         lease_holder: this.holder,
         lease_until: new Date(now.getTime() + DELIVERY_LEASE_MS),
@@ -392,19 +397,8 @@ export class BroadcastDispatcherService {
       }
       const prefs = await this.prisma.notificationPreferences.findUnique({
         where: { user_id: client.id },
-        select: { timezone: true, muted: true, message_push: true },
+        select: { muted: true, message_push: true },
       });
-      if (!run.urgent) {
-        const quiet = QuietHoursPolicy.evaluate(now, prefs?.timezone ?? 'America/Los_Angeles');
-        if (!quiet.allowed && quiet.deferred_until) {
-          await settle({
-            status: 'deferred',
-            deliver_after: quiet.deferred_until,
-            defer_reason: 'quiet_hours',
-          });
-          return 'deferred';
-        }
-      }
       const threadMuted = this.muteProbe
         ? await this.muteProbe.isThreadMuted(client.id, b.coach_id)
         : false;

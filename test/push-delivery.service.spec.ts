@@ -10,7 +10,7 @@
  *   - B-648-6: the emitter awaited Expo; a stalled request held the booking
  *     call and the receipt latch open.
  *   - B-648-7: a sole push row of a listed kind vanished from the inbox.
- *   - OR-113-5 / C-648-4: no quiet hours.
+ *   - OR-113-5 / C-648-4: no quiet hours (QUIET-ZERO: now only for who picked some).
  *   - C-648-5: receipts lived in memory.
  */
 import { Logger } from '@nestjs/common';
@@ -29,6 +29,7 @@ import { quietHoursFor } from '../src/notifications/push/push-quiet-hours';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
 import { BookingEmitter } from '../src/notifications/emitters/booking.emitter';
+import { HOURS_21_TO_8, PICKED_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 
 const TOKEN = 'ExponentPushToken[abcdefghijklmnopqrstuv]';
@@ -66,12 +67,14 @@ function setup(opts: {
   tokens?: Record<string, string | null>;
   sessions?: Record<string, { status: string; start_at: Date }>;
   clock?: Date;
+  prefs?: Record<string, Record<string, unknown>>;
 }) {
   let svc: Clocked | null = null;
   const world = pushOutboxWorld({
     now: () => (svc ? svc.clock : (opts.clock ?? NOON_UTC)),
     tokens: opts.tokens ?? { 'u-1': TOKEN, 'coach-1': COACH_TOKEN },
     sessions: opts.sessions,
+    prefs: opts.prefs,
   });
   const client = opts.client ?? expo();
   svc = new Clocked(Object.create(world.db), client);
@@ -88,6 +91,7 @@ const base = (over: Partial<Parameters<PushDeliveryService['enqueue']>[0]> = {})
   data: { actionScreen: 'Messages', deepLink: 'tgp://messages/thread-1' },
   collapseKey: `${NotificationKind.MESSAGE_RECEIVED}:tgp://messages/thread-1`,
   timeZone: NY,
+  picked: null,
   ...over,
 });
 
@@ -304,11 +308,16 @@ describe('B-648-6: no request waits on Expo, and every Expo call has a cancellin
   });
 });
 
-describe('OR-113-5: quiet hours 21:00-08:00 in the recipient zone', () => {
+describe('OR-113-5: picked quiet hours 21:00-08:00 in the recipient zone (QUIET-ZERO)', () => {
+  const picked = HOURS_21_TO_8;
   it('a message at 23:00 New York waits until 08:00 New York; Tokyo (noon) is sent now', async () => {
-    const w = setup({ clock: NY_LATE, tokens: { 'u-1': TOKEN, 'u-2': COACH_TOKEN } });
-    const ny = await w.svc.enqueue(base());
-    const tokyo = await w.svc.enqueue(base({ userId: 'u-2', timeZone: 'Asia/Tokyo' }));
+    const w = setup({
+      clock: NY_LATE,
+      tokens: { 'u-1': TOKEN, 'u-2': COACH_TOKEN },
+      prefs: { 'u-1': PICKED_21_TO_8, 'u-2': PICKED_21_TO_8 },
+    });
+    const ny = await w.svc.enqueue(base({ picked }));
+    const tokyo = await w.svc.enqueue(base({ userId: 'u-2', timeZone: 'Asia/Tokyo', picked }));
     expect(ny.code).toBe('deferred');
     expect(ny.notBefore.toISOString()).toBe('2026-06-02T12:00:00.000Z');
     expect(tokyo.code).toBe('queued');
@@ -320,12 +329,17 @@ describe('OR-113-5: quiet hours 21:00-08:00 in the recipient zone', () => {
 
   it('urgent bypass: the 1 h reminder, and a cancellation of a session before 10:00 local', () => {
     expect(
-      quietHoursFor({ kind: NotificationKind.BOOKING_REMINDER_1H, timeZone: NY, now: NY_LATE })
-        .deferred,
+      quietHoursFor({
+        kind: NotificationKind.BOOKING_REMINDER_1H,
+        timeZone: NY,
+        picked,
+        now: NY_LATE,
+      }).deferred,
     ).toBe(false);
     const early = quietHoursFor({
       kind: NotificationKind.BOOKING_CANCELLED,
       timeZone: NY,
+      picked,
       now: NY_LATE,
       context: { scheduledAt: '2026-06-02T11:30:00Z' }, // 07:30 EDT
     });
@@ -333,12 +347,18 @@ describe('OR-113-5: quiet hours 21:00-08:00 in the recipient zone', () => {
     const later = quietHoursFor({
       kind: NotificationKind.BOOKING_CANCELLED,
       timeZone: NY,
+      picked,
       now: NY_LATE,
       context: { scheduledAt: '2026-06-02T20:00:00Z' }, // 16:00 EDT
     });
     expect(later).toMatchObject({ deferred: true, reason: 'quiet_hours' });
     expect(
-      quietHoursFor({ kind: NotificationKind.MESSAGE_RECEIVED, timeZone: null, now: NY_LATE }),
+      quietHoursFor({
+        kind: NotificationKind.MESSAGE_RECEIVED,
+        timeZone: null,
+        picked,
+        now: NY_LATE,
+      }),
     ).toMatchObject({ deferred: false, reason: 'no-zone' });
   });
 
@@ -350,6 +370,7 @@ describe('OR-113-5: quiet hours 21:00-08:00 in the recipient zone', () => {
         'sess-1': { status: 'scheduled', start_at: at },
         'sess-2': { status: 'canceled', start_at: at },
       },
+      prefs: { 'coach-1': PICKED_21_TO_8 },
     });
     const r24 = (id: string) =>
       base({
@@ -357,6 +378,7 @@ describe('OR-113-5: quiet hours 21:00-08:00 in the recipient zone', () => {
         kind: NotificationKind.BOOKING_REMINDER_24H,
         dedupeKey: `r24:${id}`,
         collapseKey: `r24:${id}`,
+        picked,
         context: {
           sessionId: id,
           scheduledAt: at.toISOString(),

@@ -293,7 +293,7 @@ export class WorkoutReminderService {
         return 'ineligible';
       }
       // PF-3-BE: the one send path. The reminder keeps the time the client
-      // chose (quietHoursFor: own time), its switch is read again when it
+      // chose (only quiet hours they picked hold it), its switch is read again when it
       // goes, and one claimed delivery is posted once (dedupe key).
       const push = await this.notifications.pushToUser(
         clientId,

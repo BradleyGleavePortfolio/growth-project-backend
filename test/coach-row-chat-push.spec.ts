@@ -29,6 +29,7 @@ import { PtmService } from '../src/ptm/ptm.service';
 import { SupabaseService } from '../src/supabase/supabase.service';
 import { fakeOf } from './ai-egress/ai-egress.fakes';
 import { whereMatches } from './utils/notification-where';
+import { PICKED_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld, type FakeOutboxRow } from './utils/push-outbox-fake';
 
 const COACH = '3b6f2d4e-8a1c-4f5e-9b7d-0c2a4e6f8a10';
@@ -71,7 +72,7 @@ function world(at: Date = NOON) {
     person(CLIENT, 'student', COACH, CLIENT_NAME),
     person(OTHER_CLIENT, 'student', OTHER_COACH, 'Orla Fenwick'),
   ];
-  const zone = { timezone: NY, timezone_updated_at: new Date('2026-01-01T00:00:00Z'), muted: false };
+  const zone = { timezone: NY, timezone_updated_at: new Date('2026-01-01T00:00:00Z'), muted: false, ...PICKED_21_TO_8 };
   const w = pushOutboxWorld({
     now: () => clock.at,
     tokens: Object.fromEntries(people.map((p) => [p.id, TOKEN(p.id)])),
@@ -363,6 +364,7 @@ describe('COACH-ROW-CHAT-BE guards: everything else stays as it was', () => {
       dedupeKey: null,
       collapseKey: `${NotificationKind.MESSAGE_RECEIVED}:tgp://messages/${CLIENT}`,
       timeZone: NY,
+      picked: null,
     });
     await r.sendNow();
     expect(r.sentTo(COACH).map((m) => m.data)).toEqual([TODAY(CLIENT)]);

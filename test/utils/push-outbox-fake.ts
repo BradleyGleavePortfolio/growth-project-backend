@@ -155,11 +155,16 @@ export function pushOutboxWorld(opts: {
     ),
     updateMany: jest.fn(async (args: { where?: Where; data: Record<string, unknown> }) => {
       // The handoff CAS's relation filter: the user still holds that token.
-      const { user, ...where } = (args.where ?? {}) as Where & {
+      // QUIET-ZERO: and the sweep's `NOT`: the user has not picked quiet hours (no row counts as not picked).
+      const { user, NOT, ...where } = (args.where ?? {}) as Where & {
         user?: { is: { expo_push_token: string } };
+        NOT?: { user: { is: { notification_prefs: { is: Where } } } };
       };
       const hit = rows.filter(
-        (r) => matches(r, where) && (!user || tokens[r.user_id] === user.is.expo_push_token),
+        (r) =>
+          matches(r, where) &&
+          (!user || tokens[r.user_id] === user.is.expo_push_token) &&
+          (!NOT || !matches(prefs[r.user_id] ?? {}, NOT.user.is.notification_prefs.is)),
       );
       hit.forEach((r) => apply(r, args.data));
       return { count: hit.length };

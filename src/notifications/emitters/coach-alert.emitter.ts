@@ -91,6 +91,8 @@ export class CoachAlertEmitter {
     // taken over by one while it waits. A safety push passes Mute all by its
     // context (owner #168-18; muteAllStops).
     const urgent = safety && severity === 'critical';
+    // QUIET-ZERO: every other alert is found by a sweep of TGP's own (the nightly risk run, payments), not by an act of
+    // a moment ago: its push keeps to the coach's day (`daytime`).
     const out: CoachAlertDelivery = { inapp: 'skipped', push: 'skipped' };
     if (only.inapp !== false) {
       try {
@@ -146,12 +148,13 @@ export class CoachAlertEmitter {
                   context: {
                     ...MUTE_ALL_PASS,
                     ...(payload.dunning ? { dunning: payload.dunning } : {}),
+                    daytime: true as const,
                   },
                   // FR-1192R2: one that is dropped when its cycle ends never
                   // folds another alert about the client into it.
                   ...(payload.dunning ? { dedupe_key: `coach_alert:${alertId}` } : {}),
                 }
-              : {}),
+              : { context: { daytime: true as const } }),
           ...(urgent ? { urgent: true } : {}),
         });
         out.push = queued ? 'sent' : 'skipped';

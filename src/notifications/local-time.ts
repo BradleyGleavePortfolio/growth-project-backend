@@ -118,3 +118,43 @@ export function formatDateTime(d: Date, tz: string): string {
   );
   return `${date} at ${formatClock(d, tz)}`;
 }
+
+const DAY_MINUTES = 24 * 60;
+
+/** Minutes since midnight on the clock in `tz`. */
+function clockMinute(d: Date, tz: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    hourCycle: 'h23',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(d);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return (get('hour') % 24) * 60 + get('minute');
+}
+
+/**
+ * When the clock in `tz` next leaves `start` to `end` ("HH:MM"; over midnight when `start` is the later one), or null
+ * when `now` is outside of it. In a night in which the clocks change it is still `end` on the person's own clock.
+ */
+export function clockWindowEnd(now: Date, tz: string, start: string, end: string): Date | null {
+  const [from, to] = [start, end].map((hhmm) => {
+    const [hour, minute] = hhmm.split(':').map(Number);
+    return hour * 60 + minute;
+  });
+  const inside = (d: Date) => {
+    const at = clockMinute(d, tz);
+    return from <= to ? at >= from && at < to : at >= from || at < to;
+  };
+  if (!inside(now)) return null;
+  const minute = Math.floor(now.getTime() / 60_000);
+  const at = (m: number) => new Date(m * 60_000);
+  const left = (to - clockMinute(now, tz) + DAY_MINUTES) % DAY_MINUTES;
+  // The clocks changed on the way: by how much that misses `end`, from half a day too early to half a day too late.
+  const half = DAY_MINUTES / 2;
+  const off = ((clockMinute(at(minute + left), tz) - to + DAY_MINUTES + half) % DAY_MINUTES) - half;
+  let out = Math.max(minute + left - off, minute + 1);
+  // `end` itself was skipped by the clocks: the first minute after the gap.
+  while (inside(at(out))) out += 1;
+  return at(out);
+}

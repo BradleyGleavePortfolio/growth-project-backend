@@ -1,4 +1,4 @@
-// LO-1192R2 B1 (B-TEST): a payment reminder held for quiet hours is checked
+// LO-1192R2 B1 (B-TEST): a payment reminder held for the morning is checked
 // again when it goes. DunningV2Service only queues a step while the cycle is
 // live (cycleStillLive: active, not locked, not canceled, same cycle); the
 // outbox holds the push to 08:00, so a cycle that ended overnight (the client
@@ -93,7 +93,7 @@ describe('LO-1192R2 B1: a payment reminder held overnight is not sent once its c
     const r = rig();
     await queueReminder(r);
     expect(r.world.rows).toHaveLength(1);
-    expect(r.world.rows[0]).toMatchObject({ status: 'pending', deferred_reason: 'quiet_hours' });
+    expect(r.world.rows[0]).toMatchObject({ status: 'pending', deferred_reason: 'daytime' });
     r.clock.at = new Date('2026-10-06T10:00:00Z'); // 03:00 LA
     endCycle(r.state);
     r.clock.at = new Date('2026-10-06T15:00:00Z'); // 08:00 LA
