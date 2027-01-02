@@ -8,7 +8,8 @@ const DAY_MS = 86_400_000;
  * FAST-FOOD-BE (#DYN-E125): the fasts of the client's own timer that stand beside the meals of the timeline, newest
  * first, a hundred a page as the meals. `day` is the client's own day (their phone's zone, else their coach's, as the
  * week) the fast ended on; for the one that runs (`end_time` null) their today. `firstDay` is the meals' first day.
- * Only these four keys leave: the client's note is not read. No gate of its own: the caller's food log gate decides.
+ * `client_time_zone` is the zone of `day`, sent without a fast too: the times of the meals are read on it.
+ * Only four keys of a fast leave: the client's note is not read. No gate of its own: the caller's food log gate decides.
  * One fast runs at a time, so they never overlap and the newest start is the newest end too.
  */
 export async function clientFasts(
@@ -29,14 +30,14 @@ export async function clientFasts(
     take: 100,
     ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
   });
-  if (!rows.length) return [];
-  const zone =
+  const client_time_zone =
     (await resolveRecipientTimeZone(prisma, who.clientId)) ??
     (await resolveRecipientTimeZone(prisma, who.coachId)) ??
     'America/Los_Angeles';
-  const { dayOf } = clientWeek(now, zone);
+  const { dayOf } = clientWeek(now, client_time_zone);
   const first = firstDay.toISOString().slice(0, 10);
-  return rows
+  const fasts = rows
     .map((fast) => ({ ...fast, day: dayOf(fast.end_time ?? now) }))
     .filter((fast) => fast.day >= first);
+  return { fasts, client_time_zone };
 }
