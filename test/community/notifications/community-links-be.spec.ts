@@ -270,6 +270,16 @@ describe('COMMUNITY-LINKS-BE: the post reply (F1, F3)', () => {
       expect(everything).not.toContain(words);
   });
 
+  it('PUSH-PROOF: every reply to the post has its push, not only the first', async () => {
+    const { r, w, posts, reply } = await replyWorld();
+    const { post } = await posts.create(w.viewer, w.wsId, { title: POST_TITLE, body: POST_BODY });
+    r.person(w.viewer.id);
+    await reply(post.id);
+    await reply(post.id);
+    expect(r.outboxOf(w.viewer.id)).toHaveLength(2);
+    expect(r.outboxOf(w.viewer.id).map((p) => p.data.target_id)).toEqual([post.id, post.id]);
+  });
+
   it("8. a coach who wrote the post: the reply row lists in the coach's inbox with the new link and the old one, and the coach's send-time check reads nothing", async () => {
     const { r, w, reply } = await replyWorld();
     r.person(w.coach.id);

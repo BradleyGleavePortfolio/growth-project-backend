@@ -43,6 +43,8 @@ export interface SendCommunityPushInput {
   /** Idempotency dimensions — (kind, recipientId, targetType, targetId). */
   targetType: string;
   targetId: string;
+  /** What happened at the target, when it can happen there again (each comment on a post): one push for each. */
+  eventId?: string;
   /** Optional deep link (tgp://…). Never carries user text. */
   deepLink?: string;
   /** Pre-approved short context for the privacy-OFF body only. */
@@ -176,7 +178,7 @@ export class CommunityNotificationsService {
       kind,
       recipientId,
       targetType,
-      targetId,
+      targetId: input.eventId ?? targetId,
     });
 
     try {

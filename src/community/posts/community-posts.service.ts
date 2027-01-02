@@ -562,6 +562,7 @@ export class CommunityPostsService {
         kind: NotificationKind.COMMUNITY_POST_REPLIED,
         targetType: 'post',
         targetId: post.id,
+        eventId: created.id,
         // COMMUNITY-LINKS-BE (F1): the form the phone resolves (resolveAppLink: CommunityThread {postId}).
         deepLink: `tgp://community/thread/${post.id}`,
         otherUserId: created.sender_id,

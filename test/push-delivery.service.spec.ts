@@ -29,6 +29,7 @@ import { quietHoursFor } from '../src/notifications/push/push-quiet-hours';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
 import { BookingEmitter } from '../src/notifications/emitters/booking.emitter';
+import * as spaceStillDue from '../src/community/space-push/space-push-still-due';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 
 const TOKEN = 'ExponentPushToken[abcdefghijklmnopqrstuv]';
@@ -142,24 +143,20 @@ describe('B-648-1: distinct events are never dropped', () => {
     expect(await w.svc.drain()).toBe(1);
   });
 
-  it('two messages in the same thread within 60 s give one push; two threads give two', async () => {
+  // PUSH-PROOF (owner #DYN-E119): the second message of a conversation rang only if it came a minute later.
+  it('each message in one thread rings, seconds apart; an update of a plan within 60 s folds into the one sent', async () => {
     const w = setup({});
-    await w.svc.enqueue(base());
-    expect(await w.svc.drain()).toBe(1);
+    const plan = base({
+      kind: NotificationKind.WORKOUT_UPDATED,
+      collapseKey: `${NotificationKind.WORKOUT_UPDATED}:tgp://workouts`,
+    });
+    for (const push of [base(), plan]) await w.svc.enqueue(push);
+    expect(await w.svc.drain()).toBe(2);
     w.svc.clock = new Date(NOON_UTC.getTime() + 20_000);
-    expect((await w.svc.enqueue(base())).code).toBe('collapsed');
-    await w.svc.enqueue(
-      base({
-        data: { actionScreen: 'Messages', deepLink: 'tgp://messages/thread-2' },
-        collapseKey: `${NotificationKind.MESSAGE_RECEIVED}:tgp://messages/thread-2`,
-        body: 'New message from Sam',
-      }),
-    );
+    expect((await w.svc.enqueue(base())).code).toBe('queued');
+    expect((await w.svc.enqueue(plan)).code).toBe('collapsed');
     expect(await w.svc.drain()).toBe(1);
-    expect(w.client.send.mock.calls.map((c) => c[0][0].data?.deepLink)).toEqual([
-      'tgp://messages/thread-1',
-      'tgp://messages/thread-2',
-    ]);
+    expect(w.client.send).toHaveBeenCalledTimes(3);
   });
 
   it('an unsent push in a thread takes the newest copy instead of queueing a second one', async () => {
@@ -177,8 +174,9 @@ describe('B-648-1: distinct events are never dropped', () => {
     for (let i = 0; i < USER_WINDOW_MAX + 1; i += 1) {
       await w.svc.enqueue(
         base({
-          collapseKey: `${NotificationKind.MESSAGE_RECEIVED}:tgp://messages/t-${i}`,
-          data: { deepLink: `tgp://messages/t-${i}` },
+          kind: NotificationKind.WORKOUT_ASSIGNED,
+          collapseKey: `${NotificationKind.WORKOUT_ASSIGNED}:tgp://workouts/w-${i}`,
+          data: { deepLink: `tgp://workouts/w-${i}` },
         }),
       );
     }
@@ -190,6 +188,47 @@ describe('B-648-1: distinct events are never dropped', () => {
     w.svc.clock = new Date(NOON_UTC.getTime() + USER_WINDOW_MS);
     expect(await w.svc.drain()).toBe(1);
     expect(w.rows.every((r) => r.status === 'sent')).toBe(true);
+  });
+
+  // PUSH-PROOF: a coach whose clients answered a broadcast got the ninth answer's push ten minutes late.
+  const space = (kind: 'unread' | 'reply' | 'mention' | 'high_alert', unread: number) => ({
+    spacePush: { kind, unread, space: 'Early crew', cohortId: 'c-1' },
+  });
+  it.each([
+    ['a chat message', NotificationKind.MESSAGE_RECEIVED, undefined, null],
+    ['a direct message', NotificationKind.COMMUNITY_DM_RECEIVED, undefined, null],
+    ['a reply to a post', NotificationKind.COMMUNITY_POST_REPLIED, undefined, null],
+    ['a nudge the coach wrote', 'coach_nudge', undefined, null],
+    ['a reply in a space', NotificationKind.COMMUNITY_MESSAGE_RECEIVED, space('reply', 9), null],
+    [
+      'a mention in a space',
+      NotificationKind.COMMUNITY_MESSAGE_RECEIVED,
+      space('mention', 9),
+      null,
+    ],
+    [
+      'the first unread of a space',
+      NotificationKind.COMMUNITY_MESSAGE_RECEIVED,
+      space('unread', 1),
+      null,
+    ],
+    [
+      'a quiet unread count',
+      NotificationKind.COMMUNITY_MESSAGE_RECEIVED,
+      space('unread', 9),
+      'burst_cap',
+    ],
+  ])('past the burst cap %s (%s)', async (_what, kind, context, waits) => {
+    jest.spyOn(spaceStillDue, 'spacePushDropReason').mockResolvedValue(null); // the message is still there
+    const w = setup({});
+    for (let i = 0; i < USER_WINDOW_MAX; i += 1)
+      await w.svc.enqueue(
+        base({ kind: NotificationKind.WORKOUT_ASSIGNED, collapseKey: `workout:${i}` }),
+      );
+    expect(await w.svc.drain()).toBe(USER_WINDOW_MAX);
+    await w.svc.enqueue(base({ kind, context, collapseKey: 'next' }));
+    expect(await w.svc.drain()).toBe(waits ? 0 : 1);
+    expect(w.rows[USER_WINDOW_MAX].deferred_reason).toBe(waits);
   });
 
   it('urgent reminders are exempt from the burst cap', async () => {
@@ -369,9 +408,7 @@ describe('OR-113-5: quiet hours 21:00-08:00 in the recipient zone', () => {
     expect(await w.svc.drain()).toBe(0);
     w.svc.clock = new Date('2026-06-02T12:00:00Z');
     expect(await w.svc.drain()).toBe(1);
-    expect(w.client.send.mock.calls[0][0][0].body).toBe(
-      'Your session is today at 10:00 PM EDT.',
-    );
+    expect(w.client.send.mock.calls[0][0][0].body).toBe('Your session is today at 10:00 PM EDT.');
     expect(w.rows.find((r) => r.dedupe_key === 'r24:sess-2')?.result_code).toBe('obsolete');
   });
 });
