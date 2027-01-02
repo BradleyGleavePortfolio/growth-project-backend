@@ -449,6 +449,37 @@ describe('CoachMoneyService.listCharges', () => {
     ]);
     expect(out.charges[1].refunded_cents).toBe(2000);
   });
+
+  it('MONEY-WALK: one month given back is not a refunded plan, and a failed month is never hidden behind it', async () => {
+    const paid = { gross_cents: 4900, refunded_cents: 0 };
+    const back = { gross_cents: 4900, refunded_cents: 4900 };
+    const p = buildPrisma();
+    p.clientPurchase.findMany.mockResolvedValue([
+      // Paid in May and June, June given back, the coach let the plan go on, July paid.
+      chargeRow({ id: 'goes-on', refunds: [{ amount_cents: 4900 }], settlements: [paid, back, paid] }),
+      // Part of one month given back; the newest renewal did not go through.
+      chargeRow({
+        id: 'failed-now',
+        status: 'past_due',
+        refunds: [{ amount_cents: 1500 }],
+        settlements: [paid, { gross_cents: 4900, refunded_cents: 1500 }],
+      }),
+      // The only month given back, the coach restarted the plan, and the next renewal did not go through.
+      chargeRow({ id: 'failed-after', status: 'past_due', refunds: [{ amount_cents: 4900 }], settlements: [back] }),
+      // The whole last month given back: the plan itself is refunded and paused.
+      chargeRow({ id: 'paused', status: 'refunded', refunds: [{ amount_cents: 4900 }], settlements: [paid, back] }),
+      // Every payment given back, then the plan was canceled.
+      chargeRow({ id: 'all-back', status: 'canceled', refunds: [{ amount_cents: 4900 }], settlements: [back] }),
+    ]);
+    const out = await svc(p).listCharges(COACH, { status: 'all' });
+    expect(out.charges.map((c) => [c.id, c.state])).toEqual([
+      ['goes-on', 'partially_refunded'],
+      ['failed-now', 'failed'],
+      ['failed-after', 'failed'],
+      ['paused', 'refunded'],
+      ['all-back', 'refunded'],
+    ]);
+  });
 });
 
 describe('CoachMoneyService.getChargeBreakdown', () => {
@@ -461,6 +492,23 @@ describe('CoachMoneyService.getChargeBreakdown', () => {
       p.clientPurchase.findFirst.mock.calls[0][0] as { where: Record<string, unknown> }
     ).where;
     expect(where).toMatchObject({ id: 'foreign', coach_user_id: COACH });
+  });
+
+  it('MONEY-WALK: the page of a plan says the same of one refunded month as the list', async () => {
+    const p = buildPrisma();
+    p.clientPurchase.findFirst.mockResolvedValue(
+      chargeRow({
+        refunds: [{ amount_cents: 4900 }],
+        settlements: [
+          { gross_cents: 4900, refunded_cents: 0 },
+          { gross_cents: 4900, refunded_cents: 4900 },
+        ],
+      }),
+    );
+    const out = await svc(p).getChargeBreakdown(COACH, 'p1');
+    expect(out.charge).toMatchObject({ state: 'partially_refunded', refunded_cents: 4900 });
+    const query = p.clientPurchase.findFirst.mock.calls[0][0] as { select: Record<string, unknown> };
+    expect(query.select.settlements).toEqual({ select: { gross_cents: true, refunded_cents: true } });
   });
 
   it('settled charge: price - processing - TGP 2% = net', async () => {
@@ -740,9 +788,9 @@ describe('PF-5-BE: Money tells card tries apart from reminders, and unpaid stays
     ['unpaid with an earlier paid slice', { status: 'unpaid' }, 'failed'],
     ['past_due with an earlier paid slice', { status: 'past_due' }, 'failed'],
     [
-      'unpaid, fully refunded',
+      'unpaid, every payment before it given back',
       { status: 'unpaid', refunds: [{ amount_cents: 4900, status: 'succeeded' }] },
-      'refunded',
+      'failed',
     ],
     [
       'unpaid, open dispute',

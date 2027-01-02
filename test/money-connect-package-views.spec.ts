@@ -157,6 +157,18 @@ describe('MONEY-CONNECT-124 package management reads', () => {
     });
   });
 
+  it('PAUSE-TRUE: a client whose billing is paused has no day the plan renews', async () => {
+    const current_period_end = new Date('2027-02-10T00:00:00Z');
+    const plan = { current_period_end, cancel_at_period_end: false };
+    const { svc } = setup(undefined, [
+      purchase({ ...plan, billing_paused_until: new Date('9999-12-31T00:00:00Z') }),
+      purchase({ ...plan, id: 'bills', client_user_id: 'client-2', billing_paused_until: new Date(0) }),
+    ]);
+    const { subscribers } = await svc.listSubscribers('coach-1', 'pkg-49');
+    expect(subscribers.map((r) => r.current_period_end)).toEqual([null, current_period_end]);
+    expect(JSON.stringify(subscribers)).not.toContain('billing_paused_until');
+  });
+
   it('checks package ownership before reading any buyer or summary data', async () => {
     const { svc, prisma } = setup();
     await expect(svc.listSubscribers('another-coach', 'pkg-49')).rejects.toBeInstanceOf(NotFoundException);

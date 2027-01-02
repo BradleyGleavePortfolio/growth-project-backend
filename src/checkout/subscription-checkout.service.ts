@@ -32,6 +32,7 @@ import {
   refuseKeyOfOtherPackage,
 } from './checkout.service';
 import { errorLabel } from './error-label';
+import { askPause, pausedUntil } from './billing-pause';
 import { webPaymentWaiting } from './just-paid-guard';
 import { findIncluded, findLivePlan, refusePlanHeld } from './plan-held';
 import {
@@ -437,7 +438,11 @@ export class SubscriptionCheckoutService {
         ...base,
         OR: [
           { entitlement_active: true },
-          { trial_started_at: { not: null } },
+          // MONEY-WALK: a trial's plan that a refund or a dispute paused is left out, as a plan without a trial is.
+          {
+            trial_started_at: { not: null },
+            NOT: { status: { in: ['refunded', 'disputed', 'chargeback_lost'] } },
+          },
           { status: { in: ['past_due', 'unpaid'] } },
         ],
       },
@@ -454,6 +459,7 @@ export class SubscriptionCheckoutService {
       (a, b) => b.created_at.getTime() - a.created_at.getTime(),
     );
     const pkgs = await this.packagesById(real.map((r) => r.package_id));
+    await askPause(this.prisma, this.stripe, real);
     return real.map((r) => planView(r, pkgs.get(r.package_id) ?? null));
   }
 
@@ -467,6 +473,7 @@ export class SubscriptionCheckoutService {
     }
     const pkg = await this.prisma.coachPackage.findUnique({ where: { id: row.package_id } });
     const checkoutState = await this.readCheckoutState(row);
+    await askPause(this.prisma, this.stripe, [row]);
     return { ...planView(row, pkg), checkout_state: checkoutState };
   }
 
@@ -559,6 +566,7 @@ export class SubscriptionCheckoutService {
       throw planNotFound();
     }
     const pkg = await this.prisma.coachPackage.findUnique({ where: { id: row.package_id } });
+    await askPause(this.prisma, this.stripe, [row]);
     if (!row.cancel_at_period_end) return planView(row, pkg);
     // MOVEBILL + COACH-GONE-DELIVERY: a renewal a move or the coach's deletion
     // ended is never offered as keepable (planView can_resume, keepBarred), and
@@ -596,7 +604,11 @@ export class SubscriptionCheckoutService {
         : row.current_period_end;
     const res = await this.prisma.clientPurchase.updateMany({
       where: { id: row.id, updated_at: row.updated_at },
-      data: { cancel_at_period_end: !!sub.cancel_at_period_end, current_period_end: periodEnd },
+      data: {
+        cancel_at_period_end: !!sub.cancel_at_period_end,
+        current_period_end: periodEnd,
+        billing_paused_until: pausedUntil(sub), // Stripe's current state too; undefined leaves it
+      },
     });
     const updated = await this.prisma.clientPurchase.findUnique({
       where: { id: row.id },

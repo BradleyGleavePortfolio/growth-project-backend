@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { parseCheckoutTerms, planPriceFromTerms } from './subscription-terms';
 import { CLIENT_PLAN_DUNNING, clientPlanStatus } from './dunning-v2/coach-account-hold';
+import { chargeLeftOut } from './billing-pause';
 
 // OR-112-19 — explicit field allow-list for the client's own purchase reads
 // (GET /v1/checkout/purchases).
@@ -56,10 +57,12 @@ export type ClientPurchaseView = Prisma.ClientPurchaseGetPayload<{
 // subscription id only tells a renewing sale from a one-time one.
 // FR-1195 (LO-1195 B1): the dunning row's status and reason, read only to
 // show a renewal waiting on the coach's account as active; never sent.
+// PAUSE-TRUE: billing_paused_until is read only to say whether billing is paused; never sent.
 export const CLIENT_PURCHASE_LIST_SELECT = {
   ...CLIENT_PURCHASE_SELECT,
   checkout_terms: true,
   stripe_subscription_id: true,
+  billing_paused_until: true,
   dunning: CLIENT_PLAN_DUNNING,
 } as const satisfies Prisma.ClientPurchaseSelect;
 
@@ -84,15 +87,31 @@ export function firstChargeCents(row: ClientPurchaseListRow): number | null {
 /** The client's view of one listed purchase: private fields dropped. */
 export function toClientPurchaseView(
   row: ClientPurchaseListRow,
-): ClientPurchaseView & { first_charge_cents: number | null } {
-  const { checkout_terms: _terms, stripe_subscription_id: _sub, dunning, ...view } = row;
+): ClientPurchaseView & { first_charge_cents: number | null; billing_paused: boolean } {
+  const {
+    checkout_terms: _terms,
+    stripe_subscription_id,
+    billing_paused_until,
+    dunning,
+    ...view
+  } = row;
   // FR-1195 (LO-1195 B1, R1): a held renewal is no failed payment to the client.
   const status = clientPlanStatus(view.status, dunning);
   const held = status !== view.status;
+  // PAUSE-TRUE: phones 11 and 12 say "Renews <current_period_end>" of a renewing plan and, without that date, "Access
+  // until <access_expires_at>". Neither is true while its next charge is left out, nor while that is not known.
+  const renewing =
+    !!stripe_subscription_id &&
+    view.entitlement_active &&
+    !view.cancel_at_period_end &&
+    (status === 'active' || status === 'trialing');
+  const leftOut = renewing ? chargeLeftOut(billing_paused_until, view.current_period_end) : false;
   return {
     ...view,
     status,
     ...(held ? { last_error: null } : {}),
+    ...(leftOut === false ? {} : { current_period_end: null, access_expires_at: null }),
+    billing_paused: leftOut === true && !held, // a held renewal is charged once the coach's account is ready
     first_charge_cents: firstChargeCents(row),
   };
 }

@@ -21,6 +21,7 @@ import { NotificationKind } from '../notifications/notification-kind';
 import { PurchaseFanoutService } from '../packages/purchase-fanout.service';
 import { PrismaService } from '../prisma.service';
 import { SUPPORT_EMAIL } from '../public-pages/trust-pages.html';
+import { pausedUntil } from './billing-pause';
 import {
   type MoneyTotal,
   formatMinor,
@@ -1160,8 +1161,10 @@ export class ClientBillingService {
     let subPaid = false;
     let subStatus: string | null = null;
     let periodEnd: Date | null = purchase.current_period_end;
+    let bills: Date | undefined; // PAUSE-TRUE: Stripe says that no pause is left (as on invoice.paid)
     try {
       const sub = await this.stripe.retrieveSubscription(purchase.stripe_subscription_id as string);
+      if (!sub.pause_collection) bills = pausedUntil(sub);
       subStatus = String(sub.status);
       subPaid = PAID_SUB_STATUSES.has(subStatus);
       if (typeof sub.current_period_end === 'number') {
@@ -1184,6 +1187,7 @@ export class ClientBillingService {
               entitlement_active: true,
               current_period_end: periodEnd,
               access_expires_at: periodEnd,
+              billing_paused_until: bills,
             },
           });
         }

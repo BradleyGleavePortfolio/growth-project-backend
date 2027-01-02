@@ -476,6 +476,7 @@ describe('plan read model + keep-my-plan', () => {
       status: 'active',
       entitlement_active: true,
       current_period_end: end,
+      billing_paused_until: new Date(0), // PAUSE-TRUE: Stripe bills it
     });
     const view = await svc.getPlan(CLIENT, out.purchase_id);
     expect(view).toEqual(

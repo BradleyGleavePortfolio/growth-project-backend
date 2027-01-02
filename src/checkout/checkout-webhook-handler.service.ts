@@ -15,6 +15,7 @@ import { isDunningV2Enabled } from './dunning-v2/dunning-v2.feature';
 import { dunningErrorCode } from './dunning-v2/dunning-v2.safe-error';
 import { PurchaseSplitHandlerService } from './purchase-split-handler.service';
 import { errorLabel } from './error-label';
+import { keepPause, type PausableSubscription, pauseFromNotice } from './billing-pause';
 import { attachTrialCard } from './trial-card';
 import { RefundDisputeHandlerService } from './refund-dispute-handler.service';
 import { PayoutRoutingService } from '../payouts-v2/payout-routing.service';
@@ -352,7 +353,7 @@ type SubscriptionSnapshot = {
   trial_end?: unknown;
   latest_invoice?: unknown;
   metadata?: Record<string, string> | null;
-};
+} & PausableSubscription;
 
 /** C-680-4 — the first invoice's PaymentIntent id when Stripe sent it expanded. */
 function firstInvoicePaymentIntentId(latestInvoice: unknown): string | null {
@@ -545,10 +546,17 @@ export interface CheckoutWebhookPrefetch {
   // the live subscription read out-of-tx, with the purchase's lifecycle
   // revision read before it (null = no bound row yet). null = Stripe could
   // not be read (the handler throws so Stripe redelivers).
-  subscriptionAuthority?: { sub: StripeSubscriptionObject; revision: string | null } | null;
+  subscriptionAuthority?: {
+    sub: StripeSubscriptionObject;
+    revision: string | null;
+    /** PAUSE-TRUE: the pause kept on the purchase before this read. */
+    pause?: Date | null;
+  } | null;
   // B-680-1 — invoice.paid: the purchase's lifecycle revision read before
   // invoiceSubscription.
   invoiceRevision?: string;
+  /** PAUSE-TRUE: the pause kept on the purchase before the invoice's Stripe read. */
+  invoicePause?: Date | null;
   // B-680-2 — invoice.payment_failed of a package purchase: the invoice's
   // live status (a later paid or void invoice is settled). null = Stripe
   // could not be read (the handler throws so Stripe redelivers).
@@ -929,7 +937,8 @@ export class CheckoutWebhookHandlerService {
     const held = heldInvoicesUnpaid === undefined ? {} : { heldInvoicesUnpaid };
     try {
       const invoiceSubscription = await this.stripeConnect.retrieveSubscription(inv.subscription);
-      return { invoiceSubscription, invoiceRevision, ...held };
+      const invoicePause = purchase.billing_paused_until;
+      return { invoiceSubscription, invoiceRevision, invoicePause, ...held };
     } catch (err) {
       this.logger.warn(
         `prefetchForOuterTx: retrieveSubscription failed for sub=${inv.subscription} error=${errorLabel(err)}`,
@@ -962,7 +971,13 @@ export class CheckoutWebhookHandlerService {
       // Expanded first invoice: the metadata bind (C-680-4) takes its
       // PaymentIntent id from here; webhook payloads carry only the id.
       const sub = await this.stripeConnect.retrieveSubscriptionForCheckout(obj.id);
-      return { subscriptionAuthority: { sub, revision: row ? lifecycleRevision(row) : null } };
+      return {
+        subscriptionAuthority: {
+          sub,
+          revision: row ? lifecycleRevision(row) : null,
+          pause: row?.billing_paused_until,
+        },
+      };
     } catch (err) {
       this.logger.warn(
         `prefetchForOuterTx: subscription read failed sub=${obj.id} error=${errorLabel(err)}`,
@@ -1893,6 +1908,7 @@ export class CheckoutWebhookHandlerService {
       const entitled =
         (subscriptionGrantsAccess(fresh, sub) || inGrace) &&
         !(await this.disputePaused(client, fresh.id));
+      const pause = pauseFromNotice(sub, fresh.billing_paused_until, live?.pause);
       if (live && live.revision !== null && lifecycleRevision(fresh) !== live.revision) {
         // Another delivery wrote the purchase after the Stripe read: a
         // matching state needs no write, anything else is read again.
@@ -1900,6 +1916,9 @@ export class CheckoutWebhookHandlerService {
           fresh.status === status &&
           fresh.entitlement_active === entitled &&
           !!fresh.cancel_at_period_end === !!sub.cancel_at_period_end;
+        if (same && pause) {
+          await client.clientPurchase.update({ where: { id: fresh.id }, data: pause });
+        }
         if (same) return { skipped: 'subscription_unchanged' };
         throw new WebhookRedeliverError(
           `${event.type}: purchase=${fresh.id} changed during the Stripe read; redeliver`,
@@ -1921,6 +1940,7 @@ export class CheckoutWebhookHandlerService {
           current_period_end: currentPeriodEnd,
           canceled_at: canceledAt,
           access_expires_at: accessExpiresAt,
+          ...pause,
           ...(trial.owns ? trialStartPatch(fresh, sub, trial.entitled) : {}),
           ...trial.data,
           // B-661-14/15 — a grant means the sheet's intent was paid or its card saved: erase both.
@@ -2079,6 +2099,8 @@ export class CheckoutWebhookHandlerService {
       where: { stripe_subscription_id: sub.id },
     });
     if (!purchase) return { claimed: false };
+    // PAUSE-TRUE: a pause from before the column, so the notice sweep knows of it too.
+    if (!purchase.billing_paused_until) await keepPause(db, purchase, sub);
     if (!this.trialNotices) return { claimed: true, purchase_id: purchase.id };
     // The ledger row and the in-app row share the caller's tx when one is
     // held (BillingService always threads it); legacy callers autocommit.
@@ -2806,6 +2828,15 @@ export class CheckoutWebhookHandlerService {
             current_period_end: currentPeriodEnd,
             access_expires_at: this.computeAccessExpiry(pkg, fresh, true, currentPeriodEnd),
             last_error: null,
+            // PAUSE-TRUE: a payment that opens a closed plan starts its billing again, so a pause kept from before is
+            // over. Only that way round: a pause at Stripe right after a payment may be the closed plan's own.
+            ...(live.pause_collection
+              ? {}
+              : pauseFromNotice(
+                  live,
+                  fresh.billing_paused_until,
+                  prefetched ? prefetched.invoicePause : purchase.billing_paused_until,
+                )),
             ...trial.data,
             updated_at: nextVersion(fresh),
           },

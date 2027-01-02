@@ -12,6 +12,7 @@ import { Prisma } from '@prisma/client';
 import type { CoachPackage } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { COACH_PURCHASE_SELECT } from '../checkout/coach-payments.select';
+import { chargeLeftOut } from '../checkout/billing-pause';
 import { movedAwayClientIds } from '../checkout/moved-client-money';
 import { CLIENT_PLAN_DUNNING, clientPlanStatus } from '../checkout/dunning-v2/coach-account-hold';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
@@ -180,9 +181,10 @@ const COACH_PACKAGE_SUBSCRIBER_SELECT = {
   client: { select: { name: true, email: true } },
 } as const satisfies Prisma.ClientPurchaseSelect;
 
-/** HELD-RENEWAL-BE: the subscriber read, plus the hold marker (never sent). */
+/** HELD-RENEWAL-BE: the subscriber read, plus the hold marker and the kept pause (never sent). */
 const SUBSCRIBER_READ_SELECT = {
   ...COACH_PACKAGE_SUBSCRIBER_SELECT,
+  billing_paused_until: true,
   dunning: CLIENT_PLAN_DUNNING,
 } as const satisfies Prisma.ClientPurchaseSelect;
 
@@ -204,9 +206,17 @@ export type CoachSubscriberRow = Prisma.ClientPurchaseGetPayload<{
 function subscriberRow(
   r: Prisma.ClientPurchaseGetPayload<{ select: typeof SUBSCRIBER_READ_SELECT }>,
 ): Omit<CoachSubscriberRow, 'pieces'> {
-  const { dunning, ...row } = r;
+  const { dunning, billing_paused_until, ...row } = r;
   const status = clientPlanStatus(row.status, dunning);
-  return { ...row, status, waiting_on: status !== row.status ? 'coach_account' : null };
+  // PAUSE-TRUE: the app says "Renews <current_period_end>"; a paused plan has no such day.
+  const paused =
+    !row.cancel_at_period_end && chargeLeftOut(billing_paused_until, row.current_period_end);
+  return {
+    ...row,
+    ...(paused ? { current_period_end: null } : {}),
+    status,
+    waiting_on: status !== row.status ? 'coach_account' : null,
+  };
 }
 
 export interface CoachPackageManagementView extends CoachPackage {

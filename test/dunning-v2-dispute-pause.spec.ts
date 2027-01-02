@@ -409,6 +409,16 @@ describe('R-DISPUTE-PAUSE: a dispute pauses billing and ends access at once', ()
       expect(await h.svc.applyImmediateClear('p1', 'retry')).toEqual({ liftedLockout: false });
     });
 
+    it('PAUSE-TRUE: the restart takes the pause off what the client reads too, before any notice comes', async () => {
+      const h = harness();
+      await h.created();
+      Object.assign(h.purchase(), { billing_paused_until: new Date('9999-12-31T00:00:00Z') });
+      const resumed = { status: 'active', pause_collection: null };
+      h.stripe.resumeSubscriptionCollection.mockImplementationOnce(async () => resumed);
+      await h.svc.restartAfterDisputePause({ coachUserId: 'coach-1', purchaseId: 'p1', now: at(2) });
+      expect(h.purchase()).toMatchObject({ entitlement_active: true, billing_paused_until: new Date(0) });
+    });
+
     it('another coach or the client: not_found, nothing changes (tenant check)', async () => {
       const h = harness();
       await h.created();

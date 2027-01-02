@@ -176,6 +176,28 @@ describe('B-672-3 / C-672-8 — only the current started, unended trial gets its
     expect(w.email.send).toHaveBeenCalledTimes(2);
   });
 
+  it('PAUSE-TRUE: billing is paused past the trial end: nobody is told of a charge; the pause off, the notice goes', async () => {
+    const w = build();
+    const p = w.add('p', { billing_paused_until: new Date('9999-12-31T00:00:00Z') });
+    const sub = { id: 'sub', status: 'trialing', trial_end: END.getTime() / 1000, default_payment_method: 'pm' };
+    const pause_collection = { behavior: 'void', resumes_at: null };
+    const tx = stub<Will[0]>(w.prisma);
+    const purchase = stub<Will[1]['purchase']>(p);
+    expect(
+      await w.service.recordTrialWillEnd(tx, { purchase, sub: { ...sub, pause_collection }, eventId: 'e', now: NOW }),
+    ).toBeNull();
+    await w.service.sweep(NOW);
+    const queued = await w.enqueue('p'); // recorded before the pause
+    await w.service.deliver(queued, NOW);
+    expect(w.notifications.createNotification).not.toHaveBeenCalled();
+    expect(w.notifications.pushToUser).not.toHaveBeenCalled();
+    expect(w.email.send).not.toHaveBeenCalled();
+    expect(w.row(queued)).toMatchObject(retired('billing_paused'));
+    Object.assign(p, { billing_paused_until: new Date(0) });
+    await w.service.sweep(NOW);
+    expect(pushText(w)).toContain('Your card will be charged $49 then.');
+  });
+
   it('a bounded push that runs past the trial end: the email is not sent after the trial is over', async () => {
     fakeTime();
     const w = build();

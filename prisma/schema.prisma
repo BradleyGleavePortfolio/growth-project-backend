@@ -4862,6 +4862,9 @@ model ClientPurchase {
   moved_away_at    DateTime?
   /// COACH-GONE-DELIVERY: renewal turned off because the coach confirmed his account deletion; cleared when it comes back on
   renewal_off_for_deletion_at DateTime?
+  /// PAUSE-TRUE: until when Stripe leaves this plan's charges out. NULL = Stripe was not asked yet, 1970 = it bills,
+  /// 9999 = paused with no end (src/checkout/billing-pause.ts). Says what the client reads, never what is charged.
+  billing_paused_until DateTime?
 
   @@index([client_user_id, status])
   @@index([coach_user_id, status])

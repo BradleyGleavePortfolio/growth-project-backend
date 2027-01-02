@@ -1,3 +1,4 @@
+import { chargeLeftOut } from '../../checkout/billing-pause';
 import type { PrismaService } from '../../prisma.service';
 
 /**
@@ -8,6 +9,7 @@ import type { PrismaService } from '../../prisma.service';
 
 /** B-672-3 — why a notice is retired instead of sent. */
 export type TrialNoticeSkipCode =
+  | 'billing_paused'
   | 'purchase_canceled'
   | 'purchase_missing'
   | 'trial_ended'
@@ -20,7 +22,12 @@ export type TrialNoticeSkipCode =
  */
 export function trialNoticeSkipCode(
   notice: { trial_ends_at: Date },
-  purchase: { status: string; entitlement_active: boolean; trial_ends_at: Date | null } | null,
+  purchase: {
+    status: string;
+    entitlement_active: boolean;
+    trial_ends_at: Date | null;
+    billing_paused_until?: Date | null;
+  } | null,
   at: Date,
 ): TrialNoticeSkipCode | null {
   if (!purchase) return 'purchase_missing';
@@ -29,6 +36,8 @@ export function trialNoticeSkipCode(
   if (end <= at.getTime() || purchase.status !== 'trialing') return 'trial_ended';
   if (!purchase.entitlement_active) return 'trial_not_started';
   if (purchase.trial_ends_at?.getTime() !== end) return 'trial_superseded';
+  // PAUSE-TRUE: Stripe leaves the charge at the trial's end out, so nobody is told that one is coming.
+  if (chargeLeftOut(purchase.billing_paused_until, notice.trial_ends_at, at)) return 'billing_paused';
   return null;
 }
 
@@ -51,7 +60,13 @@ export async function trialPushStillDue(
   if (!notice) return false;
   const purchase = await prisma.clientPurchase.findUnique({
     where: { id: notice.purchase_id },
-    select: { status: true, entitlement_active: true, trial_ends_at: true, cancel_at_period_end: true },
+    select: {
+      status: true,
+      entitlement_active: true,
+      trial_ends_at: true,
+      cancel_at_period_end: true,
+      billing_paused_until: true,
+    },
   });
   if (!purchase || trialNoticeSkipCode(notice, purchase, now) !== null) return false;
   return !(purchase.cancel_at_period_end && !held.cancelAtPeriodEnd);
