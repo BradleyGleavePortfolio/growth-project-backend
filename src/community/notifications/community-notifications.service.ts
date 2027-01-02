@@ -276,7 +276,7 @@ export class CommunityNotificationsService {
         },
         undefined,
         // PF-3-BE: the one send path. Mute all alone, read again when it goes
-        // (step 2b); held to 08:00 in quiet hours; a block with the sender,
+        // (step 2b); it waits for quiet hours they picked; a block with the sender,
         // or (FR-1192) a ban of either in the community, while it waited
         // stops it; one replay key is posted once.
         {

@@ -4,7 +4,7 @@
 
 <!-- prettier-ignore-start -->
 
-The notifications module holds the in-app notification inbox, push delivery, the email digests and per-user channel preferences. Most senders go through it: an emitter in `emitters/`, `NotificationsService.createNotification` or `NotificationsService.sendPush`, so the per-kind switches, Mute all and push quiet hours are applied there. A few senders write `Notification` rows with Prisma themselves (`checkout/plan-renewal/switch-tell.ts`, `onboarding/onboarding.service.ts`, `onboarding/flagged-join-alert.ts`, `community/safety/community-moderation-notices.ts`, `ai/gateway/materialisers/send-notification.materialiser.ts`, `nudges/coach-nudge-send.ts`), so the `createNotification` gate does not run for those rows. The two onboarding files' rows (a client flagged in their consultation) also have a phone notice, sent through `sendPush` after the commit (`pushFlaggedClientAlert`, note 1).
+The notifications module holds the in-app notification inbox, push delivery, the email digests and per-user channel preferences. Most senders go through it: an emitter in `emitters/`, `NotificationsService.createNotification` or `NotificationsService.sendPush`, so the per-kind switches, Mute all and the quiet hours a person picked are applied there. A few senders write `Notification` rows with Prisma themselves (`checkout/plan-renewal/switch-tell.ts`, `onboarding/onboarding.service.ts`, `onboarding/flagged-join-alert.ts`, `community/safety/community-moderation-notices.ts`, `ai/gateway/materialisers/send-notification.materialiser.ts`, `nudges/coach-nudge-send.ts`), so the `createNotification` gate does not run for those rows. The two onboarding files' rows (a client flagged in their consultation) also have a phone notice, sent through `sendPush` after the commit (`pushFlaggedClientAlert`, note 1).
 Pushes sent with `NotificationsService.pushToUser` skip the `createNotification` gate too: it reads no preference itself and
 puts the push, with the sender's whole words, on the `PushDeliveryService` outbox with the route its caller names (Mute all alone
 when it names none); the outbox worker applies that route and quiet hours when it sends. Its callers read the settings themselves or not at all: the trial notice
@@ -178,7 +178,7 @@ endpoints take the user from the signed token instead.
 | ------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `Notification`            | `id, user_id, kind, payload, body, deep_link, channel, read_at, inbox_hidden, created_at` | In-app inbox. `inbox_hidden` keeps a `push` twin of an `inapp` row out of the inbox and the unread counts. |
 | `NotificationDigestLog`   | `id, user_id, digest_kind, window_date, status, sent_at, error, created_at` | Idempotency guard. Unique on `(user_id, digest_kind, window_date)`. Status is `sending`, then `sent` or `failed`. |
-| `NotificationPreferences` | `user_id, muted, milestone_push, …`                                         | Per-user settings: `_inapp`, `_push` and `_email` flags for most setting families (`workout_reminder` has only `_inapp` and `_push`, `plan_renewal` only `_push`), `muted` (Mute all), the older `*_enabled` reminder switches, `new_client_alerts`, `quiet_hours_start` / `quiet_hours_end` and the time zone. |
+| `NotificationPreferences` | `user_id, muted, milestone_push, …`                                         | Per-user settings: `_inapp`, `_push` and `_email` flags for most setting families (`workout_reminder` has only `_inapp` and `_push`, `plan_renewal` only `_push`), `muted` (Mute all), the older `*_enabled` reminder switches, `new_client_alerts`, `quiet_hours_enabled` with `quiet_hours_start` / `quiet_hours_end` (see Quiet hours) and the time zone. |
 
 `Notification.body` is capped to 160 chars by `NotificationsService.createNotification`, except when the sender passes `sender_words: true` (only these senders: the daily money check, `checkout/reconciliation-daily.cron.ts`, so the inbox row holds the same whole words as its push; and a coach's held-for-refund notice, `storefront/guest-checkout.service.ts` holdForRefund, whose package name runs to 120 characters before its closing words; and the two coach alerts for a dispute or inquiry, `checkout/refund-dispute-handler.service.ts` upsertDispute and `storefront/guest-checkout.service.ts` handleDisputeOpened, whose words come from `checkout/dispute-notice-copy.ts`; the option is not stored). The emitters set `Notification.deep_link` with the `tgp://` scheme so the mobile app routes to the right screen.
 
@@ -232,6 +232,22 @@ transaction, so its rows commit or roll back with the first-payment ledger row a
 
 - Client digest: only that client's own data. Coach name uses first name only.
 - Coach digest: client display names only (first name). No weight, income, or body metrics from any client. Counts only ("3 clients need check-in this week").
+
+---
+
+## Quiet hours
+
+Nobody has quiet hours unless they picked them in the app (QUIET-ZERO, owner #DYN-E121): a push goes at once, at any hour.
+`PATCH /notifications/preferences` turns them on with `quiet_hours_enabled: true`, `quiet_hours_start` and `quiet_hours_end`
+("HH:MM") in one request and off with `quiet_hours_enabled: false`. The two times alone are column defaults nobody chose and never count.
+
+- Picked hours hold only the push, to their end on the person's own clock (`push/push-quiet-hours.ts`, read again when it is sent).
+  The chat message and the inbox row are written at once; a broadcast's copy is in the chat at its picked time.
+- Through picked hours go an `urgent` push, `booking_reminder_1h` and any booking event whose session starts before their end plus 2 hours.
+- Reminders TGP itself makes up keep to 8:00-21:00 of the person, as their own schedule (`deferred_reason` `daytime`): the four nudges,
+  `missed_checkin`, `weight_trend_alert`, `plan_renewal`, `trial_ending`, `dunning_blocker`, and a push its sender marks with
+  `context.daytime` (coach alerts that are not about safety, the daily money check, a package piece that opens on a day).
+- The coach's brief goes at the time the coach picked, 8:00 by default; the workout reminder at its own 7:00.
 
 ---
 
