@@ -65,6 +65,13 @@ function world(prefs: Record<string, unknown> | null, at = NIGHT) {
       count: jest.fn(async () => 0),
     },
   });
+  const save = (data: object) => Object.assign((w.prefs[ME] ??= {}), data);
+  db.notificationPreferences = {
+    ...w.db.notificationPreferences,
+    update: jest.fn(async (a: { data: object }) => save(a.data)),
+    upsert: jest.fn(async (a: { update: object }) => save(a.update)),
+  };
+  db.$transaction = jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(db));
   const delivery = new Clocked(db, client);
   delivery.autoDrain = false;
   const svc = new NotificationsService(db, undefined, undefined, delivery);
@@ -146,6 +153,40 @@ describe('picked quiet hours: only the sound waits, until their own end', () => 
     expect(w.rows).toMatchObject([
       { status: 'pending', not_before: PICKED_END, deferred_reason: 'quiet_hours', attempts: 0 },
     ]);
+  });
+
+  it('moved away from now while a push waits: it rings, and so does the next message', async () => {
+    const w = world(PICKED);
+    await message(w.svc);
+    await w.svc.updatePreferences(ME, {
+      quiet_hours_enabled: true,
+      quiet_hours_start: '01:00',
+      quiet_hours_end: '06:00',
+    });
+    expect(await w.sweepAt(new Date(NIGHT.getTime() + 60_000))).toBe(1);
+    await message(w.svc);
+    expect(await w.sweepAt(new Date(NIGHT.getTime() + 180_000))).toBe(2);
+  });
+
+  it('moved, and still around now: it waits for the new end', async () => {
+    const w = world(PICKED);
+    await message(w.svc);
+    await w.svc.updatePreferences(ME, {
+      quiet_hours_enabled: true,
+      quiet_hours_start: '22:00',
+      quiet_hours_end: '05:30',
+    });
+    expect(await w.sweepAt(NIGHT)).toBe(0);
+    expect(w.rows[0]).toMatchObject({ deferred_reason: 'quiet_hours', attempts: 0 });
+    expect(await w.sweepAt(new Date(PICKED_END.getTime() - 60 * 60_000))).toBe(1);
+  });
+
+  it('a person who lands in another zone hears it at their end there', async () => {
+    const w = world(PICKED);
+    await message(w.svc);
+    w.clock.at = new Date('2026-06-03T10:40:00Z'); // 06:40 in New York, 03:40 in Los Angeles
+    await w.svc.setTimeZone(ME, 'America/New_York');
+    expect(await w.sweepAt(w.clock.at)).toBe(1);
   });
 
   it('the reminder an hour before a session, an urgent alert and a session soon after their end still ring', async () => {
