@@ -37,7 +37,7 @@ coach's own roster.
 | `POST` | `/coach/clients/:id/archive`                  | coach / owner                                            | `:id`                                          | The client as `{ id, name, archived_at }`                                                                                                                                                                                                                                             |
 | `POST` | `/coach/clients/:id/unarchive`                | coach / owner                                            | `:id`                                          | The client as `{ id, name, archived_at }`                                                                                                                                                                                                                                             |
 | `GET`  | `/coach/clients/risk-board`                   | **coach / owner**                                        | `?bucket=green\|amber\|red&cursor=ISO&limit=N` | `{ data: CoachRiskBoardRow[], next_cursor: string\|null, generated_at: string }`                                                                                                                                                                                                      |
-| `GET`  | `/coach/clients/:id/timeline?days=N`          | coach / owner                                            | `:id`, `days`                                  | 90-day event stream; `client` is `{ id, name, archived_at }`                                                                                                                                                                                                                          |
+| `GET`  | `/coach/clients/:id/timeline?days=N`          | coach / owner                                            | `:id`, `days`                                  | 90-day event stream; `client` is `{ id, name, archived_at }`; `fasts` is the client's own fasting timer (below)                                                                                                                                                                       |
 | `GET`  | `/coach/clients/:id/summary?date=YYYY-MM-DD`  | coach / owner                                            | `:id`, `date`                                  | One-day macro tally + 30-day weight                                                                                                                                                                                                                                                   |
 | `GET`  | `/coach/clients/:id/week`                     | coach / owner                                            | `:id`                                          | This week's workout assignments, Monday to Sunday in the client's time zone: `{ week_start, today, shared, assignments: [{ id, day, scheduled_for, completed_at, skipped_at }] }`; 404 unless the client is the caller's now; `shared: false` and no rows when Workouts is not shared |
 | `GET`  | `/coach/clients/:id/follows`                  | coach / owner                                            | `:id`                                          | What the client follows now: `{ today, programs, meal_plans, last_session, next_session }`; `set_by` and `with` say `you`, `team` or `earlier`, never who; 404 as the week; each list is empty while its sharing switch is off; `next_session` is the caller's own only               |
@@ -153,6 +153,19 @@ coach read. The client's own read is `getClientGuidelines(clientId)`
 (GET /coach/my-guidelines): only the row for (current coach, this
 client), returned as the text and its dates under the names the app's
 Coach guidelines screen reads.
+
+## Fasts beside the meals
+
+The Timeline's `fasts` are the client's own fasting timer, for the same days as `meals` (`client-fasts.ts`):
+`[{ id, start_time, end_time, day }]`, newest first, nothing else of the row; the client's note is not read.
+
+- `day` (YYYY-MM-DD) is the client's own day the fast ended on. `end_time` is `null` while it runs; its `day` is their
+  today.
+- `client_time_zone` beside the list names the zone of `day`: the client's phone, else their coach's, else Pacific.
+  It is there without a fast too, and absent when the food log is not shared.
+- A hundred a page; the next page is `fastsCursor`, the last `id`.
+- Who reads the food log reads the fasts, nobody else; food log not shared is `[]`, as `meals`.
+- A fast the client removes is gone here too. They are not in `events`, which installed phones draw.
 
 ## Asked for and not done
 

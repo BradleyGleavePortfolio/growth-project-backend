@@ -163,7 +163,7 @@ granted row.
 helper per slice:
 
 - `fitness.workouts` → workout sessions
-- `fitness.food_macros` → logged food entries
+- `fitness.food_macros` → logged food entries, and the client's fasts and time zone on the timeline
 - `fitness.body_metrics` → weight logs, profile block
 - `fitness.habits_progress` → check-ins
 
