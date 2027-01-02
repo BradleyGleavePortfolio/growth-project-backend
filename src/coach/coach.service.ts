@@ -46,7 +46,9 @@ type RosterHiddenField =
   | 'expo_push_token'
   // NAMES-OPT-IN: a client's answer, and the coach it was given for, who can be an earlier one.
   | 'full_name_shown'
-  | 'full_name_coach_id';
+  | 'full_name_coach_id'
+  // TWO-STEP-BE: whether this person has a second step at sign-in is nobody else's to read.
+  | 'second_step_on';
 
 type CoachClientRow = Prisma.UserGetPayload<{ select: typeof COACH_CLIENT_ROW }>;
 
@@ -319,6 +321,7 @@ export class CoachService {
         expo_push_token: _push,
         full_name_shown: _shown,
         full_name_coach_id: _shownFor,
+        second_step_on: _secondStep,
         ...rest
       } = row as T & Partial<Record<RosterHiddenField, unknown>>;
       const slices: Array<string | null> = [
