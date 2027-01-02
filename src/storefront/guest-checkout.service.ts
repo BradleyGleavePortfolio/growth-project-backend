@@ -2007,6 +2007,8 @@ export class GuestCheckoutService {
             convertedUserId = dbUser.id;
             purchaseRow = await tx.clientPurchase.create({
               data: {
+                // Every try of one sale has the same id, so the same keys hand over each piece once.
+                id: checkout.id,
                 client_user_id: dbUser.id,
                 coach_user_id: checkout.package.coach_id,
                 package_id: checkout.package_id,
