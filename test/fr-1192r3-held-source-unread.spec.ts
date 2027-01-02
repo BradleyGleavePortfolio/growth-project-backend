@@ -210,6 +210,7 @@ async function workoutRig() {
   const assignments = new FakeTable();
   const sessions = new FakeTable();
   const deliveries = new FakeTable([['client_id', 'local_date']]);
+  const intakes = new FakeTable([['client_id']]);
   await users.create({
     data: {
       id: CLIENT,
@@ -236,6 +237,7 @@ async function workoutRig() {
     dunningState: { findFirst: lockRead, findMany: jest.fn(async () => []) },
     clientPurchase: { findMany: jest.fn(async () => []) }, // no other live package
     notification: new FakeTable(),
+    clientOnboardingIntake: intakes,
   };
   db.$queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     if (strings.join('').includes('FOR SHARE')) {
@@ -293,7 +295,19 @@ async function workoutRig() {
   const row = world.rows.find((r) => r.kind === 'workout_reminder');
   expect(row).toMatchObject({ status: 'pending', deferred_reason: 'burst_cap' });
   expect(send).not.toHaveBeenCalled();
-  return { clock, world, users, assignments, sessions, delivery, send, service, lockRead, row };
+  return {
+    clock,
+    world,
+    users,
+    assignments,
+    sessions,
+    intakes,
+    delivery,
+    send,
+    service,
+    lockRead,
+    row,
+  };
 }
 
 afterEach(() => {
@@ -398,9 +412,21 @@ describe('FR-1192R3: a cap-held workout reminder asks its sender again', () => {
         r.assignments.rows.splice(0, 1);
       },
     ],
+    [
+      "the client waits for their physician's OK (OK-KEPT)",
+      (r: Awaited<ReturnType<typeof workoutRig>>) =>
+        r.intakes.create({
+          data: {
+            client_id: CLIENT,
+            completed_at: new Date('2026-10-04T18:00:00Z'),
+            screening_any_yes: true,
+            physician_ok_at: null,
+          },
+        }),
+    ],
   ])('%s: not sent after the cap', async (_label, change) => {
     const r = await workoutRig();
-    change(r);
+    await change(r);
     r.clock.at = AFTER_CAP;
     await r.delivery.drain();
     await r.delivery.drain();

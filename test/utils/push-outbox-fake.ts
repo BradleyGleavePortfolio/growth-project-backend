@@ -202,6 +202,7 @@ export function pushOutboxWorld(opts: {
     coachProfile: {
       findUnique: jest.fn(async () => null),
     },
+    clientOnboardingIntake: { findUnique: jest.fn(async () => null) }, // no health questions on file
     user: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
         expo_push_token: tokens[where.id] ?? null,
