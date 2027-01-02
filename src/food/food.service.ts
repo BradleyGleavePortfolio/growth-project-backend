@@ -29,7 +29,7 @@ import {
   zeroTyped,
 } from './food-brand-list';
 import { volumeWeightsFor } from './food-density';
-import { amountInFront, parseFoodQuery, servingsCounted } from './food-query-parser';
+import { amountInFront, parseFoodQuery, servedName, servingsCounted } from './food-query-parser';
 import {
   COMPANY_WORDS,
   FoodVocabulary,
@@ -264,6 +264,16 @@ function portionFields(
     tbsp_grams: w?.tbsp_grams,
     tsp_grams: w?.tsp_grams,
   };
+}
+
+/**
+ * SEARCH-2: "2 glasses of milk" are two portions of whatever row is picked, and "a glass of milk" is one: a food that was
+ * logged before would open with its last portion.
+ */
+function inPortions(items: FoodResult[], portions?: number): FoodResult[] {
+  if (!portions) return items;
+  const all = (item: FoodResult) => (item.typed_servings ?? 1) * portions;
+  return items.map((item) => ({ ...item, typed_servings: Math.round(all(item) * 100) / 100 }));
 }
 
 /**
@@ -1779,7 +1789,7 @@ export class FoodService implements OnModuleInit {
     limit: number,
     viewerId: string,
     wish: ProteinWish | null,
-    { isFirst = true, isOffAsked = true } = {},
+    { isFirst = true, isOffAsked = true, readsServed = true } = {},
   ): Promise<TypedAnswer> {
     // FIX-1343-1: a limit that is not a number reads as the default, so no search is kept empty for everybody.
     if (!Number.isFinite(limit)) limit = SHARED_ANSWER_ROWS;
@@ -1815,18 +1825,29 @@ export class FoodService implements OnModuleInit {
     //    read as an amount, unless a food of theirs is found with it ("Wings 10 pcs").
     // FOOD-PLAIN-WORDS-BE: so are a number and a size in front of a plain everyday food ("2 eggs", "1 medium banana").
     const typed = parseFoodQuery(rawQ, false);
-    let counted = parseFoodQuery(rawQ);
+    let counted = parseFoodQuery(rawQ, true, readsServed);
     // CHAIN-FOODS-BE: a typed restaurant chain is answered from its own menu, and no outside service is asked.
     const chain = chainAnswer(rawQ);
     let plain = chain ? null : plainFood(counted.foodName, counted);
     // FOOD-WORDS-SMALL-BE: "steak 8oz", "eggs 2" and "two eggs" are read as "8oz steak" and "2 eggs".
-    const inFront = chain || plain ? null : amountInFront(rawQ);
+    const inFront = chain || plain || counted.portions ? null : amountInFront(rawQ);
     const moved = inFront ? parseFoodQuery(inFront) : null;
     if (moved) plain = plainFood(moved.foodName, moved);
     if (moved && plain) counted = moved;
     const food = plain?.word ?? counted.foodName;
     const named =
       typed.foodName === food ? [] : await this.searchLocalDB(typed.foodName, 10, viewerId);
+    // SEARCH-2: a package may be named like that: "bowl of poke", "bottle of powerade". It comes before the food alone.
+    const isServed = readsServed && isFirst && (counted.portions || counted.unit);
+    const name = chain || plain || named.length || !isServed ? null : servedName(rawQ);
+    if (name) {
+      const options = { isOffAsked, readsServed: false };
+      const asNamed = await this.searchTyped(name, limit, viewerId, wish, options);
+      if (asNamed.results.length) {
+        const portions = asNamed.parsed_quantity ? undefined : counted.portions;
+        return { ...asNamed, query: rawQ, results: inPortions(asNamed.results, portions) };
+      }
+    }
     const parsed = named.length ? typed : { ...counted, foodName: food };
     const q = parsed.foodName || rawQ;
     const ownPromise = named.length ? named : this.searchLocalDB(q, 10, viewerId);
@@ -1922,7 +1943,11 @@ export class FoodService implements OnModuleInit {
           quantity = fits ? undefined : Math.round(grams * 10) / 10;
           unit = fits ? undefined : 'g';
         }
-      } else if (grams && !isCounted && !(await this.hasLogged(viewerId, first.id))) {
+      } else if (
+        grams &&
+        !isCounted &&
+        (parsed.portions || !(await this.hasLogged(viewerId, first.id)))
+      ) {
         // The word alone opens with one of it, unless the member logged this food before: then their last portion does.
         first.typed_servings = fits ? near : Math.round(portions * 100) / 100;
       }
@@ -1945,11 +1970,12 @@ export class FoodService implements OnModuleInit {
         typedUnit === 'g' ? quantity <= 1000 : typedUnit !== 'oz' || quantity <= mostOunces;
       return this.searchTyped(isWeight ? inFront : foodName, limit, viewerId, null, {
         isFirst: false,
+        readsServed,
       });
     }
 
     return {
-      results: results.map((item) =>
+      results: inPortions(results, parsed.portions).map((item) =>
         theirIds.has(item.id) || item.basic_food ? item : readable(item),
       ),
       suggestions: [],
