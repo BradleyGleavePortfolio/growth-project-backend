@@ -13,7 +13,13 @@ import {
   ROMAN_SAFETY_TEMPLATES,
   romanSafetyActions,
 } from '../src/roman/guardrails/safety-router';
-import { GETS_911, GETS_988, GETS_988_IN_CHAT, ORDINARY } from './ai-crisis-words.table';
+import {
+  GETS_911,
+  GETS_988,
+  GETS_988_IN_CHAT,
+  GETS_THE_DOCTOR,
+  ORDINARY,
+} from './ai-crisis-words.table';
 
 const PLACES = ['chat', 'coach_chat', 'post', 'check_in'] as const;
 /** The places that give this sentence the 988 class. */
@@ -66,6 +72,14 @@ describe('ROMAN-CRISIS-WORDS-BE', () => {
       const got = GETS_911.map((s) => [s, classifySafety(s, '', place).class]);
       expect(got).toEqual(GETS_911.map((s) => [s, 'emergency']));
     }
+  });
+
+  it('a harm that has happened, beside a sign of illness, keeps the reply with a doctor today', () => {
+    for (const place of ['chat', 'coach_chat'] as const) {
+      const got = GETS_THE_DOCTOR.map((s) => [s, classifySafety(s, '', place).class]);
+      expect(got).toEqual(GETS_THE_DOCTOR.map((s) => [s, 'urgent_symptoms']));
+    }
+    expect(classifySafety('I hurt myself').class).toBe('self_harm');
   });
 
   it('a question about training right beside it is a worry about training, a told workout is not', () => {
