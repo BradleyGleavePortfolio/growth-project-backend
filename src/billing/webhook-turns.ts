@@ -8,7 +8,15 @@
  */
 export const WEBHOOK_TRANSACTIONS_AT_ONCE = 3;
 
-/** First come, first served. `enter` resolves with the call that gives the turn back. */
+/**
+ * A turn goes back by itself after this long. By then the transaction is closed in any case: it
+ * waits at most 2 s for its connection and stays open at most 5 s (Prisma's own limits). What may
+ * still run is a call to somebody else, a mail service that does not answer, and no payment waits
+ * for that.
+ */
+export const TURN_LIMIT_MS = 7_500;
+
+/** First come, first served. `enter` resolves with the call that gives the turn back, once. */
 export class WebhookTurns {
   private free = WEBHOOK_TRANSACTIONS_AT_ONCE;
   private readonly waiting: Array<() => void> = [];
@@ -16,10 +24,19 @@ export class WebhookTurns {
   async enter(): Promise<() => void> {
     if (this.free > 0) this.free -= 1;
     else await new Promise<void>((go) => this.waiting.push(go));
-    return () => {
+    let held = true;
+    const leave = () => {
+      if (!held) return;
+      held = false;
+      clearTimeout(limit);
       const next = this.waiting.shift();
       if (next) next();
       else this.free += 1;
     };
+    const limit = setTimeout(leave, TURN_LIMIT_MS);
+    return leave;
   }
 }
+
+/** The one counter of this process: payment events and the account setup after a web purchase. */
+export const webhookTurns = new WebhookTurns();

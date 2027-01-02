@@ -30,10 +30,16 @@ parallel-query patterns without stressing the Supabase connection limit.
 
 It can lock the pool: when ten of them run at once, each waits for a connection
 that another one holds, and nobody else is answered either. Hand the `tx` on
-instead. Stripe payment events still do it (up to three connections each), so
-`src/billing/webhook-turns.ts` lets three of them have their transaction open at
-a time; the others wait without a connection. Before raising that number or
+instead. Stripe payment events still do it (up to three connections each), and so
+does the account setup after a web purchase, so `src/billing/webhook-turns.ts`
+lets three of them have their transaction open at a time, on one counter for
+both; the others wait without a connection. Before raising that number or
 lowering `connection_limit`, keep `3 × number < connection_limit`.
+
+A turn goes back by itself after 7.5 s. By then the transaction is closed (at most
+2 s for its connection and 5 s open), so only a call to somebody else can still be
+running. Before giving one of these transactions a longer `timeout` or `maxWait`,
+raise `TURN_LIMIT_MS` with it.
 
 ---
 

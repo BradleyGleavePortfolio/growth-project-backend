@@ -28,7 +28,7 @@ import {
   GuestCheckoutService,
   isGuestTrialIntent,
 } from '../storefront/guest-checkout.service';
-import { WebhookTurns } from './webhook-turns';
+import { webhookTurns } from './webhook-turns';
 
 // PR-2 P0-c — deep link the coach taps from the COACH_ALERT inbox to
 // open the payment-ops surface where they can see the failed transfer.
@@ -62,8 +62,6 @@ type StripeEvent = {
 @Injectable()
 export class BillingService {
   private readonly logger = new Logger(BillingService.name);
-
-  private readonly webhookTurns = new WebhookTurns();
 
   constructor(
     private prisma: PrismaService,
@@ -287,7 +285,7 @@ export class BillingService {
     } = { value: null };
 
     // ONE-POOL — a few at a time, so a burst leaves the shared pool usable.
-    const leaveTurn = await this.webhookTurns.enter();
+    const leaveTurn = await webhookTurns.enter();
     try {
       await this.prisma.$transaction(async (tx) => {
         // Insert the dedup row INSIDE the transaction. A concurrent
