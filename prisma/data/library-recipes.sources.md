@@ -150,6 +150,8 @@ Each is a file of one page, read whole. None of them says "adapted from", "submi
   line.
 - Added: a safe temperature where the book had none, how long it keeps, what a store brand may hold, and the mark for
   pork on sausage, whose casing is often pork, and on a bought pie crust, which is often made with lard.
+- The tag `has-alcohol` stands on the six dishes that are cooked with wine or sherry, all from the coach's own
+  collection. Vinegar made from wine and the drops of an extract do not get it.
 
 Two more books of the VA are not used: Healthy Cooking at Home, see above, and the oncology cookbook, which marks many
 recipes as adapted from blogs, magazines and newspapers.
@@ -518,6 +520,10 @@ rights of its own), and the "Deliciously Healthy" books of the NHLBI, whose reci
 One serving, from the grams in `library-recipes.foods.json` and USDA FoodData Central (https://fdc.nal.usda.gov, public
 domain): SR Legacy, and two branded entries for foods it does not have, nutritional yeast (2594607) and canned chicken
 breast in water (2629210).
+
+A cup of dry egg noodles counts as 38 g, the weight USDA gives for that food (169731). The book of Beef Noodle Stew
+says "about 2 ounces" (57 g) beside its cup. The line asks for a cup, and a cup holds less than that, so the lighter
+weight of USDA counts there and in Chicken Noodle Soup, as it does in Lemon Chicken Noodle Soup with Kale.
 
 A sauce that is thrown away counts by half. Two recipes lay the food in a bag with a sauce and throw away what is left
 in it: Roast Pork with Chimichurri, Baked Balsamic Tofu. The books count the whole sauce. How

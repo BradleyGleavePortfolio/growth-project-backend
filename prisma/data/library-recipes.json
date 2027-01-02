@@ -1545,11 +1545,11 @@
     "prep_time_min": 5,
     "cook_time_min": 30,
     "servings": 4,
-    "calories": 361,
-    "protein": 29.3,
-    "carbs": 31.8,
-    "fat": 12.8,
-    "fiber": 6.9,
+    "calories": 343,
+    "protein": 28.7,
+    "carbs": 28.4,
+    "fat": 12.6,
+    "fiber": 6.7,
     "ingredients": [
       "1 lb lean ground beef (454 g), 90% lean",
       "2 cups water (480 g)",
@@ -1557,7 +1557,7 @@
       "1 can tomato sauce (227 g), 8 oz, no salt added",
       "1 packet dry onion soup mix (28 g), 1 oz",
       "1 bag frozen mixed vegetables (312 g), 11 oz",
-      "1 cup egg noodles (57 g), uncooked"
+      "1 cup egg noodles (38 g), uncooked"
     ],
     "instructions": [
       "Brown the beef in a large pan over medium-high heat for 6 to 8 minutes, breaking it up, until no pink is left (160°F).",
@@ -3641,11 +3641,11 @@
     "prep_time_min": 15,
     "cook_time_min": 40,
     "servings": 4,
-    "calories": 371,
-    "protein": 37.9,
-    "carbs": 33.1,
-    "fat": 10.1,
-    "fiber": 3.1,
+    "calories": 334,
+    "protein": 36.5,
+    "carbs": 26.3,
+    "fat": 9.7,
+    "fiber": 2.8,
     "ingredients": [
       "1 tbsp olive oil (14 g)",
       "1 cup onion (160 g), diced",
@@ -3657,7 +3657,7 @@
       "1/2 tsp dried thyme",
       "1/2 tsp salt (3 g)",
       "1/2 tsp black pepper (1 g)",
-      "2 cups egg noodles (114 g), uncooked",
+      "2 cups egg noodles (76 g), uncooked",
       "2 tbsp fresh parsley (8 g), chopped"
     ],
     "instructions": [
@@ -13559,7 +13559,7 @@
       "Wilt in the spinach by handfuls, about 2 minutes.",
       "Leftovers keep 4 days in the fridge. Reheat them until steaming hot (165°F)."
     ],
-    "tags": ["dinner", "vegetarian", "pescatarian", "meal-prep"],
+    "tags": ["dinner", "vegetarian", "pescatarian", "meal-prep", "has-alcohol"],
     "contains": ["dairy"],
     "may_contain": ["eggs", "soy", "gluten"],
     "source_name": null,
@@ -16109,7 +16109,7 @@
       "Bake for 15 minutes, until it bubbles and the middle reaches 165°F. Let it rest for 5 minutes.",
       "Leftovers keep 4 days in the fridge. Reheat them until steaming hot (165°F)."
     ],
-    "tags": ["dinner", "high-protein", "meal-prep"],
+    "tags": ["dinner", "high-protein", "meal-prep", "has-alcohol"],
     "contains": ["dairy", "gluten"],
     "may_contain": ["eggs", "soy"],
     "source_name": null,
@@ -16382,7 +16382,7 @@
       "Turn the heat to medium, add the cream and the rest of the salt and pepper and simmer for 3 to 4 minutes, until the broccoli is tender. Spoon it over the chicken.",
       "Leftovers keep 4 days in the fridge. Reheat them until steaming hot (165°F)."
     ],
-    "tags": ["dinner", "gluten-free", "high-protein", "low-carb", "meal-prep"],
+    "tags": ["dinner", "gluten-free", "high-protein", "low-carb", "meal-prep", "has-alcohol"],
     "contains": ["dairy"],
     "may_contain": ["eggs"],
     "source_name": null,
@@ -16536,7 +16536,7 @@
       "Whisk cream, cornstarch and the remaining salt and pepper. Add to the pan and simmer for 2 minutes, until it thickens. Serve with the chicken.",
       "Leftovers keep 4 days in the fridge. Reheat them until steaming hot (165°F)."
     ],
-    "tags": ["dinner", "gluten-free", "high-protein", "low-carb", "meal-prep"],
+    "tags": ["dinner", "gluten-free", "high-protein", "low-carb", "meal-prep", "has-alcohol"],
     "contains": ["dairy"],
     "may_contain": ["eggs"],
     "source_name": null,
@@ -16793,7 +16793,7 @@
       "Stir the cornstarch into the other 1 tbsp sherry, add it and simmer for 1 minute, until the sauce thickens. Strain, add the drained oranges and spoon over the chicken.",
       "Leftovers keep 4 days in the fridge. Reheat them until steaming hot (165°F)."
     ],
-    "tags": ["dinner", "high-protein", "meal-prep"],
+    "tags": ["dinner", "high-protein", "meal-prep", "has-alcohol"],
     "contains": ["peanuts", "soy"],
     "may_contain": ["tree_nuts", "dairy", "eggs", "gluten"],
     "source_name": null,
@@ -17079,7 +17079,7 @@
       "On medium, simmer cream, chicken juices and the remaining salt and pepper for 2 minutes. Coat the chicken and top with parsley.",
       "Leftovers keep 4 days in the fridge. Reheat them until steaming hot (165°F)."
     ],
-    "tags": ["dinner", "gluten-free", "high-protein", "low-carb", "meal-prep"],
+    "tags": ["dinner", "gluten-free", "high-protein", "low-carb", "meal-prep", "has-alcohol"],
     "contains": ["dairy"],
     "may_contain": ["eggs"],
     "source_name": null,

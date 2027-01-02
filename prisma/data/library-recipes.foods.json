@@ -2112,7 +2112,7 @@
       { "food": "tomato sauce", "usda": [[169074, 227]] },
       { "food": "dry onion soup mix", "usda": [[171165, 28]] },
       { "food": "frozen mixed vegetables", "usda": [[170471, 312]] },
-      { "food": "egg noodles", "usda": [[169731, 57]] }
+      { "food": "egg noodles", "usda": [[169731, 38]] }
     ],
     "tgp/chickpea-tomato-pasta": [
       { "food": "pasta", "usda": [[169736, 227]] },
@@ -2735,7 +2735,7 @@
       { "food": "dried thyme", "usda": [[170938, 0.5]] },
       { "food": "salt", "usda": [[173468, 3]] },
       { "food": "black pepper", "usda": [[170931, 1.2]] },
-      { "food": "egg noodles", "usda": [[169731, 114]] },
+      { "food": "egg noodles", "usda": [[169731, 76]] },
       { "food": "fresh parsley", "usda": [[170416, 8]] }
     ],
     "tgp/egg-salad-sandwich": [

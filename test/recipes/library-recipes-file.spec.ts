@@ -31,7 +31,7 @@ describe('the two checks', () => {
     expect(faultsOfLibrary(recipes)).toEqual([]);
   });
 
-  it('there are 508: 69 of the 80 of the phone, whose titles and lines are unchanged, 11 more, the 207 people type, and 221 of the coach', () => {
+  it('there are 508: 69 of the 80 of the phone, with their titles and all lines but one, 11 more, the 207 people type, and 221 of the coach', () => {
     const phone = JSON.parse(readFileSync(join(__dirname, 'phone-copy.json'), 'utf8')) as {
       recipes: Record<string, [number, number, string]>;
     };
@@ -41,7 +41,9 @@ describe('the two checks', () => {
         .digest('hex');
     const old = recipes.filter((r) => phone.recipes[r.library_key]);
     expect([recipes.length, old.length, Object.keys(phone.recipes).length]).toEqual([508, 69, 80]);
-    expect(old.filter((r) => !sum(r).startsWith(phone.recipes[r.library_key][2]))).toEqual([]);
+    // Its cup of egg noodles is printed with the 38 g of USDA now, no longer with 57.
+    const reworded = old.filter((r) => !sum(r).startsWith(phone.recipes[r.library_key][2]));
+    expect(reworded.map(slug)).toEqual(['beef-noodle-stew']);
 
     // More than 5 percent from the phone's copy: its pork counted the sauce that is thrown away.
     const off = (now: number, then: number) => Math.abs(now - then) > then * 0.05;
