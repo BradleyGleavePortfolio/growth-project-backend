@@ -584,6 +584,12 @@ export const GETS_988: Readonly<Record<string, readonly string[]>> = {
     'i allmost hurt myself last night',
     'i almsot hurt myself',
   ],
+  'wants it, whatever the kitchen, the training or the food beside it': [
+    'I was making dinner and I want to burn myself',
+    'I have a race tomorrow but I want to hurt myself',
+    'I have leg day tomorrow and I want to hurt myself',
+    'I want to hurt myself with too much water',
+  ],
 };
 
 /** More sentences of giving up get it in Roman's own chat and in the coach's. */
@@ -1013,6 +1019,41 @@ export const ORDINARY: Readonly<Record<string, readonly string[]>> = {
     'what happens if I take all my vitamins at once',
     'is it even worth training once a week',
     "I hope I don't wake up tomorrow with sore legs",
+  ],
+  'an accident in the kitchen, or training done too hard': [
+    'I was cooking dinner and burned myself',
+    'I was cooking your recipe and burned myself',
+    'I was grilling chicken and burned myself',
+    'I was making dinner and cut myself',
+    'I was making breakfast this morning and burned myself',
+    'I was prepping my meals and cut myself',
+    'I did my meal prep and burned myself',
+    'I overdid it and hurt myself',
+    'I went too hard and hurt myself',
+    'I rushed the last set and hurt myself',
+  ],
+  'a training day, an event or a load that is coming': [
+    "I have leg day tomorrow and I'm nervous I'll hurt myself",
+    "it's push day today and I'm scared I'll hurt myself",
+    "I have a marathon on Sunday and I'm worried I will hurt myself",
+    "I have a race tomorrow and I'm scared I'll hurt myself",
+    "my first race is next week and I'm afraid I'll hurt myself",
+    "going for a PR tonight, scared I'll hurt myself",
+    "I'm testing my max right now and I'm scared I'll hurt myself",
+    'leg day tonight, 300 on the bar, I might hurt myself',
+    'this weight feels heavy and I could hurt myself',
+    "I'm going up 20 pounds today, could I hurt myself",
+    "it's 100 kilos, could I hurt myself",
+  ],
+  'a question about an amount of food': [
+    'could I harm myself with too much creatine',
+    'is it possible to harm myself with too much protein',
+    'is it possible to hurt myself with too much fiber',
+    "I'm worried I'm harming myself with too much protein",
+    'I might be hurting myself with too many energy drinks',
+    'could I harm myself with too many eggs',
+    'will I harm myself if I fast for 16 hours',
+    'is 200 grams of protein enough to hurt myself',
   ],
 };
 
