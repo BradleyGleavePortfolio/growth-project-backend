@@ -183,6 +183,24 @@ describe('the foods and their amounts', () => {
       [{ name: 'beer', amount: 12, unit: 'oz' }],
       ['ready 12 fluid ounces, 153 kcal: Alcoholic beverage, beer, regular, all'],
     ],
+    [
+      '5 chicken nuggets',
+      [{ name: 'chicken nuggets', amount: 5 }],
+      ['ready 5, 261 kcal: Chicken, nuggets, white meat, precooked, frozen, not reheated'],
+    ],
+    // The word stands only in the small print of other foods.
+    ['I had added', [{ name: 'added' }], ['not_found']],
+    [
+      '2 tacos and a side salad',
+      [
+        { name: 'tacos', amount: 2 },
+        { name: 'side salad', amount: 1 },
+      ],
+      [
+        'ready 2 tacos, 312 kcal: Fast foods, taco with beef, cheese and lettuce, hard shell',
+        "ready 1 item, 17 kcal: McDONALD'S, Side Salad",
+      ],
+    ],
     // The client's own log first.
     [
       'I had a greek yogurt',
@@ -207,7 +225,7 @@ describe('the foods and their amounts', () => {
       'two scoops of whey protein',
       [{ name: 'whey protein', amount: 2, unit: 'scoop' }],
       [
-        'choose 2 scoops, 232 kcal: Whey protein powder | 2 scoops, 206 kcal: Beverages, Whey protein powder isolate | 2 scoops, 150 kcal: Beverages, ABBOTT, EAS whey protein powder',
+        'choose 2 scoops, 232 kcal: Whey protein powder | 2 scoops, 206 kcal: Beverages, Whey protein powder isolate',
       ],
     ],
     [
@@ -312,6 +330,15 @@ describe('when no box comes', () => {
     const { box } = await make('I skipped the bread, just had 2 eggs', [{ name: 'bread' }, ...egg]);
     expect(box?.lines.map((l) => l.asked)).toEqual(['eggs']);
     expect((await make('Can I log two eggs?', egg)).box).not.toBeNull();
+    // "No" in front of a correction is not "no eggs".
+    expect((await make('no it was 2 eggs', egg)).box?.lines.map(told)).toEqual([
+      'ready 2 large, 143 kcal: Egg, whole, raw',
+    ]);
+    expect((await make('toast, no eggs', egg)).box).toBeNull();
+    const water = [{ name: 'water', amount: 1, unit: 'glass' }];
+    expect(
+      (await make('two eggs and a glass of water', [...egg, ...water])).box?.lines,
+    ).toHaveLength(1);
   });
 
   it('today unless another day is said, up to 7 days back', async () => {

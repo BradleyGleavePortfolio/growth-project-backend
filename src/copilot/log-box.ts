@@ -53,7 +53,7 @@ export const LOG_SECTION = [
   'If that is all they said, write only this line. Name each food in their own words, spelled right, without the amount; PB is',
   'peanut butter. Give an amount and a unit only when they said them, with their unit ("slice", "bowl", "oz"). At most 8 foods.',
   'The day is "today", "yesterday" or YYYY-MM-DD. When they change an amount or a food of an earlier message, write the line',
-  'again with that food. No line for a question, a wish, a plan, a recipe, or a food they did not have. Never write calories',
+  'again with that food. No line for a question, a wish, a plan, a recipe, a food they did not have, or water. Never write calories',
   'or protein of these foods: the app finds them.',
 ].join('\n');
 
@@ -217,7 +217,12 @@ const many = (n: number, word: string) => {
 function servingOf(text: string): { count: number; words: string[]; measure: string | null } {
   const [, number = '1', rest = 'serving'] =
     /^\s*(\d+\/\d+|\d+(?:\.\d+)?)\s*([a-z][^(,]*)/i.exec(text) ?? [];
-  const words = rest.trim().toLowerCase().split(/\s+/);
+  // "1 each taco" is a taco; "1 item 3.1 oz" an item.
+  const words = rest
+    .toLowerCase()
+    .replace(/^each\s+(?=[a-z])|\s\d.*$/g, '')
+    .trim()
+    .split(/\s+/);
   const [over, under] = number.split('/').map(Number);
   const isFluid = /^(?:fl|fluid)$/.test(words[0]) && words.length > 1;
   const unit = unitOf(isFluid ? 'fl oz' : words[0]);
@@ -366,7 +371,10 @@ function saidPortion(food: FoodResult, name: string, said: SaidAmount): LogPorti
   const { count, words, measure } = servingOf(food.serving_description);
   if (plain?.grams && isRow(food, plain.row)) {
     const what = unit === 'slice' || unit === 'piece' ? many(amount, unit) : size;
-    const own = unit || size || measure ? [shown(amount), what].filter(Boolean).join(' ') : '';
+    const own =
+      unit || size || measure || words[0] === 'serving'
+        ? [shown(amount), what].filter(Boolean).join(' ')
+        : '';
     return inServings(
       food,
       plain.grams,
@@ -459,7 +467,20 @@ const nameRoots = (food: FoodResult) =>
 /** 3: the asked words are its whole name; 2: the part before the first comma; 1: some of it; 0: an asked word is missing. */
 function fit(food: FoodResult, roots: readonly string[]): number {
   const all = nameRoots(food);
-  if (!roots.length || !roots.every((r) => all.includes(r))) return 0;
+  // "Pork, cured, ham -- water added" is no water: the front of the name must hold one of the words.
+  const front = foodRoots(
+    [
+      food.brand_or_restaurant ?? '',
+      ...food.search_aliases,
+      ...food.name.split(',').slice(0, 2),
+    ].join(' '),
+  );
+  if (
+    !roots.length ||
+    !roots.every((r) => all.includes(r)) ||
+    !roots.some((r) => front.includes(r))
+  )
+    return 0;
   const isAsked = (text: string) => foodRoots(text).every((r) => roots.includes(r));
   return isAsked(food.name) ? 3 : isAsked(food.name.split(',')[0]) ? 2 : 1;
 }

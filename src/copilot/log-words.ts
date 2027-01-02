@@ -127,9 +127,9 @@ export const vagueIn = (text: string): string | null =>
 export const isVague = (unit: string | null) => !!unit && VAGUE.has(unit);
 
 const TO_LOG = '(?:log|track|record|enter|add|forget|mention|count|write)';
-/** They did not have it ("I did not eat", "I skipped", "instead of"); "I have not logged" is no such word. */
+/** They did not have it ("I did not eat", "I skipped", "instead of", "no" right before the food); "I have not logged" is no such word. */
 const NOT_HAD = new RegExp(
-  `\\b(?:didn'?t|did not|haven'?t|have not|hadn'?t|never|skipped|instead of|rather than|no)(?! (?:\\w+ )?${TO_LOG})\\b`,
+  `\\b(?:didn'?t|did not|haven'?t|have not|hadn'?t|never|skipped|instead of|rather than)(?! (?:\\w+ )?${TO_LOG})\\b|\\bno\\s*$`,
 );
 /** They may have it later, or only ask about it. Not when the message asks to log it all the same. */
 const LATER = new RegExp(

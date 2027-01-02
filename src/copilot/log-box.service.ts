@@ -22,7 +22,7 @@ import {
   type LoggedBefore,
   type StoredLogBox,
 } from './log-box';
-import { dayMeant, mealMeant, namesFood, notHad } from './log-words';
+import { dayMeant, foodRoots, mealMeant, namesFood, notHad } from './log-words';
 
 /** How far back the client's own log says which food they mean by a word. */
 const LOG_BACK_DAYS = 90;
@@ -50,7 +50,10 @@ export class LogBoxService {
     clock: LocalClock,
   ): Promise<{ box: StoredLogBox | null; say: string }> {
     const { message, earlier } = words;
-    const foods = (asked?.foods ?? []).filter((f) => !notHad(message, f.name));
+    // Water has its own place in the app and is no food.
+    const foods = (asked?.foods ?? []).filter(
+      (f) => !notHad(message, f.name) && foodRoots(f.name).join() !== 'water',
+    );
     if (!foods.length) return { box: null, say: LOG_SAY.none };
     const isNamed = foods.some((f) => namesFood(message, f.name));
     const said = isNamed ? message : `${message}\n${earlier}`;
