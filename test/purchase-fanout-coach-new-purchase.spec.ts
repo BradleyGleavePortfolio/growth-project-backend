@@ -235,6 +235,35 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     expect(notifications.sendPush).toHaveBeenCalledTimes(1);
   });
 
+  // MONEY-WALK: the notice says what the sale charged. amount_cents of a plan is its renewal.
+  it.each([
+    ['a free trial: nothing was charged, so no price', 7, 0, true, 'Alex Buyer just bought Pro Strength 12-Week'],
+    ['a free trial from the web page, which pins no terms', null, 0, true, 'Alex Buyer just bought Pro Strength 12-Week'],
+    ['a one-time part and the first month', 0, 9900, false, 'Alex Buyer just bought Pro Strength 12-Week ($148.00)'],
+    ['a plain month', 0, 0, false, 'Alex Buyer just bought Pro Strength 12-Week ($49.00)'],
+  ])('MONEY-WALK: %s', async (_what, trialDays, oneTimeCents, trial, words) => {
+    const state = baseState();
+    Object.assign(state.purchases[0], {
+      billing_type: 'recurring',
+      trial_started_at: trial ? new Date('2026-01-15T00:00:00Z') : null,
+      checkout_terms:
+        trialDays === null
+          ? null
+          : {
+              ...{ v: 1, amount_cents: 4900, currency: 'usd', interval: 'month', interval_count: 1 },
+              ...{ one_time_cents: oneTimeCents, trial_days: trialDays },
+              ...{ recurring_price_id: 'price_1', one_time_price_id: oneTimeCents ? 'price_2' : null },
+            },
+    });
+    const notifications = makeNotifications();
+    const svc = new PurchaseFanoutService(undefined, undefined, stub<never>(notifications), namesOf(state));
+    await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'in_app_ps' }, makeTxBundle(state));
+    svc.flushAlerts('pur_1');
+    await flush();
+    const bodies = notifications.createNotification.mock.calls.map(([n]: any[]) => n.body);
+    expect(bodies).toEqual([words, words]);
+  });
+
   it('replay does not double-notify the coach', async () => {
     const state = baseState();
     const tx = makeTxBundle(state);
