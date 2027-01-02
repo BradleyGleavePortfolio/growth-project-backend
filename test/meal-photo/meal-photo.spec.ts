@@ -69,7 +69,11 @@ function world(opts: { storageDown?: boolean } = {}) {
   const order: string[] = [];
   const from = (bucket: string) => ({
     createSignedUploadUrl: async (key: string) => ({
-      data: { signedUrl: `https://s.test/upload/${bucket}/${key}?token=${LINK_TOKEN}`, token: LINK_TOKEN, path: key },
+      data: {
+        signedUrl: `https://s.test/upload/${bucket}/${key}?token=${LINK_TOKEN}`,
+        token: LINK_TOKEN,
+        path: key,
+      },
       error: null,
     }),
     copy: async (src: string, dst: string) => {
@@ -78,7 +82,10 @@ function world(opts: { storageDown?: boolean } = {}) {
       objects.set(dst, { ...o });
       return { data: { path: dst }, error: null };
     },
-    createSignedUrl: async (key: string) => ({ data: { signedUrl: `https://s.test/sign/${bucket}/${key}?t=1` }, error: null }),
+    createSignedUrl: async (key: string) => ({
+      data: { signedUrl: `https://s.test/sign/${bucket}/${key}?t=1` },
+      error: null,
+    }),
     info: async (key: string) => {
       if (opts.storageDown) throw new Error('storage down');
       const o = objects.get(key);
@@ -94,18 +101,26 @@ function world(opts: { storageDown?: boolean } = {}) {
       return { data: keys.map((name) => ({ name })), error: null };
     },
     list: async (folder: string) => ({
-      data: [...objects.keys()].filter((k) => k.startsWith(`${folder}/`)).map((k) => ({ name: k.slice(folder.length + 1) })),
+      data: [...objects.keys()]
+        .filter((k) => k.startsWith(`${folder}/`))
+        .map((k) => ({ name: k.slice(folder.length + 1) })),
       error: null,
     }),
   });
-  const client = { storage: { from, getBucket: async (id: string) => ({ data: { id, name: id }, error: null }) } };
+  const client = {
+    storage: { from, getBucket: async (id: string) => ({ data: { id, name: id }, error: null }) },
+  };
   jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
     fetched.push(String(url));
-    const key = decodeURIComponent(String(url).split('/sign/community-images/')[1]?.split('?')[0] ?? '');
+    const key = decodeURIComponent(
+      String(url).split('/sign/community-images/')[1]?.split('?')[0] ?? '',
+    );
     const o = objects.get(key);
     const range = new Headers(init?.headers).get('range') ?? '';
     const last = /^bytes=0-(\d+)$/.exec(range)?.[1];
-    const bytes = new Uint8Array(o ? Math.min(o.size, last === undefined ? o.size : Number(last) + 1) : 0);
+    const bytes = new Uint8Array(
+      o ? Math.min(o.size, last === undefined ? o.size : Number(last) + 1) : 0,
+    );
     bytes.set((o?.head ?? []).slice(0, bytes.length));
     return new Response(bytes);
   });
@@ -115,7 +130,13 @@ function world(opts: { storageDown?: boolean } = {}) {
     { id: A, role: 'student', coach_id: K, name: 'A', archived_at: null },
     { id: B, role: 'student', coach_id: K, name: 'B', archived_at: null },
     { id: Z, role: 'student', coach_id: null, name: 'Z', archived_at: null },
-    ...[K, F, L, S].map((id) => ({ id, role: 'coach', coach_id: null, name: 'Coach', archived_at: null })),
+    ...[K, F, L, S].map((id) => ({
+      id,
+      role: 'coach',
+      coach_id: null,
+      name: 'Coach',
+      archived_at: null,
+    })),
   ];
   const food = { id: 'food-1', calories: 300, protein_g: 10, carbs_g: 50, fat_g: 5 };
   const entries: Row[] = [A, A, B, Z].map((user_id, i) => ({
@@ -144,13 +165,19 @@ function world(opts: { storageDown?: boolean } = {}) {
   const clientMatches = (u: Row, w: Row): boolean => {
     if (Array.isArray(w.AND)) return (w.AND as Row[]).every((x) => clientMatches(u, x));
     return Object.entries(w).every(([k, v]) =>
-      v && typeof v === 'object' && 'in' in (v as Row) ? ((v as { in: string[] }).in).includes(String(u[k])) : u[k] === v,
+      v && typeof v === 'object' && 'in' in (v as Row)
+        ? (v as { in: string[] }).in.includes(String(u[k]))
+        : u[k] === v,
     );
   };
   const prisma: Row = {
     $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => {
       // A rolled-back transaction leaves nothing it wrote.
-      const [p, e, snapshot] = [photos.map((r) => ({ ...r })), erasures.map((r) => ({ ...r })), [...entries]];
+      const [p, e, snapshot] = [
+        photos.map((r) => ({ ...r })),
+        erasures.map((r) => ({ ...r })),
+        [...entries],
+      ];
       return fn(prisma).catch((err: unknown) => {
         photos = p;
         erasures = e;
@@ -160,15 +187,21 @@ function world(opts: { storageDown?: boolean } = {}) {
     },
     $queryRaw: async () => [],
     user: {
-      findFirst: async ({ where }: { where: Row }) => users.find((u) => clientMatches(u, where)) ?? null,
+      findFirst: async ({ where }: { where: Row }) =>
+        users.find((u) => clientMatches(u, where)) ?? null,
       findUnique: async ({ where }: { where: Row }) => users.find((u) => u.id === where.id) ?? null,
     },
     loggedFoodEntry: {
-      findUnique: async ({ where }: { where: Row }) => entries.find((e) => e.id === where.id) ?? null,
-      findMany: async ({ where }: { where: Row }) => entries.filter((e) => e.user_id === where.user_id),
+      findUnique: async ({ where }: { where: Row }) =>
+        entries.find((e) => e.id === where.id) ?? null,
+      findMany: async ({ where }: { where: Row }) =>
+        entries.filter((e) => e.user_id === where.user_id),
       update: async ({ where, data }: { where: Row; data: Row }) => {
         const e = entries.find((x) => x.id === where.id) as Row;
-        Object.assign(e, Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)));
+        Object.assign(
+          e,
+          Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)),
+        );
         return e;
       },
       delete: async ({ where }: { where: Row }) => {
@@ -181,12 +214,19 @@ function world(opts: { storageDown?: boolean } = {}) {
     },
     foodEntryPhoto: {
       findUnique: async ({ where }: { where: Row }) =>
-        photos.find((p) => (where.entry_id ? p.entry_id === where.entry_id : p.storage_key === where.storage_key)) ?? null,
+        photos.find((p) =>
+          where.entry_id ? p.entry_id === where.entry_id : p.storage_key === where.storage_key,
+        ) ?? null,
       findMany: async ({ where }: { where: { entry_id?: { in: string[] }; user_id?: string } }) =>
-        photos.filter((p) => (where.entry_id ? where.entry_id.in.includes(String(p.entry_id)) : p.user_id === where.user_id)),
+        photos.filter((p) =>
+          where.entry_id
+            ? where.entry_id.in.includes(String(p.entry_id))
+            : p.user_id === where.user_id,
+        ),
       create: async ({ data }: { data: Row }) => {
         if (!entries.some((e) => e.id === data.entry_id)) throw new Conflict('P2003');
-        if (photos.some((p) => p.entry_id === data.entry_id || p.storage_key === data.storage_key)) throw new Conflict('P2002');
+        if (photos.some((p) => p.entry_id === data.entry_id || p.storage_key === data.storage_key))
+          throw new Conflict('P2002');
         const row = { ...data, created_at: new Date() };
         photos.push(row);
         return row;
@@ -203,9 +243,19 @@ function world(opts: { storageDown?: boolean } = {}) {
         hit.forEach((r) => Object.assign(r, data));
         return { count: hit.length };
       },
-      upsert: async ({ where, create, update }: { where: { kind_target: Row }; create: Row; update: Row }) => {
+      upsert: async ({
+        where,
+        create,
+        update,
+      }: {
+        where: { kind_target: Row };
+        create: Row;
+        update: Row;
+      }) => {
         order.push('erasure_record');
-        let row = erasures.find((r) => r.kind === where.kind_target.kind && r.target === where.kind_target.target);
+        let row = erasures.find(
+          (r) => r.kind === where.kind_target.kind && r.target === where.kind_target.target,
+        );
         if (row) Object.assign(row, update);
         else {
           row = { id: `er-${erasures.length + 1}`, attempts: 0, completed_at: null, ...create };
@@ -213,13 +263,15 @@ function world(opts: { storageDown?: boolean } = {}) {
         }
         return row;
       },
-      findFirst: async ({ where }: { where: Row }) => erasures.find((r) => matchErasure(r, where)) ?? null,
+      findFirst: async ({ where }: { where: Row }) =>
+        erasures.find((r) => matchErasure(r, where)) ?? null,
     },
     userProfile: { findUnique: async () => null },
     macroTarget: { findFirst: async () => null },
     workoutSession: { findMany: async () => [] },
     weightLog: { findMany: async () => [] },
     checkIn: { findMany: async () => [] },
+    fastingWindow: { findMany: async () => [] },
     clientWorkoutAssignment: { findMany: async () => [] },
     coachAlert: { findFirst: async () => null },
   };
@@ -238,7 +290,9 @@ function world(opts: { storageDown?: boolean } = {}) {
   const scope = stub<SubCoachScopeService>({
     isSubCoach: async (id: string) => id === S,
     getAuthorizedClientIds: async (id: string) =>
-      id === S ? [...delegation] : users.filter((u) => u.coach_id === id && u.role === 'student').map((u) => String(u.id)),
+      id === S
+        ? [...delegation]
+        : users.filter((u) => u.coach_id === id && u.role === 'student').map((u) => String(u.id)),
   });
   const audit = stub<AuditService>({ write: jest.fn(async () => undefined) });
   const consent = new ConsentService(db, audit, scope);
@@ -246,19 +300,39 @@ function world(opts: { storageDown?: boolean } = {}) {
   const req = (id: string) => stub<AuthedRequest>({ user: { id, role: 'student' } });
   /** The phone's flow: an upload link, then the bytes at that key. */
   const upload = async (who: string, obj: Partial<Obj> = {}) => {
-    const link = await controller.mealPhotoUploadUrl(req(who), { mime: 'image/jpeg', size_bytes: MB });
+    const link = await controller.mealPhotoUploadUrl(req(who), {
+      mime: 'image/jpeg',
+      size_bytes: MB,
+    });
     objects.set(link.key, { size: JPEG.length, contentType: 'image/jpeg', head: JPEG, ...obj });
     return link.key;
   };
   const attach = (who: string, entry: string, key: string) =>
     controller.attachMealPhoto(req(who), entry, { key, width: 1200, height: 900 });
   const daily = async (who: string) =>
-    stub<{ entries: Array<Row & { photo: Row | null }> }>(await logService.getDaily(who, TODAY.toISOString().split('T')[0]));
-  const timeline = (who: string, client: string, role = 'coach') => coach.getClientTimeline(who, client, 90, role);
-  const summary = (who: string, client: string, role = 'coach') => coach.getClientSummary(who, client, undefined, role);
+    stub<{ entries: Array<Row & { photo: Row | null }> }>(
+      await logService.getDaily(who, TODAY.toISOString().split('T')[0]),
+    );
+  const timeline = (who: string, client: string, role = 'coach') =>
+    coach.getClientTimeline(who, client, 90, role);
+  const summary = (who: string, client: string, role = 'coach') =>
+    coach.getClientSummary(who, client, undefined, role);
   return {
-    objects, removed, fetched, order, store, meal, controller, logService, coach, delegation,
-    upload, attach, daily, timeline, summary,
+    objects,
+    removed,
+    fetched,
+    order,
+    store,
+    meal,
+    controller,
+    logService,
+    coach,
+    delegation,
+    upload,
+    attach,
+    daily,
+    timeline,
+    summary,
     photos: () => photos,
     erasures: () => erasures,
     entries,
@@ -266,17 +340,27 @@ function world(opts: { storageDown?: boolean } = {}) {
 }
 
 /** Every photo a coach read returns, as [entry id, signed path]. */
-async function coachSees(w: ReturnType<typeof world>, who: string, client: string, role = 'coach'): Promise<string[]> {
-  const t = stub<{ meals?: Array<Row & { photo?: Row | null }>; events?: Array<{ ref: Row & { photo?: Row | null } }> }>(
-    await w.timeline(who, client, role),
+async function coachSees(
+  w: ReturnType<typeof world>,
+  who: string,
+  client: string,
+  role = 'coach',
+): Promise<string[]> {
+  const t = stub<{
+    meals?: Array<Row & { photo?: Row | null }>;
+    events?: Array<{ ref: Row & { photo?: Row | null } }>;
+  }>(await w.timeline(who, client, role));
+  const s = stub<{ today?: { entries: Array<Row & { photo?: Row | null }> } }>(
+    await w.summary(who, client, role),
   );
-  const s = stub<{ today?: { entries: Array<Row & { photo?: Row | null }> } }>(await w.summary(who, client, role));
   const seen = [
     ...(t.meals ?? []).map((m) => ['timeline.meals', m]),
     ...(t.events ?? []).map((e) => ['timeline.events', e.ref]),
     ...(s.today?.entries ?? []).map((m) => ['summary.entries', m]),
   ] as Array<[string, Row & { photo?: Row | null }]>;
-  return seen.filter(([, m]) => m.photo).map(([where, m]) => `${where}:${m.id}:${String(m.photo?.url).split('?')[0]}`);
+  return seen
+    .filter(([, m]) => m.photo)
+    .map(([where, m]) => `${where}:${m.id}:${String(m.photo?.url).split('?')[0]}`);
 }
 
 beforeEach(() => {
@@ -293,16 +377,29 @@ describe('MEAL-PHOTO-BE: upload, attach and the owner read', () => {
     const key = await w.upload(A);
     expect(key.startsWith(`${A}/`)).toBe(true);
     expect(isImageStoreKey(key, A)).toBe(true);
-    expect(w.erasures()).toEqual([expect.objectContaining({ kind: 'image_upload', target: key, reason: 'upload_expiry' })]);
+    expect(w.erasures()).toEqual([
+      expect.objectContaining({ kind: 'image_upload', target: key, reason: 'upload_expiry' }),
+    ]);
     const out = await w.attach(A, 'entry-1', key);
     expect(out.photo).toMatchObject({ width: 1200, height: 900 });
     expect(out.photo.url).toBe(`https://s.test/sign/community-images/${sentImageKey(key)}?t=1`);
     const day = await w.daily(A);
     const shown = day.entries.find((e) => e.id === 'entry-1');
-    expect(shown?.photo).toMatchObject({ url: `https://s.test/sign/community-images/${sentImageKey(key)}?t=1`, width: 1200, height: 900 });
+    expect(shown?.photo).toMatchObject({
+      url: `https://s.test/sign/community-images/${sentImageKey(key)}?t=1`,
+      width: 1200,
+      height: 900,
+    });
     expect(String(shown?.photo?.url)).toContain('.sent.jpg');
     expect(day.entries.find((e) => e.id === 'entry-2')?.photo).toBeNull();
-    expect(w.photos()).toEqual([expect.objectContaining({ entry_id: 'entry-1', user_id: A, storage_key: sentImageKey(key), size_bytes: JPEG.length })]);
+    expect(w.photos()).toEqual([
+      expect.objectContaining({
+        entry_id: 'entry-1',
+        user_id: A,
+        storage_key: sentImageKey(key),
+        size_bytes: JPEG.length,
+      }),
+    ]);
     expect(w.objects.has(sentImageKey(key))).toBe(true);
   });
 
@@ -319,18 +416,24 @@ describe('MEAL-PHOTO-BE: upload, attach and the owner read', () => {
     await w.daily(A);
     await coachSees(w, K, A);
     expect(w.fetched.length).toBeGreaterThan(0);
-    expect(w.fetched.every((u) => u.startsWith('https://s.test/sign/community-images/'))).toBe(true);
+    expect(w.fetched.every((u) => u.startsWith('https://s.test/sign/community-images/'))).toBe(
+      true,
+    );
   });
 });
 
 describe('MEAL-PHOTO-BE: who sees it', () => {
-  it('case 2: the client\'s coach now gets it on the summary\'s entries and on both timeline returns', async () => {
+  it("case 2: the client's coach now gets it on the summary's entries and on both timeline returns", async () => {
     const w = world();
     const key = await w.upload(A);
     await w.attach(A, 'entry-1', key);
     const sent = `https://s.test/sign/community-images/${sentImageKey(key)}`;
     expect((await coachSees(w, K, A)).sort()).toEqual(
-      [`summary.entries:entry-1:${sent}`, `timeline.events:entry-1:${sent}`, `timeline.meals:entry-1:${sent}`].sort(),
+      [
+        `summary.entries:entry-1:${sent}`,
+        `timeline.events:entry-1:${sent}`,
+        `timeline.meals:entry-1:${sent}`,
+      ].sort(),
     );
   });
 
@@ -354,7 +457,7 @@ describe('MEAL-PHOTO-BE: who sees it', () => {
     expect(await coachSees(w, OWNER, A, 'owner')).toHaveLength(3);
   });
 
-  it('case 5: attaching to another person\'s entry is 404 and stores nothing', async () => {
+  it("case 5: attaching to another person's entry is 404 and stores nothing", async () => {
     const w = world();
     const key = await w.upload(B);
     await expect(w.attach(B, 'entry-1', key)).rejects.toBeInstanceOf(NotFoundException);
@@ -408,18 +511,28 @@ describe('MEAL-PHOTO-BE: refused keys and objects', () => {
     ['not JPEG by type', 'not_jpeg', { contentType: 'image/png' }],
     ['not JPEG by bytes', 'not_jpeg', { head: [0x89, 0x50, 0x4e, 0x47] }],
     ['over 10 MB', 'too_large', { size: 10 * MB + 1 }],
-    ['carrying a location', 'has_location', { head: LOCATED['GPS in EXIF, little endian'], size: LOCATED['GPS in EXIF, little endian'].length }],
+    [
+      'carrying a location',
+      'has_location',
+      {
+        head: LOCATED['GPS in EXIF, little endian'],
+        size: LOCATED['GPS in EXIF, little endian'].length,
+      },
+    ],
   ];
-  it.each(REFUSED)('case 7: %s: 422 log.photo.%s and the upload erased now', async (_name, code, obj) => {
-    const w = world();
-    const key = await w.upload(A, obj ?? {});
-    if (obj === null) w.objects.delete(key);
-    expect(await refusal(w.attach(A, 'entry-1', key))).toBe(`422 log.photo.${code}`);
-    expect(w.objects.has(key)).toBe(false);
-    expect(w.removed).toContain(key);
-    expect(w.photos()).toEqual([]);
-    expect(w.objects.has(sentImageKey(key))).toBe(false);
-  });
+  it.each(REFUSED)(
+    'case 7: %s: 422 log.photo.%s and the upload erased now',
+    async (_name, code, obj) => {
+      const w = world();
+      const key = await w.upload(A, obj ?? {});
+      if (obj === null) w.objects.delete(key);
+      expect(await refusal(w.attach(A, 'entry-1', key))).toBe(`422 log.photo.${code}`);
+      expect(w.objects.has(key)).toBe(false);
+      expect(w.removed).toContain(key);
+      expect(w.photos()).toEqual([]);
+      expect(w.objects.has(sentImageKey(key))).toBe(false);
+    },
+  );
 
   it('case 7: storage down: 503, nothing stored', async () => {
     const w = world({ storageDown: true });
@@ -433,9 +546,11 @@ describe('MEAL-PHOTO-BE: refused keys and objects', () => {
     const w = world();
     delete process.env.VOICE_KEY_SIGNING_SECRET;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-    expect(await refusal(w.controller.mealPhotoUploadUrl(req(A), { mime: 'image/jpeg', size_bytes: MB }))).toBe(
-      '503 log.photo.storage_unavailable',
-    );
+    expect(
+      await refusal(
+        w.controller.mealPhotoUploadUrl(req(A), { mime: 'image/jpeg', size_bytes: MB }),
+      ),
+    ).toBe('503 log.photo.storage_unavailable');
   });
 });
 
@@ -449,7 +564,9 @@ describe('MEAL-PHOTO-BE: resend, replace and lifetime', () => {
     const again = await w.attach(A, 'entry-1', key);
     expect(again.photo.url).toBe(first.photo.url);
     expect(w.photos()).toHaveLength(1);
-    expect([...w.objects.keys()].filter((k) => k.endsWith('.sent.jpg'))).toEqual([sentImageKey(key)]);
+    expect([...w.objects.keys()].filter((k) => k.endsWith('.sent.jpg'))).toEqual([
+      sentImageKey(key),
+    ]);
   });
 
   it('case 9: replace is DELETE then PUT; a second photo is 409 and no object is left without a row or an open erasure row', async () => {
@@ -460,7 +577,8 @@ describe('MEAL-PHOTO-BE: resend, replace and lifetime', () => {
     await expect(w.attach(A, 'entry-1', next)).rejects.toMatchObject({ status: 409 });
     expect(w.photos().map((p) => p.storage_key)).toEqual([sentImageKey(old)]);
     const open = (k: string) => w.erasures().some((r) => r.target === k && r.completed_at === null);
-    const live = (k: string) => w.photos().some((p) => p.storage_key === sentImageKey(k.replace(/\.sent\.jpg$/, '.jpg')));
+    const live = (k: string) =>
+      w.photos().some((p) => p.storage_key === sentImageKey(k.replace(/\.sent\.jpg$/, '.jpg')));
     for (const k of w.objects.keys()) expect(live(k) || open(k)).toBe(true);
     await w.controller.deleteMealPhoto(req(A), 'entry-1');
     const out = await w.attach(A, 'entry-1', next);
@@ -468,14 +586,19 @@ describe('MEAL-PHOTO-BE: resend, replace and lifetime', () => {
     for (const k of w.objects.keys()) expect(live(k) || open(k)).toBe(true);
   });
 
-  it('case 10: DELETE /log/food/:id records the erasure in the delete\'s transaction, before the row goes; no read shows it after', async () => {
+  it("case 10: DELETE /log/food/:id records the erasure in the delete's transaction, before the row goes; no read shows it after", async () => {
     const w = world();
     const key = await w.upload(A);
     await w.attach(A, 'entry-1', key);
     w.order.length = 0;
     await w.controller.deleteEntry(req(A), 'entry-1');
     expect(w.order).toEqual(['erasure_record', 'erasure_record', 'entry_delete']);
-    expect(w.erasures().filter((r) => r.kind === 'image_object').map((r) => [r.target, r.reason, r.completed_at !== null])).toEqual([
+    expect(
+      w
+        .erasures()
+        .filter((r) => r.kind === 'image_object')
+        .map((r) => [r.target, r.reason, r.completed_at !== null]),
+    ).toEqual([
       [sentImageKey(key), 'author_delete', true],
       [key, 'author_delete', true],
     ]);
@@ -491,7 +614,12 @@ describe('MEAL-PHOTO-BE: resend, replace and lifetime', () => {
     const key = await w.upload(A);
     await w.attach(A, 'entry-1', key);
     const before = w.erasures().length;
-    const del = jest.spyOn(stub<{ loggedFoodEntry: { delete: () => Promise<unknown> } }>(Reflect.get(w.logService, 'prisma')).loggedFoodEntry, 'delete');
+    const del = jest.spyOn(
+      stub<{ loggedFoodEntry: { delete: () => Promise<unknown> } }>(
+        Reflect.get(w.logService, 'prisma'),
+      ).loggedFoodEntry,
+      'delete',
+    );
     del.mockRejectedValueOnce(new Error('db down'));
     await expect(w.controller.deleteEntry(req(A), 'entry-1')).rejects.toThrow('db down');
     expect(w.erasures()).toHaveLength(before);
@@ -500,21 +628,35 @@ describe('MEAL-PHOTO-BE: resend, replace and lifetime', () => {
     jest.spyOn(w.store, 'removeObjects').mockResolvedValue({ removed: 0, failed: true });
     jest.spyOn(w.store, 'objectGone').mockResolvedValue(false);
     await w.controller.deleteEntry(req(A), 'entry-1');
-    expect(w.erasures().filter((r) => r.kind === 'image_object' && r.completed_at === null).map((r) => r.target).sort()).toEqual(
-      [key, sentImageKey(key)].sort(),
-    );
+    expect(
+      w
+        .erasures()
+        .filter((r) => r.kind === 'image_object' && r.completed_at === null)
+        .map((r) => r.target)
+        .sort(),
+    ).toEqual([key, sentImageKey(key)].sort());
   });
 
   it('case 11: DELETE the photo only: erasure rows written, objects gone, the entry stays', async () => {
     const w = world();
     const key = await w.upload(A);
     await w.attach(A, 'entry-1', key);
-    expect(await w.controller.deleteMealPhoto(req(A), 'entry-1')).toEqual({ entry_id: 'entry-1', photo: null });
-    expect(w.erasures().filter((r) => r.kind === 'image_object').map((r) => r.target)).toEqual([sentImageKey(key), key]);
+    expect(await w.controller.deleteMealPhoto(req(A), 'entry-1')).toEqual({
+      entry_id: 'entry-1',
+      photo: null,
+    });
+    expect(
+      w
+        .erasures()
+        .filter((r) => r.kind === 'image_object')
+        .map((r) => r.target),
+    ).toEqual([sentImageKey(key), key]);
     expect(w.objects.has(sentImageKey(key))).toBe(false);
     expect(w.entries.some((e) => e.id === 'entry-1')).toBe(true);
     expect((await w.daily(A)).entries.find((e) => e.id === 'entry-1')?.photo).toBeNull();
-    await expect(w.controller.deleteMealPhoto(req(B), 'entry-2')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(w.controller.deleteMealPhoto(req(B), 'entry-2')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
   });
 
   it('case 12: PUT /log/food/:id leaves the photo as it was', async () => {
@@ -522,9 +664,14 @@ describe('MEAL-PHOTO-BE: resend, replace and lifetime', () => {
     const key = await w.upload(A);
     await w.attach(A, 'entry-1', key);
     const before = JSON.stringify(w.photos());
-    await w.controller.updateEntry(req(A), 'entry-1', { quantity_multiplier: 2, meal_type: 'dinner' });
+    await w.controller.updateEntry(req(A), 'entry-1', {
+      quantity_multiplier: 2,
+      meal_type: 'dinner',
+    });
     expect(JSON.stringify(w.photos())).toBe(before);
-    expect((await w.daily(A)).entries.find((e) => e.id === 'entry-1')?.photo?.url).toContain(sentImageKey(key));
+    expect((await w.daily(A)).entries.find((e) => e.id === 'entry-1')?.photo?.url).toContain(
+      sentImageKey(key),
+    );
   });
 
   it('case 13: account deletion: the rows go by the manifest, and the image_folder erasure removes every meal object', async () => {
@@ -534,13 +681,24 @@ describe('MEAL-PHOTO-BE: resend, replace and lifetime', () => {
     const k2 = await w.upload(A); // never attached
     const steps = ERASURE_MANIFEST.map((s) => `${s.model}.${s.field}`);
     expect(steps.indexOf('FoodEntryPhoto.user_id')).toBeGreaterThan(-1);
-    expect(steps.indexOf('FoodEntryPhoto.user_id')).toBeLessThan(steps.indexOf('LoggedFoodEntry.user_id'));
+    expect(steps.indexOf('FoodEntryPhoto.user_id')).toBeLessThan(
+      steps.indexOf('LoggedFoodEntry.user_id'),
+    );
     const mine = [...w.objects.keys()];
     expect(mine.sort()).toEqual([k1, sentImageKey(k1), k2].sort());
     expect(mine.every((k) => k.startsWith(`${A}/`))).toBe(true);
-    const db = stub<PrismaService>({ communityVoiceErasure: Reflect.get(Reflect.get(w.meal, 'prisma'), 'communityVoiceErasure') });
-    const rows = await recordVoiceErasures(db, [{ kind: 'image_folder', target: A }], 'account_deletion');
-    expect(await attemptVoiceErasures(db, { images: w.store }, rows)).toEqual({ completed: 1, pending: 0 });
+    const db = stub<PrismaService>({
+      communityVoiceErasure: Reflect.get(Reflect.get(w.meal, 'prisma'), 'communityVoiceErasure'),
+    });
+    const rows = await recordVoiceErasures(
+      db,
+      [{ kind: 'image_folder', target: A }],
+      'account_deletion',
+    );
+    expect(await attemptVoiceErasures(db, { images: w.store }, rows)).toEqual({
+      completed: 1,
+      pending: 0,
+    });
     expect([...w.objects.keys()]).toEqual([]);
   });
 });
@@ -560,6 +718,8 @@ describe('MEAL-PHOTO-BE: no AI or Roman reader reaches the photo (case 15, class
   ];
   it.each(READERS)('%s never reads the photo', (file) => {
     const src = readFileSync(join(__dirname, '../..', file), 'utf8');
-    expect(src).not.toMatch(/foodEntryPhoto|FoodEntryPhoto|food_entry_photos|meal-photo|photo:\s*true|photo:\s*\{/);
+    expect(src).not.toMatch(
+      /foodEntryPhoto|FoodEntryPhoto|food_entry_photos|meal-photo|photo:\s*true|photo:\s*\{/,
+    );
   });
 });

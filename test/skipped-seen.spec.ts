@@ -116,7 +116,12 @@ function world(days: Row[], workouts: Row[], shares = true) {
   const person = (id: string, coach_id: string) => ({ id, coach_id, name: id, profile: null });
   const prisma = {
     user: table([person('jordan', 'sam'), person('taylor', 'alex')]),
-    ...{ loggedFoodEntry: table([]), weightLog: table([]), checkIn: table([]) },
+    ...{
+      loggedFoodEntry: table([]),
+      weightLog: table([]),
+      checkIn: table([]),
+      fastingWindow: table([]),
+    },
     ...{ workoutSession: table(workouts), clientWorkoutAssignment: table(days) },
   };
   const audit = { write: jest.fn(async () => undefined) };
@@ -517,7 +522,8 @@ describe('SKIPPED-SEEN: the coach reads what was asked for and not done', () => 
   it('a workout that names no day: no read more than today', async () => {
     const free = world([planned('d', 1)], [workout('w', 1, [own(3)])]);
     expect(await free.reads(free.summary)).toBe(5);
-    expect(await free.reads(free.timeline)).toBe(5);
+    // FAST-FOOD-BE: and the client's fasts.
+    expect(await free.reads(free.timeline)).toBe(6);
     expect(free.prisma.workoutSession.findMany).toHaveBeenCalledTimes(1);
   });
 
@@ -558,7 +564,7 @@ describe('SKIPPED-SEEN: the coach reads what was asked for and not done', () => 
     expect(answer.recent_workouts).toEqual([{ ...row, ...words, ...more }]);
     const all = await timeline();
     expect(Object.keys(all)).toEqual([
-      ...['client', 'meals', 'workouts', 'weights', 'checkIns', 'events', 'consent'],
+      ...['client', 'meals', 'workouts', 'weights', 'checkIns', 'fasts', 'events', 'consent'],
     ]);
     expect(all.workouts).toEqual([{ ...row, ...more }]);
     expect(all.events).toEqual([{ type: 'workout', date: row.date, ref: { ...row, ...more } }]);
