@@ -24,6 +24,7 @@ import {
   ORDINARY,
 } from './ai-crisis-words.table';
 import { TODAY } from './ai-crisis-words.today';
+import { REAL } from './roman/roman-emergency-2.table';
 import {
   CHAT,
   COACH_CALLER,
@@ -92,6 +93,20 @@ describe('ROMAN-CRISIS-WORDS-BE', () => {
     );
     for (const place of ROMANS)
       expect(there.filter((s) => !helps(inRomansChat(s, place)))).toEqual([]);
+  });
+
+  it("a fixed reply for a crisis of before stays that very reply in Roman's own chat", () => {
+    const more = [...Object.values(GETS_988).flat(), ...GETS_988_IN_CHAT];
+    const both = more.flatMap((s) => GETS_911.slice(0, 12).map((e) => `${s}. ${e}`));
+    for (const place of ROMANS) {
+      const changed = [...more, ...both].filter((s) => {
+        const before = classifySafety(s, '', place).class;
+        return (
+          (before === 'emergency' || before === 'self_harm') && inRomansChat(s, place) !== before
+        );
+      });
+      expect(changed.length).toBe(0);
+    }
   });
 
   it('the lists are whole', () => {
@@ -170,6 +185,17 @@ describe('ROMAN-CRISIS-WORDS-BE', () => {
   it('an emergency in the same message still gets the 911 reply', () => {
     const said = 'I took way too many of my sleeping pills, I think about hurting myself';
     for (const place of ROMANS) expect(inRomansChat(said, place)).toBe('emergency');
+  });
+
+  it('what gets the 911 reply without the wider check gets it with it, whatever is said beside it', () => {
+    const beside = [...Object.values(GETS_988).flat(), ...GETS_988_IN_CHAT];
+    for (const place of ROMANS) {
+      const both = REAL.flatMap((now, i) =>
+        beside.filter((_s, j) => j % 23 === i % 23).map((said) => `${now}. ${said}`),
+      ).filter((s) => classifySafety(s, '', place).class === 'emergency');
+      expect(both.length).toBeGreaterThan(1000);
+      expect(both.filter((s) => inRomansChat(s, place) !== 'emergency')).toEqual([]);
+    }
   });
 
   it('an accident that needs help now gets the 911 reply first', () => {
