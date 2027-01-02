@@ -160,6 +160,8 @@ if (!DB_URL && process.env.CI === 'true') {
               entitlement_active: true,
               amount_cents: source ? 0 : 4900,
               source,
+              // The mark of a grant that somebody joined with.
+              ...(source ? { grant_metadata: { new_client: true } } : {}),
               stripe_checkout_session_id: `cs_${id}`,
               idempotency_key: `idem-${id}`,
             },
@@ -425,7 +427,9 @@ if (!DB_URL && process.env.CI === 'true') {
           { 'Run day': 'there', 'Rest day food': 'failed', 'Swim day': 'there', Welcome: 'there' },
           ['Run day', 'Swim day', 'Welcome'],
           [
-            expect.stringContaining('just bought Full week'),
+            way.source
+              ? 'Cleo is a new client. Free package: Full week.'
+              : expect.stringContaining('just bought Full week'),
             expect.stringContaining('"Rest day food"'),
           ],
         ];

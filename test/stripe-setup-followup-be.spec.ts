@@ -240,7 +240,7 @@ describe('STRIPE-SETUP-FOLLOWUP-BE G1: a free grant alert opens the client, not 
   };
   const isGiven = {
     body: `${CLIENT_NAME} has a new free package: ${PACKAGE_NAME}.`,
-    free: { is_free: true, is_new_client: false, title: 'New free package' },
+    free: { is_free: true, is_new_client: false, title: 'Free package' },
   };
   const cases: Array<
     [

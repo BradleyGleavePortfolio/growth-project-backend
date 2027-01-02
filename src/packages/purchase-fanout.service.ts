@@ -17,6 +17,7 @@ import {
 import { moveToHouseCoachTx } from '../checkout/plan-renewal/house-join';
 import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
 import { describeFailure } from '../observability/log-pii';
+import { freePackageNotice, isFreeGrant, joinedWithIt } from './free-package-notice';
 import {
   SchedulingSessionLifecycleService,
   type MoveCancelledSession,
@@ -201,6 +202,8 @@ interface CoachNewPurchaseAlertDescriptor {
   // ClientPurchase.source: null for a Stripe sale, set for a $0 grant (an
   // invite code's free or prepaid grant, a free package claim).
   source: string | null;
+  // FREE-PACKAGE-BE: the grant of the join itself; false for who was a client already.
+  isNewClient: boolean;
 }
 
 @Injectable()
@@ -534,6 +537,7 @@ export class PurchaseFanoutService {
     tx: TxOrPrisma,
     purchaseId: string,
     purchaseRow: {
+      grant_metadata?: Prisma.JsonValue;
       coach_user_id: string;
       client_user_id: string;
       package_id: string;
@@ -571,6 +575,7 @@ export class PurchaseFanoutService {
       amountCents,
       currency,
       source: purchaseRow.source ?? null,
+      isNewClient: joinedWithIt(purchaseRow.grant_metadata),
     });
   }
 
@@ -844,10 +849,15 @@ export class PurchaseFanoutService {
           select: { name: true },
         }),
       );
-      const buyerDisplayName = buyer?.name?.trim() || buyer?.email || 'A new client';
+      const buyerName = buyer?.name?.trim() || buyer?.email || null;
+      const buyerDisplayName = buyerName ?? 'A new client';
       const packageName = pkg?.name || 'your package';
       const amountStr = formatAmount(alert.amountCents, alert.currency);
+      const free = isFreeGrant(alert.source)
+        ? freePackageNotice(buyerName, pkg?.name || null, alert.isNewClient)
+        : null;
       const body =
+        free?.body ??
         `${buyerDisplayName} just bought ${packageName}` + (amountStr ? ` (${amountStr})` : '');
       const payload = {
         purchase_id: alert.purchaseId,
@@ -855,6 +865,7 @@ export class PurchaseFanoutService {
         package_name: packageName,
         amount_cents: alert.amountCents,
         currency: alert.currency,
+        ...free?.payload,
       };
       // B-648-7: the push row below is hidden only behind a stored inapp row.
       let inappStored = false;
