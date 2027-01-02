@@ -436,12 +436,13 @@ const daysSinceDate = (day: string, date: Date) => calendarDayDiff(new Date(day)
 
 /**
  * The days from one check-in to the next that are usual for this person, from their days, newest first: the longest
- * gap but one, so that one holiday does not count; the only gap when there is one; 0 after a single check-in.
+ * gap but one, so that one holiday does not count; the longest while there are only one or two; 0 after a single
+ * check-in.
  */
 function usualGap(days: Date[]): number {
   const gaps = days.slice(1).map((d, i) => daysSinceDate(isoDate(days[i]), d));
   gaps.sort((a, b) => b - a);
-  return gaps[1] ?? gaps[0] ?? 0;
+  return (gaps.length > 2 ? gaps[1] : gaps[0]) ?? 0;
 }
 
 /**
