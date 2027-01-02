@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { calorieFloorKcal } from '../macros/calorie-floor';
 import { closedPieces, notClosed } from '../checkout/dunning-v2/unpaid-plan-pieces';
+import { clientWeek } from '../coach/client-week';
+import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { PrismaService } from '../prisma.service';
 import { romanContextInvalidate } from '../roman/context/roman-context-invalidation';
 import { sanitizePromptInput } from './utils/sanitize-prompt-input';
@@ -46,6 +48,7 @@ export const CONTEXT_LIMITS = {
 // long enough to absorb chat-burst usage (rapid follow-up questions reuse
 // the same context).
 const CONTEXT_CACHE_TTL_MS = 30_000;
+const DAY_MS = 86_400_000;
 
 interface CacheEntry {
   ctx: ClientAIContext;
@@ -128,12 +131,11 @@ export class ClientAIContextService {
       return this.emptyContext();
     }
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const sevenDaysAgo = new Date(today);
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - CONTEXT_LIMITS.ADHERENCE_DAYS);
-    const fourteenDaysAgo = new Date(today);
-    fourteenDaysAgo.setDate(fourteenDaysAgo.getDate() - CONTEXT_LIMITS.WEIGHT_POINTS);
+    // EVENING: the client's own day, where they are, as their food and plans carry it (00:00 UTC).
+    const zone = (await resolveRecipientTimeZone(this.prisma, userId)) ?? 'America/Los_Angeles';
+    const today = new Date(clientWeek(new Date(), zone).today);
+    const sevenDaysAgo = new Date(today.getTime() - CONTEXT_LIMITS.ADHERENCE_DAYS * DAY_MS);
+    const fourteenDaysAgo = new Date(today.getTime() - CONTEXT_LIMITS.WEIGHT_POINTS * DAY_MS);
     const sevenDaysAgoFromNow = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     // UNPAID-PLAN-CLOSES-BE: no meal plan of a plan closed for want of payment.
     const { ids: closed } = await closedPieces(this.prisma, userId);

@@ -344,8 +344,7 @@ Now answer the user's next message using the rules above. Keep the answer under 
       orderBy: { start_time: 'desc' },
       take: 3,
     });
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = new Date(ctx.today.date); // the client's own day
     const todaysLogs = await this.prisma.loggedFoodEntry.findMany({
       where: { user_id: userId, date: today },
       include: { food_item: true },
