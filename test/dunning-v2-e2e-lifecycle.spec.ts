@@ -378,10 +378,10 @@ describe('Smart Dunning v2 end-to-end lifecycle (Stripe fixtures, fake clock)', 
       await w.handler.handle(fixture('customer.subscription.updated.past_due', {
         current_period_start: sec(at(0)), current_period_end: sec(at(30 * DAY)),
       }), db);
-      expect(purchaseRow(w)?.entitlement_active).toBe(true);
+      // CLOSED-PLAN-BE: the resync leaves a closed plan closed, so nothing is handed out at all.
+      expect(purchaseRow(w)?.entitlement_active).toBe(false);
       expect(await lockVerdict(w, '/api/v1/scheduling/my-coaches')).toBe('LOCKED_DUNNING');
-      expect(invoked).toHaveBeenCalledTimes(1);
-      await expect(invoked.mock.results[0].value).resolves.toBeUndefined();
+      expect(invoked).not.toHaveBeenCalled();
       expect(materialise).not.toHaveBeenCalled();
       expect(held.status).toBe('pending');
     },
@@ -684,10 +684,10 @@ describe('Smart Dunning v2 end-to-end lifecycle (Stripe fixtures, fake clock)', 
       locked_at: lockAt.toISOString(),
     });
 
-    // F6: a later customer.subscription.updated (still past_due) re-derives
-    // entitlement_active=true; the lockout must hold anyway.
+    // F6: a later customer.subscription.updated (still past_due) leaves the
+    // closed plan closed (CLOSED-PLAN-BE), and the lockout holds.
     await pastDueResync(w);
-    expect(purchaseRow(w)?.entitlement_active).toBe(true);
+    expect(purchaseRow(w)?.entitlement_active).toBe(false);
     expect(await lockVerdict(w, '/api/v1/workouts')).toBe('LOCKED_DUNNING');
 
     // The client updates the card in the portal; Stripe pays the open invoice.

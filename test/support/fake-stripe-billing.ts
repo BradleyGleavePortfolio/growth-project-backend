@@ -11,6 +11,8 @@
  *     (Stripe's priority: subscription default before customer default);
  *   - voiding the latest open invoice of a past_due subscription makes it
  *     active (Stripe docs, "Subscription invoices");
+ *   - a paused subscription (`pause_collection` void) keeps getting a bill each period, void at once; lifting the
+ *     pause and `billing_cycle_anchor=now` make one open bill for one period from today (CLOSED-PLAN-BE);
  *   - POSTs carry Idempotency-Keys and a replayed key returns the first result.
  *
  * Every charge is appended to `charges`, so a spec can prove "charged once".
@@ -22,7 +24,7 @@ export type CardBehavior = 'ok' | 'decline' | 'requires_action';
 export interface FakeInvoice {
   id: string;
   object: 'invoice';
-  status: 'open' | 'paid' | 'void' | 'uncollectible';
+  status: 'draft' | 'open' | 'paid' | 'void' | 'uncollectible';
   subscription: string;
   customer: string;
   amount_due: number;
@@ -41,6 +43,10 @@ export interface FakeSubscription {
   default_payment_method: string | null;
   cancel_at_period_end: boolean;
   latest_invoice: string | null;
+  pause_collection?: { behavior: 'void' } | null;
+  /** CLOSED-PLAN-BE: one period as Stripe bills it, discount and tax in it. Default: the last bill's amount. */
+  price?: number;
+  interval?: 'week' | 'month' | 'year';
 }
 
 export interface FakeSetupIntent {
@@ -57,7 +63,7 @@ export interface FakeCharge {
   invoice: string;
   payment_method: string;
   amount: number;
-  by: 'tgp_pay' | 'stripe_retry' | 'client_3ds';
+  by: 'tgp_pay' | 'stripe_retry' | 'client_3ds' | 'by_hand';
 }
 
 export class FakeStripeBilling {
@@ -81,6 +87,9 @@ export class FakeStripeBilling {
   cancelFailures = 0;
   /** S-DUNNING-R3: subscriptions whose open-invoice list answers 503. */
   readonly listFailures = new Set<string>();
+  /** CLOSED-PLAN-BE: upcoming restarts that make the bill, then lose the reply; and bills born void. */
+  loseNextRestartReply = 0;
+  restartsBornVoid = 0;
   /** S-DUNNING-R3: upcoming pays that SETTLE, then lose the reply (timeout). */
   loseNextPayReply = 0;
   /** S-DUNNING-R7: upcoming invoice GETs that answer 503 (a failed re-read). */
@@ -368,7 +377,61 @@ export class FakeStripeBilling {
     idempotencyKey: string;
   }): Promise<FakeSubscription> {
     this.calls.push({ op: 'pauseSubscriptionCollection', key: args.idempotencyKey, args });
-    return { ...this.mustSub(args.subscriptionId) };
+    const sub = this.mustSub(args.subscriptionId);
+    sub.pause_collection = { behavior: 'void' };
+    return { ...sub };
+  }
+
+  // CLOSED-PLAN-BE.
+  async resumeSubscriptionCollection(args: {
+    subscriptionId: string;
+    idempotencyKey: string;
+  }): Promise<FakeSubscription> {
+    this.calls.push({ op: 'resumeSubscriptionCollection', key: args.idempotencyKey, args });
+    const sub = this.mustSub(args.subscriptionId);
+    sub.pause_collection = null;
+    return { ...sub };
+  }
+
+  async listDraftInvoices(subscriptionId: string): Promise<{ data: FakeInvoice[] }> {
+    const mine = [...this.invoices.values()].filter((i) => i.subscription === subscriptionId);
+    return { data: mine.filter((i) => i.status === 'draft').map((i) => this.copy(i)) };
+  }
+
+  async finalizeInvoice(invoiceId: string): Promise<{ id?: string; status?: string }> {
+    this.calls.push({ op: 'finalizeInvoice', args: invoiceId });
+    const inv = this.invoices.get(invoiceId);
+    if (!inv || inv.status !== 'draft') throw new Error(`invoice ${invoiceId} is no draft`);
+    inv.status = 'open';
+    return this.copy(inv);
+  }
+
+  async previewPeriodFromToday(subscriptionId: string): Promise<Partial<FakeInvoice>> {
+    this.calls.push({ op: 'previewPeriodFromToday', args: subscriptionId });
+    const due = this.priceOf(this.mustSub(subscriptionId));
+    return { status: 'draft', amount_due: due, amount_remaining: due, currency: 'usd' };
+  }
+
+  async restartSubscriptionPeriod(args: {
+    subscriptionId: string;
+    idempotencyKey: string;
+  }): Promise<FakeSubscription> {
+    this.calls.push({ op: 'restartSubscriptionPeriod', key: args.idempotencyKey, args });
+    const out = this.once(`restart:${args.idempotencyKey}`, () => {
+      const sub = this.mustSub(args.subscriptionId);
+      sub.pause_collection = null;
+      const inv = this.bill(sub);
+      if (this.restartsBornVoid > 0) {
+        this.restartsBornVoid -= 1;
+        inv.status = 'void';
+      } else sub.status = 'past_due';
+      return { ...sub };
+    });
+    if (this.loseNextRestartReply > 0) {
+      this.loseNextRestartReply -= 1;
+      throw new StripeConnectApiError('Stripe API timed out', 503, 'request_timeout', 'api_error');
+    }
+    return out;
   }
 
   async markInvoiceUncollectible(args: {
@@ -377,7 +440,13 @@ export class FakeStripeBilling {
   }): Promise<FakeInvoice> {
     this.calls.push({ op: 'markInvoiceUncollectible', key: args.idempotencyKey, args });
     const inv = this.invoices.get(args.invoiceId);
-    if (!inv) throw new StripeConnectApiError('No such invoice', 404, 'resource_missing', 'invalid_request_error');
+    if (!inv)
+      throw new StripeConnectApiError(
+        'No such invoice',
+        404,
+        'resource_missing',
+        'invalid_request_error',
+      );
     inv.status = 'uncollectible';
     return this.copy(inv);
   }
@@ -430,8 +499,48 @@ export class FakeStripeBilling {
     return 'paid';
   }
 
+  /** The next period comes due: a bill, tried on the subscription's card at once; void while paused. */
+  renew(subscriptionId: string): FakeInvoice {
+    const sub = this.mustSub(subscriptionId);
+    const inv = this.bill(sub);
+    if (sub.pause_collection) {
+      inv.status = 'void';
+      inv.amount_remaining = 0;
+    } else if (this.stripeRetry(inv.id) === 'failed') sub.status = 'past_due';
+    return this.copy(inv);
+  }
+
+  /** Paid by hand on Stripe's own page (the link in Stripe's mail). */
+  payByHand(invoiceId: string): void {
+    const inv = this.invoices.get(invoiceId);
+    if (!inv || inv.status !== 'open') throw new Error(`invoice ${invoiceId} not open`);
+    this.settle(inv, 'pm_by_hand', 'by_hand');
+  }
+
   callsOf(op: string) {
     return this.calls.filter((c) => c.op === op);
+  }
+
+  private priceOf(sub: FakeSubscription): number {
+    const bills = [...this.invoices.values()].filter((i) => i.subscription === sub.id);
+    return sub.price ?? bills[bills.length - 1]?.amount_due ?? 0;
+  }
+
+  /** A new open bill for one period from now. */
+  private bill(sub: FakeSubscription): FakeInvoice {
+    this.seq += 1;
+    const end = new Date();
+    if (sub.interval === 'week') end.setUTCDate(end.getUTCDate() + 7);
+    else if (sub.interval === 'year') end.setUTCFullYear(end.getUTCFullYear() + 1);
+    else end.setUTCMonth(end.getUTCMonth() + 1);
+    sub.current_period_end = Math.floor(end.getTime() / 1000);
+    return this.addInvoice({
+      id: `in_bill${this.seq}`,
+      subscription: sub.id,
+      customer: sub.customer,
+      amount_due: this.priceOf(sub),
+      created: Math.floor(Date.now() / 1000),
+    });
   }
 
   // ── internals ───────────────────────────────────────────────────────────

@@ -37,6 +37,12 @@ import {
   outstandingDisputes,
 } from './dunning-v2/dunning-v2.service';
 import { dunningErrorCode } from './dunning-v2/dunning-v2.safe-error';
+import {
+  closePlanAtStripe,
+  isClosedUnpaid,
+  returnLineId,
+  startPeriodToday,
+} from './dunning-v2/closed-plan';
 
 /**
  * S-DUNNING-R2/R3 — the client's own billing actions, native in the app
@@ -55,6 +61,8 @@ import { dunningErrorCode } from './dunning-v2/dunning-v2.safe-error';
  *      (outcome approval_required with a fresh quote). Idempotent per
  *      SetupIntent: a repeated confirm after a lost reply returns what the
  *      first one already paid (journal) and never charges twice.
+ *      A plan closed for not paying (CLOSED-PLAN-BE) has no open bill: its one
+ *      line is a period from today, whose bill is made when it is approved.
  *   4. cancelPlan: owner ruling 2A in dunning (durable intent, void the
  *      unpaid invoices, end the subscription and access now) unless Stripe
  *      shows the current period was paid meanwhile, in which case owner
@@ -469,7 +477,9 @@ export class ClientBillingService {
     for (const p of delinquent) {
       let invoices: StripeInvoiceObject[];
       try {
-        invoices = await this.stripe.listOpenInvoices(p.stripe_subscription_id as string);
+        invoices = isClosedUnpaid(p.dunning)
+          ? [await this.periodFromToday(p)]
+          : await this.stripe.listOpenInvoices(p.stripe_subscription_id as string);
       } catch (err) {
         throw this.stripeFailure(err, 'invoice_list');
       }
@@ -504,6 +514,67 @@ export class ClientBillingService {
       totals: totalsByCurrency(lines),
       disputes,
     };
+  }
+
+  /** CLOSED-PLAN-BE: the one line of a closed plan. Its bill is made by `comeBack`, once the client approved it. */
+  private async periodFromToday(purchase: ClientPurchase): Promise<StripeInvoiceObject> {
+    const period = await this.stripe.previewPeriodFromToday(
+      purchase.stripe_subscription_id as string,
+    );
+    return { ...period, id: returnLineId(purchase.id) };
+  }
+
+  /**
+   * CLOSED-PLAN-BE: a closed plan's way back, before the payment itself. Old bills are void first when the sweep has
+   * not got there yet; one that was paid meanwhile is the payment. Then, for the approved amount only, one bill for one
+   * period from today, which the caller pays like any other. From then on `billing_paused_at` is null: whatever stops
+   * this request, the sweep closes the plan again.
+   */
+  private async comeBack(
+    purchase: PurchaseWithDunning,
+    lease: Lease,
+    approved: Map<string, ApprovedInvoice>,
+  ): Promise<{ paid: boolean; invoices: StripeInvoiceObject[] }> {
+    const subscriptionId = purchase.stripe_subscription_id as string;
+    const key = `closed_plan:${purchase.id}:${lease.fence}`;
+    const closed = purchase.dunning?.billing_paused_at != null;
+    if (!closed && (await closePlanAtStripe(this.stripe, subscriptionId, key)) === 'paid')
+      return { paid: true, invoices: [] };
+    const period = await this.periodFromToday(purchase);
+    const ok = approved.get(period.id);
+    const currency = normalizeCurrency(period.currency ?? purchase.currency);
+    const due = this.dueCents(period);
+    if (due > 0 && (!ok || ok.currency !== currency || due > ok.amount_cents))
+      return { paid: false, invoices: [period] };
+    await this.markClosedAtStripe(purchase.id, lease, null);
+    const bill = await startPeriodToday(this.stripe, subscriptionId, key);
+    if (ok) approved.set(bill.id, { ...ok, invoice_id: bill.id });
+    return { paid: bill.status === 'paid', invoices: [bill] };
+  }
+
+  /** The payment was refused: its bill is void and collection paused again, so no month is left behind. */
+  private async closeAgain(purchase: ClientPurchase, lease: Lease): Promise<void> {
+    const key = `closed_plan:${purchase.id}:${lease.fence}:again`;
+    try {
+      await this.renewLease(lease);
+      const subscriptionId = purchase.stripe_subscription_id as string;
+      if ((await closePlanAtStripe(this.stripe, subscriptionId, key)) === 'closed')
+        await this.markClosedAtStripe(purchase.id, lease, new Date());
+    } catch (err) {
+      if (err instanceof BillingLeaseLostError) throw err;
+      this.logger.warn(
+        `card update: closed plan left to the sweep purchase=${purchase.id}: ${dunningErrorCode(err)}`,
+      );
+    }
+  }
+
+  private async markClosedAtStripe(purchaseId: string, lease: Lease, at: Date | null) {
+    await this.fencedTx(lease, async (tx) => {
+      await tx.dunningState.updateMany({
+        where: { purchase_id: purchaseId },
+        data: { billing_paused_at: at },
+      });
+    });
   }
 
   private quoteDigest(lines: QuoteLine[]): string {
@@ -636,12 +707,13 @@ export class ClientBillingService {
    * an earlier plan is never dropped by this one.
    */
   private async payPlan(
-    purchase: PurchaseWithDunning,
+    found: PurchaseWithDunning,
     paymentMethodId: string,
     setupIntentId: string,
     approved: Map<string, ApprovedInvoice>,
     coachName: string | null,
   ): Promise<{ plan: PlanPayResult; clientSecret?: string | null }> {
+    let purchase = found;
     const currency = normalizeCurrency(purchase.currency);
     const plan: PlanPayResult = {
       purchase_id: purchase.id,
@@ -675,6 +747,11 @@ export class ClientBillingService {
     let opId: string | null = null;
     const lines: InvoiceLine[] = [];
     try {
+      // Day 10 may have come since the plan was read: what it is now, under the lease, decides what is paid.
+      const where = { purchase_id: purchase.id };
+      purchase = { ...found, dunning: await this.prisma.dunningState.findUnique({ where }) };
+      const closed = isClosedUnpaid(purchase.dunning);
+      let paidMeanwhile = false;
       const op = await this.openCardOperation(lease, purchase.id, setupIntentId);
       opId = op.id;
       // Invoices an earlier confirm with this SetupIntent already paid (its
@@ -708,10 +785,18 @@ export class ClientBillingService {
           // `closed`: void / uncollectible, nothing was collected.
         }
       }
-      let invoices: StripeInvoiceObject[];
+      // CLOSED-PLAN-BE: a line of an update that began after the plan closed is this very way back, paid or not settled
+      // yet: never a second bill beside it. Lines of an older update paid older bills; they open nothing.
+      const older = op.createdAt < (purchase.dunning?.locked_out_at ?? 0) ? lines.length : 0;
+      let invoices: StripeInvoiceObject[] = [];
       try {
-        invoices = await this.stripe.listOpenInvoices(purchase.stripe_subscription_id as string);
+        if (!closed) {
+          invoices = await this.stripe.listOpenInvoices(purchase.stripe_subscription_id as string);
+        } else if (lines.length === older && !unresolved) {
+          ({ paid: paidMeanwhile, invoices } = await this.comeBack(purchase, lease, approved));
+        }
       } catch (err) {
+        if (err instanceof BillingLeaseLostError) throw err;
         const listCode = errorCodeOf(this.stripeFailure(err, 'invoice_list'));
         plan.error_code = unresolved ? 'PAYMENT_RESULT_UNKNOWN' : listCode;
         await this.saveOperation(
@@ -784,6 +869,14 @@ export class ClientBillingService {
         }
       }
       this.fillPlan(plan, lines);
+      if (closed && (stop === 'declined' || stop === 'failed' || stop === 'approval_required')) {
+        const line = returnLineId(purchase.id);
+        if (!invoices.some((inv) => inv.id === line)) await this.closeAgain(purchase, lease);
+        // That bill is void; what the client may approve is the plan's own line again.
+        plan.invoices = plan.invoices.map((l) =>
+          l.amount_paid_cents > 0 ? l : { ...l, invoice_id: line },
+        );
+      }
       // B-628-11 (R7): money of an unresolved line may have moved, so the
       // plan is `uncertain` (a pending bank step keeps its own outcome).
       if (unresolved && stop !== 'requires_action') {
@@ -793,16 +886,17 @@ export class ClientBillingService {
       if (stop) {
         plan.outcome = stop;
       } else {
-        plan.outcome = lines.some((l) => l.result === 'paid' || l.result === 'already_paid')
-          ? 'paid'
-          : 'nothing_due';
+        const isPaid = (l: InvoiceLine) => l.result === 'paid' || l.result === 'already_paid';
+        plan.outcome = paidMeanwhile || lines.some(isPaid) ? 'paid' : 'nothing_due';
         // A dispute is never settled by a card update or a renewal payment
         // (B-628-8): B-689-1 decides it again after the pay, under the
         // cycle's row lock (a dispute may have arrived during the await).
         const restore = await this.restoreAfterPayment(
           purchase,
           lease,
-          lines.some((l) => l.result === 'paid'),
+          closed
+            ? paidMeanwhile || lines.slice(older).some(isPaid)
+            : lines.some((l) => l.result === 'paid'),
         );
         plan.access = restore.access;
         plan.dispute_open = plan.dispute_open || restore.disputeOpen;
@@ -1147,8 +1241,9 @@ export class ClientBillingService {
    * Restore access now instead of waiting for the webhook (which re-runs the
    * same idempotent steps). `knownPaid`: Stripe just answered `paid`.
    * Otherwise access returns only when Stripe's subscription is active again
-   * (never on a guess). Then re-read our own rows: `restored` only when the
-   * purchase is entitled and no dunning cycle is still active; `updating`
+   * (never on a guess); a locked plan is active at Stripe without a payment
+   * (its bills are void), so there only `knownPaid` counts. Then re-read our
+   * own rows: `restored` only when the purchase is entitled and no dunning cycle is still active; `updating`
    * when the payment is in but our rows did not follow yet (the invoice.paid
    * webhook finishes it).
    */
@@ -1172,7 +1267,8 @@ export class ClientBillingService {
         `card update: post-pay subscription read deferred to webhook purchase=${purchase.id}: ${dunningErrorCode(err)}`,
       );
     }
-    if (!knownPaid && !subPaid) return { access: 'unchanged', disputeOpen: false };
+    const locked = purchase.dunning?.status === 'active' && purchase.dunning.locked_out_at != null;
+    if (!knownPaid && (!subPaid || locked)) return { access: 'unchanged', disputeOpen: false };
     let settled = 'unknown' as CycleSettlement;
     try {
       await this.fencedTx(lease, async (tx) => {

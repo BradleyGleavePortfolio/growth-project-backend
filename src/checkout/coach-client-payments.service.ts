@@ -25,6 +25,7 @@ import { COACH_PURCHASE_SELECT } from './coach-payments.select';
 import { movedAwayClientIds } from './moved-client-money';
 import { isBillingPauseReason } from './dunning-v2/dunning-v2.service';
 import { isHeldRenewal } from './dunning-v2/coach-account-hold';
+import { isClosedUnpaid } from './dunning-v2/closed-plan';
 import { RefundDisputeHandlerService } from './refund-dispute-handler.service';
 
 // CF-COACH-PAY-BE-128: a coach's payments view of one client, with refund,
@@ -37,7 +38,12 @@ const PLAN_SELECT = {
   ...COACH_PURCHASE_SELECT,
   stripe_subscription_id: true,
   package: { select: { name: true } },
-  dunning: { select: { status: true, last_failure_reason: true } },
+  dunning: {
+    select: {
+      ...{ status: true, last_failure_reason: true },
+      ...{ locked_out_at: true, client_canceled_at: true },
+    },
+  },
   settlements: {
     orderBy: { created_at: 'desc' },
     select: {
@@ -306,6 +312,9 @@ export class CoachClientPaymentsService {
     if (isRefundOrDisputePaused(row)) return 'paused_by_refund_or_dispute';
     if (!LIVE_STATUSES.has(row.status)) return 'ended';
     if (!row.stripe_subscription_id) return 'unknown';
+    // CLOSED-PLAN-BE: collection rests at Stripe because nobody paid, not because the coach paused it. No Resume here:
+    // it would add the months again; the client's payment starts it.
+    if (isClosedUnpaid(row.dunning)) return 'running';
     try {
       const live = sub ?? (await this.stripe.retrieveSubscription(row.stripe_subscription_id));
       return live.pause_collection ? 'paused' : 'running';
