@@ -1,0 +1,9 @@
+test/profile-picture/profile-picture-links.spec.ts
+test/profile-picture/profile-picture-places.spec.ts
+test/fr1187-policy-lines.spec.ts
+test/community/cohorts/community-cohort-members.service.spec.ts
+test/community/challenges/community-challenges.service.spec.ts
+src/community/challenges/__tests__/pagination.controller.spec.ts
+test/privacy-openai-photo-check.spec.ts
+test/trust-pages.spec.ts
+test/privacy-words-be.spec.ts
