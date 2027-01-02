@@ -17,10 +17,7 @@
  * runs after this instant retries the candidate.
  */
 
-import {
-  NUDGE_QUIET_HOURS_END,
-  NUDGE_QUIET_HOURS_START,
-} from './nudge.types';
+import { NUDGE_QUIET_HOURS_END, NUDGE_QUIET_HOURS_START } from './nudge.types';
 
 export interface QuietHoursDecision {
   allowed: boolean;
@@ -33,10 +30,7 @@ export class QuietHoursPolicy {
    * Evaluate the quiet-hours window for a user in their local timezone.
    * Static so tests can exercise it without DI plumbing.
    */
-  static evaluate(
-    now: Date,
-    timezone: string,
-  ): QuietHoursDecision {
+  static evaluate(now: Date, timezone: string): QuietHoursDecision {
     const tz = isValidTimeZone(timezone) ? timezone : 'America/Los_Angeles';
 
     const parts = new Intl.DateTimeFormat('en-US', {

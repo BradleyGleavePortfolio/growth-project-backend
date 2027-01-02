@@ -738,7 +738,10 @@ export class TrialNoticeService {
             kind: NotificationKind.TRIAL_ENDING,
             passesMuteAll: true,
             dedupeKey: `trial_notice:${notice.id}:push`,
-            trialNotice: { noticeId: notice.id, cancelAtPeriodEnd: ready.purchase.cancel_at_period_end },
+            trialNotice: {
+              noticeId: notice.id,
+              cancelAtPeriodEnd: ready.purchase.cancel_at_period_end,
+            },
           },
         ),
       );

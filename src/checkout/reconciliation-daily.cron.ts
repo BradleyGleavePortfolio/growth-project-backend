@@ -183,7 +183,9 @@ export function ownerAlertEmail(env: NodeJS.ProcessEnv = process.env): string | 
 
 /** Clean only when every purchase was reached and every one matched. */
 export function dailyVerdict(t: DailyTally): 'clean' | 'needs_review' {
-  return t.drift === 0 && t.unknown === 0 && t.failed === 0 && t.stopped === null ? 'clean' : 'needs_review';
+  return t.drift === 0 && t.unknown === 0 && t.failed === 0 && t.stopped === null
+    ? 'clean'
+    : 'needs_review';
 }
 
 function plural(n: number, one: string, many: string): string {
@@ -205,8 +207,10 @@ export function dailyAlertCopy(t: DailyTally): { title: string; body: string } {
   if (t.unknown > 0) parts.push(`${t.unknown} could not be confirmed yet`);
   if (t.failed > 0) parts.push(`${t.failed} could not be checked`);
   const sentences = [checked];
-  if (parts.length > 0) sentences.push(`${parts.join(', ')}.`.replace(/^./, (c) => c.toUpperCase()));
-  if (t.stopped === 'time_limit') sentences.push('The check hit its time limit before it reached every purchase.');
+  if (parts.length > 0)
+    sentences.push(`${parts.join(', ')}.`.replace(/^./, (c) => c.toUpperCase()));
+  if (t.stopped === 'time_limit')
+    sentences.push('The check hit its time limit before it reached every purchase.');
   if (t.stopped === 'no_progress' || t.stopped === 'error')
     sentences.push('The check stopped early before it reached every purchase.');
   return { title: 'Money check: needs review', body: sentences.join(' ') };
@@ -257,14 +261,18 @@ export class ReconciliationDailyCron {
       return { ran: false, reason: 'lock_error' };
     }
     if (!acquired) {
-      this.logger.debug(`${DAILY_LOG_CODES.lockHeld} the money check already ran or is running today (UTC)`);
+      this.logger.debug(
+        `${DAILY_LOG_CODES.lockHeld} the money check already ran or is running today (UTC)`,
+      );
       return { ran: false, reason: 'lock_held' };
     }
     // No release: the lease is the day's one-run record and ends at the next UTC midnight.
     const { tally, batches } = await this.sweepAll(now, pause, clock);
     const verdict = dailyVerdict(tally);
     if (tally.stopped) {
-      this.logger.warn(`${DAILY_LOG_CODES.stoppedEarly} reason=${tally.stopped} checked=${tally.checked}`);
+      this.logger.warn(
+        `${DAILY_LOG_CODES.stoppedEarly} reason=${tally.stopped} checked=${tally.checked}`,
+      );
     }
     const notified = await this.alertOwner(tally, now);
     // MONEY-EMAIL-BE: the email goes on every run that took the lease, whatever alertOwner did.
@@ -275,7 +283,10 @@ export class ReconciliationDailyCron {
     // The finish time on the run's own clock seam: its start plus the time it took.
     const notCounted =
       notCountedReason(tally, alerted) ??
-      (await this.recordDay(holder, { day, finishedAt: new Date(now.getTime() + (clock() - began)) }));
+      (await this.recordDay(holder, {
+        day,
+        finishedAt: new Date(now.getTime() + (clock() - began)),
+      }));
     // DONE, then the line that says whether the day was counted and, if not, why.
     this.logger.log(
       `${DAILY_LOG_CODES.done} verdict=${verdict} checked=${tally.checked} ok=${tally.ok} drift=${tally.drift} unknown=${tally.unknown} failed=${tally.failed} batches=${batches}`,
@@ -350,7 +361,14 @@ export class ReconciliationDailyCron {
         break;
       }
     }
-    const tally: DailyTally = { checked: seen.size, ok: 0, drift: 0, unknown: 0, failed: 0, stopped };
+    const tally: DailyTally = {
+      checked: seen.size,
+      ok: 0,
+      drift: 0,
+      unknown: 0,
+      failed: 0,
+      stopped,
+    };
     for (const status of seen.values()) tally[status] += 1;
     return { tally, batches };
   }
@@ -368,7 +386,9 @@ export class ReconciliationDailyCron {
         select: { id: true },
       });
       if (!owner) {
-        this.logger.error(`${DAILY_LOG_CODES.noOwner} alert=true no owner account; no inbox row or push was sent`);
+        this.logger.error(
+          `${DAILY_LOG_CODES.noOwner} alert=true no owner account; no inbox row or push was sent`,
+        );
         return false;
       }
       const { title, body } = dailyAlertCopy(tally);
@@ -400,10 +420,18 @@ export class ReconciliationDailyCron {
         title,
         body,
         // MONEY-TAP-BE: the tap opens the owner's Notifications list, where this day's money row is.
-        { type: MONEY_CHECK_ROW_TYPE, verdict, ...pushTapData(NotificationKind.COACH_ALERT, undefined, undefined) },
+        {
+          type: MONEY_CHECK_ROW_TYPE,
+          verdict,
+          ...pushTapData(NotificationKind.COACH_ALERT, undefined, undefined),
+        },
         undefined,
         // Money: passes Mute all (README note 1); one push per day, a rerun never posts twice.
-        { kind: NotificationKind.COACH_ALERT, passesMuteAll: true, dedupeKey: `money_daily:${day}` },
+        {
+          kind: NotificationKind.COACH_ALERT,
+          passesMuteAll: true,
+          dedupeKey: `money_daily:${day}`,
+        },
       );
       const inbox = Boolean(row);
       if (!push.delivered) {
@@ -434,7 +462,9 @@ export class ReconciliationDailyCron {
     if (!address) {
       const code = DAILY_LOG_CODES.noEmail;
       const reason = process.env.OWNER_ALERT_EMAIL === undefined ? 'unset' : 'invalid';
-      this.logger.warn(`${code} reason=${reason}; no money-check email was sent: OWNER_ALERT_EMAIL is not set to one address`);
+      this.logger.warn(
+        `${code} reason=${reason}; no money-check email was sent: OWNER_ALERT_EMAIL is not set to one address`,
+      );
       return false;
     }
     const code = DAILY_LOG_CODES.emailFailed;

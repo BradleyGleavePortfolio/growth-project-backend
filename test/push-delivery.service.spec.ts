@@ -369,9 +369,7 @@ describe('OR-113-5: quiet hours 21:00-08:00 in the recipient zone', () => {
     expect(await w.svc.drain()).toBe(0);
     w.svc.clock = new Date('2026-06-02T12:00:00Z');
     expect(await w.svc.drain()).toBe(1);
-    expect(w.client.send.mock.calls[0][0][0].body).toBe(
-      'Your session is today at 10:00 PM EDT.',
-    );
+    expect(w.client.send.mock.calls[0][0][0].body).toBe('Your session is today at 10:00 PM EDT.');
     expect(w.rows.find((r) => r.dedupe_key === 'r24:sess-2')?.result_code).toBe('obsolete');
   });
 });
