@@ -19,6 +19,7 @@ export const ELIGIBLE_CLIENT = {
 
 export type WorkoutDb = Pick<
   PrismaService,
+  | 'clientOnboardingIntake'
   | 'user'
   | 'clientWorkoutAssignment'
   | 'workoutSession'
@@ -47,24 +48,54 @@ export async function dayAssignments(
 
 /**
  * Why the day's reminder must not go, or null when it may: already trained
- * (a plan workout completed, or a workout logged that day), or in the Day-10
+ * (a plan workout completed, or a workout logged that day), the client waits
+ * for their physician's OK (waitsForPhysician), or in the Day-10
  * dunning lockout (only with FEATURE_DUNNING_V2 on; workouts answer 403
  * LOCKED_DUNNING then, so a reminder would open a locked screen).
  */
 export async function workoutReminderSkip(
-  prisma: Pick<WorkoutDb, 'workoutSession' | 'dunningState' | 'clientPurchase'>,
+  prisma: Omit<WorkoutDb, 'user' | 'scheduledDrop'>,
   clientId: string,
   dayStart: Date,
   assignments: ReadonlyArray<{ completed_at: Date | null }>,
-): Promise<'already_logged' | 'locked_out' | null> {
+): Promise<'already_logged' | 'not_due' | 'locked_out' | null> {
   if (assignments.some((a) => a.completed_at !== null)) return 'already_logged';
   const logged = await prisma.workoutSession.findFirst({
     where: { user_id: clientId, date: dayStart },
     select: { id: true },
   });
   if (logged) return 'already_logged';
+  if (await waitsForPhysician(prisma, clientId)) return 'not_due';
   if (isDunningV2Enabled() && (await isDunningLockedOut(prisma, clientId))) return 'locked_out';
   return null;
+}
+
+/**
+ * OK-KEPT: a client with a yes among the health questions is told to start once their physician gives the OK, so nothing
+ * tells them to train before they have said that it is there. An app without the phone half of OK-KEPT keeps that word to
+ * itself: there a workout done since the questions shows that the client has begun, and the reminders go on.
+ */
+async function waitsForPhysician(
+  prisma: Pick<WorkoutDb, 'clientOnboardingIntake' | 'clientWorkoutAssignment' | 'workoutSession'>,
+  clientId: string,
+): Promise<boolean> {
+  const intake = await prisma.clientOnboardingIntake.findUnique({
+    where: { client_id: clientId },
+    select: { completed_at: true, screening_any_yes: true, physician_ok_at: true },
+  });
+  if (!intake?.completed_at || !intake.screening_any_yes || intake.physician_ok_at) return false;
+  const since = { gt: intake.completed_at };
+  const [written, finished] = await Promise.all([
+    prisma.workoutSession.findFirst({
+      where: { user_id: clientId, created_at: since },
+      select: { id: true },
+    }),
+    prisma.clientWorkoutAssignment.findFirst({
+      where: { client_id: clientId, completed_at: since },
+      select: { id: true },
+    }),
+  ]);
+  return !written && !finished;
 }
 
 /**

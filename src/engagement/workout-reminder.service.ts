@@ -157,8 +157,6 @@ export class WorkoutReminderService {
           client_id: true,
           first_session_date: true,
           preferred_training_time: true,
-          screening_any_yes: true,
-          physician_ok_at: true,
         },
         orderBy: { id: 'asc' },
         take: PAGE_SIZE,
@@ -172,7 +170,6 @@ export class WorkoutReminderService {
             row.first_session_date ? dateKey(row.first_session_date) : null,
             row.preferred_training_time,
             now,
-            row.screening_any_yes && !row.physician_ok_at,
           );
           stats[outcome] += 1;
         } catch (err) {
@@ -193,7 +190,6 @@ export class WorkoutReminderService {
     firstSessionDate: string | null,
     preferredTime: string | null,
     now: Date,
-    waitsForPhysician = false,
   ): Promise<Exclude<keyof ReminderTickStats, 'considered'>> {
     const prefs = await this.notifications.getPreferences(clientId);
     const p: Record<string, unknown> = { ...prefs };
@@ -222,9 +218,6 @@ export class WorkoutReminderService {
       planDates: new Set(assignments.length > 0 ? [probe.localDate] : []),
     });
     if (!decision.send) return 'not_due';
-    // OK-KEPT: the app says to wait for the physician's OK, so no "Your first session is today". Nothing is claimed: it
-    // still goes inside the window once the client has said that the OK is there.
-    if (decision.firstDay && waitsForPhysician) return 'not_due';
 
     // Already trained today, or locked at Day 10 -> no reminder (the same
     // check the push worker asks again of a reminder that waited, FR-1192R3).
