@@ -55,7 +55,7 @@ interface Run {
   gone: number;
 }
 /** What the reader may see. */
-interface Shares {
+export interface Shares {
   workouts: boolean;
   food: boolean;
   weight: boolean;
