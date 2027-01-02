@@ -2,6 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { describeFailure } from '../observability/log-pii';
 import { AuditAction, AuditService } from '../audit/audit.service';
+import { pictureErasureTargets } from '../community/images/community-image-store';
+import { recordVoiceErasures } from '../community/voice/voice-erasure';
 import { DELETION_GRACE_PERIOD_DAYS } from './account.service';
 
 // PII-scrub worker. Runs the second half of the GDPR delete lifecycle:
@@ -253,12 +255,27 @@ export class GdprScrubService {
       await tx.coachDailyLog.deleteMany({ where: { coach_id: candidate.user_id } });
       await tx.coachBrief.deleteMany({ where: { coach_id: candidate.user_id } });
 
+      // PROFILE-PICTURE-BE: the picture's file goes too. The 10-minute erasure job takes it from this row.
+      const picture = await tx.userProfile.findUnique({
+        where: { user_id: candidate.user_id },
+        select: { picture_key: true },
+      });
+      if (picture?.picture_key) {
+        await recordVoiceErasures(
+          tx,
+          pictureErasureTargets(picture.picture_key),
+          'account_deletion',
+          now,
+        );
+      }
+
       // 1) Zero out PII on UserProfile (1:1, may not exist).
       await tx.userProfile
         .updateMany({
           where: { user_id: candidate.user_id },
           data: {
             avatar_url: null,
+            picture_key: null,
             bio: null,
             date_of_birth: null,
             preferred_snacks: [],

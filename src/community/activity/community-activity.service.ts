@@ -23,7 +23,7 @@
  * badge (unread_count) counts unread rows of every kind, leaves out a space on Mute all (owner #168-16 MUTE-BADGE, as
  * the Community tab badge does) and stops at 99.
  */
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma, type User } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { fullNamesFor } from '../community-space-access';
@@ -52,6 +52,7 @@ import {
   parseActivityCursor,
   parseActivityInput,
 } from './community-activity.dto';
+import { ProfilePictureService } from '../../profile-picture/profile-picture.service';
 
 export const WORKSPACE_NOT_FOUND = {
   error: 'not_found',
@@ -210,13 +211,15 @@ export async function activityActors(
   prisma: PrismaService,
   viewerId: string,
   seen: readonly ActorIn[],
+  links?: ProfilePictureService,
 ): Promise<(a: ActorIn) => ActivityItem['actor']> {
-  const people = seen.length
-    ? await prisma.user.findMany({
-        where: { id: { in: [...new Set(seen.map((r) => r.actor_id))] } },
-        select: { id: true, name: true, profile: { select: { avatar_url: true } } },
-      })
-    : [];
+  const ids = [...new Set(seen.map((r) => r.actor_id))];
+  const [people, pictures] = ids.length
+    ? await Promise.all([
+        prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
+        links?.linksFor(viewerId, ids, true),
+      ])
+    : [[]];
   const byId = new Map(people.map((p) => [p.id, p]));
   const workspaces = [...new Set(seen.map((r) => r.workspace_id))];
   const full = new Map(
@@ -236,12 +239,15 @@ export async function activityActors(
       full.get(r.workspace_id)?.(r.space_id, r.actor_id) ?? false,
     ),
     is_coach: r.actor_id === r.coach_id,
-    avatar_url: byId.get(r.actor_id)?.profile?.avatar_url ?? null,
+    avatar_url: pictures?.get(r.actor_id) ?? null,
   });
 }
 
 @Injectable()
 export class CommunityActivityService {
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly safety: CommunitySafetyService,
@@ -322,7 +328,7 @@ export class CommunityActivityService {
 
   /** Rows as the phone reads them: the author named and marked, the excerpt cut. */
   private async itemsOf(viewerId: string, rows: ActivityRow[]): Promise<ActivityItem[]> {
-    const actor = await activityActors(this.prisma, viewerId, rows);
+    const actor = await activityActors(this.prisma, viewerId, rows, this.pictures);
     return rows.map((r) => ({
       id: r.id,
       kind: r.kind,

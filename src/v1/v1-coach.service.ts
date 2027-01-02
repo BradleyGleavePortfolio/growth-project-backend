@@ -1,7 +1,9 @@
 import {
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { Prisma, User } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
@@ -11,6 +13,7 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { ConsentScope, ConsentService } from '../consent/consent.service';
 import { assertPairOpen, everyoneInBlockWith, inBlockWith } from '../messaging/block-pair';
 import { authorReadableBy, countedMessagesFor } from '../common/count-rule';
+import { ProfilePictureService } from '../profile-picture/profile-picture.service';
 
 // V1 BFF service for the coach console. Returns enriched payloads documented
 // in tgp-coach-console/INTEGRATION_NOTES.md. OWNER callers bypass the coach
@@ -41,6 +44,9 @@ function resolveCoachId(caller: Caller, requested?: string | null): string {
 
 @Injectable()
 export class V1CoachService {
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
+
   constructor(
     private prisma: PrismaService,
     private supabase: SupabaseService,
@@ -294,10 +300,13 @@ export class V1CoachService {
     if (byClient.size === 0) return [];
 
     const clientIds = Array.from(byClient.keys());
-    const clients = await this.prisma.user.findMany({
-      where: { id: { in: clientIds } },
-      select: { id: true, name: true, profile: { select: { avatar_url: true } } },
-    });
+    const [clients, pictures] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { id: { in: clientIds } },
+        select: { id: true, name: true },
+      }),
+      this.pictures?.linksFor(caller.id, clientIds),
+    ]);
     const clientById = new Map<string, (typeof clients)[number]>();
     for (const c of clients) clientById.set(c.id, c);
 
@@ -355,7 +364,7 @@ export class V1CoachService {
       return {
         clientId,
         clientName: c?.name ?? 'Unknown',
-        avatarUrl: c?.profile?.avatar_url ?? null,
+        avatarUrl: pictures?.get(clientId) ?? null,
         lastMessage: b.lastMessage,
         lastAt: b.lastAt,
         lastFrom: b.lastFrom,

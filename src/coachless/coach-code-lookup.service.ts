@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { inviteCodeLookupCandidates } from '../invite-codes/invite-codes.service';
 import { COACHLESS_ERROR, type CoachlessErrorCode } from './coachless.errors';
 import { publicCoachCardFields } from '../coach/consultation/coach-consultation.vocab';
+import { ProfilePictureService } from '../profile-picture/profile-picture.service';
 
 /** A code resolved to its coach WITHOUT applying lifecycle rules. */
 export type ResolvedCoachCode =
@@ -31,6 +32,9 @@ export type ResolvedCoachCode =
  */
 @Injectable()
 export class CoachCodeLookupService {
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
+
   constructor(private readonly prisma: PrismaService) {}
 
   async resolve(raw: string): Promise<ResolvedCoachCode | null> {
@@ -101,22 +105,22 @@ export class CoachCodeLookupService {
   }
 
   /** Public-safe coach card for the attach moment and the banner. */
-  async coachCard(coachId: string): Promise<CoachCard | null> {
+  async coachCard(coachId: string, viewerId: string | null = null): Promise<CoachCard | null> {
     const coach = await this.prisma.user.findUnique({
       where: { id: coachId },
       select: {
         id: true,
         name: true,
         role: true,
-        profile: { select: { avatar_url: true } },
         coach_profile: { select: { business_name: true, bio: true, headline: true, specialties: true } },
       },
     });
     if (!coach || coach.role !== 'coach') return null;
+    const pictures = await this.pictures?.linksFor(viewerId, [coachId]);
     return {
       id: coach.id,
       name: coach.name,
-      photo_url: coach.profile?.avatar_url ?? null,
+      photo_url: pictures?.get(coachId) ?? null,
       business_name: coach.coach_profile?.business_name ?? null,
       bio: coach.coach_profile?.bio ?? null,
       // COACH-CARD-134: the same card line + specialties as GET /invite/:code/preview.

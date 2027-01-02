@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   HttpException,
   HttpStatus,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -70,6 +71,7 @@ import {
   pinPlace,
   pinView,
 } from './community-space-pin.service';
+import { ProfilePictureService } from '../../profile-picture/profile-picture.service';
 
 /** SC-BE3: a photo message as the send route takes it. */
 export interface ImageSend {
@@ -152,6 +154,9 @@ type ChatOf = (
 @Injectable()
 export class CommunityMessagesService {
   private readonly logger = new Logger(CommunityMessagesService.name);
+
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
 
   constructor(
     private readonly access: CommunityAccessService,
@@ -397,7 +402,14 @@ export class CommunityMessagesService {
     rows: CommunityMessage[],
     outside = false,
   ): Promise<ChatOf> {
-    const x = await this.repo.chatExtras(user.id, cohort.workspace_id, cohort.id, rows);
+    const [x, pictures] = await Promise.all([
+      this.repo.chatExtras(user.id, cohort.workspace_id, cohort.id, rows),
+      this.pictures?.linksFor(
+        user.id,
+        rows.map((m) => m.sender_id),
+        true,
+      ),
+    ]);
     // Rule D (FR-1173R2): a reader `outside` the space sees a quoted message only when it is also a row of theirs to
     // read (its author their client too); anyone else's words and photo read as gone.
     const mine = outside
@@ -435,7 +447,7 @@ export class CommunityMessagesService {
         sender: {
           id: m.sender_id,
           name: name(m),
-          avatar_url: x.people.get(m.sender_id)?.profile?.avatar_url ?? null,
+          avatar_url: pictures?.get(m.sender_id) ?? null,
           is_coach: m.sender_id === x.coachId,
         },
         parent: !m.parent_message_id

@@ -21,6 +21,7 @@ import type { PrivateContextService } from '../../src/ai/gateway/private-context
 import type { AuthedRequest } from '../../src/auth/auth-request';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 import { stub } from '../utils/trial-fakes';
+import { withPictures } from '../utils/pictures-stub';
 
 const DB_URL = liveTestDatabaseUrl();
 if (!DB_URL && process.env.CI === 'true') {
@@ -87,7 +88,7 @@ const ago = (ms: number) => new Date(NOW.getTime() - ms);
           ${isCoach(k) ? 'coach' : 'student'}::"Role", ${coachOf[k] ? u[coachOf[k]] : null})`;
     }
     await prisma.coachProfile.create({ data: { user_id: u.K, invite_code: `churn-${u.K}`, timezone: 'America/New_York' } });
-    await prisma.userProfile.create({ data: { user_id: u.A, avatar_url: 'https://cdn.example.test/ann.jpg' } });
+    withPictures(service, { [u.A]: 'https://cdn.example.test/ann.jpg' });
     // A: an older plan ended 5 days ago, the latest ran out at 01:00 New York today.
     await ranOut('A', ago(5 * DAY), 'Starter');
     await ranOut('A', at('2026-10-21T05:00:00.000Z'), '12-week coaching');

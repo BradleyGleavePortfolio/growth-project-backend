@@ -6,7 +6,9 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  Inject,
   NotFoundException,
+  Optional,
   Param,
   Patch,
   Post,
@@ -41,6 +43,7 @@ import {
   houseJoinFrom,
   houseJoinToBuy,
 } from '../checkout/plan-renewal/house-join';
+import { ProfilePictureService } from '../profile-picture/profile-picture.service';
 
 const packageUnavailable = () =>
   new NotFoundException({ error: 'PACKAGE_NOT_FOUND', message: 'Package not available' });
@@ -231,6 +234,9 @@ export class CoachPackagesController {
 @Controller('v1/clients/me/coach')
 @UseGuards(JwtAuthGuard)
 export class ClientPackagesController {
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
+
   constructor(
     private packages: PackagesService,
     private prisma: PrismaService,
@@ -258,11 +264,7 @@ export class ClientPackagesController {
     }
     const coach = await this.prisma.user.findUnique({
       where: { id: coachId },
-      select: {
-        id: true,
-        name: true,
-        profile: { select: { avatar_url: true } },
-      },
+      select: { id: true, name: true },
     });
     if (!coach) {
       throw new NotFoundException({
@@ -270,10 +272,11 @@ export class ClientPackagesController {
         message: 'Assigned coach not found',
       });
     }
+    const pictures = await this.pictures?.linksFor(req.user.id, [coach.id]);
     return {
       id: coach.id,
       name: coach.name ?? 'Your coach',
-      avatar_url: coach.profile?.avatar_url ?? null,
+      avatar_url: pictures?.get(coach.id) ?? null,
     };
   }
 

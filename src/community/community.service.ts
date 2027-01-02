@@ -1,6 +1,7 @@
 import {
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
   Optional,
@@ -60,6 +61,7 @@ import {
   CommunityCohortResponseSchema,
   spacePurpose,
 } from './dto/community-cohort.dto';
+import { ProfilePictureService } from '../profile-picture/profile-picture.service';
 
 const FORBIDDEN_WORKSPACE = {
   error: 'forbidden',
@@ -96,6 +98,9 @@ const hasLeft = (user: Pick<User, 'id' | 'coach_id'>, coachId: string) =>
  */
 @Injectable()
 export class CommunityService {
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
+
   constructor(
     private prisma: PrismaService,
     private readonly repo: CommunityRepository,
@@ -476,6 +481,7 @@ export class CommunityService {
     // COMMUNITY-NAME-BE: whose community it is, but not to somebody in a block with the coach.
     const coach = await this.repo.findWorkspaceCoach(workspace.coach_id);
     const [shown] = await this.safety.filterBlocked(user.id, [coach], (c) => c?.id);
+    const pictures = await this.pictures?.linksFor(user.id, [shown?.id], true);
 
     return CommunityWorkspaceResponseSchema.parse({
       feature_flag_state: 'enabled',
@@ -490,7 +496,7 @@ export class CommunityService {
         ? {
             id: shown.id,
             first_name: realNameOrEmpty(shown.name, null) ? memberName(shown.name, false) : null,
-            photo_url: shown.profile?.avatar_url ?? null,
+            photo_url: pictures?.get(shown.id) ?? null,
           }
         : null,
       ...(isOwner

@@ -108,7 +108,7 @@ export class CoachCodeRedemptionService {
     const resolved = await this.lookup.resolve(rawCode);
     if (user.coach_id) {
       if (resolved && resolved.coachId === user.coach_id) {
-        const card = await this.lookup.coachCard(resolved.coachId);
+        const card = await this.lookup.coachCard(resolved.coachId, user.id);
         if (card) return { valid: true, coach: card };
       }
       return { valid: false, code: COACHLESS_ERROR.ALREADY_ATTACHED };
@@ -117,7 +117,7 @@ export class CoachCodeRedemptionService {
       (await this.lookup.refusalFor(resolved)) ?? (await this.featuredPauseRefusal(resolved?.code));
     if (refusal || !resolved)
       return { valid: false, code: refusal ?? COACHLESS_ERROR.CODE_INVALID };
-    const card = await this.lookup.coachCard(resolved.coachId);
+    const card = await this.lookup.coachCard(resolved.coachId, user.id);
     if (!card) return { valid: false, code: COACHLESS_ERROR.CODE_INVALID };
     // 1TO1-FU-BE: the join's own coaching rule (planJoin), so a coach who cannot take this buyer
     // is "not accepting" here too, not a coach card whose Join then refuses.
@@ -260,7 +260,7 @@ export class CoachCodeRedemptionService {
     }
 
     const coachId = attach.coach_id ?? resolved.coachId;
-    const coach = await this.lookup.coachCard(coachId);
+    const coach = await this.lookup.coachCard(coachId, userId);
     if (!coach) throw new CoachlessError(COACHLESS_ERROR.CODE_INVALID);
     return {
       status: attach.coach_id ? 'attached' : 'checkout_required',

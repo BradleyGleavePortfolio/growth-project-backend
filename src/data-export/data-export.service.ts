@@ -20,6 +20,7 @@ import {
 } from './data-export-archive.store';
 import { PrismaService } from '../prisma.service';
 import { photosOfCard } from '../messaging/chat-photos';
+import { exportedProfile, PROFILE_EXPORT_OMIT } from '../profile-picture/profile-export';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { SLOT_LABELS } from '../real-meal-plans/real-meal-plans.dto';
 import { DataExportRequest, DataExportStatus, Prisma } from '@prisma/client';
@@ -1575,7 +1576,7 @@ export class DataExportService {
           expo_push_token: true,
         },
       }),
-      this._streamAll('userProfile', { user_id: userId }),
+      this._streamAll('userProfile', { user_id: userId }, { omit: PROFILE_EXPORT_OMIT }),
       this._streamAll('userPreferences', { user_id: userId }),
       this._streamAll('notificationPreferences', { user_id: userId }),
       this._streamAll(
@@ -1795,7 +1796,7 @@ export class DataExportService {
         sha256: null,
       },
       user: exportedUser,
-      profile,
+      profile: (profile as Parameters<typeof exportedProfile>[0][]).map(exportedProfile),
       preferences,
       notification_preferences: notificationPrefs,
       weight_logs: weightLogs,
@@ -1932,7 +1933,11 @@ export class DataExportService {
   private async _streamAll(
     model: string,
     where: Record<string, unknown>,
-    shape: { select?: Record<string, true>; orderBy?: ReadonlyArray<Record<string, 'asc'>> } = {},
+    shape: {
+      select?: Record<string, true>;
+      omit?: Record<string, boolean>;
+      orderBy?: ReadonlyArray<Record<string, 'asc'>>;
+    } = {},
   ): Promise<unknown[]> {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const delegate = (this.prisma as any)[model];
@@ -1945,6 +1950,7 @@ export class DataExportService {
       delegate.findMany({
         where: after === null ? where : { AND: [where, { id: { gt: after } }] },
         ...(shape.select ? { select: shape.select } : {}),
+        ...(shape.omit ? { omit: shape.omit } : {}),
         orderBy: [{ id: 'asc' }],
         take: EXPORT_PAGE,
       }),
