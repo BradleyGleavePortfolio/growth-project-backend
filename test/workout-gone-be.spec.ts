@@ -31,8 +31,8 @@ describe('WORKOUT-GONE point 2: an explicit Save that loses to another write', (
     });
     const ledger = {
       create: jest.fn(async () => ({ id: 'claim-1' })),
-      update: jest.fn(async () => ({})),
-      delete: jest.fn(async () => ({})),
+      updateMany: jest.fn(async () => ({ count: 1 })),
+      deleteMany: jest.fn(async () => ({ count: 1 })),
     };
     const prisma = {
       user: { findUnique: async () => ({ role: 'coach' }) },
@@ -53,8 +53,8 @@ describe('WORKOUT-GONE point 2: an explicit Save that loses to another write', (
   ])('is tried once more after a conflict in %s, and is saved', async (_name, conflict) => {
     const { answer, tries, ledger } = await save(conflict, SAVED);
     expect([answer, tries]).toEqual([SAVED, 2]);
-    expect(ledger.update).toHaveBeenCalledTimes(1);
-    expect(ledger.delete).not.toHaveBeenCalled();
+    expect(ledger.updateMany).toHaveBeenCalledTimes(1);
+    expect(ledger.deleteMany).not.toHaveBeenCalled();
   });
 
   it('answers 409 with the sentence of the autosave when it loses twice, and lets go of its key', async () => {
@@ -62,7 +62,7 @@ describe('WORKOUT-GONE point 2: an explicit Save that loses to another write', (
     expect(tries).toBe(2);
     expect(answer).toBeInstanceOf(ConflictException);
     expect((answer as ConflictException).message).toBe('autosave_conflict_retry');
-    expect(ledger.delete).toHaveBeenCalledTimes(1);
+    expect(ledger.deleteMany).toHaveBeenCalledTimes(1);
   });
 
   it('answers 404 when the second try finds the workout gone', async () => {

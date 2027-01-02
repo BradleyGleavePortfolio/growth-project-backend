@@ -713,7 +713,7 @@ describe('PR-14 — Guest storefront recurring + landing_page_id propagation', (
       // row, the storefront_guest entrypoint, and the in-tx handle.
       expect(fanout.onPurchaseEntitled).toHaveBeenCalledTimes(1);
       const fanArgs = fanout.onPurchaseEntitled.mock.calls[0];
-      expect(fanArgs[0].id).toBe('cp-rec');
+      expect(fanArgs[0].id).toBe(gc.id);
       expect(fanArgs[0].stripe_subscription_id).toBe('sub_rec');
       expect(fanArgs[1].entrypoint).toBe('storefront_guest');
       expect(fanArgs[1].coachId).toBe('coach-1');

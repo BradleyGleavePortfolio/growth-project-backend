@@ -90,6 +90,17 @@ import {
 /** Hard cap so paginated list endpoints can't be coerced into unbounded reads. */
 export const WORKOUT_BUILDER_PAGE_MAX = 50;
 
+/**
+ * WORKOUT-CLAIM: a claim still in progress after this long belongs to a server that stopped in the
+ * middle (a transaction lives a few seconds). Under the two minutes after which a paid web checkout
+ * without an account is tried again.
+ */
+const CLAIM_LEFT_AFTER_MS = 90_000;
+
+/** A claim as its one holder knows it: who takes it over moves `updated_at`, and the one before holds nothing. */
+type Claim = { id: string; updated_at: Date };
+const heldBy = ({ id, updated_at }: Claim) => ({ id, updated_at, status: 'in_progress' });
+
 // MWB-2 — stable namespace id for the clone-to-client advisory lock.
 // pg_advisory_xact_lock(int4, int4) is keyed on TWO 32-bit ints; a dedicated
 // namespace (the first arg) keeps these locks from colliding with any other
@@ -241,6 +252,14 @@ export class WorkoutBuilderService {
    *   2. If the insert succeeded, run op(). The lock is the in_progress row.
    *   3. Update the same row to status='completed' with the response.
    *   4. If op() throws, delete the in_progress row so the caller can retry.
+   *   Steps 3 and 4 are for the one who holds the claim (heldBy): anybody else
+   *   gets the 409 of step 1, and the row stays as it is.
+   *
+   * With `writtenUnder`, op() does step 3 itself, in the transaction of its
+   * mutation (saveAnswer). A claim left in progress then wrote nothing, and a
+   * retry takes it over once it is old (CLAIM_LEFT_AFTER_MS). Only a server from
+   * before this rule may have written under it: `writtenUnder` finds that row,
+   * by the time of the claim, and it is the answer.
    *
    * This ensures the protected mutation runs exactly once even under
    * concurrent retries with the same key — not just that the same response
@@ -250,27 +269,30 @@ export class WorkoutBuilderService {
     userId: string,
     routeKey: string,
     idempotencyKey: string | null | undefined,
-    op: () => Promise<T>,
+    op: (claim: Claim | null) => Promise<T>,
     // Owner 4: the assignment rows a cached body holds. A completed replay
     // returns it only while each row's client is still this user's
     // (assertCanAccessClient), whatever client the retry names; else that
     // guard's error, with no write and no push.
     cachedAssignmentIds?: (cached: T) => string[],
+    writtenUnder?: (claimedAt: Date) => Promise<T | null>,
   ): Promise<T> {
-    if (!idempotencyKey) return op();
+    if (!idempotencyKey) return op(null);
 
     // Step 1: atomically claim the key.
-    let claimId: string | null = null;
+    let claim: Claim;
     try {
-      const claim = await this.prisma.workoutBuilderIdempotencyKey.create({
+      const updated_at = new Date();
+      const { id } = await this.prisma.workoutBuilderIdempotencyKey.create({
         data: {
           user_id: userId,
           route_key: routeKey,
           idempotency_key: idempotencyKey,
           status: 'in_progress',
+          updated_at,
         },
       });
-      claimId = claim.id;
+      claim = { id, updated_at };
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         // Another request already holds (or completed with) this key.
@@ -301,22 +323,28 @@ export class WorkoutBuilderService {
         }
         // status === 'in_progress' → concurrent retry. Surface 409 so
         // the client can back off; we do NOT run the mutation a second time.
-        throw new ConflictException('Request in progress — retry in a moment');
+        const taken = writtenUnder && (await this.takeLeftClaim(existing.id));
+        if (!taken) throw new ConflictException('Request in progress — retry in a moment');
+        claim = taken;
+        const written = await writtenUnder(existing.created_at);
+        if (written) {
+          await this.saveAnswer(this.prisma, claim, written);
+          return written;
+        }
+      } else {
+        throw err;
       }
-      throw err;
     }
 
     // Step 2: run the protected operation under the claim.
     let result: T;
     try {
-      result = await op();
+      result = await op(claim);
     } catch (err) {
       // Release the claim so the client can retry with the same key.
       // best-effort: ignore delete failures so the original error wins.
       try {
-        await this.prisma.workoutBuilderIdempotencyKey.delete({
-          where: { id: claimId },
-        });
+        await this.prisma.workoutBuilderIdempotencyKey.deleteMany({ where: heldBy(claim) });
       } catch {
         /* swallow */
       }
@@ -324,16 +352,33 @@ export class WorkoutBuilderService {
     }
 
     // Step 3: persist the cached response and flip status to 'completed'.
-    await this.prisma.workoutBuilderIdempotencyKey.update({
-      where: { id: claimId },
+    if (!writtenUnder) await this.saveAnswer(this.prisma, claim, result);
+
+    return result;
+  }
+
+  /** Throws when `claim` is not held any more, so what was written with it in one transaction is not kept. */
+  private async saveAnswer(db: Prisma.TransactionClient, claim: Claim, answer: unknown) {
+    const { count } = await db.workoutBuilderIdempotencyKey.updateMany({
+      where: heldBy(claim),
       data: {
         status: 'completed',
-        response_json: result as unknown as Prisma.InputJsonValue,
+        response_json: answer as Prisma.InputJsonValue,
         status_code: 200,
       },
     });
+    if (count !== 1) throw new ConflictException('Request in progress — retry in a moment');
+  }
 
-    return result;
+  /** One caller gets it: the write moves updated_at, so the next one finds a claim that is young again. */
+  private async takeLeftClaim(id: string): Promise<Claim | null> {
+    const updated_at = new Date();
+    const left = { lt: new Date(updated_at.getTime() - CLAIM_LEFT_AFTER_MS) };
+    const { count } = await this.prisma.workoutBuilderIdempotencyKey.updateMany({
+      where: { id, status: 'in_progress', updated_at: left },
+      data: { updated_at },
+    });
+    return count === 1 ? { id, updated_at } : null;
   }
 
   // ─── WorkoutPlan ──────────────────────────────────────────────────────────
@@ -713,20 +758,36 @@ export class WorkoutBuilderService {
       coachId,
       `workout-builder:assignPlan:${planId}`,
       idempotencyKey,
-      async () => {
+      async (claim) => {
         // MWB-1 (§3.3): the assignment row AND its immutable plan snapshot are
         // written in one transaction so a client can never observe an
         // assignment without its frozen exercise list. Later coach edits to
         // the source plan never mutate the snapshot (read path renders it).
-        const created = await this.prisma.$transaction((tx) =>
-          this.giveWorkout(tx, coachId, planId, dto, bought),
-        );
+        // WORKOUT-CLAIM: and the claim's answer with them.
+        const created = await this.prisma.$transaction(async (tx) => {
+          const given = await this.giveWorkout(tx, coachId, planId, dto, bought);
+          if (claim) await this.saveAnswer(tx, claim, given);
+          return given;
+        });
 
         // Fire-and-forget WORKOUT_ASSIGNED push (mirrors the AI assign path).
         this.emitAssignmentPush(dto.client_id, created.id, planId);
         return created;
       },
       (cached) => [cached.id],
+      // The frozen copy has the time it was written; the day itself may have been moved since.
+      (claimedAt) => {
+        const gte = claimedAt;
+        const lt = new Date(claimedAt.getTime() + CLAIM_LEFT_AFTER_MS);
+        return this.prisma.clientWorkoutAssignment.findFirst({
+          where: {
+            workout_plan_id: planId,
+            client_id: dto.client_id,
+            assigned_by_coach_id: coachId,
+            snapshot: { created_at: { gte, lt } },
+          },
+        });
+      },
     );
   }
 
