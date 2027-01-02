@@ -24,6 +24,7 @@ import {
 import { DunningEscalationClassifier } from './dunning-escalation.classifier';
 import { effectiveLock, otherLiveAccessWhere } from './dunning-effective-access';
 import { closedUnpaidPlans } from './unpaid-plan-pieces';
+import { CLOSED_PLAN_BANK_STEP_MS, closePlanAtStripe, isClosedUnpaid } from './closed-plan';
 import { dunningErrorCode } from './dunning-v2.safe-error';
 import { formatMinor } from '../client-billing.money';
 import { planEndedAt } from '../plan-renewal/plan-renewal.state';
@@ -78,6 +79,9 @@ import {
  * client push (Expo) and the in-app blocker row: AT-LEAST-ONCE (Expo takes no
  * key; a duplicate reminder is the accepted failure, a missed one is not). A
  * queued push outbox (#648) is audited there.
+ *
+ * CLOSED PLAN (CLOSED-PLAN-BE): right after the Day-10 lock billing stops at
+ * Stripe (closed-plan.ts), so no month is added while the plan is closed.
  *
  * LOCK TIMING: the Day-10 lock is applied by the hourly sweep, so it lands
  * up to 1 hour after the Day-10 instant (never before it).
@@ -886,6 +890,11 @@ export class DunningV2Service {
       this.logger.warn(`dunning v2 pause re-assert failed: ${dunningErrorCode(err)}`);
     }
     try {
+      await this.matchClosedPlans(now);
+    } catch (err) {
+      this.logger.warn(`dunning v2 closed plans failed: ${dunningErrorCode(err)}`);
+    }
+    try {
       await this.retryDueNotices(now);
     } catch (err) {
       this.logger.warn(`dunning v2 notice retry failed: ${dunningErrorCode(err)}`);
@@ -978,7 +987,12 @@ export class DunningV2Service {
           entered_at: row.entered_at,
           step_index: row.step_index, // Opus B-688-6: a v1 reopen resets the step
         },
-        data: { locked_out_at: now, step_index: Math.max(row.step_index, 3) },
+        data: {
+          locked_out_at: now,
+          step_index: Math.max(row.step_index, 3),
+          // CLOSED-PLAN-BE: this cycle's billing still has to stop at Stripe.
+          billing_paused_at: dispute ? undefined : null,
+        },
       });
       if (res.count !== 1) return;
       won = true;
@@ -998,6 +1012,89 @@ export class DunningV2Service {
       }),
     );
     return 'locked';
+  }
+
+  /**
+   * CLOSED-PLAN-BE, in every sweep: a plan closed for not paying is closed at Stripe too (right after Day 10, after a
+   * way back nobody finished, and for a plan closed before this existed), and an open one is not left paused there.
+   */
+  private async matchClosedPlans(now: Date, limit = 100): Promise<void> {
+    const rows = await this.prisma.dunningState.findMany({
+      where: {
+        status: { not: 'abandoned' },
+        OR: [
+          { locked_out_at: { not: null }, billing_paused_at: null },
+          { locked_out_at: null, billing_paused_at: { not: null } },
+        ],
+        purchase: { status: { in: [...LIVE_SUBSCRIPTION_STATUSES] } },
+      },
+      orderBy: { entered_at: 'asc' },
+      take: limit,
+    });
+    for (const row of rows) {
+      if (row.locked_out_at && !isClosedUnpaid(row)) continue;
+      try {
+        await this.matchClosedPlan(row.purchase_id, now);
+      } catch (err) {
+        this.logger.warn(
+          `dunning v2 closed plan not matched purchase=${row.purchase_id}: ${dunningErrorCode(err)}`,
+        );
+      }
+    }
+  }
+
+  private async matchClosedPlan(purchaseId: string, now: Date): Promise<void> {
+    const lease = await this.claimDisputeLease(purchaseId, 'closed_plan');
+    // A payment, a cancel or a pause is at work on this plan: the next sweep looks again.
+    if (typeof lease === 'string') return;
+    try {
+      const purchase = await this.prisma.clientPurchase.findUnique({
+        where: { id: purchaseId },
+        include: { dunning: true },
+      });
+      const cycle = purchase?.dunning;
+      const subscriptionId = purchase?.stripe_subscription_id;
+      if (!cycle || !subscriptionId || !this.stripe) return;
+      const key = `closed_plan:${purchaseId}:${lease.fence}`;
+      const closed = isClosedUnpaid(cycle);
+      // Another lock (a dispute, a refund, an end under way) has its own rule for the pause.
+      if (!closed && cycle.locked_out_at) return;
+      if (closed === (cycle.billing_paused_at != null)) return;
+      let amount: number | undefined;
+      if (closed) {
+        const bankStep = await this.prisma.clientBillingOperation.findFirst({
+          where: {
+            ...{ purchase_id: purchaseId, kind: 'card_pay', completed_at: null },
+            created_at: { gt: new Date(now.getTime() - CLOSED_PLAN_BANK_STEP_MS) },
+          },
+        });
+        // `paid`: invoice.paid, or the client's next card update, opens the plan.
+        if (bankStep || (await closePlanAtStripe(this.stripe, subscriptionId, key)) === 'paid')
+          return;
+        // What the page says coming back costs: one period as Stripe bills it now, not the bill that failed.
+        const period = await this.stripe.previewPeriodFromToday(subscriptionId);
+        amount = period.amount_due;
+      } else {
+        await this.stripe.resumeSubscriptionCollection({
+          subscriptionId,
+          idempotencyKey: `${key}:resume`,
+        });
+      }
+      await this.fencedTx(lease, async (tx) => {
+        await tx.dunningState.updateMany({
+          where: { id: cycle.id, entered_at: cycle.entered_at },
+          data: { billing_paused_at: closed ? now : null, last_failed_amount_cents: amount },
+        });
+      });
+      this.logger.log(
+        JSON.stringify({
+          event: closed ? 'dunning_v2.closed_at_stripe' : 'dunning_v2.pause_lifted',
+          purchase_id: purchaseId,
+        }),
+      );
+    } finally {
+      await this.releaseDisputeLease(lease);
+    }
   }
 
   // ── §5 Recovery — immediate clear on payment ──────────────────────────────
@@ -1788,7 +1885,7 @@ export class DunningV2Service {
    */
   private async claimDisputeLease(
     purchaseId: string,
-    kind: 'dispute_pause' | 'dispute_restart',
+    kind: 'dispute_pause' | 'dispute_restart' | 'closed_plan',
   ): Promise<DisputeLease | string> {
     try {
       await this.prisma.clientBillingLease.upsert({

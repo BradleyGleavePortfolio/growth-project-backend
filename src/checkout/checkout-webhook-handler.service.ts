@@ -8,6 +8,7 @@ import {
 import { PurchaseFanoutService } from '../packages/purchase-fanout.service';
 import { PrismaService } from '../prisma.service';
 import { DunningService } from './dunning.service';
+import { isClosedUnpaid } from './dunning-v2/closed-plan';
 import { DunningV2Service } from './dunning-v2/dunning-v2.service';
 import { CoachAccountHoldService } from './dunning-v2/coach-account-hold.service';
 import { DUNNING_V2_GRACE_STATUSES, DunningWebhookRetryError } from './dunning-v2/dunning-grace';
@@ -1887,6 +1888,20 @@ export class CheckoutWebhookHandlerService {
       }
       if (await this.clientCancelPending(client, fresh.id))
         return { skipped: 'stale_after_cancel' };
+      // CLOSED-PLAN-BE: a plan closed for not paying is `active` at Stripe (its bills are void) and its period moves on
+      // without a payment. Only a payment opens it: invoice.paid, or the card update itself.
+      if (await this.closedUnpaidCycle(client, fresh.id)) {
+        if (!!fresh.cancel_at_period_end !== !!sub.cancel_at_period_end) {
+          await client.clientPurchase.update({
+            where: { id: fresh.id },
+            data: {
+              cancel_at_period_end: !!sub.cancel_at_period_end,
+              updated_at: nextVersion(fresh),
+            },
+          });
+        }
+        return { skipped: 'plan_closed_unpaid' };
+      }
       // R-DISPUTE-PAUSE: a plan a dispute paused stays without access whatever
       // Stripe's status (pause_collection keeps it `active`); read under the
       // purchase lock, which the pause and the coach restart also take.
@@ -2726,6 +2741,11 @@ export class CheckoutWebhookHandlerService {
       where: { stripe_subscription_id: inv.subscription },
     });
     if (!purchase) return { claimed: false };
+    // CLOSED-PLAN-BE: a late notice of a month paid before the one that failed does not open a closed plan; its money
+    // settles below.
+    const paidAt = inv.status_transitions?.paid_at;
+    const closed = paidAt ? await this.closedUnpaidCycle(db, purchase.id) : null;
+    const olderMonth = closed?.entered_at != null && Number(paidAt) * 1000 < +closed.entered_at;
     // Resync subscription state from Stripe so current_period_end and
     // entitlement window are fresh after a renewal.
     let updated = purchase;
@@ -2768,7 +2788,7 @@ export class CheckoutWebhookHandlerService {
         // Stripe was read. The money below still settles.
         const fresh = (await this.lockPurchase(client, purchase.id)) ?? purchase;
         wasEntitled = fresh.entitlement_active;
-        if (purchaseHasEnded(fresh)) return fresh;
+        if (purchaseHasEnded(fresh) || olderMonth) return fresh;
         const changed = revision !== undefined && lifecycleRevision(fresh) !== revision;
         // R-DISPUTE-PAUSE: a paid invoice never ends a dispute pause.
         const entitled =
@@ -2841,11 +2861,13 @@ export class CheckoutWebhookHandlerService {
       invoice_charge_id: inv.charge ?? null,
     });
     // Phase 5 — clear any active dunning window (v1 + v2).
-    await this.resolveDunningOnPaid(updated.id, tx, {
-      purchase: updated,
-      invoiceId: inv.id ?? null,
-      unpaid: prefetched?.heldInvoicesUnpaid,
-    });
+    if (!olderMonth) {
+      await this.resolveDunningOnPaid(updated.id, tx, {
+        purchase: updated,
+        invoiceId: inv.id ?? null,
+        unpaid: prefetched?.heldInvoicesUnpaid,
+      });
+    }
     return {
       claimed: true,
       purchase_id: purchase.id,
@@ -3024,6 +3046,10 @@ export class CheckoutWebhookHandlerService {
       (await this.clientCancelPending(tx ?? this.prisma, purchase.id))
     ) {
       return { claimed: true, purchase_id: purchase.id, reason: 'stale_after_cancel' };
+    }
+    // CLOSED-PLAN-BE: a closed plan's failed payment is a late notice, or the way back that the card update answers.
+    if (await this.closedUnpaidCycle(db, purchase.id)) {
+      return { claimed: true, purchase_id: purchase.id, reason: 'plan_closed_unpaid' };
     }
     // B-680-2 — Stripe retries deliveries for days: a decline delivered after
     // its invoice was paid (a later retry or a second card) or voided is
@@ -3264,6 +3290,21 @@ export class CheckoutWebhookHandlerService {
       );
       throw new DunningWebhookRetryError('DUNNING_DISPUTE_CHECK_FAILED');
     }
+  }
+
+  /** CLOSED-PLAN-BE: the cycle of a plan closed for not paying, else null. */
+  private async closedUnpaidCycle(
+    db: WebhookTx | PrismaService,
+    purchaseId: string,
+  ): Promise<{ entered_at: Date | null } | null> {
+    const cycle = await db.dunningState?.findUnique?.({
+      where: { purchase_id: purchaseId },
+      select: {
+        ...{ status: true, last_failure_reason: true, entered_at: true },
+        ...{ locked_out_at: true, client_canceled_at: true },
+      },
+    });
+    return isClosedUnpaid(cycle) ? cycle : null;
   }
 
   /**

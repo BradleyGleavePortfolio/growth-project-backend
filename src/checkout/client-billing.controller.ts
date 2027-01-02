@@ -44,9 +44,12 @@ export class CreateCardSetupDto {
   idempotency_key!: string;
 }
 
-/** One open invoice the client approved, at the amount and currency shown. */
+/** One line of the quote the client approved, at the amount and currency shown: an open invoice, or (CLOSED-PLAN-BE)
+ * the period a closed plan comes back with. */
 export class ApprovedInvoiceDto {
-  @Matches(/^in_[A-Za-z0-9]+$/, { message: 'invoice_id must be a Stripe invoice id' })
+  @Matches(/^(in_[A-Za-z0-9]+|return_[A-Za-z0-9-]+)$/, {
+    message: 'invoice_id must be a line of the quote',
+  })
   @MaxLength(255)
   invoice_id!: string;
 
