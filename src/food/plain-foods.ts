@@ -364,7 +364,7 @@ export const PLAIN_FOODS: readonly (readonly [string, Row, Weights?])[] = [
   // Wine by its grape or kind. A kind that USDA has no row of is the plain red or white one.
   ['wine, table wine', 173185, wine(29.6)],
   ['red wine, dry red wine, malbec, tempranillo, chianti, bordeaux, rioja', 173190, wine(29.4)],
-  ['white wine, dry white wine, sparkling wine, prosecco, champagne, cava', 174837, wine(29.4)],
+  ['white wine, dry white wine, sparkling wine, prosecco, champagne', 174837, wine(29.4)],
   ['rose, rose wine, rosé, rosé wine', 171908, wine(30.3)],
   ['chardonnay', 174110, wine(29.3)],
   ['sauvignon blanc', 173201, wine(29.3)],
@@ -418,9 +418,13 @@ const byWord = new Map(
 
 // SEARCH-3: how a food is weighed, and no word of its name.
 const DRY_RE = /\b(?:dry|dried|uncooked|raw)\b/i;
+const DRIED_RE = /\b(?:dry|dried)\b/i;
 const COOKED_RE = /\bcooked\b/i;
 const FREE_RE =
   /\b(?:non[\s-]?alcoholic|no[\s-]alcohol|(?:alcohol|zero)[\s-](?:free|removed|alcohol))\b/i;
+
+/** The weights of the cooked food are none of the one before cooking: a number counts nothing there. */
+const UNCOUNTED: Weights = {};
 
 const foodOf = (words: string) => byWord.get(foldedWords(words).join(' '));
 
@@ -429,11 +433,13 @@ function toldApart(word: string) {
   const isDry = DRY_RE.test(word);
   const free = foodOf(word.replace(FREE_RE, ''))?.weights.free;
   if (free) return foodOf(free);
-  const food = foodOf(word.replace(DRY_RE, '').replace(COOKED_RE, ''));
-  const before = food?.weights.dry ?? food?.weights.weighed;
+  const name = word.replace(DRY_RE, '').replace(COOKED_RE, '');
+  const food = foodOf(name);
+  // Dried beef is not the fresh raw one: it has a row of its own, which the word search finds.
+  const raw = DRIED_RE.test(word) ? undefined : food?.weights.weighed;
+  const before = food?.weights.dry ?? raw;
   if (!food || !before) return undefined;
-  // The weights of the cooked food are none of the dry one.
-  return isDry ? { row: before, weights: {} } : food;
+  return isDry ? { row: before, weights: UNCOUNTED } : (foodOf(`cooked ${name}`) ?? food);
 }
 
 /** So much of one food is no portion. */
@@ -467,6 +473,8 @@ export function plainFood(text: string, asked: Partial<ParsedFoodQuery> = {}): P
   // "2 whole avocados" are two, "whole almonds" are no single one.
   if (isWhole && !number && !weights.whole && !weights.piece) return null;
   const isCount = (!size || isWhole) && !unit;
+  // "6 raw chicken wings"
+  if (weights === UNCOUNTED && (isCount || unit === 'piece' || unit === 'slice')) return null;
   const isPart = isCount && (isWhole || typed < 1);
   const each = isPart
     ? (weights.whole ?? weights.one)

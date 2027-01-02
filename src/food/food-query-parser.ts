@@ -117,10 +117,33 @@ const AFTER_AMOUNT_RE = new RegExp(
   `^(.*\\S)\\s+((?:${NUMBER})\\s*(?:${UNIT_ALTERNATION}))\\.?\\s+(each|dry|uncooked|raw|cooked)$`,
   'i',
 );
+// "2 steaks 8 oz each". 1=the number, 2=the food, 3=the size, 4=its unit.
+const EACH_RE = new RegExp(
+  `^(?:(${COUNT})\\s+)?(?:(?:slice|piece)s?\\s+(?:of\\s+)?)?(\\S.*?)\\s+(${NUMBER})\\s*(${UNIT_ALTERNATION})\\.?\\s+each$`,
+  'i',
+);
+// "a dozen eggs", "2 cups of rice", "tuna 2 cans": a number that is not read in front of "each".
+const UNREAD_RE = new RegExp(`\\d|\\b(?:dozen|couple)\\b|^(?:${UNIT_ALTERNATION})\\b`, 'i');
+
+/** "2 steaks 8 oz each" as "steaks 16 oz". Cans and glasses keep their number for `parseFoodQuery`, unread ones the whole text. */
+function inAll(text: string): string {
+  if (served(text)?.isPackage) return text.replace(/\s+each$/i, '');
+  const [, count = 'a', food, size, unit] = EACH_RE.exec(inOunces(text)) ?? [];
+  const each = size && parseNumeric(size);
+  if (!each || UNREAD_RE.test(food)) return text;
+  return `${food} ${Math.round(countOf(count) * each * 100) / 100} ${unit}`;
+}
 const amountLast = (text: string) =>
-  text.replace(AFTER_AMOUNT_RE, (_, food: string, amount: string, word: string) =>
-    /^each$/i.test(word) ? `${food} ${amount}` : `${food} ${word} ${amount}`,
+  text.replace(AFTER_AMOUNT_RE, (typed, food: string, amount: string, word: string) =>
+    /^each$/i.test(word) ? inAll(typed) : `${food} ${word} ${amount}`,
   );
+
+/** "2", "half a", "a", "two" as a number. */
+function countOf(count: string): number {
+  if (/^half/i.test(count)) return 1 / 2;
+  if (/^an?$/i.test(count)) return 1;
+  return NUMBER_WORDS.indexOf(count.toLowerCase()) + 1 || (parseNumeric(count) ?? 1);
+}
 
 /** The food and how many of its portions were typed. Seltzer stays as typed: the word alone is the name of a sausage maker. */
 function served(typed: string): (ParsedFoodQuery & { isPackage: boolean }) | null {
@@ -133,13 +156,11 @@ function served(typed: string): (ParsedFoodQuery & { isPackage: boolean }) | nul
       ? [behind[2], behind[3], behind[1]]
       : [];
   if (!foodName || /^seltzers?$/i.test(foodName)) return null;
-  const word = NUMBER_WORDS.indexOf(count.toLowerCase()) + 1;
-  const portions = /^half/i.test(count) ? 1 / 2 : /^an?$/i.test(count) ? 1 : word;
   const isPlate = /^(?:plate|bowl|serving)/i.test(vessel);
   const kind = isPlate ? 'plate' : /^bottle/i.test(vessel) ? 'bottle' : undefined;
   return {
     foodName,
-    portions: portions || (parseNumeric(count) ?? 1),
+    portions: countOf(count),
     ...(kind && { vessel: kind }),
     isPackage: !isPlate,
   };
