@@ -1,4 +1,10 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  Optional,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { AnalyticsService } from '../../analytics/analytics.service';
@@ -19,6 +25,7 @@ import {
   type ConsultationStep,
   type ProgrammingStyle,
 } from './coach-consultation.vocab';
+import { ProfilePictureService } from '../../profile-picture/profile-picture.service';
 
 // COACH-CONSULT-BE-134 (B02 B03, decision 134-1) — the coach consultation
 // K0-K8 (prototype screens 77-85). The only onboarding a new coach sees.
@@ -50,7 +57,7 @@ export interface CoachConsultationView {
   status: 'not_started' | 'in_progress' | 'complete';
   step: ConsultationStep | null;
   answers: CoachConsultationAnswers;
-  // Read-only: UserProfile.avatar_url. null = monogram tile (decision D9).
+  // Read-only: the coach's own picture, a link that ends. null = monogram tile (decision D9).
   photo_url: string | null;
   // The coach's permanent /join/<invite_code> link (K6).
   link: { code: string; url: string };
@@ -148,6 +155,9 @@ export function inviteUrl(code: string): string {
 
 @Injectable()
 export class CoachConsultationService {
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly inviteCodes: InviteCodesService,
@@ -258,19 +268,20 @@ export class CoachConsultationService {
     // Lazily creates the CoachProfile + invite code exactly like
     // GET /coaches/me/invite-link, so K6 always has a real link.
     const base = await this.inviteCodes.getOrCreateDefaultForCoach(coachId);
-    const [user, progress] = await Promise.all([
+    const [user, progress, pictures] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: coachId },
-        select: { name: true, profile: { select: { avatar_url: true } } },
+        select: { name: true },
       }),
       this.prisma.coachOnboardingProgress.findUnique({
         where: { coach_id: coachId },
         select: { completed_at: true, consultation_draft: true, consultation_completed_at: true },
       }),
+      this.pictures?.linksFor(coachId, [coachId]),
     ]);
     return {
       name: user?.name ?? '',
-      photoUrl: user?.profile?.avatar_url ?? null,
+      photoUrl: pictures?.get(coachId) ?? null,
       profile: base,
       progress,
     };

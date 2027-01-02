@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma.service';
 import { describeFailure } from '../observability/log-pii';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { WEIGH_INS_OLDEST_FIRST } from '../weight/weight-order';
+import { exportedProfile, PROFILE_EXPORT_OMIT } from '../profile-picture/profile-export';
 
 // Window between scheduling deletion and actual PII scrub. Deliberately
 // long enough to cover an accidental tap from a logged-in client; short
@@ -281,7 +282,7 @@ export class AccountService {
       nudgesAsClient,
     ] = await Promise.all([
       this.prisma.user.findUnique({ where: { id: userId } }),
-      this.prisma.userProfile.findUnique({ where: { user_id: userId } }),
+      this.prisma.userProfile.findUnique({ where: { user_id: userId }, omit: PROFILE_EXPORT_OMIT }),
       this.prisma.userPreferences.findUnique({ where: { user_id: userId } }),
       this.prisma.notificationPreferences.findUnique({
         where: { user_id: userId },
@@ -347,7 +348,7 @@ export class AccountService {
             created_at: user.created_at,
           }
         : null,
-      profile,
+      profile: profile && exportedProfile(profile),
       preferences,
       notification_preferences: notificationPrefs,
       food_entries: foodEntries,

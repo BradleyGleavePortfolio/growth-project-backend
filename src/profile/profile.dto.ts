@@ -173,6 +173,7 @@ export class UpdateProfileDto {
     | 'other'
   >;
 
+  // Taken and not kept (PROFILE-PICTURE-BE): a picture is saved by PUT /me/profile-picture only, after its check.
   @IsOptional()
   @IsString()
   avatar_url?: string;

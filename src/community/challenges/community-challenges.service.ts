@@ -2,8 +2,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type {
@@ -64,10 +66,12 @@ import {
 import { CommunitySafetyService, crisisField } from '../safety/community-safety.service';
 import { z } from 'zod';
 import { RemovedKeys, removedByOf, type Removed } from '../posts/community-post-removal';
+import { ProfilePictureService } from '../../profile-picture/profile-picture.service';
 
 /** FR-1165R3: a comment as sent; a coach's removal is a placeholder (no words). The DTO file belongs to another lane. */
 const CommentRowSchema = ChallengeCommentSchema.extend({
   body: z.string().nullable(),
+  avatar_url: z.string().nullable().optional(), // PROFILE-PICTURE-BE: only to a phone that asks (CHALLENGE_VIEW_HEADER)
   ...RemovedKeys,
 }).strict();
 const CommentRowListSchema = ChallengeCommentListResponseSchema.extend({
@@ -119,6 +123,9 @@ const VALID_STATUSES: readonly CommunityChallengeStatus[] = [
  */
 @Injectable()
 export class CommunityChallengesService {
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
+
   constructor(
     private readonly access: CommunityAccessService,
     private readonly repo: CommunityChallengesRepository,
@@ -808,12 +815,17 @@ export class CommunityChallengesService {
     if (!withView) return LeaderboardResponseSchema.parse(answer);
 
     const space = challenge.cohort_id;
-    const [people, full] = await Promise.all([
+    const [people, full, pictures] = await Promise.all([
       this.repo.peopleById(rows.map((r) => r.user_id)),
       this.access.fullNamesFor(
         user.id,
         challenge.workspace_id,
         rows.map((r) => [space, r.user_id] as const),
+      ),
+      this.pictures?.linksFor(
+        user.id,
+        rows.map((r) => r.user_id),
+        true,
       ),
     ]);
     return LeaderboardViewSchema.parse({
@@ -822,7 +834,7 @@ export class CommunityChallengesService {
       rows: rows.map((r) => ({
         ...r,
         name: savedNameOrNull(people.get(r.user_id)?.name, full(space, r.user_id)),
-        avatar_url: people.get(r.user_id)?.profile?.avatar_url ?? null,
+        avatar_url: pictures?.get(r.user_id) ?? null,
       })),
     });
   }
@@ -873,6 +885,7 @@ export class CommunityChallengesService {
     challengeId: string,
     query: { limit?: number; cursor?: string } = {},
     withRemoved = false, // FR-1165R3: the phone asked for placeholders (REMOVED_ROWS_HEADER)
+    withView = false, // PROFILE-PICTURE-BE: and for the writers' pictures (CHALLENGE_VIEW_HEADER)
   ): Promise<ChallengeCommentListResponse | z.infer<typeof CommentRowListSchema>> {
     const challenge = await this.readableChallenge(user, challengeId);
     const page = await this.repo.listComments({
@@ -889,9 +902,18 @@ export class CommunityChallengesService {
       (m) => m.sender_id,
       () => [challenge.workspace_id, challenge.cohort_id],
     );
+    const pictures = withView
+      ? await this.pictures?.linksFor(
+          user.id,
+          visible.map((m) => m.sender_id),
+          true,
+        )
+      : undefined;
+    const face = (m: CommunityMessage) =>
+      withView ? { avatar_url: pictures?.get(m.sender_id) ?? null } : {};
     if (!withRemoved) {
-      return ChallengeCommentListResponseSchema.parse({
-        comments: visible.map((m) => this.commentView(m)),
+      return CommentRowListSchema.parse({
+        comments: visible.map((m) => ({ ...this.commentView(m), ...face(m) })),
         next_cursor: page.nextCursor,
       });
     }
@@ -902,7 +924,7 @@ export class CommunityChallengesService {
       visible,
     );
     return CommentRowListSchema.parse({
-      comments: visible.map((m) => this.commentRow(m, removed(m))),
+      comments: visible.map((m) => ({ ...this.commentRow(m, removed(m)), ...face(m) })),
       next_cursor: page.nextCursor,
     });
   }

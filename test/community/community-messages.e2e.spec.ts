@@ -43,6 +43,14 @@ import { JwtAuthGuard } from '../../src/auth/auth.guard';
 import { PrismaService } from '../../src/prisma.service';
 import { CommunityRealtimeService } from '../../src/community/realtime/community-realtime.service';
 import { SupabaseService } from '../../src/supabase/supabase.service';
+import type { AiEgressService } from '../../src/ai-egress/ai-egress.service';
+import {
+  type CommunityImageStore,
+  mintImageKey,
+  pictureCopyKey,
+} from '../../src/community/images/community-image-store';
+import { ProfilePictureService } from '../../src/profile-picture/profile-picture.service';
+import { cast } from '../engagement/_fake-db';
 import { AnalyticsService } from '../../src/analytics/analytics.service';
 import { liveDbUrl } from './_support/community-db';
 import { insertLiveUsers } from './_support/community-live-seed';
@@ -56,6 +64,7 @@ if (!liveDbUrl()) {
 }
 
 const H_USER = 'x-test-user-id';
+const pictureLink = (key: string) => `https://cdn.test/${key}`;
 
 interface HttpResult {
   status: number;
@@ -163,6 +172,18 @@ itLive('community v1-3 cohort messages (live DB)', () => {
           useValue: { pushEnabled: () => false, sendCommunityPush: async () => undefined },
         },
         { provide: PrismaService, useValue: prismaForStub },
+        // PROFILE-PICTURE-BE: the real rule of who sees a picture; only the signing of the links is replaced.
+        {
+          provide: ProfilePictureService,
+          useValue: new ProfilePictureService(
+            prismaForStub,
+            cast<CommunityImageStore>({
+              createSignedDownloads: async (files: { key: string }[]) =>
+                new Map(files.map(({ key }) => [key, pictureLink(key)])),
+            }),
+            cast<AiEgressService>({}),
+          ),
+        },
         { provide: APP_GUARD, useValue: new StubJwtAuthGuard(prismaForStub) },
         { provide: APP_GUARD, useClass: RolesGuard },
       ],
@@ -489,8 +510,11 @@ itLive('community v1-3 cohort messages (live DB)', () => {
     call('POST', `/api/community/cohorts/${cohort}/messages`, asUser(who), body);
 
   it('11. SC-BE1: a reply quotes its parent, a reply to a reply joins its thread, rows name the sender', async () => {
+    const picture_key = pictureCopyKey(
+      mintImageKey(ids.studentA, randomUUID(), Date.now(), 'face1'),
+    );
     await prisma.userProfile.create({
-      data: { user_id: ids.studentA, avatar_url: 'https://cdn.test/a.png' },
+      data: { user_id: ids.studentA, avatar_url: 'https://cdn.test/a.png', picture_key },
     });
     try {
       const root = (await say(ids.coachA, { body: 'Week one starts Monday' })).body.message;
@@ -527,7 +551,7 @@ itLive('community v1-3 cohort messages (live DB)', () => {
         sender: {
           id: ids.studentA,
           name: 'Student',
-          avatar_url: 'https://cdn.test/a.png',
+          avatar_url: null,
           is_coach: false,
         },
         parent: quote,
@@ -540,6 +564,22 @@ itLive('community v1-3 cohort messages (live DB)', () => {
       );
       expect(one.body.message.parent).toEqual(quote);
       expect(one.body.message.sender.id).toBe(ids.studentA);
+
+      // PROFILE-PICTURE-BE (#CABO-E85): another client sees the picture only while its person has turned it on.
+      const pictureFor = async (viewer: string) =>
+        (await call('GET', `/api/community/messages/${reply.body.message.id}`, asUser(viewer))).body
+          .message.sender.avatar_url;
+      const choose = (picture_in_community: boolean) =>
+        prisma.userProfile.update({
+          where: { user_id: ids.studentA },
+          data: { picture_in_community },
+        });
+      const link = pictureLink(picture_key);
+      expect([await pictureFor(ids.studentA2), await pictureFor(ids.coachA)]).toEqual([null, link]);
+      await choose(true);
+      expect(await pictureFor(ids.studentA2)).toBe(link);
+      await choose(false);
+      expect(await pictureFor(ids.studentA2)).toBeNull();
     } finally {
       await prisma.userProfile.deleteMany({ where: { user_id: ids.studentA } });
     }

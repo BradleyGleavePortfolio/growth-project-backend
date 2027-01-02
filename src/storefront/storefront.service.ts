@@ -1,4 +1,5 @@
 import {
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -23,6 +24,7 @@ import type {
   BillingCycle,
   PublicPackageData,
 } from './storefront.types';
+import { ProfilePictureService } from '../profile-picture/profile-picture.service';
 
 // Re-export so other modules in the storefront surface (e.g. checkout
 // service, public controller) can refer to a single canonical regex.
@@ -48,6 +50,9 @@ export async function shareLinkReadinessRow(
 @Injectable()
 export class StorefrontService {
   private readonly logger = new Logger(StorefrontService.name);
+
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -90,7 +95,6 @@ export class StorefrontService {
       include: {
         coach: {
           include: {
-            profile: true,
             coach_profile: true,
             connect_account: true,
           },
@@ -186,6 +190,7 @@ export class StorefrontService {
     const quote = chargeQuote(pkg, trialDays);
     const plan = isRecurringPackage(pkg) ? planPriceFor(pkg, trialDays) : null;
 
+    const pictures = await this.pictures?.linksFor(null, [coach.id]);
     const data: PublicPackageData = {
       package_id: pkg.id,
       package_name: pkg.name,
@@ -202,7 +207,7 @@ export class StorefrontService {
       coach: {
         display_name: coach.name?.trim() || 'Your Coach',
         bio: coach.coach_profile?.bio ?? null,
-        avatar_url: coach.profile?.avatar_url ?? null,
+        avatar_url: pictures?.get(coach.id) ?? null,
         // "verified" surfaces only when the coach is fully Connect-onboarded
         // — that's the strongest "real coach" signal we have at the public
         // storefront layer (KYC + payouts proven). Mirrors the

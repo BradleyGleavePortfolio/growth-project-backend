@@ -33,6 +33,7 @@ import type { PrismaService } from '../../src/prisma.service';
 import { LoginThrottleResetService } from '../../src/throttler/login-throttle-reset.service';
 import { stub } from '../utils/trial-fakes';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
+import { withPictures } from '../utils/pictures-stub';
 
 const DB_URL = liveTestDatabaseUrl();
 if (!DB_URL && process.env.CI === 'true') {
@@ -91,7 +92,10 @@ const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9)';
         return { sub: sub[k] };
       },
     });
-    const service = new CommunityPublicPreviewService(db, jwks);
+    const { service } = withPictures(
+      new CommunityPublicPreviewService(db, jwks),
+      Object.fromEntries(PEOPLE.map((k) => [id[k], `https://cdn.test/${k}-${run}.jpg`])),
+    );
     const misses = new LoginThrottleResetService(undefined);
     const json = new CommunityPublicPreviewController(service, misses);
     const web = new SpaceLandingController(service, misses);
@@ -221,9 +225,6 @@ const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9)';
       for (const k of PEOPLE) {
         await prisma.$executeRaw`INSERT INTO "User" ("id", "supabase_id", "email", "name", "role", "coach_id")
         VALUES (${id[k]}, ${sub[k]}, ${`preview-${id[k]}`}, ${NAME[k]}, ${ROLE(k)}::"Role", ${k === 'R' ? id.A : null})`;
-        await prisma.userProfile.create({
-          data: { user_id: id[k], avatar_url: `https://cdn.test/${k}-${run}.jpg` },
-        });
       }
       await prisma.coachProfile.create({
         data: {

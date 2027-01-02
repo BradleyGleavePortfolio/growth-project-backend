@@ -11,6 +11,7 @@ import { JwtAuthGuard } from './auth/auth.guard';
 import { RolesGuard } from './auth/roles.guard';
 import { PilotCoachAllowlistGuard } from './common/feature-flag/pilot-coach-allowlist.guard';
 import { ProfileModule } from './profile/profile.module';
+import { ProfilePictureModule } from './profile-picture/profile-picture.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { EngagementModule } from './engagement/engagement.module';
 import { FoodModule } from './food/food.module';
@@ -197,6 +198,7 @@ import { WearablesModule } from './wearables/wearables.module';
     AuthModule,
     ExtensionPairModule,
     ProfileModule,
+    ProfilePictureModule,
     OnboardingModule,
     EngagementModule,
     FoodModule,
