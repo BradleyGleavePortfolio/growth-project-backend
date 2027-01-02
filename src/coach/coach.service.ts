@@ -371,7 +371,7 @@ export class CoachService {
   // Batch form of loadFitnessConsents for one roster page, by the same rule
   // (ConsentService.grantedScopesByClient). No ConsentService (legacy unit
   // tests) means every scope is granted, as in loadFitnessConsents.
-  private async rosterFitnessConsents(
+  async rosterFitnessConsents(
     coachId: string,
     clientIds: string[],
     callerRole?: string,

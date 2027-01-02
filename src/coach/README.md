@@ -67,6 +67,22 @@ unless the client is the caller's now.
 - A part the client does not share is null, and `shares` says so. `call_page: true` in the week answer tells the phone
   that this server has the page.
 
+### The first 30 days (THIRTY-DAYS)
+
+On a package with `first_days` switched on (`PATCH /v1/coach/packages/:id`; off by itself) the first 30 days of a client
+are counted, for the client and for their coach. It counts and gives no verdict: what follows from it, a refund
+included, is the coach's decision. `first_days_scan` also asks for the numbers of two body scans.
+
+- `GET /first-days`, `PUT` and `DELETE /first-days/scans/:which` (`first`, `second`) for the client;
+  `GET /coach/first-days` and `GET /coach/clients/:id/first-days` for the coach whose client it is now (else 404).
+- **Day 1** is the day the package began, in the client's own days. Bought again, it keeps its first day 1; a second
+  package with the switch has days of its own. A purchase refunded in full has none.
+- **A day counts when it is over.** Today counts only for a workout that is done. `due` are the workouts whose day is
+  over or that are done, `planned` all of the 30 days. Food is the average of the days with food on them.
+- **Each week has its own `goal`**, the one in force on its last day. A goal the client set alone has no history.
+- `second_from` is day 30: the second scan is refused before it. Scans follow Weigh-ins in what the client shares.
+- The client's page and the coach's list end 30 days after day 30; the coach's page of one client stays.
+
 ### `/coach/clients/risk-board` — detail
 
 **Route ordering note:** This static route (`/coach/clients/risk-board`)

@@ -313,6 +313,8 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   // CALL-PAGE: a coach's private notes go with the coach who wrote them and with the client they are about.
   { model: 'CoachClientNote', field: 'coach_id', action: del },
   { model: 'CoachClientNote', field: 'client_id', action: del },
+  // THIRTY-DAYS: the scan numbers go with the client; the purchase they hang on is kept de-identified.
+  { model: 'FirstDaysScan', field: 'client_id', action: del },
   { model: 'CoachNudge', field: 'coach_id', action: del },
   { model: 'CoachNudge', field: 'client_id', action: del },
 

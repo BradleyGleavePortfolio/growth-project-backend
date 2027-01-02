@@ -178,6 +178,8 @@ export class CoachPackagesController {
       recurring_interval_count: body.recurring_interval_count,
       trial_days: body.trial_days,
       is_active: body.is_active,
+      first_days: body.first_days,
+      first_days_scan: body.first_days_scan,
     });
   }
 

@@ -177,6 +177,16 @@ export class UpdatePackageDto {
   @IsOptional()
   @IsBoolean()
   is_active?: boolean;
+
+  /** THIRTY-DAYS: clients on this package see their first 30 days counted, and so does their coach. Off by itself. */
+  @IsOptional()
+  @IsBoolean()
+  first_days?: boolean;
+
+  /** And type in the numbers of two body scans. Counts only with first_days. */
+  @IsOptional()
+  @IsBoolean()
+  first_days_scan?: boolean;
 }
 
 /** START-SELF: PUT /v1/coach/packages/:id/welcome. */
