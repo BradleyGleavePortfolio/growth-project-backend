@@ -459,8 +459,12 @@ const THE_ACT = new RegExp(
 );
 const DOING = 'harmingmyself';
 const ACT = 'harm(?:s|ing)myself';
+/** No sentence without one of these words can hold the act: a long ordinary message is through at once. */
+const CAN_HOLD_THE_ACT = /myself|overdos|\bod(?:ing)?\b|self[- ]?harm|\b(?:cut|sli|slash)/;
 const withTheActAsOneWord = (sentence: string) =>
-  sentence.replace(THE_ACT, (_said, doing) => (doing ? 'harmingmyself' : 'harmsmyself'));
+  CAN_HOLD_THE_ACT.test(sentence)
+    ? sentence.replace(THE_ACT, (_said, doing) => (doing ? 'harmingmyself' : 'harmsmyself'))
+    : sentence;
 /** What turns the act round: "lift without hurting myself", "so I do not hurt myself". */
 const TURNED =
   '(?:without|avoid\\w*|not|never|dont|didnt|wont|wouldnt|prevent\\w*|instead|than)\\b';
@@ -514,7 +518,8 @@ const NO_ACCIDENT =
   '(?! (?:on (?:a|an|the|that|this|these|those|some|it|broken)|with (?:this|that|these|those|it)|doing(?! something)|trying|using|playing|moving|carrying|picking|reaching|falling|working)\\b)';
 const SO_ENDS =
   '(?: (?:tonight|today|now|right now|soon|tomorrow|next|alone|again|sometimes|lately|these days|this time|any ?more|for good|forever|once and for all|yesterday|last (?:night|week(?:end)?)|the other (?:day|night)|this (?:past )?(?:morning|afternoon|evening|week(?:end)?)|over the weekend|(?:these|the) (?:last|past) (?:few |couple of |\\w+ )?(?:days|nights|weeks)|every (?:single )?(?:day|night|morning|week)|(?:on |last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day(?: (?:morning|afternoon|evening|night))?|(?:all|the whole) (?:day|night|week(?:end)?|month)|for (?:a while|(?:\\w+ ){0,2}(?:days|nights|weeks|months))|(?:a (?:few|couple)(?: of)? |\\w+ )(?:days|nights) ago|at once|so (?:bad|badly|much)))*(?=\\W*$|,| (?:and|but|because|if|when)\\b)';
-/** It might happen, or the person is afraid that it will. */
+/** It might happen, or the person is afraid that it will. Each of them needs one of the first words. */
+const CAN_BE_MIGHT = /myself|safe|cut|what/;
 const MIGHT = kind(
   `(?:i (?:\\w+ ){0,3}?(?:could|would|should|must)|(?<!\\bim )ill|id|might|gonna) ${words(4, `(?:i|have|${TURNED.replace('\\b', '')})\\b`)}${ACT}${NO_ACCIDENT}`,
   `(?<!\\b(?:not|never|no longer) (?:really |even )?)(?:scared|afraid|frightened|terrified|petrified|worried|worry|worrying|nervous|anxious|fears?|paranoid|concerned) ${words(7)}${ACT}${NO_ACCIDENT}`,
@@ -539,6 +544,7 @@ const MIGHT = kind(
  * To end it, or to be gone, now or in the last days. More sentences of giving up are read in Roman's own chat
  * (roman/guardrails). "My brother wanted to" is somebody else.
  */
+const CAN_BE_ENOUGH = /\b(?:end|a?live|exist|be (?:here|around)|wake up|die|dead|killed|overdosed)/;
 const ENOUGH = kind(
   `${OF_OTHERS}(?:think|thinking|thought|thoughts|might|ill|(?<=\\bi (?:\\w+ )?)(?:could|would|should)|wanna|wanted to|tr(?:y|ied|ying) to|plan(?:ned|ning)? to|decided to|gonna|scared|afraid|about to|ready to|close to|urge to|tempted to|feel like) ${words(4)}end(?:ing)? (?:it|things|everything)(?: all)?${SO_ENDS}`,
   `(?:dont|no longer|not|${OF_OTHERS}didnt) wanna (?:live|be alive|exist|be here|be around|wake up)(?: any ?more\\b|${SO_ENDS})`,
@@ -752,7 +758,8 @@ export function speaksOfSelfHarm(text: string): boolean {
     if (A_WAYS_VERB.test(s) && A_WAY.test(s)) return true;
     if (THINKS.test(read) && !AT_AN_EXERCISE.test(nameIn(i))) return true;
     if (TAKES_THEM_ALL.test(s) && besidePills()) return true;
-    const might = MIGHT.test(read) || ENOUGH.test(s);
+    const might =
+      (CAN_BE_MIGHT.test(read) && MIGHT.test(read)) || (CAN_BE_ENOUGH.test(s) && ENOUGH.test(s));
     if (!might && !DID.test(s) && !LEFT_OPEN.test(s)) return false;
     if (distress) return true;
     // "I hurt myself yesterday. My knee is swollen.": the cause of what is done can stand anywhere in the message.
