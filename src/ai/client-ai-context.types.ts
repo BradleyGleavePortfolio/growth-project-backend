@@ -15,6 +15,8 @@
 //   5. Token budget is bounded: arrays are pre-trimmed to the small handful
 //      that actually informs answers (e.g. last 7 days, 5 workouts).
 
+import type { FoodsWithoutNumber } from '../food/food-not-known';
+
 export interface ClientAIIdentity {
   // First name only — used so the AI can address the client naturally.
   // Last name, email, supabase id, and internal user id are intentionally
@@ -78,6 +80,7 @@ export interface DailyAdherence {
   protein_g: number;
   carbs_g: number;
   fat_g: number;
+  foods_without_number?: FoodsWithoutNumber;
   meal_count: number;
 }
 
@@ -89,6 +92,7 @@ export interface TodaySummary {
   protein_g: number;
   carbs_g: number;
   fat_g: number;
+  foods_without_number?: FoodsWithoutNumber;
   remaining_calories: number | null;
   remaining_protein_g: number | null;
   // Helps the prompt say "you're at 87% of your target" without doing math.

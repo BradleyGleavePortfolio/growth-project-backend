@@ -12,6 +12,7 @@ import { ClientAIContextService } from './client-ai-context.service';
 import { AIGuardrailsService } from './ai-guardrails.service';
 import { ClientAIContext } from './client-ai-context.types';
 import { ChatRole } from './ai.dto';
+import type { FoodsWithoutNumber } from '../food/food-not-known';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { Events } from '../analytics/events';
 import { AnthropicAdapter } from './adapters/anthropic.adapter';
@@ -51,6 +52,7 @@ export interface UserContextPayload {
     total_protein_g: number;
     total_carbs_g: number;
     total_fat_g: number;
+    foods_without_number?: FoodsWithoutNumber;
     remaining_calories: number;
     remaining_protein_g: number;
   };
@@ -373,6 +375,7 @@ Now answer the user's next message using the rules above. Keep the answer under 
         total_protein_g: ctx.today.protein_g,
         total_carbs_g: ctx.today.carbs_g,
         total_fat_g: ctx.today.fat_g,
+        foods_without_number: ctx.today.foods_without_number,
         remaining_calories: ctx.today.remaining_calories ?? 0,
         remaining_protein_g: ctx.today.remaining_protein_g ?? 0,
       },
