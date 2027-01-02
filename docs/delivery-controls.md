@@ -133,6 +133,14 @@ two public files before the approval, without a secret, or for a load takes the
 one of a look on `main`. It runs from `main` only and reads `FLY_API_TOKEN`
 alone. What this page says of the eight holds for it too.
 
+Since 2027-01-02 there is a thirteenth, House Words (`house-words.yml`): it opens
+a shell on a production machine and runs `scripts/swap-program-words.ts`, which
+gives the ready programs already in the database their plain words, or the old
+ones back (`docs/consultation-onboarding.md`); both dry runs only read. It runs
+from `main` only and reads `FLY_API_TOKEN` alone. What this page says of the
+eight holds for it too. It is a one-off: remove it with its script once the
+owner calls the swap done.
+
 The 48 secret names the eight read (names only, never a value):
 
 | name                               | workflows that read it                                                                                                                      | also read outside the eight  |
