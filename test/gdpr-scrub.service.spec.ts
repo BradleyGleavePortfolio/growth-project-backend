@@ -67,6 +67,7 @@ function buildPrisma(seedUsers: any[]) {
   };
 
   const userProfile = {
+    findUnique: jest.fn(async ({ where }: any) => state.profiles[where.user_id] ?? null),
     updateMany: jest.fn(async ({ where, data }: any) => {
       const profile = state.profiles[where.user_id];
       if (profile) Object.assign(profile, data);
@@ -128,10 +129,15 @@ function buildPrisma(seedUsers: any[]) {
     }),
   };
 
+  const communityVoiceErasure = {
+    updateMany: jest.fn(async () => ({ count: 0 })),
+    upsert: jest.fn(async ({ create }: any) => ({ id: create.target, attempts: 0, ...create })),
+  };
   const $transaction = jest.fn(async (cb: any) =>
     cb({
       user: userTable,
       userProfile,
+      communityVoiceErasure,
       notificationPreferences,
       aIDraft,
       coachBriefPushLedger,
@@ -145,6 +151,7 @@ function buildPrisma(seedUsers: any[]) {
     state,
     user: userTable,
     userProfile,
+    communityVoiceErasure,
     notificationPreferences,
     aIDraft,
     coachBriefPushLedger,
@@ -241,6 +248,20 @@ describe('GdprScrubService', () => {
     expect(prisma.user.update).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(audit.write).not.toHaveBeenCalled();
+  });
+
+  it("PROFILE-PICTURE-BE: a person's picture leaves the profile, and its files are on the erasure list", async () => {
+    const prisma: any = buildPrisma(baseUsers());
+    const copy = `u-ripe/${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}-1700000000000-${'a'.repeat(16)}-${'b'.repeat(32)}.face.jpg`;
+    prisma.state.profiles['u-ripe'] = { ...prisma.state.profiles['u-ripe'], picture_key: copy };
+    await new GdprScrubService(prisma, buildAudit()).run({ dryRun: false, now: NOW });
+    expect(prisma.state.profiles['u-ripe'].picture_key).toBeNull();
+    const listed = prisma.communityVoiceErasure.upsert.mock.calls.map((c: any[]) => c[0].create);
+    const row = { kind: 'image_object', reason: 'account_deletion', next_attempt_at: NOW };
+    expect(listed).toEqual([
+      { ...row, target: copy },
+      { ...row, target: copy.replace('.face.jpg', '.jpg') },
+    ]);
   });
 
   it('real run tombstones PII and writes one audit row per scrubbed user', async () => {

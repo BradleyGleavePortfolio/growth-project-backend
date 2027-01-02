@@ -1,4 +1,10 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import type { CoachingSession, Prisma } from '@prisma/client';
 import { notInBlockWith } from '../messaging/block-pair';
 import { PrismaService } from '../prisma.service';
@@ -9,6 +15,7 @@ import {
   schedulingError,
 } from './scheduling.types';
 import type { ActorContext } from './scheduling.types';
+import { ProfilePictureService } from '../profile-picture/profile-picture.service';
 
 // S-SCHED-2 (T4): the single answer to "which coaches may this person see and
 // book with?" for the scheduling surface.
@@ -37,6 +44,9 @@ type Db = PrismaService | Prisma.TransactionClient;
 
 @Injectable()
 export class SchedulingAccessService {
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
+
   constructor(private readonly prisma: PrismaService) {}
 
   /** Coach ids this client may browse/book, head coach first. */
@@ -117,15 +127,13 @@ export class SchedulingAccessService {
   async listBookableCoaches(actor: ActorContext): Promise<BookableCoach[]> {
     const ids = await this.bookableCoachIds(actor);
     if (ids.length === 0) return [];
-    const users = await this.prisma.user.findMany({
-      where: { id: { in: ids }, role: 'coach' },
-      select: {
-        id: true,
-        name: true,
-        profile: { select: { avatar_url: true } },
-        ...COACH_ZONE_SELECT,
-      },
-    });
+    const [users, pictures] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { id: { in: ids }, role: 'coach' },
+        select: { id: true, name: true, ...COACH_ZONE_SELECT },
+      }),
+      this.pictures?.linksFor(actor.id, ids),
+    ]);
     const out: BookableCoach[] = [];
     for (const id of ids) {
       const u = users.find((x) => x.id === id);
@@ -133,7 +141,7 @@ export class SchedulingAccessService {
       out.push({
         coach_id: u.id,
         name: u.name,
-        avatar_url: u.profile?.avatar_url ?? null,
+        avatar_url: pictures?.get(u.id) ?? null,
         timezone: coachCalendarZone(u),
         relationship: id === actor.coach_id ? 'head_coach' : 'sub_coach',
       });

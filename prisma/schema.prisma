@@ -976,6 +976,10 @@ model UserProfile {
   injuries                String[]          @default([])
   food_preferences        Json?
   preferred_training_time String?
+  // PROFILE-PICTURE-BE: the person's own picture (src/profile-picture/). The key never leaves the server and no read
+  // returns it unasked (prisma.service.ts omits both, and avatar_url, which nothing sets or shows any more).
+  picture_key             String?
+  picture_in_community    Boolean           @default(false)
   updated_at              DateTime          @updatedAt
 }
 

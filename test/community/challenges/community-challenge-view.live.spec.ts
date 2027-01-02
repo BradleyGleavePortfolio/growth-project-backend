@@ -47,6 +47,7 @@ import { PrismaService } from '../../../src/prisma.service';
 import { liveDbUrl } from '../_support/community-db';
 import { insertLiveUsers } from '../_support/community-live-seed';
 import { stub } from '../safety/crisis-text-world';
+import { withPictures } from '../../utils/pictures-stub';
 
 const describeLive = liveDbUrl() ? describe : describe.skip;
 
@@ -147,7 +148,7 @@ describeLive('challenge list, page and board as the new phone reads them (live D
       [stranger, 'student', 'Stranger Danger', otherCoach],
       [boss, 'owner', 'Olive Platt', null], // runs the platform, coaches nobody
     ]);
-    await prisma.userProfile.create({ data: { user_id: maya, avatar_url: PHOTO } });
+    withPictures(app.get(CommunityChallengesService), { [maya]: PHOTO });
     ws = await workspaceOf(sam);
     chosen = await space(ws, 'Spring group', 'members', [kim, maya, ana, ben, cy]);
     open = await space(ws, 'Everyone', 'clients');

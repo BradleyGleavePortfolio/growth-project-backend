@@ -166,7 +166,7 @@ export class CommunityMessagesRepository {
             in: [...new Set([...named.map((m) => m.sender_id), ...removers.map(([, id]) => id)])],
           },
         },
-        select: { id: true, name: true, profile: { select: { avatar_url: true } } },
+        select: { id: true, name: true },
       }),
       fullNamesFor(this.prisma, viewerId, workspaceId, [
         ...named.map((m) => [m.cohort_id, m.sender_id] as const),

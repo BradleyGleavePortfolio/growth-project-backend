@@ -26,9 +26,10 @@ const redeem = (
 
 describe('coach-code redemption — attach and welcome payload', () => {
   it('a coachless student joins the coach and gets the coach card, the first package and a completed ledger row', async () => {
-    const { db, redemption, audit } = await buildCoachless();
+    const { db, redemption, audit, linksFor } = await buildCoachless();
     addUser(db, { id: 'stu' });
     const r = await redeem(redemption, 'stu', 'GP-BBBBBB');
+    expect(linksFor).toHaveBeenCalledWith('stu', [COACH_B]);
     expect(r).toMatchObject({
       ok: {
         status: 'attached',

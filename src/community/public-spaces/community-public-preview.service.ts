@@ -1,10 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { JwksVerifierService } from '../../auth/jwks.service';
 import { PrismaService } from '../../prisma.service';
 import { mayCoach, membersNow } from '../community-space-access';
 import { memberFirstName } from '../member-display-name';
 import { INVITE_TOKEN_REGEX } from './community-public-invites.service';
+import { ProfilePictureService } from '../../profile-picture/profile-picture.service';
 
 /**
  * COMMUNITY-PUBLIC-PREVIEW-BE (203-D62, #203-E124): what a stranger sees from a public space link. Owner pick
@@ -70,6 +71,9 @@ const POST = { id: true, title: true, body: true, created_at: true } as const;
 export class CommunityPublicPreviewService {
   private readonly logger = new Logger(CommunityPublicPreviewService.name);
 
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwks: JwksVerifierService,
@@ -94,7 +98,6 @@ export class CommunityPublicPreviewService {
         select: {
           name: true,
           role: true,
-          profile: { select: { avatar_url: true } },
           coach_profile: { select: { business_name: true, headline: true } },
         },
       }),
@@ -116,6 +119,7 @@ export class CommunityPublicPreviewService {
     );
     // The coach's own text goes out exactly as typed (#ALM-E80): no swap, and no post is dropped or held for it.
     const kept = shown.map((r) => ({ ...r, text: r.body ?? '' }));
+    const pictures = await this.pictures?.linksFor(viewer?.id ?? null, [space.coach_id]);
     const firstName = (coach.name ?? '').trim().split(/\s+/)[0] || 'Coach';
     return {
       space: {
@@ -127,7 +131,7 @@ export class CommunityPublicPreviewService {
         first_name: firstName,
         business_name: coach.coach_profile?.business_name ?? null,
         role_line: coach.coach_profile?.headline ?? null,
-        photo_url: coach.profile?.avatar_url ?? null,
+        photo_url: pictures?.get(space.coach_id) ?? null,
         initial: firstName.charAt(0).toUpperCase(),
       },
       posts: kept.map((r) => ({

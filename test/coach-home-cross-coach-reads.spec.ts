@@ -47,6 +47,7 @@ import { CoachAIBudgetService } from '../src/ai-credits/coach-ai-budget.service'
 import { CoachAiCreditPackService } from '../src/ai-credits/coach-ai-credit-pack.service';
 import { matchWhere, type Model, StatefulPrisma } from './support/stateful-prisma';
 import { findMany } from './support/money-read-double';
+import { withPictures } from './utils/pictures-stub';
 
 const DAY = 24 * 60 * 60 * 1000;
 const ago = (days: number) => new Date(Date.now() - days * DAY);
@@ -99,8 +100,6 @@ function seed(): void {
   person(A1, 'student', A, 'Ada Client');
   person(A2, 'student', A, 'Abe Client');
   person(B1, 'student', B, 'Bea Client');
-  db.state.userProfile.push({ user_id: A, avatar_url: 'https://example.test/ava.png' });
-  db.state.userProfile.push({ user_id: B, avatar_url: 'https://example.test/ben.png' });
   // AGEGATE16: the clients have confirmed 16 or older.
   for (const c of [A1, A2, B1]) db.state.userProfile.push({ user_id: c, date_of_birth: new Date('1990-01-01T00:00:00Z') });
   db.state.teamSubCoachAssignment.push({ id: 'seat-s', head_coach_id: A, sub_coach_id: S, archived_at: null, created_at: ago(60) });
@@ -203,6 +202,7 @@ describe('READTESTS: the coach Home and client lookup reads stay inside the call
         { provide: APP_GUARD, useClass: RolesGuard },
       ],
     }).compile();
+    withPictures(ref.get(ClientPackagesController), { [A]: 'https://example.test/ava.png' });
     app = ref.createNestApplication({ logger: false });
     app.useGlobalFilters(new HttpExceptionFilter());
     await app.listen(0, '127.0.0.1');

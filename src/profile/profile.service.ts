@@ -53,7 +53,6 @@ export class ProfileService {
       dietary_restrictions: data.dietary_restrictions ?? legacy.dietary_restrictions,
       workout_days_per_week: data.workout_days_per_week,
       equipment_access: data.equipment_access,
-      avatar_url: data.avatar_url,
       bio: data.bio,
       weight_unit: data.weight_unit,
       meals_per_day: data.meals_per_day,

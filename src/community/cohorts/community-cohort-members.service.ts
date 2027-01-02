@@ -1,8 +1,10 @@
 import {
   BadRequestException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type {
   CommunityCohort,
@@ -13,6 +15,7 @@ import type {
 import { CommunityAccessService } from '../community-access.service';
 import { CommunitySafetyService } from '../safety/community-safety.service';
 import { memberName } from '../member-display-name';
+import { ProfilePictureService } from '../../profile-picture/profile-picture.service';
 import {
   AssignTargetScope,
   CommunityCohortMembersRepository,
@@ -84,7 +87,7 @@ const ACCESS_REASON: Record<CommunitySpaceVisibility, 'client' | 'package' | 'me
  *
  * READ (GET roster) is allowed for the workspace coach/owner OR any active
  * member of the cohort; a coach sees full rows, a fellow member sees only the
- * sanitized roster (id + display name + role) — sensitive fields (status,
+ * sanitized roster (id + display name + picture + role) — sensitive fields (status,
  * email, joined_at) are coach-only. WRITE (assign/remove) is coach-owner only.
  *
  * Cross-workspace and cross-cohort attacks are blocked by resolving the cohort
@@ -92,6 +95,9 @@ const ACCESS_REASON: Record<CommunitySpaceVisibility, 'client' | 'package' | 'me
  */
 @Injectable()
 export class CommunityCohortMembersService {
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
+
   constructor(
     private readonly access: CommunityAccessService,
     private readonly repo: CommunityCohortMembersRepository,
@@ -134,12 +140,14 @@ export class CommunityCohortMembersService {
     role: CohortMemberView['role'],
     access: CohortMemberView['access'] = null,
     fullName = false,
+    picture?: string | null,
   ): CohortMemberView {
     const known = coachView && !p.by_link;
     return {
       id: p.row?.id ?? null,
       user_id: p.id,
       display_name: known ? p.name : memberName(p.name, fullName && !coachView),
+      avatar_url: picture,
       role,
       status: coachView ? (p.row?.status ?? 'active') : null,
       email: known ? p.email : null,
@@ -239,9 +247,21 @@ export class CommunityCohortMembersService {
           cohort.workspace_id,
           visible.map((p) => [cohort.id, p.id] as const),
         );
+    const pictures = await this.pictures?.linksFor(
+      user.id,
+      visible.map((p) => p.id),
+      true,
+    );
     return CohortMemberListResponseSchema.parse({
       members: visible.map((p) =>
-        this.memberView(p, isCoach, roleOf(p), why(p, roleOf(p)), full(cohort.id, p.id)),
+        this.memberView(
+          p,
+          isCoach,
+          roleOf(p),
+          why(p, roleOf(p)),
+          full(cohort.id, p.id),
+          pictures?.get(p.id) ?? null,
+        ),
       ),
       next_cursor: page.length === limit ? this.encodeCursor(page[page.length - 1].id) : null,
     });

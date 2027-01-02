@@ -1,4 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import type { User } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { inBlockWith } from '../../messaging/block-pair';
@@ -10,6 +16,7 @@ import type { HomeWinDraft } from '../../coach/command-center/coach-home-day';
 import { firstNameOf } from '../../engagement/welcome-template';
 import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone';
 import { endedPlanWhere, latestPlanEnd, planEndedAt, planRenewalBlock } from './plan-renewal.state';
+import { ProfilePictureService } from '../../profile-picture/profile-picture.service';
 
 /**
  * CHURN-BE: a client is listed while their plan's end is at most this many days
@@ -71,6 +78,9 @@ const notFound = () =>
  */
 @Injectable()
 export class ChurnedClientsService {
+  // PROFILE-PICTURE-BE: always there in the app (ProfilePictureModule is global); without it: no pictures.
+  @Optional() @Inject(ProfilePictureService) private readonly pictures?: ProfilePictureService;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly context: PrivateContextService,
@@ -90,8 +100,8 @@ export class ChurnedClientsService {
       : 0;
     const page = start < 0 ? [] : all.slice(start, start + take);
     const ids = page.map((r) => r.clientId);
-    const [users, messages] = await Promise.all([
-      this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, profile: { select: { avatar_url: true } } } }),
+    const [users, messages, pictures] = await Promise.all([
+      this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
       // As the coach Home counts a reach-out: a person on the coach side sent it
       // (not a broadcast copy, not an automated message), and it is not deleted.
       // One row per client (GROUP BY, MAX), never every message since the end.
@@ -108,6 +118,7 @@ export class ChurnedClientsService {
         },
         _max: { created_at: true },
       }),
+      this.pictures?.linksFor(coachId, ids),
     ]);
     const user = new Map(users.map((x) => [x.id, x]));
     const last = new Map(messages.map((m) => [m.client_id ?? '', m._max.created_at]));
@@ -118,7 +129,7 @@ export class ChurnedClientsService {
         client_id: r.clientId,
         first_name: firstNameOf(who?.name),
         name: who?.name ?? '',
-        avatar_url: who?.profile?.avatar_url ?? null,
+        avatar_url: pictures?.get(r.clientId) ?? null,
         ended_at: r.endedAt.toISOString(),
         ended_on,
         days_since: week.daysSince(r.endedAt),
