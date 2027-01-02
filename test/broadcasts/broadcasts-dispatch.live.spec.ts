@@ -8,9 +8,9 @@
  *    occurrence and one delivery row;
  *  - a delivery leased by an instance that died mid-send is not touched
  *    until its lease expires, then sent exactly once;
- *  - quiet hours across time zones: at 03:30Z a New York recipient is
- *    deferred to 08:00 New York while Tokyo and Los Angeles recipients get
- *    the message; the deferred one lands after 08:00 local;
+ *  - QUIET-ZERO: at 03:30Z, 22:30 in New York, that client has the copy too,
+ *    at once, with quiet hours picked as well; a copy the server before is
+ *    holding to 08:00 goes with the first tick;
  *  - the segment preview count equals the delivered recipients; blocked
  *    clients and another tenant's clients are never messaged;
  *  - member privacy: each copy lives in the recipient's own 1:1 thread;
@@ -101,7 +101,7 @@ itLive('A4 broadcasts on a live database', () => {
     return db.coachMessage.count({ where: { coach_id: id.coach, client_id: clientId } });
   }
 
-  // Tomorrow 03:30Z: 22:30/23:30 New York (quiet), 12:30 Tokyo, 19:30/20:30 Los Angeles.
+  // Tomorrow 03:30Z: 22:30/23:30 New York, 12:30 Tokyo, 19:30/20:30 Los Angeles.
   const base = new Date();
   base.setUTCDate(base.getUTCDate() + 1);
   base.setUTCHours(3, 30, 0, 0);
@@ -153,6 +153,10 @@ itLive('A4 broadcasts on a live database', () => {
     ];
     for (const [uid, zone] of tz)
       await db.notificationPreferences.create({ data: { user_id: uid, timezone: zone } });
+    await db.notificationPreferences.update({
+      where: { user_id: id.ny },
+      data: { quiet_hours_enabled: true, quiet_hours_start: '22:00', quiet_hours_end: '08:00' },
+    });
     for (const c of [id.ny, id.tokyo, id.la, id.blocker]) {
       await db.coachClientTag.create({ data: { coach_id: id.coach, client_id: c, tag: 'vip' } });
     }
@@ -243,7 +247,7 @@ itLive('A4 broadcasts on a live database', () => {
     expect(preview.sample.map((s) => s.id).sort()).toEqual([id.ny, id.tokyo, id.la].sort());
   });
 
-  it('three concurrent instances and two restarts send each recipient exactly once; quiet hours defer New York only', async () => {
+  it('three concurrent instances and two restarts send each recipient exactly once, at 22:30 in New York too', async () => {
     const { service } = build(db);
     const created = await service.create(
       id.coach,
@@ -276,36 +280,21 @@ itLive('A4 broadcasts on a live database', () => {
     expect(rows).toHaveLength(4);
     expect(byRecipient.get(id.tokyo)?.status).toBe('delivered');
     expect(byRecipient.get(id.la)?.status).toBe('delivered');
-    expect(byRecipient.get(id.ny)?.status).toBe('deferred');
-    expect(byRecipient.get(id.ny)?.defer_reason).toBe('quiet_hours');
+    expect(byRecipient.get(id.ny)).toMatchObject({ status: 'delivered', defer_reason: null });
     expect(byRecipient.get(id.blocker)?.status).toBe('skipped_blocked');
     expect(byRecipient.has(id.otherClient)).toBe(false);
     expect(byRecipient.has(id.untagged)).toBe(false);
-
-    // Deferred to 08:00 in New York (12:00Z or 13:00Z depending on DST).
-    const nyLocal = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'America/New_York',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    }).format(byRecipient.get(id.ny)?.deliver_after as Date);
-    expect(nyLocal).toBe('08:00');
 
     // Restarted instances at the same and a later minute: nothing new.
     const d = build(newClient());
     await Promise.all([d.dispatcher.tick(at(1)), a.dispatcher.tick(at(1))]);
     expect(await messagesFor(id.tokyo)).toBe(1);
     expect(await messagesFor(id.la)).toBe(1);
-    expect(await messagesFor(id.ny)).toBe(0);
+    expect(await messagesFor(id.ny)).toBe(1);
     expect(await messagesFor(id.blocker)).toBe(0);
     expect(await db.coachMessage.count({ where: { client_id: id.otherClient } })).toBe(0);
     // One push per delivered message, never one per instance.
     expect(emits.filter((u) => u === id.tokyo)).toHaveLength(1);
-
-    // After 08:00 New York the deferred delivery lands, once.
-    await Promise.all([d.dispatcher.tick(at(10 * 60)), b.dispatcher.tick(at(10 * 60))]);
-    expect(await messagesFor(id.ny)).toBe(1);
-    expect(await messagesFor(id.tokyo)).toBe(1);
 
     const run = await db.coachBroadcastRun.findFirst({ where: { broadcast_id: created.id } });
     expect(run?.status).toBe('complete');
@@ -333,6 +322,30 @@ itLive('A4 broadcasts on a live database', () => {
       deferred: 0,
       pending: 0,
     });
+  });
+
+  it('QUIET-ZERO: a copy the server before is holding to 08:00 goes with the first tick, once', async () => {
+    const { service } = build(db);
+    const text = 'Held overnight by the server before.';
+    const created = await service.create(
+      id.coach,
+      {
+        body: text,
+        segment: { match: 'all', rules: [{ field: 'tag', op: 'in', values: ['vip'] }] },
+        timezone: 'America/Los_Angeles',
+      },
+      `live-held-${tag}`,
+    );
+    const a = build(newClient());
+    await a.dispatcher.claimDue(base);
+    await a.dispatcher.fanOutRuns(base);
+    await db.coachBroadcastDelivery.updateMany({
+      where: { broadcast_id: created.id, recipient_id: id.ny },
+      data: { status: 'deferred', defer_reason: 'quiet_hours', deliver_after: at(570) },
+    });
+    await Promise.all([a.dispatcher.tick(at(1)), build(newClient()).dispatcher.tick(at(1))]);
+    await a.dispatcher.tick(at(2));
+    expect(await db.coachMessage.count({ where: { client_id: id.ny, body: text } })).toBe(1);
   });
 
   it('a delivery held by an instance that died mid-send waits for its lease, then sends once', async () => {
@@ -364,7 +377,7 @@ itLive('A4 broadcasts on a live database', () => {
     const before = await db.coachMessage.count({
       where: { client_id: id.ny, body: 'Gym closes early today.' },
     });
-    expect(before).toBe(0); // lease respected (and urgent bypassed quiet hours for the others)
+    expect(before).toBe(0); // lease respected
     expect(
       await db.coachMessage.count({
         where: { client_id: id.tokyo, body: 'Gym closes early today.' },
@@ -396,7 +409,12 @@ itLive('A4 broadcasts on a live database', () => {
       `live-b1-${tag}`,
     );
     const a = build(newClient());
-    await a.dispatcher.tick(base); // Tokyo and LA delivered, New York deferred (quiet hours)
+    await a.dispatcher.claimDue(base);
+    await a.dispatcher.fanOutRuns(base);
+    const first = await db.coachBroadcastDelivery.findFirstOrThrow({
+      where: { broadcast_id: created.id, recipient_id: id.tokyo },
+    });
+    expect(await a.dispatcher.deliverOne(first.id, base)).toBe('delivered'); // the others still wait
     await service.transition(id.coach, created.id, 'pause');
     await expect(
       service.update(id.coach, created.id, {

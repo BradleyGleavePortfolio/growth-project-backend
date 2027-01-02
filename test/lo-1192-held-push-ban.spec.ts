@@ -15,6 +15,7 @@ import { NotificationKind } from '../src/notifications/notification-kind';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import type { ExpoPushClient } from '../src/notifications/push/expo-push-client';
 import { PushDeliveryService } from '../src/notifications/push/push-delivery.service';
+import { PICKED_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 import { stub } from './utils/trial-fakes';
 
@@ -35,31 +36,50 @@ function rig() {
   const clock = { at: new Date(NIGHT) };
   const world = pushOutboxWorld({
     now: () => clock.at,
-    prefs: { [MEMBER]: { timezone: LA, timezone_updated_at: new Date('2026-01-01T00:00:00Z') } },
+    prefs: {
+      [MEMBER]: {
+        timezone: LA,
+        timezone_updated_at: new Date('2026-01-01T00:00:00Z'),
+        ...PICKED_21_TO_8,
+      },
+    },
   });
   world.tokens[MEMBER] = 'lo1192-device-member';
   const bans: Array<{ workspace_id: string; user_id: string }> = [];
   const matchesBan = (where: Record<string, unknown> = {}) => {
     const ids = where.user_id as string | { in?: string[] } | undefined;
     const want = typeof ids === 'string' ? [ids] : (ids?.in ?? []);
-    return bans.filter((b) => want.includes(b.user_id)).map((b) => ({ id: `ban-${b.user_id}`, ...b, lifted_at: null }));
+    return bans
+      .filter((b) => want.includes(b.user_id))
+      .map((b) => ({ id: `ban-${b.user_id}`, ...b, lifted_at: null }));
   };
   const communityWorkspaceBan = {
-    findFirst: jest.fn(async ({ where }: { where?: Record<string, unknown> } = {}) => matchesBan(where)[0] ?? null),
-    findMany: jest.fn(async ({ where }: { where?: Record<string, unknown> } = {}) => matchesBan(where)),
-    count: jest.fn(async ({ where }: { where?: Record<string, unknown> } = {}) => matchesBan(where).length),
+    findFirst: jest.fn(
+      async ({ where }: { where?: Record<string, unknown> } = {}) => matchesBan(where)[0] ?? null,
+    ),
+    findMany: jest.fn(async ({ where }: { where?: Record<string, unknown> } = {}) =>
+      matchesBan(where),
+    ),
+    count: jest.fn(
+      async ({ where }: { where?: Record<string, unknown> } = {}) => matchesBan(where).length,
+    ),
   };
   const userBlock = { findFirst: jest.fn(async () => null) };
   const db = { ...world.db, userBlock, communityWorkspaceBan };
   jest.spyOn(Expo, 'isExpoPushToken').mockReturnValue(true);
-  const sent = jest.fn(async (messages: unknown[]) => messages.map((_m, i) => ({ status: 'ok', id: `lo1192-${i}` })));
+  const sent = jest.fn(async (messages: unknown[]) =>
+    messages.map((_m, i) => ({ status: 'ok', id: `lo1192-${i}` })),
+  );
   const transport = stub<ExpoPushClient>({ send: sent, getReceipts: jest.fn(async () => ({})) });
   class Clocked extends PushDeliveryService {
     protected now(): Date {
       return new Date(clock.at.getTime());
     }
   }
-  const delivery = new Clocked(stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db), transport);
+  const delivery = new Clocked(
+    stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db),
+    transport,
+  );
   delivery.autoDrain = false;
   const notifications = new NotificationsService(
     stub<ConstructorParameters<typeof NotificationsService>[0]>(db),
@@ -93,9 +113,13 @@ describe('LO-1192 B1: a held community push re-checks a ban when it goes', () =>
       deepLink: `tgp://community/dms/${MEMBER}:${SENDER}`,
       otherUserId: SENDER,
     });
-    // Held for quiet hours (the PR's own rule).
+    // Held for the quiet hours the member picked.
     expect(r.world.rows).toHaveLength(1);
-    expect(r.world.rows[0]).toMatchObject({ status: 'pending', deferred_reason: 'quiet_hours', not_before: MORNING });
+    expect(r.world.rows[0]).toMatchObject({
+      status: 'pending',
+      deferred_reason: 'quiet_hours',
+      not_before: MORNING,
+    });
 
     // 23:45: the coach bans the sender from the whole community (owner O01/O02).
     r.bans.push({ workspace_id: WORKSPACE, user_id: SENDER });

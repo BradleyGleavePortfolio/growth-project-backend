@@ -4,6 +4,7 @@ import { MessageReceivedEmitter } from '../src/notifications/emitters/message-re
 import { NotificationsService } from '../src/notifications/notifications.service';
 import type { ExpoPushClient } from '../src/notifications/push/expo-push-client';
 import { PushDeliveryService } from '../src/notifications/push/push-delivery.service';
+import { PICKED_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 import { stub } from './utils/trial-fakes';
 
@@ -18,7 +19,11 @@ function rig(locked: boolean, priorZone: string) {
     now: () => clock.at,
     tokens: { [CLIENT]: 'review-device' },
     prefs: {
-      [CLIENT]: { timezone: priorZone, timezone_updated_at: new Date('2026-10-01T12:00:00Z') },
+      [CLIENT]: {
+        ...PICKED_21_TO_8,
+        timezone: priorZone,
+        timezone_updated_at: new Date('2026-10-01T12:00:00Z'),
+      },
     },
   });
   const db = {

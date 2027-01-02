@@ -1,7 +1,7 @@
 // test/roman-safety-alert-path.spec.ts
 //
 // SAFETY-PROOF (owner facts): safety alerts are never lost or merged; a
-// critical one goes out at once; one that is not critical waits until 08:00 in
+// critical one goes out at once; one that is not critical waits for a coach who picked quiet hours until 08:00 in
 // the coach's time and still delivers. One path, from the written alert
 // (CoachAlertsService.createAlert) to the coach's phone, with the real
 // emitter, NotificationsService and push outbox worker. The community's two
@@ -32,10 +32,11 @@ import {
 } from '../src/notifications/push/push-delivery.service';
 import type { PrismaService } from '../src/prisma.service';
 import { fakeOf } from './ai-egress/ai-egress.fakes';
+import { PICKED_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 
 const TOKEN = 'ExponentPushToken[abcdefghijklmnopqrstuv]';
-// Quiet hours are 21:00-08:00 in the coach's own zone (New York here).
+// This coach picked quiet hours, 21:00-08:00 in their own zone (New York here).
 const NIGHT = new Date('2026-06-03T02:00:00Z'); // 22:00
 const MORNING = new Date('2026-06-03T12:00:00Z'); // 08:00
 const minutesAfter8 = (m: number) => new Date(MORNING.getTime() + m * 60_000);
@@ -54,6 +55,7 @@ function coachPhone() {
     tokens: { 'coach-1': TOKEN },
     prefs: {
       'coach-1': {
+        ...PICKED_21_TO_8,
         timezone: 'America/New_York',
         timezone_updated_at: new Date('2026-06-01T00:00:00Z'),
       },

@@ -14,7 +14,12 @@ import {
 } from './expo-push-client';
 import { PushContext, SAFETY_ALERT_PUSH_BODY, lockScreenCopy } from './lock-screen-copy';
 import { androidChannelFor } from './push-channels';
-import { quietHoursFor } from './push-quiet-hours';
+import {
+  type DaytimeContext,
+  type QuietHours,
+  pickedQuietHours,
+  quietHoursFor,
+} from './push-quiet-hours';
 import { muteAllStops, pushAllowedByPreferences } from './push-preferences';
 import { usableTimeZone } from '../local-time';
 import { resolveRecipientTimeZone } from '../recipient-timezone';
@@ -57,10 +62,10 @@ import {
 //     and the row is closed (at most once). A lost CAS is never reported as sent.
 //   - Every decision is re-made at the moment of sending, not only at
 //     enqueue (B-648-9, B-648-10): the recipient's current preferences
-//     (`muted` unless the kind is money, `<kind>_push`), quiet hours in the
-//     recipient's CURRENT zone, and the burst cap. A push whose switch was
+//     (`muted` unless the kind is money, `<kind>_push`), the quiet hours they
+//     picked in their CURRENT zone, and the burst cap. A push whose switch was
 //     turned off while it waited is suppressed; one that would now land
-//     inside quiet hours waits for 08:00 local again, without spending a
+//     inside picked quiet hours waits for their end again, without spending a
 //     provider retry attempt. The switches and the device token are read
 //     once more after every other read, so a mute or sign-out committed
 //     during preparation stops the send (Sol B-648-9, round 5).
@@ -76,8 +81,9 @@ import {
 //     coach alert) never collapses with another. A per-user burst cap
 //     (USER_WINDOW_MAX per USER_WINDOW_MS) DEFERS non-urgent pushes to when
 //     the window has room; it never drops.
-//   - Quiet hours (OR-113-5): 21:00-08:00 in the recipient's zone, non-urgent
-//     pushes wait until 08:00 local; urgent ones go now (push-quiet-hours.ts).
+//   - Quiet hours (QUIET-ZERO, owner #DYN-E121): none, every push goes at once,
+//     unless the recipient picked some: then non-urgent pushes wait for their
+//     end. TGP's own reminders keep to 08:00-21:00 local (push-quiet-hours.ts).
 //     A deferred booking reminder is re-checked when it is sent (the session
 //     must still be scheduled at that time) and its lock-screen line is
 //     rendered then, so "today" / "tomorrow" stay true.
@@ -125,6 +131,8 @@ export const SOURCE_RECHECK_MS = 60_000;
 /** Rows one drain works through at most (the next sweep takes the rest). */
 export const MAX_ROWS_PER_DRAIN = 500;
 export const RETENTION_MS = 30 * 24 * 60 * 60_000;
+/** QUIET-ZERO: a push freed from hours nobody picked rings only for a message that is not older than this. */
+const RING_MAX_AGE_MS = 24 * 60 * 60_000;
 /** Failed token clears one receipt sweep retries at most (B-693-2). */
 export const TOKEN_CLEANUP_BATCH = 100;
 const CLEANUP_PENDING: SendOutcome = 'token-cleanup-pending';
@@ -133,7 +141,7 @@ export type EnqueueCode = 'queued' | 'deferred' | 'duplicate' | 'collapsed';
 
 export interface EnqueueResult {
   code: EnqueueCode;
-  /** When the worker may send it (08:00 local for a quiet-hours deferral). */
+  /** When the worker may send it (the end of picked quiet hours, or the morning for a reminder of TGP's own). */
   notBefore: Date;
 }
 
@@ -141,7 +149,7 @@ export interface EnqueueResult {
  * What a sender stores with its push for the moment of sending (PF-3-BE), on
  * top of the lock-screen context.
  */
-export interface SendPathContext extends HeldPushSource {
+export interface SendPathContext extends HeldPushSource, DaytimeContext {
   /** The lock screen shows the row's own title and body, and the tap data as given. */
   senderWords?: true;
   /** The sender's switch is Mute all alone (it has no per-kind switch). */
@@ -165,6 +173,8 @@ export interface EnqueuePush {
   urgent?: boolean;
   /** The recipient's zone for quiet hours (recipient-timezone.ts). */
   timeZone: string | null;
+  /** The quiet hours the recipient picked (pickedQuietHours). Left out: the worker reads them when it sends. */
+  picked?: QuietHours | null;
 }
 
 export type SendOutcome =
@@ -236,6 +246,7 @@ function asContext(v: Prisma.JsonValue | null): OutboxContext | null {
     // PF-3-BE: the sender's own words, its switch rule and the other person.
     ...(o.senderWords === true ? { senderWords: true as const } : {}),
     ...(o.muteAllOnly === true ? { muteAllOnly: true as const } : {}),
+    ...(o.daytime === true ? { daytime: true as const } : {}),
     // ...and (FR-1192) the people, community and thread it is about.
     ...asHeldPushSource(o),
   };
@@ -300,6 +311,7 @@ export class PushDeliveryService {
       timeZone: push.timeZone,
       context: push.context,
       urgent: push.urgent,
+      picked: push.picked ?? null,
       now,
     });
     // The row keeps only the caller's explicit urgency; quiet hours and the
@@ -319,7 +331,7 @@ export class PushDeliveryService {
       urgent,
       time_zone: usableTimeZone(push.timeZone),
       not_before: quiet.deliverAt,
-      deferred_reason: quiet.deferred ? 'quiet_hours' : null,
+      deferred_reason: quiet.deferred ? quiet.reason : null,
     };
 
     const code: EnqueueCode = quiet.deferred ? 'deferred' : 'queued';
@@ -335,7 +347,7 @@ export class PushDeliveryService {
           // text, tap and time; an ordinary push never folds into it.
           urgent: false,
           // Nor into a push with its own identity (each safety alert, waiting
-          // for 08:00 or just sent): that row is never taken over or folded.
+          // or just sent): that row is never taken over or folded.
           dedupe_key: null,
           created_at: { gte: new Date(now.getTime() - RECEIPT_MAX_AGE_MS) },
         },
@@ -379,8 +391,47 @@ export class PushDeliveryService {
   @Cron('* * * * *', { name: 'push-outbox', timeZone: 'UTC' })
   async sweep(): Promise<{ sent: number; expired: number }> {
     const expired = await this.expireLeases();
+    await this.freeUnpicked();
     const sent = await this.drain();
     return { sent, expired };
+  }
+
+  /**
+   * QUIET-ZERO: a push waits for quiet hours its reader has not picked: the server before held it to 08:00 for
+   * everybody, or they turned their hours off while it waited. It goes now (one of TGP's own reminders is then held
+   * to the morning by its own schedule). One of a message older than 24 hours rings no more; the message is in the app.
+   */
+  private async freeUnpicked(): Promise<void> {
+    const now = this.now();
+    const held = {
+      status: 'pending',
+      deferred_reason: 'quiet_hours',
+      not_before: { gt: now },
+      NOT: { user: { is: { notification_prefs: { is: { quiet_hours_enabled: true } } } } },
+    };
+    await this.prisma.pushOutbox.updateMany({
+      where: { ...held, created_at: { lt: new Date(now.getTime() - RING_MAX_AGE_MS) } },
+      data: { status: 'dropped', result_code: 'obsolete', deferred_reason: null },
+    });
+    await this.prisma.pushOutbox.updateMany({
+      where: held,
+      data: { not_before: now, deferred_reason: null },
+    });
+  }
+
+  /** QUIET-ZERO: this person changed their quiet hours or their zone: what waits for the old end is asked again now. */
+  async askHeldAgain(userId: string): Promise<void> {
+    const now = this.now();
+    const freed = await this.prisma.pushOutbox.updateMany({
+      where: {
+        user_id: userId,
+        status: 'pending',
+        deferred_reason: 'quiet_hours',
+        not_before: { gt: now },
+      },
+      data: { not_before: now, deferred_reason: null },
+    });
+    if (freed.count > 0) this.kick();
   }
 
   /**
@@ -506,7 +557,13 @@ export class PushDeliveryService {
   private async later(
     row: OutboxRow,
     notBefore: Date,
-    reason: 'burst_cap' | 'provider_retry' | 'quiet_hours' | 'source_unread' | 'worker_retry',
+    reason:
+      | 'burst_cap'
+      | 'daytime'
+      | 'provider_retry'
+      | 'quiet_hours'
+      | 'source_unread'
+      | 'worker_retry',
     code: SendOutcome,
   ): Promise<SendOutcome> {
     const res = await this.prisma.pushOutbox.updateMany({
@@ -519,11 +576,11 @@ export class PushDeliveryService {
         lease_token: null,
         handed_off_at: null,
         result_code: code,
-        // Waiting for room, for the morning or for a source read is not a
+        // Waiting for room, for quiet hours to end or for a source read is not a
         // delivery attempt.
-        ...(reason === 'burst_cap' || reason === 'quiet_hours' || reason === 'source_unread'
-          ? { attempts: { decrement: 1 } }
-          : {}),
+        ...(reason === 'provider_retry' || reason === 'worker_retry'
+          ? {}
+          : { attempts: { decrement: 1 } }),
       },
     });
     return res.count === 1 ? code : this.lost(row, `later:${reason}`);
@@ -631,17 +688,24 @@ export class PushDeliveryService {
         return await this.finish(row, 'dropped', 'preference-off');
       }
 
-      // B-648-10: quiet hours at the moment of sending, in the recipient's
+      // B-648-10: the quiet hours they have picked by now, in the recipient's
       // CURRENT zone (falling back to the zone known at enqueue), on a clock
       // read after the awaited reads above (and again at the handoff below).
       const timeZone =
         (await resolveRecipientTimeZone(this.prisma, row.user_id, context?.sessionId)) ??
         usableTimeZone(row.time_zone);
-      const quietAt = (now: Date) =>
-        quietHoursFor({ kind: row.kind, timeZone, context, urgent: row.urgent, now });
-      const quiet = quietAt(this.now());
+      const quietAt = (now: Date, read: Record<string, unknown> | null) =>
+        quietHoursFor({
+          kind: row.kind,
+          timeZone,
+          context,
+          urgent: row.urgent,
+          picked: pickedQuietHours(read),
+          now,
+        });
+      const quiet = quietAt(this.now(), prefs);
       if (quiet.deferred) {
-        return await this.later(row, quiet.deliverAt, 'quiet_hours', 'quiet-deferred');
+        return await this.later(row, quiet.deliverAt, quiet.reason, 'quiet-deferred');
       }
 
       // Exempt from the burst cap: explicit urgency, a quiet-hours bypass,
@@ -723,11 +787,11 @@ export class PushDeliveryService {
 
       // B-648-10 (round 4): the clock at the Expo handoff. If the window
       // opened during the reads or the handoff write, nothing has reached
-      // Expo yet: back to pending for the morning, attempt refunded.
+      // Expo yet: back to pending until it ends, attempt refunded.
       const sendAt = this.now();
-      const atSend = quietAt(sendAt);
+      const atSend = quietAt(sendAt, prefsAtSend);
       if (atSend.deferred) {
-        return await this.later(row, atSend.deliverAt, 'quiet_hours', 'quiet-deferred');
+        return await this.later(row, atSend.deliverAt, atSend.reason, 'quiet-deferred');
       }
       handedOff = true;
 

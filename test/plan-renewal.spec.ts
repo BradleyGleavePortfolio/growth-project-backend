@@ -19,14 +19,24 @@ import {
   PLAN_RENEWAL_STEP_DAYS,
   planRenewalDay,
 } from '../src/checkout/plan-renewal/plan-renewal.cadence';
-import { PlanRenewalAckDto, PlanRenewalController } from '../src/checkout/plan-renewal/plan-renewal.controller';
+import {
+  PlanRenewalAckDto,
+  PlanRenewalController,
+} from '../src/checkout/plan-renewal/plan-renewal.controller';
 import { PlanRenewalService } from '../src/checkout/plan-renewal/plan-renewal.service';
-import { NO_RENEWAL, planEndedAt, planRenewalHouseCoach } from '../src/checkout/plan-renewal/plan-renewal.state';
+import {
+  NO_RENEWAL,
+  planEndedAt,
+  planRenewalHouseCoach,
+} from '../src/checkout/plan-renewal/plan-renewal.state';
 import { ENV_RULES } from '../src/common/env-validation';
 import { NotificationKind } from '../src/notifications/notification-kind';
 import { lockScreenCopy } from '../src/notifications/push/lock-screen-copy';
 import { quietHoursFor } from '../src/notifications/push/push-quiet-hours';
-import { notificationPrefsPrefix, pushAllowedByPreferences } from '../src/notifications/push/push-preferences';
+import {
+  notificationPrefsPrefix,
+  pushAllowedByPreferences,
+} from '../src/notifications/push/push-preferences';
 import { pushTapData, type NotificationsService } from '../src/notifications/notifications.service';
 import type { PrismaService } from '../src/prisma.service';
 import type { AuthedRequest } from '../src/auth/auth-request';
@@ -47,10 +57,14 @@ const withFlag = async (value: string | undefined, fn: () => Promise<void> | voi
 
 describe('RENEWAL-BE cadence (owner #RENEWAL-PUSH)', () => {
   it('Day 0, Day 1 and Day 7: a notification and a pop-up each; the Home banner for 30 days', () => {
-    expect([PLAN_RENEWAL_STEP_DAYS, PLAN_RENEWAL_LAST_DAY, PLAN_RENEWAL_BANNER_DAYS]).toEqual([[0, 1, 7], 7, 30]);
+    expect([PLAN_RENEWAL_STEP_DAYS, PLAN_RENEWAL_LAST_DAY, PLAN_RENEWAL_BANNER_DAYS]).toEqual([
+      [0, 1, 7],
+      7,
+      30,
+    ]);
   });
 
-  it('days are the client\'s local calendar days: Day 0 is the day the plan ends there', () => {
+  it("days are the client's local calendar days: Day 0 is the day the plan ends there", () => {
     const ended = new Date('2026-10-21T06:30:00Z'); // 23:30 on Oct 20 in Los Angeles, 15:30 on Oct 21 in Tokyo
     const la = 'America/Los_Angeles';
     expect(planRenewalDay(ended, new Date('2026-10-21T06:45:00Z'), la)).toBe(0);
@@ -64,12 +78,18 @@ describe('RENEWAL-BE cadence (owner #RENEWAL-PUSH)', () => {
   });
 
   it('the flag is on only for "true"; HOUSE_COACH_USER_ID unset or blank offers no house coach', () => {
-    expect(['true', 'TRUE', 'false', '1', ''].map((v) => isPlanRenewalEnabled({ FEATURE_PLAN_RENEWAL: v })))
-      .toEqual([true, true, false, false, false]);
+    expect(
+      ['true', 'TRUE', 'false', '1', ''].map((v) =>
+        isPlanRenewalEnabled({ FEATURE_PLAN_RENEWAL: v }),
+      ),
+    ).toEqual([true, true, false, false, false]);
     expect(isPlanRenewalEnabled({})).toBe(false);
     const id = '6f1c2b3a-0d4e-4f5a-8b6c-7d8e9f0a1b2c';
-    expect([houseCoachUserId({}), houseCoachUserId({ HOUSE_COACH_USER_ID: '  ' }), houseCoachUserId({ HOUSE_COACH_USER_ID: id })])
-      .toEqual([null, null, id]);
+    expect([
+      houseCoachUserId({}),
+      houseCoachUserId({ HOUSE_COACH_USER_ID: '  ' }),
+      houseCoachUserId({ HOUSE_COACH_USER_ID: id }),
+    ]).toEqual([null, null, id]);
     const rule = ENV_RULES.find((r) => r.name === 'HOUSE_COACH_USER_ID');
     // An inventory rule adds no validator (no boot change); an id that is not a live coach offers nothing.
     expect([rule?.tier, rule?.values, rule?.validate]).toEqual(['optional', undefined, undefined]);
@@ -83,7 +103,13 @@ describe('FX-860 the house coach full name (owner W-168-HC)', () => {
     const before = process.env.HOUSE_COACH_USER_ID;
     process.env.HOUSE_COACH_USER_ID = HOUSE;
     try {
-      return { view: await planRenewalHouseCoach(stub<PrismaService>({ user: { findFirst } }), clientCoachId), findFirst };
+      return {
+        view: await planRenewalHouseCoach(
+          stub<PrismaService>({ user: { findFirst } }),
+          clientCoachId,
+        ),
+        findFirst,
+      };
     } finally {
       if (before === undefined) delete process.env.HOUSE_COACH_USER_ID;
       else process.env.HOUSE_COACH_USER_ID = before;
@@ -91,14 +117,25 @@ describe('FX-860 the house coach full name (owner W-168-HC)', () => {
   };
 
   it('adds full_name next to first_name, spaces tidied; a one-word name is its own full name', async () => {
-    expect((await house({ name: '  Bradley   Gleave ' })).view)
-      .toEqual({ id: HOUSE, first_name: 'Bradley', full_name: 'Bradley Gleave' });
-    expect((await house({ name: 'Bradley' })).view).toEqual({ id: HOUSE, first_name: 'Bradley', full_name: 'Bradley' });
-    expect((await house({ name: '   ' })).view).toEqual({ id: HOUSE, first_name: null, full_name: null });
+    expect((await house({ name: '  Bradley   Gleave ' })).view).toEqual({
+      id: HOUSE,
+      first_name: 'Bradley',
+      full_name: 'Bradley Gleave',
+    });
+    expect((await house({ name: 'Bradley' })).view).toEqual({
+      id: HOUSE,
+      first_name: 'Bradley',
+      full_name: 'Bradley',
+    });
+    expect((await house({ name: '   ' })).view).toEqual({
+      id: HOUSE,
+      first_name: null,
+      full_name: null,
+    });
     expect((await house({ name: `A ${'b'.repeat(200)}` })).view?.full_name).toHaveLength(120);
   });
 
-  it('reads only a live coach, and never for the house coach\'s own client', async () => {
+  it("reads only a live coach, and never for the house coach's own client", async () => {
     const live = await house({ name: 'Bradley Gleave' });
     expect(live.findFirst).toHaveBeenCalledWith({
       where: { id: HOUSE, role: { in: ['coach', 'owner'] }, deleted_at: null },
@@ -112,21 +149,37 @@ describe('FX-860 the house coach full name (owner W-168-HC)', () => {
 
 describe('RENEWAL-BE plan-end rule (LS B2: never read off the clock)', () => {
   const at = (iso: string | null) => (iso ? new Date(iso) : null);
-  const p = (billing_type: string, access: string | null, canceled: string | null, periodEnd: string | null, atPeriodEnd = false) => ({
-    billing_type, access_expires_at: at(access), canceled_at: at(canceled), current_period_end: at(periodEnd),
+  const p = (
+    billing_type: string,
+    access: string | null,
+    canceled: string | null,
+    periodEnd: string | null,
+    atPeriodEnd = false,
+  ) => ({
+    billing_type,
+    access_expires_at: at(access),
+    canceled_at: at(canceled),
+    current_period_end: at(periodEnd),
     cancel_at_period_end: atPeriodEnd,
   });
 
   it('a package ends on its last day; a subscription cancelled at period end ends at the period end', () => {
-    expect(planEndedAt(p('one_time', '2026-10-20T09:00:00Z', null, null))).toEqual(at('2026-10-20T09:00:00Z'));
-    expect(planEndedAt(p('recurring', null, '2026-10-01T10:00:00Z', '2026-10-19T10:00:00Z', true)))
-      .toEqual(at('2026-10-19T10:00:00Z'));
+    expect(planEndedAt(p('one_time', '2026-10-20T09:00:00Z', null, null))).toEqual(
+      at('2026-10-20T09:00:00Z'),
+    );
+    expect(
+      planEndedAt(p('recurring', null, '2026-10-01T10:00:00Z', '2026-10-19T10:00:00Z', true)),
+    ).toEqual(at('2026-10-19T10:00:00Z'));
   });
 
   it('a subscription cancelled at once keeps the cancel as its end, whatever its old period end was', () => {
     // Cancelled at once on Oct 1 with an unused period to Oct 20: the end is Oct 1, before and after Oct 20.
-    expect(planEndedAt(p('recurring', null, '2026-10-01T08:00:00Z', '2026-10-20T08:00:00Z'))).toEqual(at('2026-10-01T08:00:00Z'));
-    expect(planEndedAt(p('recurring', null, '2026-10-20T08:00:00Z', '2026-11-05T08:00:00Z'))).toEqual(at('2026-10-20T08:00:00Z'));
+    expect(
+      planEndedAt(p('recurring', null, '2026-10-01T08:00:00Z', '2026-10-20T08:00:00Z')),
+    ).toEqual(at('2026-10-01T08:00:00Z'));
+    expect(
+      planEndedAt(p('recurring', null, '2026-10-20T08:00:00Z', '2026-11-05T08:00:00Z')),
+    ).toEqual(at('2026-10-20T08:00:00Z'));
     expect(planEndedAt(p('recurring', null, null, '2026-11-05T08:00:00Z'))).toBeNull(); // still running
   });
 });
@@ -134,7 +187,9 @@ describe('RENEWAL-BE plan-end rule (LS B2: never read off the clock)', () => {
 describe('RENEWAL-BE app notifications', () => {
   it('kind plan_renewal: fixed lock-screen line (no names), tap opens Home, which opens the renewal page', () => {
     expect(NotificationKind.PLAN_RENEWAL).toBe('plan_renewal');
-    expect(lockScreenCopy(NotificationKind.PLAN_RENEWAL, 'Sam Coach wrote something private', null)).toEqual({
+    expect(
+      lockScreenCopy(NotificationKind.PLAN_RENEWAL, 'Sam Coach wrote something private', null),
+    ).toEqual({
       title: 'Your plan',
       body: 'Your plan has ended. Open the app to see your options.',
     });
@@ -144,26 +199,62 @@ describe('RENEWAL-BE app notifications', () => {
     });
   });
 
-  it('quiet hours: a renewal push due at 23:00 New York waits for 08:00 there; it is never urgent', () => {
+  it('a renewal push due at 23:00 New York waits for 08:00 there (its own schedule); it is never urgent', () => {
     const late = new Date('2026-10-22T03:00:00Z'); // 23:00 EDT
-    expect(quietHoursFor({ kind: NotificationKind.PLAN_RENEWAL, timeZone: 'America/New_York', now: late })).toEqual({
-      deliverAt: new Date('2026-10-22T12:00:00Z'), deferred: true, reason: 'quiet_hours',
+    expect(
+      quietHoursFor({
+        kind: NotificationKind.PLAN_RENEWAL,
+        timeZone: 'America/New_York',
+        picked: null,
+        now: late,
+      }),
+    ).toEqual({
+      deliverAt: new Date('2026-10-22T12:00:00Z'),
+      deferred: true,
+      reason: 'daytime',
     });
-    expect(quietHoursFor({ kind: NotificationKind.PLAN_RENEWAL, timeZone: 'Asia/Tokyo', now: late }).deferred).toBe(false);
+    expect(
+      quietHoursFor({
+        kind: NotificationKind.PLAN_RENEWAL,
+        timeZone: 'Asia/Tokyo',
+        picked: null,
+        now: late,
+      }).deferred,
+    ).toBe(false);
   });
 
   it('the client\'s "plan renewal reminders" switch (default on) stops it; Mute all does not (money, MUTE-PAY)', () => {
     expect(notificationPrefsPrefix(NotificationKind.PLAN_RENEWAL)).toBe('plan_renewal');
-    expect(pushAllowedByPreferences({ plan_renewal_push: true }, NotificationKind.PLAN_RENEWAL)).toBe(true);
+    expect(
+      pushAllowedByPreferences({ plan_renewal_push: true }, NotificationKind.PLAN_RENEWAL),
+    ).toBe(true);
     expect(pushAllowedByPreferences({}, NotificationKind.PLAN_RENEWAL)).toBe(true);
-    expect(pushAllowedByPreferences({ plan_renewal_push: false }, NotificationKind.PLAN_RENEWAL)).toBe(false);
-    expect(pushAllowedByPreferences({ plan_renewal_push: true, muted: true }, NotificationKind.PLAN_RENEWAL)).toBe(true);
-    expect(pushAllowedByPreferences({ plan_renewal_push: false, muted: true }, NotificationKind.PLAN_RENEWAL)).toBe(false);
+    expect(
+      pushAllowedByPreferences({ plan_renewal_push: false }, NotificationKind.PLAN_RENEWAL),
+    ).toBe(false);
+    expect(
+      pushAllowedByPreferences(
+        { plan_renewal_push: true, muted: true },
+        NotificationKind.PLAN_RENEWAL,
+      ),
+    ).toBe(true);
+    expect(
+      pushAllowedByPreferences(
+        { plan_renewal_push: false, muted: true },
+        NotificationKind.PLAN_RENEWAL,
+      ),
+    ).toBe(false);
     // STORE-B2: that rule is the Day 0 notice's. The Day 1 and Day 7 offers need the person's yes and Mute all
     // stops them (test/store-b2-renewal-offer-consent.spec.ts).
-    expect(pushAllowedByPreferences({ plan_renewal_push: true }, NotificationKind.PLAN_RENEWAL, { renewalOffer: true })).toBe(false);
+    expect(
+      pushAllowedByPreferences({ plan_renewal_push: true }, NotificationKind.PLAN_RENEWAL, {
+        renewalOffer: true,
+      }),
+    ).toBe(false);
     // Turning renewal reminders off leaves every other kind alone.
-    expect(pushAllowedByPreferences({ plan_renewal_push: false }, NotificationKind.MESSAGE_RECEIVED)).toBe(true);
+    expect(
+      pushAllowedByPreferences({ plan_renewal_push: false }, NotificationKind.MESSAGE_RECEIVED),
+    ).toBe(true);
   });
 });
 
@@ -171,7 +262,10 @@ describe('RENEWAL-BE route and the flag', () => {
   const service = { ackPopup: jest.fn(async () => ({ renewal: NO_RENEWAL })) };
   const routes = new PlanRenewalController(stub<PlanRenewalService>(service));
   const revoked = { ...NO_RENEWAL, state: 'revoked', coach: { id: 'k', first_name: 'Sam' } };
-  const checkout = { hasActiveEntitlement: jest.fn(async () => false), planRenewal: jest.fn(async () => revoked) };
+  const checkout = {
+    hasActiveEntitlement: jest.fn(async () => false),
+    planRenewal: jest.fn(async () => revoked),
+  };
   const entitlement = new CheckoutController(stub<CheckoutService>(checkout));
   beforeEach(() => jest.clearAllMocks());
 
@@ -184,13 +278,20 @@ describe('RENEWAL-BE route and the flag', () => {
         thrown = e;
       }
       expect(thrown).toBeInstanceOf(NotFoundException);
-      expect((thrown as NotFoundException).getResponse()).toMatchObject({ code: 'PLAN_RENEWAL_OFF' });
-      expect(await entitlement.checkEntitlement(req('c'))).toEqual({ active: false, entitlement_active: false });
-      expect([service.ackPopup, checkout.planRenewal].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+      expect((thrown as NotFoundException).getResponse()).toMatchObject({
+        code: 'PLAN_RENEWAL_OFF',
+      });
+      expect(await entitlement.checkEntitlement(req('c'))).toEqual({
+        active: false,
+        entitlement_active: false,
+      });
+      expect([service.ackPopup, checkout.planRenewal].map((f) => f.mock.calls.length)).toEqual([
+        0, 0,
+      ]);
     });
   });
 
-  it('flag on: the ack reaches the service with the caller\'s own id; the entitlement answer adds the renewal block', async () => {
+  it("flag on: the ack reaches the service with the caller's own id; the entitlement answer adds the renewal block", async () => {
     await withFlag('true', async () => {
       await routes.ack(req('c'), { step: 1 });
       expect(service.ackPopup).toHaveBeenCalledWith('c', 1);
@@ -204,8 +305,13 @@ describe('RENEWAL-BE route and the flag', () => {
   });
 
   it('request shape: the ack step is an integer', async () => {
-    const errors = async (plain: object) => (await validate(plainToInstance(PlanRenewalAckDto, plain))).map((e) => e.property);
-    expect([await errors({ step: 1 }), await errors({ step: '1' }), await errors({})]).toEqual([[], ['step'], ['step']]);
+    const errors = async (plain: object) =>
+      (await validate(plainToInstance(PlanRenewalAckDto, plain))).map((e) => e.property);
+    expect([await errors({ step: 1 }), await errors({ step: '1' }), await errors({})]).toEqual([
+      [],
+      ['step'],
+      ['step'],
+    ]);
   });
 });
 
@@ -214,31 +320,69 @@ describe('RENEWAL-BE opening a sequence on two machines at once (round 2 C1)', (
     const now = new Date('2026-10-21T15:00:00Z');
     const end = new Date('2026-10-21T14:00:00Z');
     const pair = { client_user_id: 'c', coach_user_id: 'k' };
-    const plan = { id: 'p2', ...pair, billing_type: 'one_time', status: 'paid', entitlement_active: true, access_expires_at: end,
-      canceled_at: null, current_period_end: null, cancel_at_period_end: false };
+    const plan = {
+      id: 'p2',
+      ...pair,
+      billing_type: 'one_time',
+      status: 'paid',
+      entitlement_active: true,
+      access_expires_at: end,
+      canceled_at: null,
+      current_period_end: null,
+      cancel_at_period_end: false,
+    };
     // Machine A already opened p2's row; this machine's count ran before A committed (it saw none).
     const rows = [
-      { id: 'old', purchase_id: 'p1', ...pair, status: 'active', ended_at: new Date('2026-10-14T14:00:00Z') },
+      {
+        id: 'old',
+        purchase_id: 'p1',
+        ...pair,
+        status: 'active',
+        ended_at: new Date('2026-10-14T14:00:00Z'),
+      },
       { id: 'a', purchase_id: 'p2', ...pair, status: 'active', ended_at: end },
     ];
     const prisma = {
-      user: { findUnique: async () => ({ role: 'student', coach_id: 'k', archived_at: null, deleted_at: null, deletion_scheduled_at: null }) },
+      user: {
+        findUnique: async () => ({
+          role: 'student',
+          coach_id: 'k',
+          archived_at: null,
+          deleted_at: null,
+          deletion_scheduled_at: null,
+        }),
+      },
       clientPurchase: { findMany: async () => [plan], count: async () => 0 },
       dunningState: { count: async () => 0 },
       planRenewal: {
         count: async () => 0,
-        updateMany: async ({ where, data }: { where: { status: string; ended_at?: { lt: Date } }; data: object }) => {
-          const hit = rows.filter((r) => r.status === where.status && (!where.ended_at || r.ended_at < where.ended_at.lt));
+        updateMany: async ({
+          where,
+          data,
+        }: {
+          where: { status: string; ended_at?: { lt: Date } };
+          data: object;
+        }) => {
+          const hit = rows.filter(
+            (r) => r.status === where.status && (!where.ended_at || r.ended_at < where.ended_at.lt),
+          );
           hit.forEach((r) => Object.assign(r, data));
           return { count: hit.length };
         },
-        createMany: async ({ data }: { data: { purchase_id: string }[] }) =>
-          ({ count: data.filter((d) => !rows.some((r) => r.purchase_id === d.purchase_id)).length }),
+        createMany: async ({ data }: { data: { purchase_id: string }[] }) => ({
+          count: data.filter((d) => !rows.some((r) => r.purchase_id === d.purchase_id)).length,
+        }),
       },
       $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
     };
-    const service = new PlanRenewalService(stub<PrismaService>(prisma), stub<NotificationsService>({}));
+    const service = new PlanRenewalService(
+      stub<PrismaService>(prisma),
+      stub<NotificationsService>({}),
+    );
     expect(await service['openEnded'](now)).toBe(0);
-    expect(rows.map((r) => [r.id, r.status])).toEqual([['old', 'stopped'], ['a', 'active']]);
+    expect(rows.map((r) => [r.id, r.status])).toEqual([
+      ['old', 'stopped'],
+      ['a', 'active'],
+    ]);
   });
 });

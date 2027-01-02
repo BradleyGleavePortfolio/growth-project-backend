@@ -5,8 +5,8 @@
  * sub-coach the head coach delegated them to) keeps every one.
  *
  * One table over every coach-facing notification type that names a client,
- * each written by its real writer at 23:00 in the reader's zone (so every push
- * waits in the outbox for 08:00, like the eating-disorder alert push), every
+ * each written by its real writer at 23:00 in the zone of a reader who picked
+ * quiet hours (so every push waits in the outbox for 08:00), every
  * path that serves it (the inbox list, its unread count, the badge, mark read,
  * mark all read, and the push at send time), and every reader: the current
  * direct coach and the current delegated sub-coach get each one; a sub-coach
@@ -39,6 +39,7 @@ import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../src/prisma.service';
 import type { AuthedRequest } from '../src/auth/auth-request';
 import { fakeOf } from './ai-egress/ai-egress.fakes';
+import { PICKED_21_TO_8 } from './utils/picked-hours';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 import { whereMatches } from './utils/notification-where';
 
@@ -97,7 +98,14 @@ function world(reader: string, roster = 1) {
   const w = pushOutboxWorld({
     now: () => clock,
     tokens: { [reader]: TOKEN },
-    prefs: { [reader]: { timezone: 'America/New_York', timezone_updated_at: NIGHT, muted: false } },
+    prefs: {
+      [reader]: {
+        ...PICKED_21_TO_8,
+        timezone: 'America/New_York',
+        timezone_updated_at: NIGHT,
+        muted: false,
+      },
+    },
   });
   const inbox: Row[] = [];
   const hits = (where: unknown) => inbox.filter((r) => whereMatches(r, where));

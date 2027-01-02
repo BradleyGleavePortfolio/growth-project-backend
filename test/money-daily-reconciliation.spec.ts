@@ -51,7 +51,10 @@ function moneyWorld(list: P[]) {
     updated_at: new Date(Date.UTC(2026, 0, 1, 0, 0, i)),
     _kind: p.kind,
   }));
-  const snapshots = new Map<string, { purchase_id: string; status: string; last_checked_at: Date }>();
+  const snapshots = new Map<
+    string,
+    { purchase_id: string; status: string; last_checked_at: Date }
+  >();
   const findManyCalls: unknown[] = [];
   const byId = (id: string) => purchases.find((p) => p.id === id)!;
   const prisma = {
@@ -76,8 +79,20 @@ function moneyWorld(list: P[]) {
         // `drift`: the ledger is short by 500 cents.
         const dest = p._kind === 'drift' ? 9_300 : 9_800;
         return [
-          { purchase_id: p.id, kind: 'destination', amount_cents: dest, reversed_cents: 0, status: 'posted' },
-          { purchase_id: p.id, kind: 'application_fee', amount_cents: 200, reversed_cents: 0, status: 'posted' },
+          {
+            purchase_id: p.id,
+            kind: 'destination',
+            amount_cents: dest,
+            reversed_cents: 0,
+            status: 'posted',
+          },
+          {
+            purchase_id: p.id,
+            kind: 'application_fee',
+            amount_cents: 200,
+            reversed_cents: 0,
+            status: 'posted',
+          },
         ];
       }),
       findFirst: jest.fn(async () => null),
@@ -203,11 +218,21 @@ describe('ReconciliationService.runSweep (MONEY-DAILY additions)', () => {
 
   it('the admin run-sweeper route keeps its three-number answer', async () => {
     const reconciliation = {
-      runSweep: jest.fn(async () => ({ scanned: 3, drifted: 1, unknown: 1, failed: 1, outcomes: [{ purchase_id: 'x', status: 'ok' }] })),
+      runSweep: jest.fn(async () => ({
+        scanned: 3,
+        drifted: 1,
+        unknown: 1,
+        failed: 1,
+        outcomes: [{ purchase_id: 'x', status: 'ok' }],
+      })),
     };
     const ctl = Object.create(AdminPaymentOpsController.prototype) as AdminPaymentOpsController;
     (ctl as any).reconciliation = reconciliation;
-    await expect(ctl.runReconciliationSweeper('500')).resolves.toEqual({ scanned: 3, drifted: 1, unknown: 1 });
+    await expect(ctl.runReconciliationSweeper('500')).resolves.toEqual({
+      scanned: 3,
+      drifted: 1,
+      unknown: 1,
+    });
     expect(reconciliation.runSweep).toHaveBeenCalledWith(200);
   });
 });
@@ -241,22 +266,41 @@ describe('ReconciliationDailyCron: every purchase, every day', () => {
     const r = await cron.runOnce(now, 'm1', noPause);
     expect(r).toMatchObject({ ran: true, verdict: 'clean', batches: 3, alerted: true });
     if (!r.ran) throw new Error('unreachable');
-    expect(r.tally).toEqual({ checked: 120, ok: 120, drift: 0, unknown: 0, failed: 0, stopped: null });
+    expect(r.tally).toEqual({
+      checked: 120,
+      ok: 120,
+      drift: 0,
+      unknown: 0,
+      failed: 0,
+      stopped: null,
+    });
     expect(world.snapshots.size).toBe(120);
     expect(world.findManyCalls.map((c: any) => c.take)).toEqual([50, 50, 50]);
     // Paced between batches, not before the first.
     expect(noPause.mock.calls).toEqual([[PACE_MS], [PACE_MS]]);
     expect(users.user.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { role: 'owner', deleted_at: null, deletion_scheduled_at: null } }),
+      expect.objectContaining({
+        where: { role: 'owner', deleted_at: null, deletion_scheduled_at: null },
+      }),
     );
     expect(notes.pushToUser).toHaveBeenCalledTimes(1);
-    const [uid, title, body, data, signal, route] = notes.pushToUser.mock.calls[0] as unknown as any[];
-    expect([uid, title, body]).toEqual(['owner-1', 'Money check: clean', 'Checked 120 purchases against Stripe. Every one matches.']);
-    expect(data).toEqual({ type: 'money_check', verdict: 'clean', actionScreen: 'NotificationCenter' });
+    const [uid, title, body, data, signal, route] = notes.pushToUser.mock
+      .calls[0] as unknown as any[];
+    expect([uid, title, body]).toEqual([
+      'owner-1',
+      'Money check: clean',
+      'Checked 120 purchases against Stripe. Every one matches.',
+    ]);
+    expect(data).toEqual({
+      type: 'money_check',
+      verdict: 'clean',
+      actionScreen: 'NotificationCenter',
+    });
     expect(signal).toBeUndefined();
     expect(route).toEqual({
       kind: NotificationKind.COACH_ALERT,
       passesMuteAll: true,
+      daytime: true,
       dedupeKey: `money_daily:${now.toISOString().slice(0, 10)}`,
     });
     expect(notes.createNotification).toHaveBeenCalledTimes(1);
@@ -265,7 +309,15 @@ describe('ReconciliationDailyCron: every purchase, every day', () => {
       kind: NotificationKind.COACH_ALERT,
       channel: 'inapp',
       body: 'Checked 120 purchases against Stripe. Every one matches.',
-      payload: { type: 'money_check', title: 'Money check: clean', verdict: 'clean', checked: 120, drift: 0, unknown: 0, failed: 0 },
+      payload: {
+        type: 'money_check',
+        title: 'Money check: clean',
+        verdict: 'clean',
+        checked: 120,
+        drift: 0,
+        unknown: 0,
+        failed: 0,
+      },
     });
   });
 
@@ -299,7 +351,14 @@ describe('ReconciliationDailyCron: every purchase, every day', () => {
     const r = await cron.runOnce(NOW(), 'm1', noPause);
     expect(r).toMatchObject({ ran: true, verdict: 'needs_review' });
     if (!r.ran) throw new Error('unreachable');
-    expect(r.tally).toEqual({ checked: 46, ok: 40, drift: 2, unknown: 3, failed: 1, stopped: null });
+    expect(r.tally).toEqual({
+      checked: 46,
+      ok: 40,
+      drift: 2,
+      unknown: 3,
+      failed: 1,
+      stopped: null,
+    });
     const [, title, body] = notes.pushToUser.mock.calls[0] as unknown as any[];
     expect(title).toBe('Money check: needs review');
     expect(body).toBe(
@@ -315,7 +374,14 @@ describe('ReconciliationDailyCron: every purchase, every day', () => {
     if (!r.ran) throw new Error('did not run');
     // boom comes back in every batch (no snapshot); batch 3 is short.
     expect(r.batches).toBe(3);
-    expect(r.tally).toEqual({ checked: 121, ok: 120, drift: 0, unknown: 0, failed: 1, stopped: null });
+    expect(r.tally).toEqual({
+      checked: 121,
+      ok: 120,
+      drift: 0,
+      unknown: 0,
+      failed: 1,
+      stopped: null,
+    });
     expect(world.snapshots.size).toBe(120);
   });
 
@@ -324,7 +390,14 @@ describe('ReconciliationDailyCron: every purchase, every day', () => {
     const r = await cron.runOnce(NOW(), 'm1', noPause);
     if (!r.ran) throw new Error('did not run');
     expect(r.batches).toBe(2);
-    expect(r.tally).toEqual({ checked: 50, ok: 0, drift: 0, unknown: 0, failed: 50, stopped: 'no_progress' });
+    expect(r.tally).toEqual({
+      checked: 50,
+      ok: 0,
+      drift: 0,
+      unknown: 0,
+      failed: 50,
+      stopped: 'no_progress',
+    });
     expect(r.verdict).toBe('needs_review');
     const [, , body] = notes.pushToUser.mock.calls[0] as unknown as any[];
     expect(body).toBe(
@@ -372,7 +445,9 @@ describe('ReconciliationDailyCron: every purchase, every day', () => {
     const { cron, notes } = cronFor([]);
     const r = await cron.runOnce(NOW(), 'm1', noPause);
     expect(r).toMatchObject({ ran: true, verdict: 'clean', batches: 1 });
-    expect((notes.pushToUser.mock.calls[0] as unknown as any[])[2]).toBe('No purchases to check today.');
+    expect((notes.pushToUser.mock.calls[0] as unknown as any[])[2]).toBe(
+      'No purchases to check today.',
+    );
   });
 });
 
@@ -382,7 +457,12 @@ describe('ReconciliationDailyCron: one machine, the off switch, the owner', () =
     async (offsetMs) => {
       const { lease } = leaseFor();
       const a = cronFor(many(2, 'ok'), { lease });
-      const second = new ReconciliationDailyCron(lease, a.world.svc, a.notes as any, a.users as any);
+      const second = new ReconciliationDailyCron(
+        lease,
+        a.world.svc,
+        a.notes as any,
+        a.users as any,
+      );
       const now = NOW();
       const first = await a.cron.runOnce(now, 'machine-a', noPause);
       const again = await second.runOnce(new Date(now.getTime() + offsetMs), 'machine-b', noPause);
@@ -398,7 +478,10 @@ describe('ReconciliationDailyCron: one machine, the off switch, the owner', () =
     const a = cronFor(many(5, 'ok'), { lease });
     const b = cronFor(many(5, 'ok'), { lease });
     const now = NOW();
-    const [ra, rb] = await Promise.all([a.cron.runOnce(now, 'm-a', noPause), b.cron.runOnce(now, 'm-b', noPause)]);
+    const [ra, rb] = await Promise.all([
+      a.cron.runOnce(now, 'm-a', noPause),
+      b.cron.runOnce(now, 'm-b', noPause),
+    ]);
     const results = [ra, rb].map((r) => (r.ran ? 'ran' : r.reason)).sort();
     expect(results).toEqual(['lock_held', 'ran']);
     expect(a.notes.pushToUser.mock.calls.length + b.notes.pushToUser.mock.calls.length).toBe(1);
@@ -414,8 +497,15 @@ describe('ReconciliationDailyCron: one machine, the off switch, the owner', () =
     expect(rows[0]).toMatchObject({ name: 'reconciliation-daily' });
     expect(new Date(rows[0].lease_until as Date).toISOString()).toBe('2026-10-02T00:00:00.000Z');
     // A retry or a late machine any time later the same UTC day: nothing runs, nothing is sent.
-    for (const at of ['2026-10-01T11:00:00.001Z', '2026-10-01T12:30:00.000Z', '2026-10-01T23:59:59.999Z']) {
-      await expect(b.runOnce(new Date(at), 'm2', noPause)).resolves.toEqual({ ran: false, reason: 'lock_held' });
+    for (const at of [
+      '2026-10-01T11:00:00.001Z',
+      '2026-10-01T12:30:00.000Z',
+      '2026-10-01T23:59:59.999Z',
+    ]) {
+      await expect(b.runOnce(new Date(at), 'm2', noPause)).resolves.toEqual({
+        ran: false,
+        reason: 'lock_held',
+      });
     }
     expect(a.notes.createNotification).toHaveBeenCalledTimes(1);
     expect(a.notes.pushToUser).toHaveBeenCalledTimes(1);
@@ -425,11 +515,19 @@ describe('ReconciliationDailyCron: one machine, the off switch, the owner', () =
   });
 
   it('FIX-1225 (a): dayLeaseUntil is the next UTC midnight, never shorter than LEASE_TTL_MS', () => {
-    expect(dayLeaseUntil(new Date('2026-10-01T11:00:00Z')).toISOString()).toBe('2026-10-02T00:00:00.000Z');
-    expect(dayLeaseUntil(new Date('2026-10-01T00:00:00Z')).toISOString()).toBe('2026-10-02T00:00:00.000Z');
+    expect(dayLeaseUntil(new Date('2026-10-01T11:00:00Z')).toISOString()).toBe(
+      '2026-10-02T00:00:00.000Z',
+    );
+    expect(dayLeaseUntil(new Date('2026-10-01T00:00:00Z')).toISOString()).toBe(
+      '2026-10-02T00:00:00.000Z',
+    );
     // A run started at 23:30 UTC keeps its lease for the whole budget.
-    expect(dayLeaseUntil(new Date('2026-10-01T23:30:00Z')).toISOString()).toBe('2026-10-02T00:30:00.000Z');
-    expect(dayLeaseUntil(new Date('2026-12-31T11:00:00Z')).toISOString()).toBe('2027-01-01T00:00:00.000Z');
+    expect(dayLeaseUntil(new Date('2026-10-01T23:30:00Z')).toISOString()).toBe(
+      '2026-10-02T00:30:00.000Z',
+    );
+    expect(dayLeaseUntil(new Date('2026-12-31T11:00:00Z')).toISOString()).toBe(
+      '2027-01-01T00:00:00.000Z',
+    );
   });
 
   it('FIX-1225 (c): the inbox row is written with sender_words, so it keeps the whole body', async () => {
@@ -441,9 +539,17 @@ describe('ReconciliationDailyCron: one machine, the off switch, the owner', () =
   });
 
   it('a lease read error skips the day without sending anything', async () => {
-    const lease = { tryAcquire: jest.fn(async () => { throw new Error('db'); }), release: jest.fn() };
+    const lease = {
+      tryAcquire: jest.fn(async () => {
+        throw new Error('db');
+      }),
+      release: jest.fn(),
+    };
     const { cron, notes } = cronFor(many(2, 'ok'), { lease: lease as any });
-    await expect(cron.runOnce(NOW(), 'm1', noPause)).resolves.toEqual({ ran: false, reason: 'lock_error' });
+    await expect(cron.runOnce(NOW(), 'm1', noPause)).resolves.toEqual({
+      ran: false,
+      reason: 'lock_error',
+    });
     expect(notes.pushToUser).not.toHaveBeenCalled();
   });
 
@@ -453,7 +559,10 @@ describe('ReconciliationDailyCron: one machine, the off switch, the owner', () =
     expect(reconciliationDailyEnabled({ RECONCILIATION_DAILY_ENABLED: 'false' })).toBe(false);
     process.env.RECONCILIATION_DAILY_ENABLED = 'false';
     const { cron, world, notes } = cronFor(many(2, 'ok'));
-    await expect(cron.runOnce(NOW(), 'm1', noPause)).resolves.toEqual({ ran: false, reason: 'disabled' });
+    await expect(cron.runOnce(NOW(), 'm1', noPause)).resolves.toEqual({
+      ran: false,
+      reason: 'disabled',
+    });
     expect(world.prisma.clientPurchase.findMany).not.toHaveBeenCalled();
     expect(notes.pushToUser).not.toHaveBeenCalled();
   });
@@ -468,7 +577,10 @@ describe('ReconciliationDailyCron: one machine, the off switch, the owner', () =
   it('a send that throws never throws out of the run', async () => {
     const { cron, notes } = cronFor(many(2, 'ok'));
     notes.pushToUser.mockRejectedValueOnce(new Error('expo down'));
-    await expect(cron.runOnce(NOW(), 'm1', noPause)).resolves.toMatchObject({ ran: true, alerted: false });
+    await expect(cron.runOnce(NOW(), 'm1', noPause)).resolves.toMatchObject({
+      ran: true,
+      alerted: false,
+    });
   });
 
   it('the push passes Mute all (a money alert) and an ordinary coach_alert push does not', async () => {
@@ -476,14 +588,16 @@ describe('ReconciliationDailyCron: one machine, the off switch, the owner', () =
     await cron.runOnce(NOW(), 'm1', noPause);
     const route = (notes.pushToUser.mock.calls[0] as unknown as any[])[5];
     const mutedAllOn = { muted: true };
-    expect(pushAllowedByPreferences(mutedAllOn, route.kind, { passesMuteAll: route.passesMuteAll })).toBe(true);
+    expect(
+      pushAllowedByPreferences(mutedAllOn, route.kind, { passesMuteAll: route.passesMuteAll }),
+    ).toBe(true);
     expect(pushAllowedByPreferences(mutedAllOn, NotificationKind.COACH_ALERT)).toBe(false);
   });
 });
 
 // KT-4: the real send path (NotificationsService.pushToUser -> outbox -> worker), the owner with Mute all on,
-// in Pacific time, at the run's 04:00 PDT: the push waits for 08:00 and then goes; one row, to the owner only.
-describe('ReconciliationDailyCron through the real push path (Mute all on, quiet hours, recipient exact)', () => {
+// in Pacific time, at the run's 04:00 PDT: the push keeps to the day (QUIET-ZERO), so it goes at 08:00; one row, to the owner only.
+describe('ReconciliationDailyCron through the real push path (Mute all on, the time of day, recipient exact)', () => {
   it('LS-1225 B3: the real inbox keeps the complete counts and stopped-early warning', async () => {
     const world = pushOutboxWorld({ now: NOW });
     const inbox: Array<Record<string, unknown>> = [];
@@ -501,13 +615,25 @@ describe('ReconciliationDailyCron through the real push path (Mute all on, quiet
     );
     const money = moneyWorld([...many(10, 'drift'), ...many(10, 'unknown'), ...many(30, 'throws')]);
     const realSweep = money.svc.runSweep.bind(money.svc);
-    jest.spyOn(money.svc, 'runSweep')
+    jest
+      .spyOn(money.svc, 'runSweep')
       .mockImplementationOnce((...args) => realSweep(...args))
       .mockRejectedValueOnce(new Error('next batch unavailable'));
-    const cron = new ReconciliationDailyCron(leaseFor().lease, money.svc, notifications, userTable() as any);
+    const cron = new ReconciliationDailyCron(
+      leaseFor().lease,
+      money.svc,
+      notifications,
+      userTable() as any,
+    );
     const result = await cron.runOnce(NOW(), 'machine-a', noPause);
     if (!result.ran) throw new Error('daily run did not start');
-    expect(result.tally).toMatchObject({ checked: 50, drift: 10, unknown: 10, failed: 30, stopped: 'error' });
+    expect(result.tally).toMatchObject({
+      checked: 50,
+      drift: 10,
+      unknown: 10,
+      failed: 30,
+      stopped: 'error',
+    });
     expect(inbox).toHaveLength(1);
     expect(inbox[0].body).toBe(dailyAlertCopy(result.tally).body);
     expect(inbox[0].body).toContain('The check stopped early before it reached every purchase.');
@@ -525,23 +651,42 @@ describe('ReconciliationDailyCron through the real push path (Mute all on, quiet
         }),
       },
     };
-    const notifications = new NotificationsService(stub<ConstructorParameters<typeof NotificationsService>[0]>(db));
+    const notifications = new NotificationsService(
+      stub<ConstructorParameters<typeof NotificationsService>[0]>(db),
+    );
     const long = 'x'.repeat(200);
-    await notifications.createNotification({ user_id: 'u1', kind: NotificationKind.COACH_ALERT, body: long, channel: 'inapp' });
     await notifications.createNotification({
-      user_id: 'u1', kind: NotificationKind.COACH_ALERT, body: long, channel: 'inapp', sender_words: true,
+      user_id: 'u1',
+      kind: NotificationKind.COACH_ALERT,
+      body: long,
+      channel: 'inapp',
+    });
+    await notifications.createNotification({
+      user_id: 'u1',
+      kind: NotificationKind.COACH_ALERT,
+      body: long,
+      channel: 'inapp',
+      sender_words: true,
     });
     expect(inbox.map((r) => String(r.body).length)).toEqual([160, 200]);
     expect(inbox[1]).not.toHaveProperty('sender_words');
   });
 
-  it('Mute all on: the owner still gets it; inside quiet hours it waits for 08:00 Pacific; nobody else gets anything', async () => {
+  it('Mute all on: the owner still gets it; at 04:00 it waits for 08:00 Pacific; nobody else gets anything', async () => {
     const LA = 'America/Los_Angeles';
     const clock = { at: new Date('2026-10-06T11:00:00Z') }; // 04:00 PDT, the cron's hour
     const owner = 'owner-qh';
     const world = pushOutboxWorld({
       now: () => clock.at,
-      prefs: { [owner]: { muted: true, coach_alert_inapp: true, coach_alert_push: true, timezone: LA, timezone_updated_at: new Date('2026-01-01T00:00:00Z') } },
+      prefs: {
+        [owner]: {
+          muted: true,
+          coach_alert_inapp: true,
+          coach_alert_push: true,
+          timezone: LA,
+          timezone_updated_at: new Date('2026-01-01T00:00:00Z'),
+        },
+      },
     });
     world.tokens[owner] = 'ExponentPushToken[moneydailyowner0000]';
     world.tokens['coach-x'] = 'ExponentPushToken[moneydailycoach0000]';
@@ -556,7 +701,9 @@ describe('ReconciliationDailyCron through the real push path (Mute all on, quiet
         }),
       },
     };
-    const sent = jest.fn(async (m: unknown[]) => m.map((_x, i) => ({ status: 'ok', id: `t-${i}` })));
+    const sent = jest.fn(async (m: unknown[]) =>
+      m.map((_x, i) => ({ status: 'ok', id: `t-${i}` })),
+    );
     class Clocked extends PushDeliveryService {
       protected now(): Date {
         return new Date(clock.at.getTime());
@@ -574,20 +721,30 @@ describe('ReconciliationDailyCron through the real push path (Mute all on, quiet
       delivery,
     );
     const money = moneyWorld([...many(3, 'ok'), ...many(1, 'drift')]);
-    const cron = new ReconciliationDailyCron(leaseFor().lease, money.svc, svc, userTable({ id: owner }) as any);
+    const cron = new ReconciliationDailyCron(
+      leaseFor().lease,
+      money.svc,
+      svc,
+      userTable({ id: owner }) as any,
+    );
     const r = await cron.runOnce(new Date(Date.now() - 1_000), 'm1', noPause);
     expect(r).toMatchObject({ ran: true, verdict: 'needs_review', alerted: true });
     // The inbox row: the owner's, counts only.
     expect(inbox).toHaveLength(1);
     expect(inbox[0]).toMatchObject({ user_id: owner, kind: NotificationKind.COACH_ALERT });
     expect(String(inbox[0].body)).toBe("Checked 4 purchases against Stripe. 1 doesn't match.");
-    expect(inbox[0].payload).toMatchObject({ title: 'Money check: needs review', verdict: 'needs_review', checked: 4, drift: 1 });
+    expect(inbox[0].payload).toMatchObject({
+      title: 'Money check: needs review',
+      verdict: 'needs_review',
+      checked: 4,
+      drift: 1,
+    });
     // The push: queued for the owner only, held to 08:00 PDT (15:00Z), carrying the Mute all pass.
     expect(world.rows).toHaveLength(1);
     expect(world.rows[0]).toMatchObject({
       user_id: owner,
       kind: NotificationKind.COACH_ALERT,
-      deferred_reason: 'quiet_hours',
+      deferred_reason: 'daytime',
       not_before: new Date('2026-10-06T15:00:00Z'),
       context: { passesMuteAll: true },
     });
@@ -607,10 +764,22 @@ describe('ReconciliationDailyCron through the real push path (Mute all on, quiet
 });
 
 describe('dailyAlertCopy / dailyVerdict', () => {
-  const t = (p: Partial<DailyTally>): DailyTally => ({ checked: 1, ok: 1, drift: 0, unknown: 0, failed: 0, stopped: null, ...p });
+  const t = (p: Partial<DailyTally>): DailyTally => ({
+    checked: 1,
+    ok: 1,
+    drift: 0,
+    unknown: 0,
+    failed: 0,
+    stopped: null,
+    ...p,
+  });
   it('singular and plural read right', () => {
-    expect(dailyAlertCopy(t({})).body).toBe('Checked 1 purchase against Stripe. Every one matches.');
-    expect(dailyAlertCopy(t({ checked: 1, ok: 0, drift: 1 })).body).toBe("Checked 1 purchase against Stripe. 1 doesn't match.");
+    expect(dailyAlertCopy(t({})).body).toBe(
+      'Checked 1 purchase against Stripe. Every one matches.',
+    );
+    expect(dailyAlertCopy(t({ checked: 1, ok: 0, drift: 1 })).body).toBe(
+      "Checked 1 purchase against Stripe. 1 doesn't match.",
+    );
   });
   it('clean needs every purchase reached and matched', () => {
     expect(dailyVerdict(t({}))).toBe('clean');
