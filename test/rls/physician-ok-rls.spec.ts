@@ -76,4 +76,22 @@ if (!DB_URL && process.env.CI === 'true') {
     expect(await rowsAs(coach, 'coach', READ)).toEqual(day);
     expect(await rowsAs(stranger, 'coach', READ)).toEqual([]);
   });
+
+  it('LS: five taps at once keep one day; without a yes nothing is kept; no client sets it on the row of another', async () => {
+    const service = new OnboardingService(prisma as PrismaService, {} as WorkoutBuilderService);
+    expect(await rowsAs(other, 'student', SET)).toHaveLength(0);
+    expect(await rowsAs(other, 'student', READ)).toEqual([]);
+    const days = await Promise.all(
+      [1, 2, 3, 4, 5].map((h) => service.sayPhysicianOk(other, new Date(`2027-01-03T0${h}:00:00.000Z`))),
+    );
+    await service.sayPhysicianOk(other);
+    const end = (await service.getOnboarding(other)).physician_ok_at;
+    expect(days.map((d) => d.physician_ok_at)).toEqual(Array(5).fill(end));
+    await prisma.clientOnboardingIntake.update({
+      where: { client_id: other },
+      data: { screening_any_yes: false, physician_ok_at: null },
+    });
+    expect(await service.sayPhysicianOk(other)).toEqual({ physician_ok_at: null });
+    expect(await service.sayPhysicianOk(randomUUID())).toEqual({ physician_ok_at: null });
+  });
 });
