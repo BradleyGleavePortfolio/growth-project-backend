@@ -31,6 +31,7 @@ import { VoiceErasureService } from '../../src/community/voice/voice-erasure';
 import { VoiceUploadProvider } from '../../src/community/voice/voice-upload.provider';
 import { PrismaService } from '../../src/prisma.service';
 import { exportedProfile, PROFILE_EXPORT_OMIT } from '../../src/profile-picture/profile-export';
+import { ProfilePictureController } from '../../src/profile-picture/profile-picture.controller';
 import { ProfilePictureService } from '../../src/profile-picture/profile-picture.service';
 import { cast } from '../engagement/_fake-db';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -306,5 +307,92 @@ const stored = cast<Deps[3]>({
     } finally {
       await prisma.$disconnect();
     }
+  });
+
+  // LS round 2: a link that is kept must not outlive the right to see it.
+  describe('LS round 2: the kept link', () => {
+    const signs = () => storage.calls.filter((c) => c.startsWith('sign-all')).length;
+    const ask = async (viewer: string, who: string, community = true) =>
+      (await pictures.linksFor(viewer, [who], community)).get(who) ?? null;
+
+    it('is really kept, and is refused at once after switch, block, change, removal, move and deletion', async () => {
+      const id = await person('student', H);
+      const friend = await person('student', H);
+      const first = await add(id);
+      await pictures.showInCommunity(id, true);
+      expect(await ask(friend, id)).toBe(linkTo(first));
+      const n = signs();
+      expect(await ask(friend, id)).toBe(linkTo(first));
+      expect(await ask(H, id)).toBe(linkTo(first));
+      expect(signs()).toBe(n); // kept: storage is not asked again
+      // switch off, warm
+      await pictures.showInCommunity(id, false);
+      expect([await ask(friend, id), await ask(H, id)]).toEqual([null, linkTo(first)]);
+      await pictures.showInCommunity(id, true);
+      // block, warm, either way
+      for (const pair of [
+        { blocker_id: id, blocked_id: friend },
+        { blocker_id: friend, blocked_id: id },
+      ]) {
+        await db.userBlock.create({ data: pair });
+        expect(await ask(friend, id)).toBeNull();
+        await db.userBlock.deleteMany({ where: pair });
+        expect(await ask(friend, id)).toBe(linkTo(first));
+      }
+      expect(signs()).toBe(n);
+      // change, warm: the old link opens nothing (the file is gone), the new one is given at once
+      const second = await add(id);
+      expect(files.has(first)).toBe(false);
+      expect(await ask(friend, id)).toBe(linkTo(second));
+      // removed, warm
+      await pictures.remove(id);
+      expect([await ask(friend, id), await ask(H, id), files.has(second)]).toEqual([null, null, false]);
+      // moved to another coach, warm
+      const third = await add(id);
+      expect(await ask(H, id, false)).toBe(linkTo(third));
+      await db.user.update({ where: { id }, data: { coach_id: N } });
+      expect([await ask(H, id, false), await ask(N, id, false)]).toEqual([null, linkTo(third)]);
+      // account ended, warm
+      await db.user.update({ where: { id }, data: { deleted_at: new Date() } });
+      expect(await ask(N, id, false)).toBeNull();
+    });
+
+    it('a removal while the link is being signed: the next read has none', async () => {
+      const id = await person('student', H);
+      await add(id);
+      const fresh = new ProfilePictureService(cast(db), store, egress);
+      storage.meanwhile = { at: /^sign-all/, run: () => pictures.remove(id) };
+      await fresh.linksFor(H, [id]);
+      expect((await fresh.linksFor(H, [id])).size).toBe(0);
+    });
+
+    it('the links told to end by expires_at live at least that long', async () => {
+      const id = await person('student', H);
+      const key = await add(id);
+      let signedAt = 0;
+      const clock = jest.spyOn(Date, 'now');
+      const t0 = 1_800_000_000_000;
+      try {
+        clock.mockReturnValue(t0);
+        const own = new ProfilePictureService(cast(db), store, egress);
+        const controller = new ProfilePictureController(own);
+        const req = cast<Parameters<ProfilePictureController['people']>[0]>({ user: { id: H } });
+        await controller.people(req, cast({ ids: [id] }));
+        signedAt = t0;
+        clock.mockReturnValue(t0 + 299_000);
+        const n = signs();
+        const answer = await controller.people(req, cast({ ids: [id] }));
+        const mine = await own.own(id);
+        expect(signs()).toBe(n);
+        expect(answer.pictures[id]).toBe(linkTo(key));
+        const end = signedAt + 900_000;
+        expect({
+          own: Date.parse(mine.expires_at) <= end,
+          people: Date.parse(answer.expires_at) <= end,
+        }).toEqual({ own: true, people: true });
+      } finally {
+        clock.mockRestore();
+      }
+    });
   });
 });
