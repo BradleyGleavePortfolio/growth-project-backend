@@ -23,6 +23,7 @@
 //   * recent_check_ins (last 3)
 
 import type { DayCounts } from '../../coach/not-done';
+import type { FoodsWithoutNumber } from '../../food/food-not-known';
 
 export type GoalType = 'fat_loss' | 'muscle_gain' | 'maintenance' | string;
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active' | string;
@@ -72,6 +73,7 @@ export interface ClientContextTodaySummary {
   protein_g: number;
   carbs_g: number;
   fat_g: number;
+  foods_without_number?: FoodsWithoutNumber;
   remaining_calories: number | null;
   remaining_protein_g: number | null;
   pct_calories: number | null;
@@ -109,6 +111,7 @@ export interface ClientContextFoodLogTotals {
   avg_protein_g: number;
   avg_carbs_g: number;
   avg_fat_g: number;
+  foods_without_number?: FoodsWithoutNumber;
 }
 
 export interface ClientContextCoach {

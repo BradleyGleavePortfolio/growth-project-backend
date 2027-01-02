@@ -648,6 +648,72 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       expect((await fields(w)).plan_closed).toBe(false);
     });
 
+    it('ended by the payment service: the app is told which plan, since when and what stays; never to pay it', async () => {
+      const w = await world();
+      await unpaid(w, 14);
+      expect((await home(w)).ended_unpaid).toBeNull();
+      await ends(w.sub);
+      const told = {
+        ...{ purchase_id: w.plan, plan_name: PLAN, kept_plan_name: FREE, coach_name: 'Sam' },
+        ...{ amount_cents: 4900, currency: 'usd' },
+        failed_at: new Date(T0).toISOString(),
+        ended_at: expect.stringMatching(/^2026-10-19T/),
+      };
+      // An app that does not know the field goes on showing nothing: no card can bring this plan back.
+      const at = await home(w);
+      expect(at).toMatchObject({ state: 'none', purchase_id: null, plan_closed: false });
+      expect({ ...at.ended_unpaid, failed_at: told.failed_at }).toEqual(told);
+      expect(at.ended_unpaid.failed_at).toMatch(/^2026-10-05T/);
+      // A plan bought again from the same coach ends it, a free package does not.
+      await buy(w.sam, w.riley, await pack(w.sam, 'Another gift', []), null);
+      expect((await home(w)).ended_unpaid).toMatchObject({ kept_plan_name: 'Another gift' });
+      await buy(w.sam, w.riley, await pack(w.sam, PLAN, []), `sub_${randomUUID()}`);
+      expect((await home(w)).ended_unpaid).toBeNull();
+    });
+
+    it('ended unpaid, and the old bill is paid after all: it is told no more, and what is open stays as it was', async () => {
+      const w = await world();
+      const receipt = {
+        purchase_id: w.plan,
+        coach_user_id: w.sam,
+        platform_bps: 0,
+        gross_cents: 4900,
+      };
+      // The month before was paid: that is not the bill that failed.
+      await prisma.chargeSettlement.create({
+        data: {
+          ...{ ...receipt, stripe_charge_id: `ch_before_${w.plan}` },
+          created_at: new Date('2026-09-05T16:10:00Z'),
+        },
+      });
+      await unpaid(w, 14);
+      await ends(w.sub);
+      expect((await home(w)).ended_unpaid).toMatchObject({ purchase_id: w.plan });
+      const before = await sees(w);
+      expect(before).toEqual(CLOSED);
+      jest.setSystemTime(on(15));
+      const paid = { ...invoice(w.sub), amount_paid: 4900, status: 'paid' };
+      await tell('invoice.paid', w.sub, { ...paid, charge: `ch_late_${w.plan}` });
+      expect(await home(w)).toMatchObject({ state: 'none', ended_unpaid: null });
+      expect(await sees(w)).toEqual(before);
+    });
+
+    it('ended by the client, or moved to another coach since: nothing is told', async () => {
+      const [w, gone] = [await world(), await world()];
+      await unpaid(w, 12);
+      await cancel(w);
+      expect((await home(w)).ended_unpaid).toBeNull();
+      jest.setSystemTime(Date.parse('2026-10-02T14:00:00Z'));
+      await unpaid(gone, 14);
+      await ends(gone.sub);
+      expect((await home(gone)).ended_unpaid).not.toBeNull();
+      await prisma.clientPurchase.update({
+        where: { id: gone.plan },
+        data: { moved_away_at: new Date() },
+      });
+      expect((await home(gone)).ended_unpaid).toBeNull();
+    });
+
     it('a plan that ended while it was locked stays closed, also without a date of its end', async () => {
       const w = await world();
       await unpaid(w, 14);

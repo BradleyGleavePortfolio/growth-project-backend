@@ -178,8 +178,8 @@ interface FoodItemRow {
   serving_size_grams: number | string | { toString(): string };
   calories: number | string | { toString(): string };
   protein_g: number | string | { toString(): string };
-  carbs_g: number | string | { toString(): string };
-  fat_g: number | string | { toString(): string };
+  carbs_g: number | string | { toString(): string } | null;
+  fat_g: number | string | { toString(): string } | null;
   fiber_g: number | string | { toString(): string } | null;
   sugar_g: number | string | { toString(): string } | null;
   sodium_mg: number | string | { toString(): string } | null;
@@ -198,8 +198,9 @@ export interface FoodResult {
   serving_size_grams: number;
   calories: number;
   protein_g: number;
-  carbs_g: number;
-  fat_g: number;
+  /** Carbs and fat are null only for a food the person typed without them (food-not-known.ts). */
+  carbs_g: number | null;
+  fat_g: number | null;
   fiber_g: number | null;
   sugar_g: number | null;
   sodium_mg: number | null;
@@ -3211,8 +3212,8 @@ export class FoodService implements OnModuleInit {
       serving_size_grams: grams,
       calories: Number(item.calories),
       protein_g: Number(item.protein_g),
-      carbs_g: Number(item.carbs_g),
-      fat_g: Number(item.fat_g),
+      carbs_g: item.carbs_g != null ? Number(item.carbs_g) : null,
+      fat_g: item.fat_g != null ? Number(item.fat_g) : null,
       fiber_g: item.fiber_g != null ? Number(item.fiber_g) : null,
       sugar_g: item.sugar_g != null ? Number(item.sugar_g) : null,
       sodium_mg: item.sodium_mg != null ? Number(item.sodium_mg) : null,

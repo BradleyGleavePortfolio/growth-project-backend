@@ -54,9 +54,9 @@ const SUB: BuiltMealDto = {
     ai,
   );
   const built = new BuiltMealsService(prisma, log, ai);
-  // Fictional people, fresh ids per run. coach: the coach of a and b.
-  const [coach, a, b] = Array.from({ length: 3 }, () => randomUUID());
-  const supa = Object.fromEntries([coach, a, b].map((id) => [id, randomUUID()]));
+  // Fictional people, fresh ids per run. coach: the coach of a, b and c.
+  const [coach, a, b, c] = Array.from({ length: 4 }, () => randomUUID());
+  const supa = Object.fromEntries([coach, a, b, c].map((id) => [id, randomUUID()]));
   const asLog = (meal: BuiltMealDto, more: Partial<LogBuiltMealDto> = {}): LogBuiltMealDto => ({
     ...meal,
     date: '2027-01-04',
@@ -110,7 +110,7 @@ const SUB: BuiltMealDto = {
     expect(await security()).toEqual([]);
     await runSql('migration.sql');
     expect(await security()).toEqual([{ forced: true }]);
-    for (const id of [coach, a, b])
+    for (const id of [coach, a, b, c])
       await prisma.user.create({
         data: {
           id,
@@ -183,6 +183,35 @@ const SUB: BuiltMealDto = {
       { chain: 'chipotle', kcal: 435, last: { date: '2027-01-05' } },
       { chain: 'subway', kcal: 740, last: { meal_type: 'dinner' } },
     ]);
+  });
+
+  it('a meal turned off is not the usual and does not become it, and no other takes the place', async () => {
+    const rice = { ...BOWL, picks: [...BOWL.picks, { part: 'white-rice' }] };
+    const usual = async () => {
+      const { usuals, no_usual } = await built.usuals(c);
+      return [usuals.map((u) => u.kcal), no_usual];
+    };
+    expect(await usual()).toEqual([[], []]);
+    // The first one, and the next one.
+    expect((await built.add(c, asLog(BOWL, { usual: false }))).built?.usual).toBe(false);
+    const { entry } = await built.add(c, asLog(rice, { usual: false }));
+    expect(await usual()).toEqual([[], ['chipotle']]);
+    // A phone that says nothing: as it always was.
+    await built.change(c, entry.id, rice);
+    expect(await usual()).toEqual([[435], []]);
+    // Another meal turned off leaves the usual; the usual turned off leaves none.
+    await built.add(c, asLog(BOWL, { usual: false }));
+    expect(await usual()).toEqual([[435], []]);
+    expect((await built.change(c, entry.id, { ...rice, usual: false })).built?.usual).toBe(false);
+    expect(await usual()).toEqual([[], ['chipotle']]);
+    // The same picks with the numbers of an older menu are another row, and the same meal to the client.
+    await built.change(c, entry.id, { ...rice, usual: true });
+    await prisma.builtMeal.updateMany({
+      where: { user_id: c, usual: true },
+      data: { same_as: 'older numbers' },
+    });
+    await built.add(c, asLog(rice, { usual: false }));
+    expect(await usual()).toEqual([[], ['chipotle']]);
   });
 
   it('a refused meal writes nothing', async () => {

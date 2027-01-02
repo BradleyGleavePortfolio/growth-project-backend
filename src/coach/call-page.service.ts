@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
+import { foodsWithoutNumber } from '../food/food-not-known';
 import { resolveDisplayedTargets } from '../macros/macro-calculator';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { PrismaService } from '../prisma.service';
@@ -224,8 +225,10 @@ export class CallPageService {
     const logged_days = new Set(entries.map((e) => day(e.date))).size;
     const average = (key: 'calories' | 'protein_g' | 'carbs_g' | 'fat_g') =>
       Math.round(
-        entries.reduce((sum, e) => sum + e.food_item[key] * (e.quantity_multiplier || 1), 0) /
-          logged_days,
+        entries.reduce(
+          (sum, e) => sum + (e.food_item[key] ?? 0) * (e.quantity_multiplier || 1),
+          0,
+        ) / logged_days,
       );
     return {
       logged_days,
@@ -237,6 +240,7 @@ export class CallPageService {
             fat_g: average('fat_g'),
           }
         : null,
+      ...foodsWithoutNumber(entries),
     };
   }
 
