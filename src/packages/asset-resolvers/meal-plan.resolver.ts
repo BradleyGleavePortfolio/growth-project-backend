@@ -1,7 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { clientWeek } from '../../coach/client-week';
-import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone';
 import { PrismaService } from '../../prisma.service';
 import { ResolverSubCoachScope } from './sub-coach-scope.helper';
 import { MealPlanNotFoundError } from './assignable-asset-resolver.errors';
@@ -49,8 +47,6 @@ import type {
 // tx-honoring: every read + write uses `input.tx ?? this.prisma`. No nested
 // transaction is opened. The immediate-at-checkout fan-out passes `tx`; the
 // PR-10 cron path passes none.
-
-type Db = PrismaService | Prisma.TransactionClient;
 
 @Injectable()
 export class MealPlanAssetResolver implements AssignableAssetResolver {
@@ -111,7 +107,7 @@ export class MealPlanAssetResolver implements AssignableAssetResolver {
         daily_meal_plan_id: input.assetId,
         client_id: input.clientId,
         assigned_by_coach_id: acting.tenantCoachId,
-        starts_on: await this.firstDay(db, input.clientId),
+        starts_on: this.todayUtcDate(),
       },
       select: { id: true },
     });
@@ -119,7 +115,7 @@ export class MealPlanAssetResolver implements AssignableAssetResolver {
   }
 
   private async insertDripAssignment(args: {
-    db: Db;
+    db: Pick<PrismaService, 'dailyMealPlan' | 'dailyMealPlanAssignment'>;
     clientId: string;
     planId: string;
     tenantCoachId: string;
@@ -145,7 +141,7 @@ export class MealPlanAssetResolver implements AssignableAssetResolver {
           daily_meal_plan_id: planId,
           client_id: clientId,
           assigned_by_coach_id: tenantCoachId,
-          starts_on: await this.firstDay(db, clientId),
+          starts_on: this.todayUtcDate(),
           drip_drop_id: dropId,
         },
         select: { id: true },
@@ -189,15 +185,10 @@ export class MealPlanAssetResolver implements AssignableAssetResolver {
     if (!plan) throw new MealPlanNotFoundError(args.planId);
   }
 
-  /**
-   * The client's own today, so the plan is on their food page at once: an evening in America is the next day in UTC.
-   * Where the client is a day ahead of UTC, and where no zone is known, the UTC day, as the server's other reads count.
-   */
-  private async firstDay(db: Db, clientId: string): Promise<Date> {
+  private todayUtcDate(): Date {
     const now = new Date();
-    const utc = now.toISOString().slice(0, 10);
-    const zone = await resolveRecipientTimeZone(db, clientId);
-    const own = zone ? clientWeek(now, zone).today : utc;
-    return new Date(own < utc ? own : utc);
+    return new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    );
   }
 }
