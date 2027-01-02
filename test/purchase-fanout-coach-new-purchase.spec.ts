@@ -262,6 +262,10 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     await flush();
     const bodies = notifications.createNotification.mock.calls.map(([n]: any[]) => n.body);
     expect(bodies).toEqual([words, words]);
+    // What the phone is sent beside the words says the same amount.
+    const paid = trial ? 0 : 4900 + oneTimeCents;
+    const sent = notifications.createNotification.mock.calls.map(([n]: any[]) => n.payload.amount_cents);
+    expect(sent).toEqual([paid, paid]);
   });
 
   it('replay does not double-notify the coach', async () => {
