@@ -238,9 +238,8 @@ describe('ROMAN-COUNTS: which days Roman reads', () => {
       // Above the facts, not inside them.
       expect(text.indexOf(line)).toBeLessThan(text.indexOf('<client_data>'));
     }
-    // The food beside `today.date` is that of the UTC day, so that date stays, and the text says so.
-    expect(insight).toContain(`"date": "${now.slice(0, 10)}",\n    "calories": 0`);
-    expect(insight).toContain('today.date is the UTC day of the food beside it.');
+    // EVENING: the food beside `today.date` is that of the same day.
+    expect(insight).toContain(`"date": "${dateOf(n)}",\n    "calories": 0`);
     expect(program).not.toContain('today.date');
   });
 

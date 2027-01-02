@@ -10,6 +10,7 @@ import { AuthService } from '../src/auth/auth.service';
 import { ClientAIContextService } from '../src/ai/client-ai-context.service';
 import { MessagingService } from '../src/messaging/messaging.service';
 import { SubscriptionGuard } from '../src/billing/subscription.guard';
+import { localDateKey } from '../src/notifications/nudges/nudge-detector.service';
 
 // End-to-end smoke spec for the merged SaaS flow. Each describe block lines
 // up with one step in the manual runbook (docs/e2e-qa-runbook.md):
@@ -393,8 +394,8 @@ describe('E2E SaaS smoke — owner -> coach -> client -> AI -> messaging -> bill
   // ---- 5. AI sees the client's logged data + coach context ---------------
   describe('5. ClientAIContext surfaces logged app data + coach context', () => {
     it('aggregates 7d adherence from logged food entries and includes APP_PRESCRIBED markers', async () => {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+      // The days of a person whose zone nobody knows: those of Los Angeles.
+      const today = new Date(localDateKey(new Date(), 'America/Los_Angeles'));
       const yesterday = new Date(today);
       yesterday.setDate(yesterday.getDate() - 1);
 
