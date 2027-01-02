@@ -438,7 +438,11 @@ export class SubscriptionCheckoutService {
         ...base,
         OR: [
           { entitlement_active: true },
-          { trial_started_at: { not: null } },
+          // MONEY-WALK: a trial's plan that a refund or a dispute paused is left out, as a plan without a trial is.
+          {
+            trial_started_at: { not: null },
+            NOT: { status: { in: ['refunded', 'disputed', 'chargeback_lost'] } },
+          },
           { status: { in: ['past_due', 'unpaid'] } },
         ],
       },
