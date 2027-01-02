@@ -109,8 +109,8 @@ interface PrismaMock {
   workoutBuilderIdempotencyKey: {
     findUnique: jest.Mock;
     create: jest.Mock;
-    update: jest.Mock;
-    delete: jest.Mock;
+    updateMany: jest.Mock;
+    deleteMany: jest.Mock;
   };
   $transaction: jest.Mock;
   // MWB-2 G9: the clone's in-txn advisory lock runs via tx.$executeRaw. The
@@ -166,8 +166,8 @@ const makePrismaMock = (): PrismaMock => ({
   workoutBuilderIdempotencyKey: {
     findUnique: jest.fn(),
     create: jest.fn(),
-    update: jest.fn(),
-    delete: jest.fn(),
+    updateMany: jest.fn(),
+    deleteMany: jest.fn(),
   },
   // completeAssignment asks here whether a coach took the missing day off; no removal by default.
   auditLog: { findMany: jest.fn().mockResolvedValue([]) },
@@ -197,7 +197,7 @@ describe('WorkoutBuilderService', () => {
         ...data,
       }),
     );
-    prismaMock.workoutBuilderIdempotencyKey.update.mockResolvedValue({});
+    prismaMock.workoutBuilderIdempotencyKey.updateMany.mockResolvedValue({ count: 1 });
 
     // Default $transaction: run the callback with the mock itself as the tx
     // client (so tx.clientWorkoutAssignment.* etc. resolve to the same mocks).
@@ -378,7 +378,7 @@ describe('WorkoutBuilderService', () => {
           data: expect.objectContaining({ status: 'in_progress' }),
         }),
       );
-      expect(prismaMock.workoutBuilderIdempotencyKey.update).toHaveBeenCalledWith(
+      expect(prismaMock.workoutBuilderIdempotencyKey.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({ status: 'completed' }),
         }),
@@ -392,7 +392,7 @@ describe('WorkoutBuilderService', () => {
         service.withIdempotency(COACH_ID, 'route-key', '11111111-1111-4111-1111-111111111111', op),
       ).rejects.toThrow('boom');
 
-      expect(prismaMock.workoutBuilderIdempotencyKey.delete).toHaveBeenCalled();
+      expect(prismaMock.workoutBuilderIdempotencyKey.deleteMany).toHaveBeenCalled();
     });
   });
 

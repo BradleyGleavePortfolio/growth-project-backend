@@ -13,6 +13,7 @@ type Claim = {
   updated_at: Date;
   response_json?: unknown;
 };
+type Where = { id: string; status: string; updated_at: Date | { lt: Date } };
 type Window = { where: { snapshot: { created_at: { gte: Date; lt: Date } } } };
 const MINUTE = 60_000;
 
@@ -32,34 +33,32 @@ function server(left?: { status: string; minutesAgo: number; wroteAfter?: number
     left?.wroteAfter === undefined
       ? null
       : new Date(Date.now() - left.minutesAgo * MINUTE + left.wroteAfter * 1000);
-  const change = (data: Partial<Claim>) => Object.assign(state.claim ?? {}, data);
+  const meets = ({ id, status, updated_at }: Where) => {
+    const { claim } = state;
+    if (claim?.id !== id || claim.status !== status) return false;
+    return updated_at instanceof Date
+      ? claim.updated_at.getTime() === updated_at.getTime()
+      : claim.updated_at < updated_at.lt;
+  };
   const ledger = {
-    create: async ({ data }: { data: { status: string } }) => {
+    create: async ({ data }: { data: { status: string; updated_at: Date } }) => {
       if (state.claim)
         throw new Prisma.PrismaClientKnownRequestError('taken', {
           code: 'P2002',
           clientVersion: 'x',
         });
-      const now = new Date();
-      state.claim = { id: 'claim', status: data.status, created_at: now, updated_at: now };
+      state.claim = { id: 'claim', created_at: new Date(), ...data };
       return { ...state.claim };
     },
     findUnique: async () => state.claim && { ...state.claim },
-    update: async ({ data }: { data: Partial<Claim> }) =>
-      change({ ...data, updated_at: new Date() }),
-    updateMany: async ({
-      where,
-      data,
-    }: {
-      where: { updated_at: { lt: Date } };
-      data: Partial<Claim>;
-    }) => {
-      const free =
-        state.claim?.status === 'in_progress' && state.claim.updated_at < where.updated_at.lt;
-      if (free) change(data);
-      return { count: free ? 1 : 0 };
+    updateMany: async ({ where, data }: { where: Where; data: Partial<Claim> }) => {
+      if (!state.claim || !meets(where)) return { count: 0 };
+      state.claim = { ...state.claim, updated_at: new Date(), ...data };
+      return { count: 1 };
     },
-    delete: async () => (state.claim = null),
+    deleteMany: async ({ where }: { where: Where }) => {
+      if (meets(where)) state.claim = null;
+    },
   };
   const tx = {
     workoutBuilderIdempotencyKey: ledger,

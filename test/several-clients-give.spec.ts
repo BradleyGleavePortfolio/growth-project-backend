@@ -70,7 +70,10 @@ async function world() {
       findFirst: async (a: Args) => theirs(a)[0] ?? null,
     },
     clientWorkoutAssignmentSnapshot: { create: create('snapshot'), findUnique: async () => null },
-    workoutBuilderIdempotencyKey: { create: async () => ({ id: KEY }), update: async () => null },
+    workoutBuilderIdempotencyKey: {
+      create: async () => ({ id: KEY }),
+      updateMany: async () => ({ count: 1 }),
+    },
     notification: { findFirst: async () => null },
     $executeRaw: jest.fn(async (_sql: TemplateStringsArray, ..._values: unknown[]) => 1),
   };
