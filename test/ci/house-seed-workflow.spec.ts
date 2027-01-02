@@ -196,7 +196,7 @@ describe('compiled copy — the paths the workflow runs exist in the build outpu
       .digest('hex');
     for (const r of [
       runSeed(),
-      runSeed('clinic-programs.v1:0000'),
+      runSeed('clinic-programs.v2:0000'),
       runSeed(`clinic-programs.v0:${sha}`),
     ]) {
       expect(r.status).toBe(1);
@@ -204,7 +204,7 @@ describe('compiled copy — the paths the workflow runs exist in the build outpu
       expect(r.stderr).toContain('Refusing to seed production');
     }
     // With the exact approval it gets past the guard (and then stops: no database here).
-    const ok = runSeed(`clinic-programs.v1:${sha}`);
+    const ok = runSeed(`clinic-programs.v2:${sha}`);
     expect(ok.stderr).not.toContain('Refusing to seed production');
   }, 120_000);
 });
@@ -238,9 +238,9 @@ describe('production guard on the committed, owner-approved fixture (decision 13
     for (const approved of [
       undefined,
       '',
-      `clinic-programs.v1:${draftSha}`,
+      `clinic-programs.v2:${draftSha}`,
       fileSha,
-      `clinic-programs.v2:${fileSha}`,
+      `clinic-programs.v1:${fileSha}`,
     ]) {
       expect(() =>
         assertSeedAllowed({ NODE_ENV: 'production', CLINIC_PROGRAMS_SEED_APPROVED: approved }, fx),
@@ -250,7 +250,7 @@ describe('production guard on the committed, owner-approved fixture (decision 13
       assertSeedAllowed(
         {
           CLINIC_SEED_TARGET: 'production',
-          CLINIC_PROGRAMS_SEED_APPROVED: `clinic-programs.v1:${fileSha}`,
+          CLINIC_PROGRAMS_SEED_APPROVED: `clinic-programs.v2:${fileSha}`,
         },
         fx,
       ),

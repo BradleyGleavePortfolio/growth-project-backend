@@ -481,7 +481,8 @@ denial. The platform owner is the one documented difference (RLS admits it via
 ## Seeding the programs
 
 `scripts/seed-clinic-programs.ts` reads `seed/clinic-programs.v1.json`
-(owner-approved under decision 133-2; `production_seed_authorized: true`). It validates the fixture
+(v1 was owner-approved under decision 133-2, the plain words of v2 on
+2027-01-02; `production_seed_authorized: true`). It validates the fixture
 (three 4-week programs, slugs in the manifest, selection rules identical to
 the code rule table), checks every slug exists in `ExerciseCatalogItem`, and
 writes the masters, one community workspace with an "All members" cohort plus
@@ -489,6 +490,12 @@ one cohort per program, and the `ClinicProgramSet`. Idempotent per
 (coach, fixture_version); a changed fixture under the same version is
 refused. Production is refused unless the fixture is owner-approved and
 `CLINIC_PROGRAMS_SEED_APPROVED=<fixture_version>:<sha256>` is set.
+
+`clinic-programs.v2` (the file keeps its name) is v1 in plain words: exercises,
+sets, counts, rests and days are the same, held by
+`test/seed-program-words.spec.ts`. Every note keeps its start, for example
+`REPS. RPE 3. WORK.`: the server reads the unit, the extra-care row and the
+effort from it, and the app turns it into "Effort 3 of 10."
 
 ```bash
 CLINIC_OWNER_COACH_EMAIL=owner@example.com npx ts-node scripts/seed-clinic-programs.ts --dry-run
