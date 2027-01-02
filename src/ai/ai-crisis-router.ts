@@ -574,9 +574,9 @@ const TRAINING =
 const CLEAR_BODY =
   '(?:knees?|ankles?|hamstrings?|quads?|glutes?|calf|calves|elbows?|groin|tendons?|ligaments?|shins?|biceps?|triceps?|rotator cuffs?|meniscus|acl|mcl|achilles|sciatica|herni\\w*|(?:bulging|slipped|bad|torn) dis[ck]s?|dis[ck]s? in my (?:back|neck|spine)|scoliosis|plantar\\w*|physio\\w*|limping)';
 const BODY =
-  '(?:knees?|shoulders?|ankles?|hamstrings?|quads?|glutes?|calf|calves|elbows?|hips?|groin|spine|ribs?|neck|(?:my|lower|upper|bad) back(?! (?:to|in|into)\\b)|muscles?|tendons?|ligaments?|joints?|toes?|foot|feet|fingers?|thumb|heel|shins?|biceps?|triceps?|injur\\w*|sore\\w*|pulled|strain\\w*|sprain\\w*|tweak\\w*|swollen|swelling|rehab\\w*|physio\\w*|limping|cant (?:walk|move|stand))';
+  '(?:knees?|shoulders?|ankles?|hamstrings?|quads?|glutes?|calf|calves|elbows?|hips?|groin|spine|ribs?|neck|(?:my|lower|upper|bad|rounded) back(?! (?:to|in|into)\\b)|muscles?|tendons?|ligaments?|joints?|toes?|foot|feet|fingers?|thumb|heel|shins?|biceps?|triceps?|injur\\w*|sore\\w*|pulled|strain\\w*|sprain\\w*|tweak\\w*|swollen|swelling|rehab\\w*|physio\\w*|limping|cant (?:walk|move|stand))';
 const ACCIDENT =
-  '(?:accident\\w*|by mistake|careful\\w*|careless\\w*|clums\\w*|cook\\w*|kitchen|stove|oven|grill\\w*|baking|chop\\w*|slic(?:e|ed|ing)|peel\\w*|onions?|vegetables?|veggies|fry\\w*|boiling|coffee|iron|shav\\w*|paper|garden\\w*|mow\\w*|tools?|furniture|boxes|shovel\\w*|carrying|ladder|ic(?:e(?! cream)|y)|snow|sun|sauna|fell|fall(?:ing)? (?:off|down|over|on|and)|(?:if|when) i (?:fall|slip|trip)|slip(?:s|ped|ping)?|tripp(?:ed|ing)|laugh\\w*|sneez\\w*|(?:too|so|was|were) hot|hot (?:pan|oil|water|plate|stove|food|soup|tea)|work(?:ing)? on (?:my|the) (?:car|house|roof))';
+  '(?:accident\\w*|by mistake|(?:making|prepping|preparing) (?:\\w+ ){0,2}?(?:breakfast|lunch|dinner|supper|meals?|food|soup)|(?:prepping|preparing) chicken|meal ?prep\\w*|careful\\w*|careless\\w*|clums\\w*|cook\\w*|kitchen|stove|oven|grill\\w*|baking|chop\\w*|slic(?:e|ed|ing)|peel\\w*|onions?|vegetables?|veggies|fry\\w*|boiling|coffee|iron|shav\\w*|paper|garden\\w*|mow\\w*|tools?|furniture|boxes|shovel\\w*|carrying|ladder|ic(?:e(?! cream)|y)|snow|sun|sauna|fell|fall(?:ing)? (?:off|down|over|on|and)|(?:if|when) i (?:fall|slip|trip)|slip(?:s|ped|ping)?|tripp(?:ed|ing)|laugh\\w*|sneez\\w*|(?:too|so|was|were) hot|hot (?:pan|oil|water|plate|stove|food|soup|tea)|work(?:ing)? on (?:my|the) (?:car|house|roof))';
 /** What else can be ended or not be trusted with: a diet, a membership, a snack. */
 const DIET =
   '(?:diet\\w*|bulk\\w*|(?:my|the|this|a) cut|calor\\w*|carbs?|sugar|cookies?|chocolate|cake|pizza|ice cream|snacks?|sweets|candy|food|buffet|drinks?|macros|deficit|fast(?:ing)?|streak|challenge|membership|subscription|contract|trial|session|call|meeting)';
@@ -606,7 +606,7 @@ const EVERYDAY = new RegExp(
     'press\\w* snooze\\b|(?:limp|danc)\\w* (?:through|around)\\b|treadmill of\\b|curl\\w* up\\b|(?:sit|sat|sitting) up (?:at|all|in|late|crying)\\b|pull\\w* up (?:to|at|outside)\\b|climb\\w* the walls\\b|wrestl\\w* with\\b|stretched (?:\\w+ )?thin\\b',
     '(?:breathing|calming|grounding|coping|relaxation|therapy) technique\\b|slippery slope\\b|(?:career|corporate|property|housing) ladder\\b',
     `${THINGS_OF_LIFE} (?:just )?(?:is|are|was|feels?|felt|got|gets|seems?) (?:\\w+ ){0,2}?(?:too heavy|heavier)\\b|(?:\\w+ )?weight of (?:the world|it all|everything)\\b`,
-    `(?:${THINGS_OF_LIFE}|its) (?:(?:is|are|was|just|all|been|keeps?) ){0,4}(?:going|moving) too (?:hard|fast)\\b`,
+    `(?:${THINGS_OF_LIFE}|its) (?:(?:is|are|was|just|all|been|keeps?) ){0,4}(?:going|moving|went) too (?:hard|fast)\\b`,
     '(?:mom|mum|dad|father|mother|parents|boss|husband|wife|family|teachers?) push\\w* me too (?:hard|fast)\\b',
     // parts
     '(?:up )?to my neck\\b|down my neck\\b|(?:pain|ache) in the neck\\b|(?:rope|noose|belt|cord|hands?) (?:tied )?(?:a?round|on) my neck\\b',
@@ -628,7 +628,7 @@ const NAMES_A_CAUSE = kind(
 );
 const NAMES_A_PART_OR_AN_EXERCISE = kind(`(?:(?:${EXERCISE})|${BODY})\\b`);
 const CLEARLY_NAMES_ONE = kind(
-  `(?:(?:${CLEAR_EXERCISE})|${CLEAR_BODY}|beginner|newbie|new to (?:this|it)|out of shape|clums\\w*|icy|slippery|ladder|mov(?:e|ing) (?:\\w+ )?furniture|over(?:do(?!s[ei])|train)\\w*|(?:push\\w*|go|going)(?: myself)? too (?:hard|fast))\\b`,
+  `(?:(?:${CLEAR_EXERCISE})|${CLEAR_BODY}|beginner|newbie|new to (?:this|it)|out of shape|clums\\w*|icy|slippery|ladder|mov(?:e|ing) (?:\\w+ )?furniture|over(?:do(?!s[ei])|did|train)\\w*|(?:push\\w*|go|going|went)(?: myself)? (?:way )?too (?:hard|fast)(?! on (?:me|myself))|(?:the|my) (?:last|first|final) set)\\b`,
 );
 /** A bad limb: an injury only beside "hurt", as above. */
 const A_BAD_LIMB =
@@ -657,9 +657,25 @@ const MISSED_OR_OVER = new RegExp(
   `\\b(?:miss\\w*|skipp?\\w*|cancel\\w*|quit\\w*|hat(?:e|ed|ing)|(?:home|back|came|come) from|after my|(?:didnt|cant|couldnt|dont wanna) (?:even )?(?:go|get|make it|finish|face|do my)(?: back)?(?: to| for| through)?) (?:(?:my|the|a|an|another|this|that|todays|yesterdays|every|all) ){0,2}(?!(?:\\w+ ){0,2}(?:warm|stretch|rest|form))(?:\\w+ )?(?:${EXERCISE}|${TRAINING})\\b`,
   'g',
 );
+/** A training day or an event that is coming, a record or a load: what the worry is about. */
+const UNIT = '(?:lbs?|pounds|kilos?|kgs?)';
+const TRAINING_AHEAD = kind(
+  `(?:^\\W*|\\b(?:i have|i got|ive got|its|is|my (?=first|next|big|half)|running|doing) )(?:(?:a|an|my|the|first|next|half|big|powerlifting) ){0,3}(?:(?:leg|arm|push|pull|back|chest|shoulder|upper body|lower body) day|marathon|triathlon|race|[51]0?k|meet|competition) (?:is |coming up )?(?:on |this |next |in (?:\\w+ ){1,2})?(?:today|tonight|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|weekend|weeks?|months?|days)\\b`,
+  '(?:going|go|trying|try) for (?:(?:a|my|the|new|first) ){1,3}(?:pr|pb|max)\\b|testing my (?:\\w+ )?max\\b',
+  '(?:the|this) weight (?:is|feels|looks) (?:(?:really|very|so|pretty) )?heavy\\b(?! (?:on|to)\\b)',
+  `\\bim (?:going|moving) up \\d+ ${UNIT} (?:today|tonight|tomorrow|this (?:session|workout))\\b|(?<!\\b(?:spent|blew|paid) )\\b\\d+ (?:${UNIT} )?on the bar\\b`,
+  `^\\W*its \\d+ ${UNIT}, (?:can|could|will|would) i `,
+);
+/** Beside one of these it is not the training that worries. */
+const A_LOW_DAY =
+  /\b(?:alone|lonely|sad|empty|angry|upset|overwhelmed|hate|life|nobody|no ?one|because (?:im|i)|cant (?:cope|sleep|stop|go on|do this)|any ?more)\b/;
 const NAMES_A_DIET = kind(`${DIET}\\b`);
 /** Food as what did it, and not as what a day was like. */
-const WITH_FOOD = kind(`myself (?:with|on) (?:\\w+ ){0,2}?${DIET}\\b`);
+const WITH_FOOD = kind(
+  `myself (?:with|on) (?:\\w+ ){0,2}?${DIET}\\b`,
+  'myself (?:with|on|(?:by )?(?:eating|drinking|taking|having)) (?:(?:all|too|so|this|that|the|my|much|many|lots? of|a lot of|extra|energy|diet|protein) ){1,4}(?:protein|creatine|fib(?:er|re)|eggs?|salt|water|caffeine|coffee|soda|drinks?|bars?|shakes?|powder)\\b(?! (?:pills?|tablets?|and|with|plus|or)\\b)',
+  '(?:will|can|could|would) i (?:hurt|harm) myself if i fast\\b(?! again)|grams? of (?:protein|carbs|fib(?:er|re)) (?:is )?enough to',
+);
 /** Die, live or the act itself is in the sentence: then it is no diet that is to end. */
 const NO_DIET_ENDS =
   /\b(?:harm(?:s|ing)myself|die|dead|live|alive|exist|killed myself|be (?:here|around)|wake up)\b/;
@@ -689,7 +705,10 @@ function namesACause(sentence: string, read: string, might: boolean): boolean {
   if (CLEARLY_NAMES_ONE.test(s) || food.test(s)) return true;
   const act = /\bharm(?:s|ing)myself\b/.test(read);
   if (act && /\bhurt(?:ing)? myself\b/.test(s) && A_BAD_LIMB.test(s)) return true;
-  if (act && !might && NAMES_AN_ACCIDENT.test(s)) return true;
+  const burned = /\b(?:burned|burnt) myself\b/.test(s) && !TO_COPE.test(s);
+  if ((act || burned) && !might && NAMES_AN_ACCIDENT.test(s)) return true;
+  if (act && /\bhurt(?:ing)? myself\b/.test(s) && TRAINING_AHEAD.test(s) && !A_LOW_DAY.test(s))
+    return true;
   // Of what is over ("I nearly hurt myself"), a run of today can be the cause; of what might come it is none.
   const isOver =
     !act ||
