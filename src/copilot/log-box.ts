@@ -39,9 +39,14 @@ export const LOG_SAY = {
   none: 'Nothing was logged. Tell me what you had, and how much.',
   day: 'I can log today and the last 7 days. You can add other days in Food.',
   down: 'I cannot reach the food list right now. You can add it in Food.',
+  /** Foods of two meals in one message: the box holds the first meal. */
+  meal: 'This box is for one meal. Tell me the next meal after it.',
   /** To an app without the box. */
   old: 'I cannot log it on this version of the app. You can add it in Food.',
 } as const;
+/** A correction of a food that is in the log already. The meals as the Food tab names them. */
+export const saysLogged = (meal: Meal): string =>
+  `That is already logged. You can change it in Food, under ${meal === 'snack' ? 'Snacks' : `${meal[0].toUpperCase()}${meal.slice(1)}`}.`;
 
 /** The log section of Roman's system prompt, on a turn of an app that draws the box. */
 export const LOG_SECTION = [
@@ -52,9 +57,11 @@ export const LOG_SECTION = [
   '<log>{"foods":[{"name":"eggs","amount":2},{"name":"oatmeal","amount":1,"unit":"bowl"}],"day":"today"}</log>',
   'If that is all they said, write only this line. Name each food in their own words, spelled right, without the amount; PB is',
   'peanut butter. Give an amount and a unit only when they said them, with their unit ("slice", "bowl", "oz"). At most 8 foods.',
-  'The day is "today", "yesterday" or YYYY-MM-DD. When they change an amount or a food of an earlier message, write the line',
-  'again with that food. No line for a question, a wish, a plan, a recipe, a food they did not have, or water. Never write calories',
-  'or protein of these foods: the app finds them.',
+  'The day is "today", "yesterday" or YYYY-MM-DD, the day they had it. One line is one meal: when they name two, write the foods',
+  'of the first one, and ask for the next one after it. When they change an amount or a food of an earlier message, write the',
+  'line again with that food, and in "instead_of" the food it replaces: {"name":"eggs","amount":3,"instead_of":"eggs"}.',
+  'No line for a question, a wish, a plan, a recipe, a food they did not have, or water. Never write calories or protein of',
+  'these foods: the app finds them.',
 ].join('\n');
 
 const askedSchema = z.object({
@@ -64,6 +71,7 @@ const askedSchema = z.object({
         name: z.string().trim().min(1).max(80),
         amount: z.number().positive().max(5000).nullish(),
         unit: z.string().max(24).nullish(),
+        instead_of: z.string().max(80).nullish(),
       }),
     )
     .min(1)
@@ -99,14 +107,19 @@ export function splitLogReply(raw: string): {
   return { text, asked, isAsked: body !== null };
 }
 
-/** "I have logged it", "it is logged": Roman never logs, so it never says so. "You logged 1,900" stays. */
+/** "I have logged it": Roman never logs, so it never says so. "You logged 1,900" stays. */
+const OWN_CLAIM =
+  /\bI(?:['’]ve| have)?(?: just| now| already)? (?:logged|added|recorded|saved|tracked|entered)\b/i;
+/** "It is logged", "I changed it": beside a log line only. Elsewhere it is an answer ("Did my breakfast log?"). */
 const CLAIM =
-  /\b(?:I(?:['’]ve| have)?(?: just| now| already)? (?:logged|added|recorded|saved|tracked|entered)|(?:it|that|this|they|these|those)(?:['’]s| is| are| has been| have been)(?: now| all| already)? (?:logged|recorded|tracked|saved))\b/i;
+  /\b(?:I(?:['’]ve| have)?(?: just| now| already)? (?:updated|changed|corrected)|(?:it|that|this|they|these|those)(?:['’]s| is| are| has been| have been)(?: now| all| already)? (?:logged|recorded|tracked|saved|updated|changed|corrected))\b/i;
 const OWN_NUMBER = /\d.*\b(?:k?cals?|calories|protein|carbs?|fat)\b/i;
-/** Roman's own sentences without one that claims a log, or gives numbers for a food of the box. */
-export function withoutClaims(text: string, foods: readonly string[]): string {
+/** Roman's own sentences without one that claims a log, or gives numbers for a food of the box. `isLine`: it wrote a log line. */
+export function withoutClaims(text: string, foods: readonly string[], isLine: boolean): string {
   const isOut = (s: string) =>
-    CLAIM.test(s) || (OWN_NUMBER.test(s) && foods.some((f) => namesFood(s, f)));
+    OWN_CLAIM.test(s) ||
+    (isLine && CLAIM.test(s)) ||
+    (OWN_NUMBER.test(s) && foods.some((f) => namesFood(s, f)));
   const all = text.match(/[^.!?\n]+(?:[.!?]+(?=\s|$)|[.!?](?=\S)|\n|$)+\s*/g) ?? [];
   // A point inside a number ends no sentence: join what was cut there.
   const whole: string[] = [];
@@ -180,6 +193,10 @@ export interface StoredLogBox {
   /** Lines the client took out before Confirm. */
   removed: number[];
   lines: LogLine[];
+  /** The key of a line that came from an older box; null or none: its own (lineKey). */
+  keys?: (string | null)[];
+  /** Lines that a newer box took over (a correction): they are logged there, under the same key. */
+  moved?: number[];
 }
 /** What the message keeps, as plain JSON. */
 export const asJson = (value: object): Prisma.InputJsonObject => JSON.parse(JSON.stringify(value));
@@ -207,13 +224,13 @@ const shown = (n: number): string => {
   return part ? `${whole || ''}${part}` : String(Math.round(n * 100) / 100);
 };
 /** Words behind a count that stay as they are: "2 large", "4 ounces cooked". */
-const NO_PLURAL = /^(?:extra|large|medium|small|big|whole|white|raw|cooked|dry|drained|ml)$/;
+const NO_PLURAL = /^(?:inch|extra|large|medium|small|big|whole|white|raw|cooked|dry|drained|ml)$/;
 const many = (n: number, word: string) => {
   const one = word.replace(/(?<=ss|x|ch)es$|(?<=[^s])s$/, '');
   return n <= 1 || NO_PLURAL.test(word) ? one : `${one}${/(?:ss|x|ch)$/.test(one) ? 'es' : 's'}`;
 };
 
-/** "2 slices (16g)" is 2 of "slices"; "1/2 cup dry (40g)" is half a cup, `measure` cup. */
+/** "2 slices (16g)" is 2 of "slices"; "1/2 cup dry (40g)" is half a cup, `measure` cup. "6 inch sub" is one sub: inch is a measure. */
 function servingOf(text: string): { count: number; words: string[]; measure: string | null } {
   const [, number = '1', rest = 'serving'] =
     /^\s*(\d+\/\d+|\d+(?:\.\d+)?)\s*([a-z][^(,]*)/i.exec(text) ?? [];
@@ -228,7 +245,7 @@ function servingOf(text: string): { count: number; words: string[]; measure: str
   const unit = unitOf(isFluid ? 'fl oz' : words[0]);
   // "1 oz slice": a slice of an ounce.
   const isPiece = !!words[1] && /^(?:slice|piece|bar|patty)/.test(words[1]);
-  const measure = unit && FULL[unit] && !isPiece ? unit : null;
+  const measure = unit && (FULL[unit] || unit === 'inch') && !isPiece ? unit : null;
   return {
     count: (under ? over / under : over) || 1,
     words: measure ? words.slice(isFluid ? 2 : 1) : isPiece ? words.slice(1) : words,
@@ -238,7 +255,7 @@ function servingOf(text: string): { count: number; words: string[]; measure: str
 const servingLabel = (food: FoodResult, servings: number): string => {
   const { count, words, measure } = servingOf(food.serving_description);
   const n = servings * count;
-  const [first, ...rest] = measure ? [FULL[measure], ...words] : words;
+  const [first, ...rest] = measure ? [FULL[measure] ?? measure, ...words] : words;
   return [shown(n), many(n, first), ...rest].join(' ');
 };
 
@@ -329,7 +346,7 @@ export function saidAmount(
     ? saidUnit
     : isCounted
       ? null
-      : (texts.map(vagueIn).find(Boolean) ?? null);
+      : (texts.map((t) => vagueIn(t, name)).find(Boolean) ?? null);
   return vague ? { unit: null, size: null, vague } : { ...said, vague: null };
 }
 
@@ -396,7 +413,9 @@ function saidPortion(food: FoodResult, name: string, said: SaidAmount): LogPorti
   if (unit === 'lb') return portionOf(food, amount * 16, 'oz');
   if (unit === 'kg') return portionOf(food, amount * 1000, 'g');
   if (FULL[unit]) return portionOf(food, amount, unit);
-  return words.some((w) => unitOf(w) === unit) ? portionOf(food, amount / count, 'serving') : null;
+  return unit === measure || words.some((w) => unitOf(w) === unit)
+    ? portionOf(food, amount / count, 'serving')
+    : null;
 }
 /** One usual portion: the list's own, or one of it where the list has only a weight ("1 slice" of toast, not "1 oz"). */
 function usualPortion(food: FoodResult, name: string): LogPortion | null {
@@ -429,7 +448,7 @@ function measuresOf(food: FoodResult): LogPortion[] {
           ? []
           : measure === 'fl oz'
             ? [8, 12, 16].map((n) => [n / count, 'serving'])
-            : [1, 2, 3].map((n) => [n / count, 'serving']);
+            : [1, 2, 3].map((n) => [measure === 'inch' ? n : n / count, 'serving']);
   return list.flatMap(([n, unit]) => portionOf(food, n, unit) ?? []);
 }
 
@@ -484,6 +503,14 @@ function fit(food: FoodResult, roots: readonly string[]): number {
   const isAsked = (text: string) => foodRoots(text).every((r) => roots.includes(r));
   return isAsked(food.name) ? 3 : isAsked(food.name.split(',')[0]) ? 2 : 1;
 }
+/** In front of a food's own name: "Snacks, granola bars", "McDONALD'S, Side Salad". */
+const SHELF = /^(?:Fast [Ff]oods?|Snacks?|Restaurant|(?:Mc)?[A-Z][A-Z'&. -]+), /;
+/** The asked words are all of the food's own name ("Big Mac" of "McDonald's Big Mac"), not some of it ("red wine" of "Vinegar, red wine"). */
+function isWhole(food: FoodResult, roots: readonly string[]): boolean {
+  const known = [...roots, ...foodRoots(food.brand_or_restaurant ?? '')];
+  const [own] = food.name.replace(SHELF, '').split(/[,;]/);
+  return foodRoots(own).every((r) => known.includes(r));
+}
 
 /** A food of the client's own log, and how often it is there. */
 export interface LoggedBefore {
@@ -533,13 +560,18 @@ export function lineOf(
       measures: measuresOf(food),
     };
   };
-  if (said.vague) return ask(foods[0]);
+  // Only some of the food's name is never taken by itself: "Which one?".
+  const isLoose =
+    !usual &&
+    ranked[0].rank === 1 &&
+    ![roots, corrected].some((asked) => isWhole(ranked[0].food, asked));
+  if (said.vague && !isLoose) return ask(foods[0]);
 
   const isOne = said.amount === undefined || (said.amount === 1 && !said.unit && !said.size);
-  const weigh = (food: FoodResult) => {
+  const weigh = (food: FoodResult, isUsual = false) => {
     const exact = said.amount === undefined ? null : saidPortion(food, name, said);
     // "a curry" of a food listed by the cup: one usual portion, and the phone asks whether it is right.
-    const portion = exact ?? (isOne ? usualPortion(food, name) : null);
+    const portion = exact ?? (isOne || isUsual ? usualPortion(food, name) : null);
     return portion && { food: logFood(food, portion, own), isSaid: exact !== null };
   };
   const ready = ({ food, isSaid }: { food: LogFood; isSaid: boolean }): LogLine => ({
@@ -551,22 +583,25 @@ export function lineOf(
   });
   const first = usual && weigh(usual);
   if (first) return ready(first);
-  const weighed = ranked.flatMap(({ food, rank }) => {
-    const w = weigh(food);
-    return w ? [{ ...w, rank }] : [];
-  });
+  const weighAll = (isUsual: boolean) =>
+    ranked.flatMap(({ food, rank }) => {
+      const w = weigh(food, isUsual);
+      return w ? [{ ...w, rank }] : [];
+    });
+  const exact = weighAll(false);
+  const weighed = exact.length ? exact : weighAll(isLoose);
   if (!weighed.length) return ask(foods[0]);
   const [best] = weighed;
   const peers = weighed.filter(({ rank }) => rank === best.rank).slice(0, 3);
   const isSame = peers.every(
     ({ food }) => Math.abs(food.kcal - best.food.kcal) <= 0.1 * best.food.kcal,
   );
-  if (best.rank === 4 || isSame) return ready(best);
+  if (best.rank === 4 || (isSame && !isLoose)) return ready(best);
   return {
     ...line,
     ...none,
     status: 'choose',
-    amount_said: best.isSaid,
+    amount_said: peers.every(({ isSaid }) => isSaid),
     options: peers.map(({ food }) => food),
   };
 }
@@ -617,6 +652,36 @@ export interface LogBoxView {
   total: { kcal: number; protein_g: number } | null;
 }
 export const lineKey = (messageId: string, line: number) => `${messageId}:${line}`;
+/** The one-time key a line is logged under. */
+export const keyOfLine = (id: string, box: StoredLogBox, line: number) =>
+  box.keys?.[line] ?? lineKey(id, line);
+
+/** A box of this chat as it stands, for a message that corrects it. */
+export interface BoxBefore {
+  id: string;
+  box: StoredLogBox;
+  view: LogBoxView;
+}
+const isSameFood = (a: string, b: string, whole: boolean) => {
+  const [x, y] = [foodRoots(a), foodRoots(b)];
+  const isIn = (p: string[], q: string[]) => p.length > 0 && p.every((r) => q.includes(r));
+  return whole ? isIn(x, y) && isIn(y, x) : isIn(x, y) || isIn(y, x);
+};
+/** Where a food stands in these boxes, newest first: by its whole name, else by some of it ("eggs" of "scrambled eggs"). */
+export function lineBefore(
+  name: string,
+  boxes: readonly BoxBefore[],
+  taken: ReadonlySet<string>,
+): { from: BoxBefore; at: number } | null {
+  for (const from of boxes)
+    for (const whole of [true, false]) {
+      const at = from.view.lines.findIndex(
+        (l) => !l.removed && !taken.has(l.key) && isSameFood(l.asked, name, whole),
+      );
+      if (at >= 0) return { from, at };
+    }
+  return null;
+}
 
 /** The box as it stands now: what is logged is read from the client's rows by the lines' keys, never kept in the box. */
 export function logBoxView(
@@ -627,10 +692,17 @@ export function logBoxView(
   clientId: string,
   now: Date,
 ): LogBoxView {
+  const isMoved = (i: number) => !!box.moved?.includes(i);
+  const entryOf = (i: number) =>
+    isMoved(i) ? undefined : entries.find((e) => e.client_uuid === keyOfLine(id, box, i));
+  // Every line lives on in a newer box: this one is over, and cannot be confirmed.
+  const isReplaced =
+    !!box.moved?.length &&
+    box.lines.every((_, i) => !entryOf(i) && (isMoved(i) || box.removed.includes(i)));
   const lines = box.lines.map((line, i) => {
-    const key = lineKey(id, i);
-    const entry = entries.find((e) => e.client_uuid === key);
-    const removed = !entry && box.removed.includes(i);
+    const key = `${keyOfLine(id, box, i)}${isMoved(i) ? ':moved' : ''}`;
+    const entry = entryOf(i);
+    const removed = !entry && (box.removed.includes(i) || (isMoved(i) && !isReplaced));
     return entry
       ? {
           ...line,
@@ -649,11 +721,13 @@ export function logBoxView(
     ? isOpen
       ? 'part'
       : 'done'
-    : box.dismissed_at
-      ? 'dismissed'
-      : now.toISOString() >= box.expires_at
-        ? 'expired'
-        : 'waiting';
+    : isReplaced
+      ? 'expired'
+      : box.dismissed_at
+        ? 'dismissed'
+        : now.toISOString() >= box.expires_at
+          ? 'expired'
+          : 'waiting';
   const counted = (state === 'done' ? logged : lines).filter(
     (l) => !l.removed && (l.entry_id || l.status === 'ready') && l.food,
   );

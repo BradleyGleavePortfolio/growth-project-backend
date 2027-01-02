@@ -120,10 +120,23 @@ export const saysWord = (text: string, word: string): boolean => wordsOf(text).i
 const VAGUE = new Set(
   'bowl plate handful glass mug some few bit little bunch splash drizzle pile'.split(' '),
 );
-export const vagueIn = (text: string): string | null =>
-  wordsOf(text)
-    .map((w) => unitOf(w) ?? w)
-    .find((w) => VAGUE.has(w)) ?? null;
+/** These count only right before the food ("a little bit of rice"): "a bit tired" and "a little walk" are no amount. */
+const SMALL_AMOUNT = /^(?:some|few|bit|little)$/;
+export const vagueIn = (text: string, name: string): string | null => {
+  const isNamed = namesFood(text, name);
+  return (
+    plain(text)
+      .split(/[.;:!?,\n]+/)
+      .map(wordsOf)
+      .flatMap((words) =>
+        words.map((w, i) => ({ word: unitOf(w) ?? w, near: words.slice(i + 1, i + 4).join(' ') })),
+      )
+      .find(
+        ({ word, near }) =>
+          VAGUE.has(word) && (!isNamed || !SMALL_AMOUNT.test(word) || namesFood(near, name)),
+      )?.word ?? null
+  );
+};
 export const isVague = (unit: string | null) => !!unit && VAGUE.has(unit);
 
 const TO_LOG = '(?:log|track|record|enter|add|forget|mention|count|write)';
@@ -137,12 +150,17 @@ const LATER = new RegExp(
     `thinking (?:of|about)|tomorrow|how many|how much|calories in|protein in)(?! (?:\\w+ )?${TO_LOG})\\b`,
 );
 const ASKS_TO_LOG = new RegExp(`\\b${TO_LOG}\\b`);
+/** "I didn't have time to cook so I had ...": what stands before "I had" is not about the food. "If I had" eats nothing. */
+const I_ATE =
+  /^.*(?<!\b(?:if|when|wish|whether|unless) )\b(?:i|we)(?:'ve| have)? (?:(?:just|only|then|also|already|actually|finally) )*(?:had|ate|drank|eaten)\b(?! (?:to|planned|wanted|never|not)\b)/s;
 /** Whether every part of the message that names this food says that they did not have it, or not yet. */
 export function notHad(message: string, name: string): boolean {
   const text = plain(message);
   const roots = foodRoots(name);
   const all = text
-    .split(/[.;:!?\n]+|,|\b(?:but|then)\b|\band (?=(?:i |just |only )*(?:had|ate|drank)\b)/)
+    .split(
+      /[.;:!?\n]+|,|\b(?:but|then)\b|\bso\b(?! (?:many|much|far)\b)|\band (?=(?:i |just |only )*(?:had|ate|drank)\b)/,
+    )
     .filter((part) => part.trim());
   const named = all.filter((part) => namesAny(part, roots));
   const parts = named.length ? named : all;
@@ -150,17 +168,33 @@ export function notHad(message: string, name: string): boolean {
     parts.length > 0 &&
     parts.every((part) => {
       const at = [...part.matchAll(/[\p{L}\p{N}]+/gu)].find((w) => roots.includes(wordRoot(w[0])));
-      const before = part.slice(0, at?.index ?? part.length);
+      const before = part.slice(0, at?.index ?? part.length).replace(I_ATE, '');
       return NOT_HAD.test(before) || (LATER.test(before) && !ASKS_TO_LOG.test(text));
     })
   );
+}
+
+/** "make it 3", "sorry, 3 eggs", "3 eggs, not 2": an earlier message is put right. */
+const CORRECTS =
+  /^\s*no(?:,| (?:it|that|they|i|make|only|just|\d+)\b)|\b(?:sorry|oops|actually|correction|wrong|mistake|i mean(?:t)?|make (?:it|that|them|the)|change|should (?:be|have been))\b|\bnot (?:\d|(?:one|two|three|four|five|six)\b)|\b(?:it|that|they) (?:was|were) (?:only |actually )?(?:\d|(?:one|two|three|four|five|six)\b)/;
+/** "another egg", "the same for lunch": more food, not other food. */
+const MORE = /\b(?:more|another|also|extra|again|too|as well|same)\b/;
+/** Whether the message changes this food of an earlier one, and does not tell of food that was had besides. */
+export function isCorrection(message: string, name: string): boolean {
+  const about = partAbout(message, name);
+  if (MORE.test(about || plain(message))) return false;
+  return CORRECTS.test(plain(message)) || (!about && !/\b(?:had|ate|drank)\b/.test(plain(message)));
 }
 
 const LAST_DAY = /\b(?:yesterday|last night)\b/;
 const A_DAY =
   /\b(?:yesterday|last night|night before|ago|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:on|for|from) \d{1,2}\/\d{1,2})\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d|\bthe \d+ ?(?:st|nd|rd|th)\b/;
 export const LOG_DAYS_BACK = 7;
-/** The day meant, as YYYY-MM-DD: today unless the client named another; null when it lies outside the days Roman logs. */
+export const saysDay = (text: string): boolean => A_DAY.test(plain(text));
+/**
+ * The day meant, as YYYY-MM-DD: today unless the client named another; null when it lies outside the days Roman logs.
+ * Roman's own "today" stays: "I slept badly last night. Had two eggs" is of today.
+ */
 export function dayMeant(asked: string | undefined, today: string, text: string): string | null {
   const said = plain(text);
   const at = (n: number) =>
@@ -168,19 +202,47 @@ export function dayMeant(asked: string | undefined, today: string, text: string)
   const day = asked === 'yesterday' ? at(-1) : (asked ?? 'today');
   // A day after today is never read as today.
   const isNamed = day !== 'today' && (A_DAY.test(said) || (/^\d/.test(day) && day > today));
-  if (!isNamed) return LAST_DAY.test(said) ? at(-1) : today;
+  if (!isNamed) return !asked && LAST_DAY.test(said) ? at(-1) : today;
   return /^\d{4}-\d{2}-\d{2}$/.test(day) && day <= today && day >= at(-LOG_DAYS_BACK) ? day : null;
 }
 
 export const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'] as const;
 export type Meal = (typeof MEALS)[number];
-/** The meal said, else that of the hour as the Food tab has it (phone: kitchen.ts mealOfHour). `time` is HH:MM. */
-export function mealMeant(text: string, time: string): Meal {
-  const said = plain(text);
-  const named = MEALS.filter((meal) => new RegExp(`\\b${meal}s?\\b`).test(said));
-  if (named.length === 1) return named[0];
-  if (/\b(?:supper|last night)\b/.test(said)) return 'dinner';
+/** "I skipped breakfast" does not say what meal the food was. */
+const NO_MEAL =
+  /\b(?:skip(?:ped)?|missed|no|without|instead of|(?:did(?:n't| not)|have(?:n't| not)|hadn't|never) (?:have |had |eat |eaten |ate |make )?)(?: ?(?:any |my |time for ))?\s*(?:breakfast|lunch|dinner|supper|snack)s?\b/g;
+const MEAL_OF = new Map<string, Meal>([
+  ...MEALS.map((m): [string, Meal] => [m, m]),
+  ['supper', 'dinner'],
+]);
+const mealOfWord = (word: string) => MEAL_OF.get(word.replace(/s$/, ''));
+/**
+ * The meal the client named for each food, or null. One meal in the text is that of every food; of two, a food has the one
+ * of its own part, else the one before it ("Lunch was a banana and toast") or after it ("a banana and toast for lunch").
+ */
+export function mealsSaid(text: string, names: readonly string[]): (Meal | null)[] {
+  const said = plain(text).replace(NO_MEAL, ' ');
+  const roots = names.map(foodRoots);
+  const words = wordsOf(said);
+  const all = new Set(words.flatMap((w) => mealOfWord(w) ?? []));
+  if (all.size < 2) return names.map(() => [...all][0] ?? null);
+  const parts = said.split(NEXT_FOOD);
+  const meals = parts.map((part) => wordsOf(part).map(mealOfWord).find(Boolean) ?? null);
+  const isMealFirst =
+    words.findIndex(mealOfWord) <
+    words.findIndex((w) => roots.some((list) => list.includes(wordRoot(w))));
+  return roots.map((list) => {
+    const i = parts.findIndex((part) => namesAny(part, list));
+    if (i < 0) return null;
+    const before = meals.slice(0, i).reverse().find(Boolean) ?? null;
+    const after = meals.slice(i + 1).find(Boolean) ?? null;
+    return meals[i] ?? (isMealFirst ? (before ?? after) : (after ?? before));
+  });
+}
+/** The meal of the hour as the Food tab has it (phone: kitchen.ts mealOfHour). `time` is HH:MM. */
+export function mealOfHour(time: string): Meal {
   if (time < '10:30') return 'breakfast';
   if (time < '15:00') return 'lunch';
   return time >= '17:00' && time < '21:00' ? 'dinner' : 'snack';
 }
+export const saysLastNight = (text: string): boolean => /\blast night\b/.test(plain(text));

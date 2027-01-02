@@ -1393,16 +1393,18 @@ export class RomanService implements OnModuleDestroy {
         ? await logs.service.make(
             caller.id,
             logLine.asked,
-            { message: ownWords, earlier: inOrder },
+            { message: ownWords, earlier: inOrder, chatId: session.id },
             localClock(new Date(), logs.timezone),
           )
         : null;
     if (logs) {
-      const own = withoutClaims(answer, made?.box?.lines.map((l) => l.asked) ?? []);
+      const isLine = !!logLine?.isAsked;
+      const own = withoutClaims(answer, made?.box?.lines.map((l) => l.asked) ?? [], isLine);
       const isClaim = own !== answer;
+      // Without a log line this is an ordinary answer: the claim goes, and nothing is said of logging unless nothing is left.
+      const say = made?.say ?? (isClaim && (isLine || !own) ? LOG_SAY.none : '');
+      answer = own && made?.box?.replaces_text ? own : [own, say].filter(Boolean).join(' ');
       if (made?.box && own) made.box.replaces_text = false;
-      const say = made?.say ?? (isClaim ? LOG_SAY.none : '');
-      answer = made?.box ? own || say : own && (isClaim || made) ? `${own} ${say}` : own || say;
     }
     const checked = postCheckRomanReply(answer, {
       routerClass: route.class,
@@ -1483,6 +1485,7 @@ export class RomanService implements OnModuleDestroy {
         ? await this.copilot.saveSuggestion(suggestionId, caller.id, session.id, change)
         : null;
 
+    if (box && made) await this.logBox?.close(caller.id, made.replaces);
     const boxView = box
       ? (await this.logBox?.views(caller.id, [persisted]))?.get(persisted.id)
       : undefined;
