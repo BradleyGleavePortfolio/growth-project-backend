@@ -16,6 +16,7 @@ import {
 } from '../onboarding/flagged-join-alert';
 import { moveToHouseCoachTx } from '../checkout/plan-renewal/house-join';
 import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
+import { parseCheckoutTerms, planPriceFromTerms } from '../checkout/subscription-terms';
 import { describeFailure } from '../observability/log-pii';
 import {
   SchedulingSessionLifecycleService,
@@ -147,6 +148,8 @@ export interface FanoutContext {
    * not the original `pending` row creation. Provided for testability.
    */
   purchaseTime?: Date;
+  /** MONEY-SEATS: what the checkout charged today, from a web sale: its row pins no terms. */
+  chargedCents?: number;
 }
 
 // Accepts either the live PrismaService or a Prisma.TransactionClient.
@@ -328,7 +331,7 @@ export class PurchaseFanoutService {
       this.logger.debug(
         `fanout: package=${purchaseRow.package_id} has no contents — purchase=${purchase.id}`,
       );
-      await this.stageCoachNewPurchaseAlert(tx, purchase.id, purchaseRow);
+      await this.stageCoachNewPurchaseAlert(tx, purchase.id, purchaseRow, ctx.chargedCents);
       return;
     }
 
@@ -513,7 +516,7 @@ export class PurchaseFanoutService {
     }
 
     // --- (5) PR-15A — COACH_NEW_PURCHASE staging ----------------------
-    await this.stageCoachNewPurchaseAlert(tx, purchase.id, purchaseRow);
+    await this.stageCoachNewPurchaseAlert(tx, purchase.id, purchaseRow, ctx.chargedCents);
   }
 
   // PR-15A — claim the per-purchase idempotency marker IN-TX and stage
@@ -540,7 +543,10 @@ export class PurchaseFanoutService {
       amount_cents?: number;
       currency?: string;
       source?: string | null;
+      trial_started_at?: Date | null;
+      checkout_terms?: unknown;
     },
+    chargedCents?: number,
   ): Promise<void> {
     if (!tx.dripResolverMarker) return;
 
@@ -560,7 +566,12 @@ export class PurchaseFanoutService {
     }
 
     const coachId = purchaseRow.coach_user_id;
-    const amountCents = purchaseRow.amount_cents ?? 0;
+    // MONEY-WALK: what this sale charged, 0 (no price in the notice) for a free trial. amount_cents of a plan is its renewal.
+    const terms = parseCheckoutTerms(purchaseRow.checkout_terms);
+    const paid = terms
+      ? planPriceFromTerms(terms).first_charge_cents
+      : (chargedCents ?? purchaseRow.amount_cents);
+    const amountCents = purchaseRow.trial_started_at ? 0 : (paid ?? 0);
     const currency = purchaseRow.currency ?? 'usd';
 
     this.pendingCoachNewPurchaseAlerts.set(purchaseId, {

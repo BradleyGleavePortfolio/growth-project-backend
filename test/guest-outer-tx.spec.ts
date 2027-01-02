@@ -4,6 +4,8 @@ import {
   GuestCheckoutService,
 } from '../src/storefront/guest-checkout.service';
 import { GuestCheckoutReconciliationService } from '../src/storefront/guest-checkout-reconciliation.service';
+import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
+import { stub } from './utils/trial-fakes';
 
 // GUEST-OUTER-TX (agent 170) — the real BillingService → GuestCheckoutService
 // web-purchase path on an in-memory database whose $transaction behaves like
@@ -634,5 +636,47 @@ describe('GUEST-OUTER-TX — web purchase setup runs after the payment save comm
     expect(row.status).toBe('pending');
     expect(h.calls.filter((c) => c.name.startsWith('supabase'))).toEqual([]);
     expect(h.db.tables.clientPurchase).toHaveLength(0);
+  });
+});
+
+describe('MONEY-SEATS: the coach reads what a web sale charged today', () => {
+  beforeEach(() => jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] }));
+  afterEach(() => jest.useRealTimers());
+
+  const month = { recurring_amount_cents: 2999, recurring_interval: 'month', recurring_interval_count: 1 };
+  it.each([
+    ['a one-time part and the first month', { billing_type: 'one_time', amount_cents: 4999, ...month }, 'sub_w', '$79.98'],
+    ['a plain month', { billing_type: 'recurring', amount_cents: 9950, interval: 'month' }, 'sub_w', '$99.50'],
+    ['a one-time sale', { billing_type: 'one_time', amount_cents: 14999 }, null, '$149.99'],
+    // The charge rule refuses a plan without a period: that must not undo a paid sale.
+    ['a plan that lost its period', { billing_type: 'recurring', amount_cents: 9950 }, 'sub_w', '$99.50'],
+  ])('%s', async (_what, pkg, sub, paid) => {
+    const h = harness();
+    Object.assign(h.db.packages[PKG_ONE], pkg);
+    const createNotification = jest.fn(async (_n: { body: string; channel: string }) => ({}));
+    const names = {
+      user: { findUnique: async () => ({ name: 'Cora Test' }) },
+      coachPackage: { findUnique: async () => ({ name: 'Start' }) },
+    };
+    const notices = { createNotification, sendPush: async () => undefined };
+    const real = new PurchaseFanoutService(undefined, undefined, stub<never>(notices), stub<never>(names));
+    const engine = {
+      purchaseFanout: { findUnique: async () => null, upsert: async () => ({}), update: async () => ({}) },
+      coachPackageContent: { findMany: async () => [] },
+      scheduledDrop: {},
+      dripResolverMarker: { createMany: async () => ({ count: 1 }) },
+    };
+    h.fanout.onPurchaseEntitled.mockImplementation((row, ctx, tx) =>
+      real.onPurchaseEntitled(row, ctx, Object.assign(tx, engine)),
+    );
+    h.fanout.flushAlerts.mockImplementation((id) => real.flushAlerts(id));
+    const row = seedCheckout(h, 'pi_w', { stripe_subscription_id: sub });
+
+    await settle(h.billing.handleEvent(piEvent('evt_w', 'pi_w')));
+    await jest.advanceTimersByTimeAsync(100);
+
+    expect(row.status).toBe('converted');
+    const told = createNotification.mock.calls.map(([n]) => n).filter((n) => n.channel === 'inapp');
+    expect(told.map((n) => n.body)).toEqual([`Cora Test just bought Start (${paid})`]);
   });
 });
